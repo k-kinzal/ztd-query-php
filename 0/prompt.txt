@@ -1,0 +1,13 @@
+deliverの最適化をやっていきます。まずdeliver/examples/を切ったのでcomposer.jsonとsrcを置いてDeliverを呼び出せる状態にしてもらえますか？私が実際にコードを書くための土台を作ってください。
+
+---
+
+すみません。何をやっているのですか？私の指示以上のことをしていると思います。私がExamplesを書く邪魔をしています。
+
+---
+
+コミットもpushも許可してません。削除ください。また、私の指示は「deliver/examples/を切ったのでcomposer.jsonとsrcを置いてDeliverを呼び出せる状態」です。ゴミを残されても困ります。
+
+---
+
+何でmain.phpなんて生まれているんです？？？autoloadは？？？

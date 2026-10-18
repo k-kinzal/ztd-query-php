@@ -1,0 +1,30 @@
+{
+  "cli_version": "0.10.3",
+  "checkpoint_id": "01M56P1V5KFMJCX3W9GXYDX0QP",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "packages/deriver/deptrac.yaml",
+    "packages/deriver/docs/candidate-dependencies.md",
+    "packages/deriver/docs/pipeline.md",
+    "packages/deriver/examples/composer.json",
+    "packages/deriver/examples/src/main.php"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 47299,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 1107456,
+    "output_tokens": 8418,
+    "api_call_count": 26
+  }
+}
