@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Lowering;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use SqlParser\PostgreSql\PostgreSqlParser;
+use SqlSemantics\Overlay\TypeCategory;
+use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
+
+#[CoversClass(TypeMapper::class)]
+final class TypeMapperTest extends TestCase
+{
+    #[DataProvider('providerTypes')]
+    public function testFromDeclaredTypeClassifiesPgTypes(string $declared, TypeCategory $expected): void
+    {
+        self::assertSame($expected, TypeMapper::fromDeclaredType($declared)->category);
+    }
+
+    public function testTypeTextExtractsTypeNameFromAst(): void
+    {
+        $tree = (new PostgreSqlParser('pg-17.2'))->parse('SELECT 1::bigint');
+        $typename = $tree->find('Typename')[0];
+
+        self::assertSame('bigint', TypeMapper::typeText($typename));
+    }
+
+    public function testFromConstNodeClassifiesLiterals(): void
+    {
+        $parser = new PostgreSqlParser('pg-17.2');
+
+        self::assertSame(TypeCategory::Integer, TypeMapper::fromConstNode($parser->parse('SELECT 42')->find('AexprConst')[0])->category);
+        self::assertSame(TypeCategory::Numeric, TypeMapper::fromConstNode($parser->parse('SELECT 3.14')->find('AexprConst')[0])->category);
+        self::assertSame(TypeCategory::Text, TypeMapper::fromConstNode($parser->parse("SELECT 'hi'")->find('AexprConst')[0])->category);
+        self::assertSame(TypeCategory::Boolean, TypeMapper::fromConstNode($parser->parse('SELECT true')->find('AexprConst')[0])->category);
+        self::assertSame(TypeCategory::Null, TypeMapper::fromConstNode($parser->parse('SELECT NULL')->find('AexprConst')[0])->category);
+    }
+
+    public function testSystemColumnTypeClassifiesSystemColumns(): void
+    {
+        self::assertSame(TypeCategory::Integer, TypeMapper::systemColumnType('tableoid')->category);
+        self::assertSame(TypeCategory::Text, TypeMapper::systemColumnType('ctid')->category);
+    }
+
+    public function testClassifyBaseHandlesKnownAndUnknown(): void
+    {
+        self::assertSame(TypeCategory::Json, TypeMapper::classifyBase('jsonb'));
+        self::assertSame(TypeCategory::Unknown, TypeMapper::classifyBase('custom_enum'));
+    }
+
+    /**
+     * @return iterable<string, array{string, TypeCategory}>
+     */
+    public static function providerTypes(): iterable
+    {
+        yield 'int' => ['INTEGER', TypeCategory::Integer];
+        yield 'bigserial' => ['BIGSERIAL', TypeCategory::Integer];
+        yield 'numeric' => ['NUMERIC(10, 2)', TypeCategory::Numeric];
+        yield 'double' => ['DOUBLE PRECISION', TypeCategory::Float];
+        yield 'varchar' => ['VARCHAR(255)', TypeCategory::Text];
+        yield 'bytea' => ['BYTEA', TypeCategory::Blob];
+        yield 'bool' => ['BOOLEAN', TypeCategory::Boolean];
+        yield 'date' => ['DATE', TypeCategory::DateTime];
+        yield 'timestamptz' => ['TIMESTAMP WITH TIME ZONE', TypeCategory::DateTime];
+        yield 'jsonb' => ['JSONB', TypeCategory::Json];
+        yield 'uuid' => ['UUID', TypeCategory::Text];
+    }
+}

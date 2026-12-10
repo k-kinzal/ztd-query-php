@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Lowering;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use SqlSemantics\Overlay\Binding\CteDefinition;
+use SqlSemantics\Overlay\Binding\Field;
+use SqlSemantics\Overlay\Binding\RowShape;
+use SqlSemantics\Overlay\Nullability;
+use SqlSemantics\Overlay\QualifiedName;
+use SqlSemantics\Overlay\RelationKind;
+use SqlSemantics\Overlay\Schema\Catalog;
+use SqlSemantics\Overlay\Schema\ColumnDeclaration;
+use SqlSemantics\Overlay\Schema\TableDeclaration;
+use SqlSemantics\Overlay\Span;
+use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Platform\PostgreSql\Lowering\Scope;
+use SqlSemantics\Platform\PostgreSql\Lowering\VisibleRelation;
+
+#[CoversClass(Scope::class)]
+final class ScopeTest extends TestCase
+{
+    public function testWithCteAndFindCte(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $cte = new CteDefinition(new Span(0, 5), new Span(6, 10), 'c', false, [], new RowShape([], true));
+        $next = $scope->withCte($cte);
+
+        self::assertSame($cte, $next->findCte('c'));
+        self::assertNull($next->findCte('C'));
+    }
+
+    public function testFindCteReturnsNullWhenMissing(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+
+        self::assertNull($scope->findCte('nope'));
+    }
+
+    public function testWithRelationAndHasLocalAlias(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $rel = new VisibleRelation('u', new RowShape([], true));
+        $next = $scope->withRelation($rel);
+
+        self::assertTrue($next->hasLocalAlias('u'));
+        self::assertFalse($next->hasLocalAlias('x'));
+    }
+
+    public function testHasLocalAliasChecksOnlyCurrentScope(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $parent = $scope->withRelation(new VisibleRelation('u', new RowShape([], true)));
+
+        self::assertFalse($parent->child()->hasLocalAlias('u'));
+    }
+
+    public function testWithAllRelationsNullableWidensFields(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $shape = new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::NonNull)], true);
+        $next = $scope->withRelation(new VisibleRelation('u', $shape))->withAllRelationsNullable();
+
+        self::assertSame(Nullability::Nullable, $next->relations[0]->shape->fields[0]->nullability);
+    }
+
+    public function testChildInheritsCtesAndOuterRelations(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $cte = new CteDefinition(new Span(0, 5), new Span(6, 10), 'c', false, [], new RowShape([], true));
+        $rel = new VisibleRelation('u', new RowShape([], true));
+        $child = $scope->withCte($cte)->withRelation($rel)->child();
+
+        self::assertSame($cte, $child->findCte('c'));
+        self::assertNotNull($child->findQualifier('u'));
+    }
+
+    public function testFindQualifierDistinguishesLocalAndOuter(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $rel = new VisibleRelation('u', new RowShape([], true));
+        $parent = $scope->withRelation($rel);
+
+        $local = $parent->findQualifier('u');
+        self::assertNotNull($local);
+        self::assertFalse($local[1]);
+
+        $outer = $parent->child()->findQualifier('u');
+        self::assertNotNull($outer);
+        self::assertTrue($outer[1]);
+    }
+
+    public function testResolveUnqualifiedColumnFindsColumn(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $shape = new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::NonNull)], true);
+        $next = $scope->withRelation(new VisibleRelation('u', $shape));
+
+        $result = $next->resolveUnqualifiedColumn('id');
+        self::assertSame('unique', $result['status']);
+        self::assertSame('id', $result['field']?->name);
+    }
+
+    public function testFindFieldInRelationFindsDeclaredAndImplicitSystemColumn(): void
+    {
+        $decl = new TableDeclaration(
+            new QualifiedName('public', 't'),
+            RelationKind::BaseTable,
+            [new ColumnDeclaration('id', TypeHint::unknown(), Nullability::NonNull, primaryKey: true)],
+            implicitColumns: ['ctid'],
+        );
+        $rel = new VisibleRelation('t', VisibleRelation::shapeOf($decl), null, false, $decl);
+
+        self::assertNotNull(Scope::findFieldInRelation($rel, 'id'));
+        self::assertNotNull(Scope::findFieldInRelation($rel, 'ctid'));
+        self::assertNull(Scope::findFieldInRelation($rel, 'missing'));
+    }
+
+    public function testWidenNullabilityMakesNonNullNullable(): void
+    {
+        $field = new Field('a', new Span(0, 1), TypeHint::unknown(), Nullability::NonNull);
+
+        self::assertSame(Nullability::Nullable, Scope::widenNullability($field)->nullability);
+    }
+}

@@ -10,19 +10,14 @@ use SqlParser\MySql\SqlMode;
  * The parts of a MySQL session's `sql_mode` that change how SQL text is read.
  *
  * Five modes change tokenization: `ANSI_QUOTES`, `PIPES_AS_CONCAT`,
- * `HIGH_NOT_PRECEDENCE`, `NO_BACKSLASH_ESCAPES` and `IGNORE_SPACE`. A
- * combination mode such as `ANSI` turns on the ones it includes. Every other
- * mode name, such as `STRICT_TRANS_TABLES` or `REAL_AS_FLOAT`, is read and not
- * recorded: it changes no token, and a fact that depends on it names the
- * session state it is missing.
- * Source: https://dev.mysql.com/doc/refman/8.4/en/sql-mode.html.
+ * `HIGH_NOT_PRECEDENCE`, `NO_BACKSLASH_ESCAPES` and `IGNORE_SPACE`.
  *
  * @visibility public
  * @example Reading the mode a session reports
  *     \SqlSemantics\Platform\MySql\Mode::fromString('STRICT_TRANS_TABLES,ansi_quotes,NO_BACKSLASH_ESCAPES')->toString() // => 'ANSI_QUOTES,NO_BACKSLASH_ESCAPES'
  * @example Reading double quotes as identifiers
  *     $semantics = new \SqlSemantics\Platform\MySql\Semantics(null, \SqlSemantics\Platform\MySql\Mode::fromString('ANSI_QUOTES'));
- *     $semantics->analyze('SELECT "order" FROM t')->toString() // => 'SELECT `order` FROM t'
+ *     $semantics->analyze('SELECT "order" FROM t')->fields()[0]->name // => 'order'
  */
 final class Mode implements \SqlSemantics\Contract\Mode
 {
@@ -58,7 +53,13 @@ final class Mode implements \SqlSemantics\Contract\Mode
     public function toString(): string
     {
         $names = [];
-        foreach (['ANSI_QUOTES' => $this->ansiQuotes, 'PIPES_AS_CONCAT' => $this->pipesAsConcat, 'HIGH_NOT_PRECEDENCE' => $this->highNotPrecedence, 'NO_BACKSLASH_ESCAPES' => $this->noBackslashEscapes, 'IGNORE_SPACE' => $this->ignoreSpace] as $name => $enabled) {
+        foreach ([
+            'ANSI_QUOTES' => $this->ansiQuotes,
+            'PIPES_AS_CONCAT' => $this->pipesAsConcat,
+            'HIGH_NOT_PRECEDENCE' => $this->highNotPrecedence,
+            'NO_BACKSLASH_ESCAPES' => $this->noBackslashEscapes,
+            'IGNORE_SPACE' => $this->ignoreSpace,
+        ] as $name => $enabled) {
             if ($enabled) {
                 $names[] = $name;
             }

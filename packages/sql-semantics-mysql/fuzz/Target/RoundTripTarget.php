@@ -5,12 +5,11 @@ declare(strict_types=1);
 namespace Fuzz\Target;
 
 use Error;
-use SqlSemantics\Platform\MySql\Model\Validation\Equivalence;
 use SqlSemantics\Platform\MySql\Semantics;
 use Throwable;
 
 /**
- * Every generated statement must be analyzed into a semantic structure whose rendering analyzes into the same structure.
+ * Every generated statement must be analyzed into an immutable CST-anchored overlay whose lossless rendering analyzes identically.
  */
 final class RoundTripTarget
 {
@@ -31,10 +30,12 @@ final class RoundTripTarget
         try {
             $operation = $this->semantics->inspect($sql);
             $rendered = $operation->toString();
+            if ($rendered !== $sql) {
+                throw new Error("Lossless CST round-trip mismatch:\nExpected: {$sql}\nActual: {$rendered}");
+            }
             $again = $this->semantics->inspect($rendered);
-            $difference = (new Equivalence())->difference($operation->statement, $again->statement);
-            if ($difference !== null) {
-                throw new Error('The structure of the rendered SQL differs from the structure of the input at ' . $difference);
+            if ($again->overlay !== $operation->overlay) {
+                throw new Error('The semantic overlay of the rendered SQL differs from the input.');
             }
             if ($again->toString() !== $rendered) {
                 throw new Error('The rendering is not stable: ' . $again->toString());

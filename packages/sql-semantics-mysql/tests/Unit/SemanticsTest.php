@@ -5,114 +5,86 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Medium;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\AnalysisContext;
-use SqlSemantics\AnalysisException;
-use SqlSemantics\Analyzer;
-use SqlSemantics\Platform\MySql\Model\Diagnostic\SemanticException;
-use SqlSemantics\Platform\MySql\Model\Statement\Operation;
-use SqlSemantics\Platform\MySql\Model\Statement\Type\Dependent;
+use SqlSemantics\Platform\MySql\Mode;
 use SqlSemantics\Platform\MySql\Semantics;
-use SqlSemantics\Query;
 
 #[CoversClass(Semantics::class)]
-#[Medium]
 final class SemanticsTest extends TestCase
 {
-    /**
-     * @throws AnalysisException
-     */
-    public function testAnalyzeReturnsTheDatabaseOperationThroughTheCommonInterface(): void
+    public function testProfileReflectsVersionAndMode(): void
     {
-        $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (id INTEGER)');
-        $context = $semantics->context([$table]);
-        $analyze = static fn (Analyzer $analyzer): Query => $analyzer->analyze('select id from t', $context);
-        $query = $analyze($semantics);
+        $semantics = new Semantics('8.4.7', Mode::fromString('ANSI_QUOTES'));
 
-        self::assertInstanceOf(Operation::class, $query);
-        self::assertSame('SELECT id FROM t', $query->toString());
-        self::assertSame($table->declarations()[0]->columns[0], $query->field('id')->column());
-        self::assertSame($context, $query->context);
+        self::assertTrue($semantics->profile()->lexical->ansiQuotes);
     }
 
-    public function testLeavesMissingInputsInAnOpenContextAsFacts(): void
+    public function testContextUsesCurrentDatabaseByDefault(): void
     {
-        $query = (new Semantics())->analyze('SELECT id FROM t');
+        $semantics = new Semantics('8.4.7');
 
-        $type = $query->field(0)->type;
-        self::assertInstanceOf(Dependent::class, $type);
-        self::assertSame('the declaration of relation t', $type->missing[0]->describe());
-        self::assertSame([], $query->facts->diagnostics);
+        self::assertSame('(current)', $semantics->context()->catalog->defaultSchema);
     }
 
-    public function testThrowsAnAnalysisExceptionForSqlOutsideTheGrammar(): void
+    public function testAnalyzeBindsColumnsAndParameters(): void
     {
-        $this->expectException(AnalysisException::class);
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(64) NOT NULL)');
+        $ctx = $semantics->context()->withTables(...$ddl->declarations());
 
-        (new Semantics())->analyze('SELECT FROM WHERE');
+        $op = $semantics->analyze('SELECT u.id, u.name FROM users u WHERE u.id = ?', $ctx);
+
+        self::assertFalse($op->overlay()->hasErrors());
+        self::assertCount(2, $op->fields());
+        self::assertCount(1, $op->overlay()->parameters);
     }
 
-    public function testThrowsAnExceptionWithTheSemanticDiagnostics(): void
+    public function testInspectReturnsOperationWithoutThrowing(): void
     {
-        $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (id INTEGER)');
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(64) NOT NULL)');
+        $ctx = $semantics->context()->withTables(...$ddl->declarations());
 
-        try {
-            $semantics->analyze('SELECT missing FROM t', [$table]);
-            self::fail('Expected a semantic error.');
-        } catch (AnalysisException $error) {
-            self::assertInstanceOf(SemanticException::class, $error);
-            self::assertStringContainsString('missing', $error->getMessage());
-            self::assertStringContainsString('missing', $error->diagnostics[0]->message());
-        }
+        $op = $semantics->inspect('SELECT u.id, u.name FROM users u WHERE u.id = ?', $ctx);
+
+        self::assertCount(1, $op->overlay()->parameters);
+        self::assertSame('users', $op->overlay()->tableReferences[0]->name->name);
     }
 
-    public function testRejectsAContextOfAnotherImplementation(): void
+    public function testSplitBreaksScriptIntoStatements(): void
     {
-        $this->expectExceptionMessage('The context must belong to the selected database.');
+        $semantics = new Semantics('8.0.44');
+        $statements = $semantics->split('SELECT 1; SELECT 2');
 
-        (new Semantics())->analyze('SELECT 1', new class () implements AnalysisContext {
-        });
+        self::assertCount(2, $statements);
+        self::assertSame('SELECT 1;', $statements[0]);
+        self::assertSame(' SELECT 2', $statements[1]);
     }
 
-    public function testAnalyzeAllThrowsWhenAnyStatementHasASemanticError(): void
+    public function testApplyUpdatesContextImmutably(): void
     {
-        $this->expectException(SemanticException::class);
+        $semantics = new Semantics('8.0.44');
+        $base = $semantics->context([]);
+        $create = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(64))');
+        $afterCreate = $semantics->apply($create, $base);
 
-        (new Semantics())->analyzeAll('CREATE TABLE t (id INTEGER); SELECT id FROM t', []);
+        self::assertCount(0, $base->catalog->tables);
+        self::assertCount(1, $afterCreate->catalog->tables);
+
+        $drop = $semantics->analyze('DROP TABLE users');
+        $afterDrop = $semantics->apply($drop, $afterCreate);
+
+        self::assertCount(0, $afterDrop->catalog->tables);
     }
 
-    public function testProfileIsFixedForAnAnalyzer(): void
+    public function testAnalyzeAllAnalyzesScriptStatements(): void
     {
-        $semantics = new Semantics();
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY)');
+        $ops = $semantics->analyzeAll('SELECT id FROM users; SELECT 1', [$ddl]);
 
-        self::assertSame($semantics->profile(), $semantics->profile());
-    }
-
-    public function testContextPreparesDeclarationsAndChecksPreparedContexts(): void
-    {
-        $semantics = new Semantics();
-        $declaration = $semantics->analyze('CREATE TABLE t (id INTEGER)');
-        $context = $semantics->context([$declaration]);
-
-        self::assertSame($declaration->declarations(), $context->tables);
-        self::assertSame($context, $semantics->context($context));
-    }
-
-    public function testSplitFindsTheStatementBoundaries(): void
-    {
-        $semantics = new Semantics();
-
-        self::assertSame(['SELECT 1;', ' SELECT 2;'], $semantics->split('SELECT 1; SELECT 2;'));
-    }
-
-    public function testInspectRetainsDiagnosticsForStatementValidation(): void
-    {
-        $operation = (new Semantics())->inspect('SELECT * FROM t', []);
-
-        self::assertSame('SELECT * FROM t', $operation->toString());
-        self::assertNotEmpty($operation->facts->diagnostics);
+        self::assertCount(2, $ops);
+        self::assertSame('id', $ops[0]->fields()[0]->name);
+        self::assertSame('1', $ops[1]->fields()[0]->name);
     }
 }

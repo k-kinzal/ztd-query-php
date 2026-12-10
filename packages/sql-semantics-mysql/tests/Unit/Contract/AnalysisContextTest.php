@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Contract;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use SqlSemantics\Overlay\Binding\TableResolutionKind;
+use SqlSemantics\Overlay\QualifiedName;
+use SqlSemantics\Overlay\RelationKind;
+use SqlSemantics\Overlay\Schema\SchemaEffect;
+use SqlSemantics\Overlay\Schema\SchemaEffectKind;
+use SqlSemantics\Overlay\Schema\TableDeclaration;
+use SqlSemantics\Overlay\Span;
+use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
+use SqlSemantics\Platform\MySql\Semantics;
+
+#[CoversClass(AnalysisContext::class)]
+final class AnalysisContextTest extends TestCase
+{
+    public function testWithTablesRegistersDeclarationsImmutably(): void
+    {
+        $semantics = new Semantics();
+        $empty = $semantics->context([]);
+        $table = new TableDeclaration(new QualifiedName('(current)', 'users'), RelationKind::BaseTable, []);
+
+        $updated = $empty->withTables($table);
+
+        self::assertSame(TableResolutionKind::Missing, $empty->catalog->resolve(new QualifiedName(null, 'users'))->kind);
+        self::assertSame(TableResolutionKind::Declared, $updated->catalog->resolve(new QualifiedName(null, 'users'))->kind);
+    }
+
+    public function testApplyEffectsAppliesDropToCatalog(): void
+    {
+        $semantics = new Semantics();
+        $table = new TableDeclaration(new QualifiedName('(current)', 'users'), RelationKind::BaseTable, []);
+        $ctx = $semantics->context([])->withTables($table);
+        $dropped = $ctx->applyEffects(new SchemaEffect(new Span(0, 10), SchemaEffectKind::DropTable, $table->name));
+
+        self::assertSame(TableResolutionKind::Missing, $dropped->catalog->resolve(new QualifiedName(null, 'users'))->kind);
+        self::assertSame(TableResolutionKind::Declared, $ctx->catalog->resolve(new QualifiedName(null, 'users'))->kind);
+    }
+}

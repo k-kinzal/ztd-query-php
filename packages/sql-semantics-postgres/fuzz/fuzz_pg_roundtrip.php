@@ -24,7 +24,7 @@ use SqlSemantics\Platform\PostgreSql\Semantics;
 $grammarVersion = 'pg-' . (getenv('PG_VERSION') !== false ? getenv('PG_VERSION') : '17.2');
 $coverage = getenv('SQLFAKER_COVERAGE') === '0' ? null : new GrammarCoverage(__DIR__ . '/coverage/pg');
 $provider = new PostgreSqlProvider(Factory::create(), $grammarVersion, $coverage);
-$target = new RoundTripTarget(new Semantics($grammarVersion), $grammarVersion);
+$target = new RoundTripTarget(new Semantics(grammarVersion: $grammarVersion), $grammarVersion);
 $planner = $provider->planner();
 $constraints = GenerationPlan::fromRule('stmt')->requiringNonEmpty();
 

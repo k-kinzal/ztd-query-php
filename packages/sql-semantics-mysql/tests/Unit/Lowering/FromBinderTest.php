@@ -1,0 +1,185 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Lowering;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
+use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Lowering\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\FromBinder;
+use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\Scope;
+use SqlSemantics\Platform\MySql\Lowering\SelectBinder;
+use SqlSemantics\Platform\MySql\Lowering\VisibleRelation;
+use SqlSemantics\Platform\MySql\Platform;
+
+#[CoversClass(FromBinder::class)]
+final class FromBinderTest extends TestCase
+{
+    public function testBindFromClauseHandlesUsingCoalescing(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $empty = $platform->context($profile, null, [], true);
+        $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(50))'), $empty);
+        $o = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)'), $empty);
+        $catalog = $platform->context($profile, null, [...$u->declarations, ...$o->declarations], true)->catalog;
+
+        $builder = new OverlayBuilder();
+        $fromBinder = (new SelectBinder($builder))->fromBinder();
+        $fromNode = DdlBinder::findDescendant($parser->parse('SELECT * FROM users JOIN orders USING (id)'), ['from_clause']);
+        self::assertNotNull($fromNode);
+
+        $scope = $fromBinder->bindFromClause($fromNode, new Scope($catalog));
+
+        self::assertCount(2, $scope->relations);
+        self::assertTrue($scope->relations[1]->hiddenUnqualified['id'] ?? false);
+        self::assertSame('unique', $scope->resolveUnqualifiedColumn('id')['status']);
+    }
+
+    public function testBindTableItemHandlesTableReference(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $catalog = $platform->context($profile, null, $u->declarations, true)->catalog;
+
+        $ref = DdlBinder::findDescendant($parser->parse('SELECT id FROM users'), ['table_reference']);
+        self::assertNotNull($ref);
+        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindTableItem($ref, new Scope($catalog));
+
+        self::assertTrue($scope->hasLocalAlias('users'));
+    }
+
+    public function testBindWrapperDescendsIntoWrappedTableFactor(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $catalog = $platform->context($profile, null, $u->declarations, true)->catalog;
+
+        $node = DdlBinder::findDescendant($parser->parse('SELECT id FROM users'), ['table_reference_list']);
+        self::assertNotNull($node);
+        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindWrapper($node, new Scope($catalog), false);
+
+        self::assertTrue($scope->hasLocalAlias('users'));
+    }
+
+    public function testBindSingleTableResolvesAliasedTable(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $catalog = $platform->context($profile, null, $u->declarations, true)->catalog;
+
+        $node = DdlBinder::findDescendant($parser->parse('SELECT u.id FROM users u'), ['single_table']);
+        self::assertNotNull($node);
+        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindSingleTable($node, new Scope($catalog), false);
+
+        self::assertTrue($scope->hasLocalAlias('u'));
+    }
+
+    public function testBindBareTableIdentRegistersRelationAndWriteTarget(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $catalog = $platform->context($profile, null, $u->declarations, true)->catalog;
+
+        $builder = new OverlayBuilder();
+        $ident = DdlBinder::findDescendant($parser->parse('SELECT id FROM users'), ['table_ident']);
+        self::assertNotNull($ident);
+        $scope = (new SelectBinder($builder))->fromBinder()->bindBareTableIdent($ident, new Scope($catalog), 'u', true);
+
+        self::assertTrue($scope->hasLocalAlias('u'));
+        self::assertTrue($builder->build()->tableReferences[0]->writeTarget);
+    }
+
+    public function testBindDerivedTableBindsSubqueryAlias(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $node = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT d.x FROM (SELECT 1 AS x) d'), ['derived_table']);
+        self::assertNotNull($node);
+
+        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindDerivedTable($node, new Scope($platform->context($profile, null, [], true)->catalog));
+
+        self::assertTrue($scope->hasLocalAlias('d'));
+    }
+
+    public function testBindJsonTableExtractsColumnsAndAlias(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $node = DdlBinder::findDescendant(
+            $platform->parser($profile)->parse("SELECT jt.id FROM JSON_TABLE('[1]', '$[*]' COLUMNS (id INT PATH '$')) AS jt"),
+            ['table_function'],
+        );
+        self::assertNotNull($node);
+
+        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindJsonTable($node, new Scope($platform->context($profile, null, [], true)->catalog));
+
+        self::assertTrue($scope->hasLocalAlias('jt'));
+    }
+
+    public function testBindJoinedTableMarksLeftJoinRightSideNullable(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $empty = $platform->context($profile, null, [], true);
+        $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $empty);
+        $o = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)'), $empty);
+        $catalog = $platform->context($profile, null, [...$u->declarations, ...$o->declarations], true)->catalog;
+
+        $node = DdlBinder::findDescendant($parser->parse('SELECT * FROM users LEFT JOIN orders ON users.id = orders.user_id'), ['joined_table']);
+        self::assertNotNull($node);
+        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindJoinedTable($node, new Scope($catalog), false);
+
+        self::assertFalse($scope->relations[0]->nullable);
+        self::assertTrue($scope->relations[1]->nullable);
+    }
+
+    public function testCommonColumnNamesFindsSharedColumns(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $empty = $platform->context($profile, null, [], true);
+        $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(50))'), $empty)->declarations[0];
+        $o = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY, total INT)'), $empty)->declarations[0];
+
+        $left = (new Scope($empty->catalog))->withRelation(new VisibleRelation('users', VisibleRelation::shapeOf($u)));
+        $right = (new Scope($empty->catalog))->withRelation(new VisibleRelation('orders', VisibleRelation::shapeOf($o)));
+        $common = (new SelectBinder(new OverlayBuilder()))->fromBinder()->commonColumnNames($left, $right);
+
+        self::assertSame(['id' => true], $common);
+    }
+
+    public function testBindUsingColumnsReturnsLowercasedJoinColumns(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $empty = $platform->context($profile, null, [], true);
+        $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $empty)->declarations[0];
+        $o = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY)'), $empty)->declarations[0];
+
+        $using = DdlBinder::findDescendant($parser->parse('SELECT * FROM users JOIN orders USING (id)'), ['using_list']);
+        self::assertNotNull($using);
+
+        $left = (new Scope($empty->catalog))->withRelation(new VisibleRelation('users', VisibleRelation::shapeOf($u)));
+        $right = (new Scope($empty->catalog))->withRelation(new VisibleRelation('orders', VisibleRelation::shapeOf($o)));
+        $cols = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindUsingColumns($using, $left, $right);
+
+        self::assertSame(['id' => true], $cols);
+    }
+}

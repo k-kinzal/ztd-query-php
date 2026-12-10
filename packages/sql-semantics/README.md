@@ -6,11 +6,11 @@
 [![Docs](https://img.shields.io/badge/docs-sql--semantics-0969da?logo=php&logoColor=white)](https://k-kinzal.github.io/ztd-query-php/k-kinzal/sql-semantics/)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/k-kinzal/ztd-query-php)
 
-SQL Semantics analyzes SQL of one database release into an immutable, typed semantic model. An analyzed statement is an `Operation`: the concrete structure of what the statement requests (its operation, operands and input relations), the facts derived for it against an explicit declaration context (name resolution, output fields, types and NULL facts), and SQL rendered from that structure. Before an operation is returned, the rendered SQL is parsed again and checked against the structure, and the structure is checked against the analyzed input.
+SQL Semantics analyzes SQL of a specific database release into an immutable, CST-anchored semantic overlay. An analyzed statement is an `Operation`: the lossless concrete syntax tree (CST) from [SQL Parser](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-parser/README.md) paired with an immutable semantic `Overlay` anchored to exact byte spans in the original SQL text.
 
-The model is read-only. There is no API that edits an operation; another statement is analyzed from new SQL or built from explicit inputs, and it stands on its own. Analysis reads the grammar of the selected release and needs no database connection; it does not execute or simulate statements.
+The model is read-only. Analyzing a statement never mutates an analysis context, never requires a database connection, and never alters or re-renders the input SQL (`$operation->toString() === $sql`). Every grammar production of every shipped release is handled with zero `Opaque` escape hatches.
 
-This package defines the interfaces for SQL analysis. Each database package supplies the analyzer, declaration context, query model and analysis exceptions. Install the package of your database: [MySQL](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-mysql/README.md), [PostgreSQL](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-postgres/README.md) or [SQLite](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-sqlite/README.md).
+This package defines the common interfaces (`Analyzer`, `Query`, `AnalysisContext`, `AnalysisException`) and the shared `SqlSemantics\Overlay\*` model. Each database package supplies the dialect analyzer, language profile, grammar production ledger, and platform bindings. Install the package of your database: [MySQL](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-mysql/README.md), [PostgreSQL](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-postgres/README.md) or [SQLite](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-sqlite/README.md).
 
 ## Requirements
 
@@ -20,7 +20,7 @@ This package defines the interfaces for SQL analysis. Each database package supp
 
 ## Support Syntax
 
-The following grammar releases are available. Pass a version tag to your database package’s `Semantics` constructor; omitting the tag selects the default. A statement is read with the grammar of the selected release only, and each release is pinned by the digests of its grammar and keyword artifacts.
+The following grammar releases are available. Pass a version tag to your database package’s `Semantics` constructor; omitting the tag selects the default. A statement is read with the grammar of the selected release only, and each release is pinned by the SHA-256 digests of its grammar and keyword artifacts.
 
 ### MySQL
 
@@ -51,7 +51,7 @@ The following grammar releases are available. Pass a version tag to your databas
 
 ## Installation
 
-Install the package of your database. It installs the common interfaces. Libraries that accept SQL Semantics interfaces can require k-kinzal/sql-semantics directly.
+Install the package of your database. It installs `k-kinzal/sql-semantics` and `k-kinzal/sql-parser`. Libraries that operate across dialects against `Analyzer`, `Query`, `AnalysisContext`, or `SqlSemantics\Overlay\*` can require `k-kinzal/sql-semantics` directly.
 
 MySQL:
 
@@ -71,234 +71,119 @@ SQLite:
 composer require k-kinzal/sql-semantics-sqlite
 ```
 
-Create a `Semantics` instance from the namespace of your database package. The examples below use SQLite. The `SqlSemantics\Analyzer` interface declares `analyze(string $sql, ?AnalysisContext $context = null): Query`. Its database-specific implementations also accept declaration lists as a convenience.
-
 ## Usage
 
 ### Analyzing a statement
 
-`Semantics` fixes a language profile: the database, the grammar release, the session mode, the parameter style and the search path. `analyze()` turns one input into a `SqlSemantics\Query` implemented by the database package’s `Operation`.
+`Semantics` fixes a language profile: the database, the grammar release, the session mode (MySQL), the parameter style, and the search path. `analyze()` returns a `SqlSemantics\Query` implemented by the database package’s `Operation`.
 
 ```php
+use SqlSemantics\Overlay\StatementKind;
 use SqlSemantics\Platform\Sqlite\Semantics;
-use SqlSemantics\Platform\Sqlite\Statement\Query\Select;
 
 $semantics = new Semantics();
 $query = $semantics->analyze('select   id, name  from users -- active users');
 
-$query->statement instanceof Select; // => true
-$query->toString(); // => 'SELECT id, name FROM users'
+$query->overlay()->kind; // => StatementKind::Select
+$query->toString();      // => 'select   id, name  from users -- active users'
 $semantics->profile()->grammar->value; // => 'sqlite-3.47.2'
 ```
 
-`$query->statement` is the concrete statement structure of the database package; `toString()` is SQL rendered from that structure, never the analyzed text. See [Rendering](docs/rendering.md).
+`$query->tree()` returns the lossless `SqlParser\Parser\Node` CST; `toString()` returns the exact original SQL byte-for-byte. See [Lossless CST & Span-Anchored Rewriting](docs/rendering.md).
 
-### Reading fields, types and resolutions
+### Reading fields, bindings, and spans
 
-The facts of an operation depend on the declarations it is analyzed against. A CREATE statement provides declarations; pass the operation (or its `Table` declarations) as the context of the next analysis.
+The bindings in an `Overlay` depend on the declarations passed in the context. A `CREATE TABLE` or `CREATE VIEW` operation exposes its declarations via `declarations()`; pass the operation (or `TableDeclaration` values, or a prepared `AnalysisContext`) as the context of subsequent analyses.
 
 ```php
+use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
+use SqlSemantics\Overlay\Binding\TableResolutionKind;
+use SqlSemantics\Overlay\Nullability;
+use SqlSemantics\Overlay\TypeCategory;
 use SqlSemantics\Platform\Sqlite\Semantics;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Reference\Column\ResolvedColumn;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Type\Known;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Type\Nullability;
 
 $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT)');
-$query = $semantics->analyze('SELECT u.id, upper(name) AS label, email FROM users AS u', [$users]);
+$query = $semantics->analyze('SELECT u.id, upper(name) AS label, email FROM users AS u WHERE u.id = ?', [$users]);
 
-count($query->fields()); // => 3
-$query->field('label')->type instanceof Known; // => true
-$query->field('label')->type->descriptor->name(); // => 'TEXT'
-$query->field('label')->nullability; // => Nullability::NotNull
-$query->field('email')->nullability; // => Nullability::Nullable
-$query->field('email')->resolution instanceof ResolvedColumn; // => true
-$query->field(0)->name?->value; // => 'id'
+count($query->fields());                       // => 3
+$query->field('label')?->type->category;       // => TypeCategory::Text
+$query->field('email')?->nullability;          // => Nullability::Nullable
+$query->field('email')?->sourceColumn?->name;  // => 'email'
+
+$overlay = $query->overlay();
+$overlay->tableReferences[0]->resolution;      // => TableResolutionKind::Declared
+$overlay->tableReferences[0]->effectiveName(); // => 'u'
+$overlay->tableReferences[0]->span->slice($query->toString()); // => 'users'
+$overlay->columnReferences[0]->resolution;     // => ColumnResolutionKind::Declared
+$overlay->parameters[0]->raw;                  // => '?'
 ```
 
-`field()` is a convenience for a name that denotes exactly one field, and throws otherwise. `lookupField()` tells the cases apart: one field, no field, several fields with the name, or a lookup that missing inputs leave undecided, such as missing declarations.
+### Checking diagnostics with `analyze()` vs. `inspect()`
+
+`analyze()` throws `SemanticException` (which implements `SqlSemantics\AnalysisException`) when error-severity diagnostics are found against the supplied context. Use `inspect()` when you want the `Operation` and its `diagnostics` without throwing:
 
 ```php
-use SqlSemantics\Platform\Sqlite\Semantics;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Shape\AbsentField;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Shape\AmbiguousFields;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Shape\DependentField;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Shape\UniqueField;
-
-$semantics = new Semantics();
-
-$semantics->analyze('SELECT 1 AS a')->lookupField('a') instanceof UniqueField; // => true
-$semantics->analyze('SELECT 1 AS a')->lookupField('b') instanceof AbsentField; // => true
-$semantics->analyze('SELECT 1 AS a, 2 AS a')->lookupField('a') instanceof AmbiguousFields; // => true
-$semantics->analyze('SELECT * FROM users')->lookupField('id') instanceof DependentField; // => true
-$semantics->analyze('SELECT 1 AS a, 2 AS a')->field('a'); // throws InvalidConstruction
-```
-
-Analysis throws a database-specific exception when it establishes a semantic problem. Catch the common `SqlSemantics\AnalysisException` interface for syntax, semantics, or incompatible-context errors.
-
-```php
-use SqlSemantics\AnalysisException;
+use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\Sqlite\Semantics;
 
 $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
 
-try {
-    $semantics->analyze('SELECT nickname FROM users', [$users]);
-} catch (AnalysisException $error) {
-    $error->getMessage(); // => 'Column nickname does not exist.'
-}
+$inspected = $semantics->inspect('SELECT nickname FROM users', [$users]);
+$inspected->overlay()->hasErrors();            // => true
+$inspected->overlay()->diagnostics[0]->code;   // => DiagnosticCode::UnknownColumn
 ```
-
-The [model](docs/model.md) describes operations, fields, shapes, resolutions, types, diagnostics and missing inputs.
-
-### Declaration identity
-
-A resolved reference reaches the declaration object that was passed in the context. Declarations are never copied, so identity comparison works.
-
-```php
-use SqlSemantics\Platform\Sqlite\Semantics;
-
-$semantics = new Semantics();
-$users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
-$table = $users->declarations()[0];
-$query = $semantics->analyze('SELECT name FROM users', [$users]);
-
-$query->field('name')->column() === $table->columns[1]; // => true
-$query->facts->relation($query->inputRelation())->table->table === $table; // => true
-```
-
-Declarations can also be constructed from your own catalog information; see [Contexts](docs/contexts.md#declarations).
 
 ### Open and complete contexts
 
-The context states what is known about the database, and the facts say what follows from it.
+The context states whether the supplied declarations enumerate every existing relation:
 
-| Context | How to pass it | An undeclared name |
-|---------|----------------|--------------------|
-| Open | `analyze($sql)` or `analyze($sql, null)` | may exist: facts that need it depend on its declaration |
-| Complete | `analyze($sql, [...])`, also `[]` | throws `SemanticException` |
-| Partial | `analyze($sql, $semantics->context([...], false))` | may exist, even where it would hide a declared one |
+| Context | How to pass it | An undeclared table or column |
+|---------|----------------|-------------------------------|
+| Open | `analyze($sql)` or `analyze($sql, null)` | resolves as `Undeclared`; stars over it leave `RowShape::$complete === false` |
+| Complete | `analyze($sql, [...])`, also `[]` | resolves as `Missing` and records an `UnknownTable` / `UnknownColumn` diagnostic |
+| Partial | `analyze($sql, $semantics->context([...], false))` | declared tables bind; unlisted tables remain `Undeclared` |
 
-```php
-use SqlSemantics\Platform\Sqlite\Semantics;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Reference\Column\ConditionalColumn;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Type\Dependent;
-
-$semantics = new Semantics();
-
-$open = $semantics->analyze('SELECT name FROM users');
-$open->field('name')->type instanceof Dependent; // => true
-$open->field('name')->type->missing[0]->describe(); // => 'the declaration of relation users'
-$open->field('name')->resolution instanceof ConditionalColumn; // => true
-
-$semantics->analyze('SELECT name FROM users', []); // throws SemanticException
-```
-
-A fact that depends on missing information carries the missing input; it is never used for a rule that is not implemented. See [Contexts](docs/contexts.md) for search paths, name comparison, conflicts and completeness.
+See [Contexts](docs/contexts.md) for search paths, identifier comparison, relation kinds, and advancing contexts immutably with `apply()`.
 
 ### Scripts
 
-An input with several statements is one operation whose statement is a `Script`. `analyzeAll()` analyzes each statement into its own operation, and `split()` finds the statement boundaries as the database does. Every statement sees the same explicit context: a CREATE earlier in a script declares nothing for the statements after it.
+`split()` splits a multi-statement script using the database grammar. `analyzeAll()` analyzes each statement against the same explicit context:
 
 ```php
 use SqlSemantics\Platform\Sqlite\Semantics;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Script;
-
-$semantics = new Semantics();
-$sql = 'CREATE TABLE t (a INTEGER); SELECT a FROM t';
-
-$semantics->analyze($sql)->statement instanceof Script; // => true
-count($semantics->analyzeAll($sql)); // => 2
-$semantics->split("SELECT 1; SELECT ';'"); // => ['SELECT 1;', " SELECT ';'"]
-$semantics->analyzeAll($sql, []); // throws SemanticException
-```
-
-To analyze a statement against the table a script creates, analyze the CREATE first and pass its operation as the context.
-
-### Building a new root
-
-`new Operation($context, $statement)` derives, renders and checks a new root from a context and an explicit statement structure. Structure values hold decoded names and exact literals and no bindings, so they are the inputs of a construction; the database package documents the constructor of each class.
-
-```php
-use SqlSemantics\Platform\Sqlite\Semantics;
-use SqlSemantics\Platform\Sqlite\Statement\Expression\ColumnUse;
-use SqlSemantics\Platform\Sqlite\Statement\Expression\Literal\IntegerLiteral;
-use SqlSemantics\Platform\Sqlite\Statement\Expression\Operator\Binary;
-use SqlSemantics\Platform\Sqlite\Statement\Expression\Operator\BinaryOperator;
-use SqlSemantics\Platform\Sqlite\Statement\Query\ResultColumn;
-use SqlSemantics\Platform\Sqlite\Statement\Query\Select;
-use SqlSemantics\Platform\Sqlite\Statement\Relation\TableInput;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Identifier\Name;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Operation;
 
 $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
-$query = $semantics->analyze('SELECT id FROM users', [$users]);
 
-$other = new Operation($query->context, new Select(
-    [new ResultColumn(new ColumnUse(new Name('name')), new Name('label'))],
-    new TableInput($query->singleNamedInput()->name()),
-    new Binary(BinaryOperator::Greater, new ColumnUse(new Name('id')), new IntegerLiteral('10')),
-));
-
-$other->toString(); // => 'SELECT name AS label FROM users WHERE id > 10'
-$other->field('label')->column() === $users->declarations()[0]->columns[1]; // => true
+$semantics->split("SELECT 1; SELECT ';'"); // => ['SELECT 1;', " SELECT ';'"]
+count($semantics->analyzeAll('SELECT id FROM users; SELECT name FROM users', [$users])); // => 2
 ```
 
-The new operation resolves its names at their new positions against the context it is given. It has no guaranteed relation to the operation its inputs were read from: no clause, alias or binding is inherited. A node may occur at one position of a statement only, a constructor refuses operands that its rendering would associate differently, and a context of another language profile is refused; each is an `InvalidConstruction`.
+Every statement in `analyzeAll()` sees the same context; DDL earlier in the script does not mutate the context automatically. Call `$semantics->apply($ddlOp, $context)` to produce a new `AnalysisContext` with DDL `SchemaEffect`s applied.
 
-`singleNamedInput()` answers the input only when it is exactly one named relation; for joins, derived tables and other inputs, read `inputRelation()`.
+## What It Does Not Do
 
-### Spelling names for new SQL
-
-You can also read names from a model, assemble SQL text, and analyze it. `SqlNames::table()` spells a decoded, optionally qualified relation name for a relation name position of a profile, quoting only as the database requires.
-
-```php
-use SqlSemantics\Platform\Sqlite\Semantics;
-use SqlSemantics\Platform\Sqlite\SqlNames;
-
-$semantics = new Semantics();
-$name = $semantics->analyze('SELECT a FROM "order items"')->singleNamedInput()->name();
-$table = SqlNames::table($name, $semantics->profile());
-
-$table; // => '`order items`'
-$semantics->analyze("SELECT count(*) FROM {$table}")->singleNamedInput()->name()->name->value; // => 'order items'
-```
-
-`SqlNames` is not a general escaping function: it does not spell values, expressions or statements, and SQL assembled with it is unchecked until you analyze it.
-
-## What it does not do
-
-The model has no editing API. Nothing adds or removes a field, replaces a WHERE clause, renames an alias, rewrites with a visitor, moves a bound part of one operation into another, or re-resolves an existing operation against a different context, not even through methods that return a new value. To obtain a different statement:
-
-- analyze new SQL text, using names read from the model and `SqlNames` where needed, or
-- build a new root with `new Operation(...)` from explicit structure values.
-
-Both paths check the new root on its own. Neither establishes how the new statement relates to an earlier one; that comparison is yours to make. To analyze the same SQL against other declarations, analyze it again with the other context.
-
-The package also does not execute SQL, connect to a database, infer session settings from the host, or apply ALTER, DROP or writes to the declarations of a context.
+- **No destructive AST re-rendering**: SQL Semantics does not lower SQL into a lossy abstract syntax tree and print it back. It preserves the lossless CST verbatim and anchors every semantic fact to byte `Span`s so downstream tools can inspect or rewrite surgically.
+- **No execution or implicit catalog mutation**: analyzing DDL produces declarative `SchemaEffect` records without mutating any `AnalysisContext`.
+- **No runtime evaluation**: triggers, constraints, stored routines, privileges, and data-dependent errors are outside static analysis.
 
 ## Failures
 
 | Situation | Result |
 |-----------|--------|
-| SQL outside the selected grammar | `AnalysisException` |
-| Missing or ambiguous names, arity mismatches and other semantic problems | `SemanticException` with structured diagnostics |
-| Declarations, signatures, parameter values or session state the context does not hold | `Dependent` facts that name the missing input |
-| A rule the library has not implemented | `ImplementationGap`, a defect of the library |
-| A constructor input outside its documented domain, a node shared between two positions, or a context of another profile | `InvalidConstruction` |
-| A failed correspondence or integrity check | `InvariantViolation`, a defect of the library, or a constructed [layout](docs/rendering.md#spelled-regions) that does not fit its expression; no operation is returned |
-| A configured work limit | `ResourceLimitExceeded` (reserved: no limit is configured in this release) |
-
-All exceptions are in `SqlSemantics\Diagnostic`. `Semantics` refuses a release, mode or search path that does not belong to the database with an exception from its constructor. An `ImplementationGap` or an `InvariantViolation` is a bug; please report it with the SQL and the release.
+| SQL outside the selected grammar or lexical profile | `AnalysisException` |
+| Semantic errors under `analyze()` (missing table/column, ambiguous column, column count mismatch, duplicate alias, etc.) | `SemanticException` (implements `SqlSemantics\AnalysisException`) carrying `list<Diagnostic>` |
+| Semantic errors under `inspect()` | Returned on `$operation->overlay()->diagnostics` without throwing |
+| Unknown grammar release, foreign mode, invalid search path, or incompatible context | `InvalidArgumentException` |
 
 ## Documentation
 
-- [Model](docs/model.md) - Operations, statement structure and facts, fields and lookups, shapes and open stars, resolutions, types and nullability, diagnostics, and missing inputs
-- [Contexts](docs/contexts.md) - Analysis contexts: declarations, relation kinds and generated columns, identity and conflicts, completeness, search paths, and name comparison
-- [Rendering](docs/rendering.md) - How SQL is rendered from the model, the checks before publication, what the rendered SQL does not preserve, and the spelling layouts of result columns
-- [Guarantees](docs/guarantees.md) - What the package guarantees, the trust boundary, rule records, what tests and fuzzing establish, and known limitations
+- [Model](docs/model.md) — `Operation`, `Overlay`, `Span`, `RowShape`, `Field`, `TableReference`, `ColumnReference`, `WriteTarget`, `CteDefinition`, `ParameterReference`, `TypeHint`, `Nullability`, and `Diagnostic`
+- [Contexts](docs/contexts.md) — `AnalysisContext`, `Catalog`, `TableDeclaration`, `SchemaEffect`, completeness, search paths, name comparison, and immutable schema transitions
+- [Rendering](docs/rendering.md) — Lossless CST preservation (`toString()` / `tree()`), span-anchored rewriting, and why SQL Semantics does not re-render an AST
+- [Guarantees](docs/guarantees.md) — Core guarantees, 100% grammar production ledgers (zero `Opaque`), live database oracle verification, fuzzing, and known limitations
 
 ## License
 

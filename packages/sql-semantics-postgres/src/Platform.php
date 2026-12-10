@@ -4,40 +4,26 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\PostgreSql;
 
+use function dirname;
+use function hash_file;
+
 use InvalidArgumentException;
 use SqlParser\Lexer\ParameterSyntax;
-use SqlParser\Parser\Node;
 use SqlParser\Parser\SqlParser;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlParser\PostgreSql\PostgreSqlVersion;
 use SqlParser\Resource\VersionRegistry;
 use SqlSemantics\Contract\Mode;
-use SqlSemantics\Platform\PostgreSql\Lowering\Lowering;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\AnalysisContext;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\GrammarRelease;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\LanguageProfile;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\LexicalSettings;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\ParameterStyle;
-use SqlSemantics\Platform\PostgreSql\Model\Lowering\Leaves;
-use SqlSemantics\Platform\PostgreSql\Model\Lowering\Productions;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Identifier\Comparison;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Identifier\Name;
-use SqlSemantics\Platform\PostgreSql\Rendering\Codec;
-use SqlSemantics\Platform\PostgreSql\Rules\LeafKeys;
+use SqlSemantics\Overlay\Schema\Catalog;
+use SqlSemantics\Overlay\Schema\TableDeclaration;
+use SqlSemantics\Platform\PostgreSql\Contract\AnalysisContext;
+use SqlSemantics\Platform\PostgreSql\Contract\GrammarRelease;
+use SqlSemantics\Platform\PostgreSql\Contract\LanguageProfile;
+use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
+use SqlSemantics\Platform\PostgreSql\Lowering\Productions;
 
 /**
- * Wires the PostgreSQL grammar releases, lowering rules and spelling rules into the analysis.
- *
- * Rule: PG-PROFILE-001. A profile fixes one shipped grammar release with
- * `standard_conforming_strings = on` and a UTF-8 server encoding; PostgreSQL
- * has no session mode that changes how its grammar reads text otherwise. An
- * unquoted identifier is folded to lower case when it is decoded, so names are
- * compared exactly afterwards. An unqualified relation name is searched in the
- * temporary schema, then `pg_catalog`, then the schemas of the search path,
- * unless the path lists those two itself.
- * Source: https://www.postgresql.org/docs/17/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS,
- * https://www.postgresql.org/docs/17/runtime-config-client.html#GUC-SEARCH-PATH.
- * Status: Implemented.
+ * Wires the PostgreSQL grammar releases, parser instances, and production tables into semantic analysis.
  *
  * @visibility SqlSemantics
  */
@@ -46,7 +32,17 @@ final class Platform
     private static ?self $shared = null;
 
     /**
-     * Shares the parser cache within this database package.
+     * @var array<string, SqlParser>
+     */
+    private array $parsers = [];
+
+    /**
+     * @var array<string, Productions>
+     */
+    private array $productionsCache = [];
+
+    /**
+     * Shares the parser and production-table cache within this database package.
      */
     public static function shared(): self
     {
@@ -54,14 +50,9 @@ final class Platform
     }
 
     /**
-     * @var array<string, SqlParser>
-     */
-    private array $parsers = [];
-
-    /**
      * Fixes the profile of a shipped PostgreSQL release; PostgreSQL reads SQL under no session mode.
      *
-     * @throws InvalidArgumentException When the release is not shipped, a mode is given, or the installed grammar artifacts differ from the pinned ones
+     * @throws InvalidArgumentException When the release is not shipped, a mode is given, or grammar artifacts differ
      */
     public function profile(?string $version, ?Mode $mode, ParameterStyle $parameters): LanguageProfile
     {
@@ -77,87 +68,50 @@ final class Platform
             throw new InvalidArgumentException('The installed grammar artifacts do not match the fixed semantic profile.');
         }
 
-        return new LanguageProfile($release, new LexicalSettings(), $parameters);
+        return new LanguageProfile($release, $parameters);
     }
 
     /**
-     * Answers the parser of a profile, created once per release and parameter style.
+     * Returns the parser for a profile, created once per grammar release and parameter style.
      */
     public function parser(LanguageProfile $profile): SqlParser
     {
-        $key = $profile->grammar->value . '/' . $profile->parameters->value;
+        $key = $profile->grammar->value . ':' . $profile->parameters->value;
+        $syntax = match ($profile->parameters) {
+            ParameterStyle::Native => ParameterSyntax::Native,
+            ParameterStyle::Named => ParameterSyntax::Named,
+        };
 
-        return $this->parsers[$key] ??= new PostgreSqlParser(
-            $profile->grammar->value,
-            parameters: $profile->parameters === ParameterStyle::Named ? ParameterSyntax::Named : ParameterSyntax::Native,
-        );
+        return $this->parsers[$key] ??= new PostgreSqlParser($profile->grammar->value, parameters: $syntax);
     }
 
     /**
-     * Answers the productions of the release.
+     * Returns the production lookup table for the grammar release, cached per release.
      */
     public function productions(LanguageProfile $profile): Productions
     {
-        return Productions::load(dirname(__DIR__) . '/resources/productions/' . $profile->grammar->value . '.php');
+        $key = $profile->grammar->value;
+
+        return $this->productionsCache[$key] ??= Productions::load(dirname(__DIR__) . '/resources/productions/' . $key . '.php');
     }
 
     /**
-     * Lowers a parse tree into its statements.
+     * Creates an analysis context: PostgreSQL searches `pg_temp`, then the configured search path (`public` by default), case-sensitively after unquoted folding.
      *
-     * @return list<Model\Statement\Statement>
-     */
-    public function lower(Node $tree, LanguageProfile $profile, Leaves $leaves): array
-    {
-        return (new Lowering($this->productions($profile), $leaves, $profile->grammar))->statements($tree);
-    }
-
-    /**
-     * Answers the name codec.
-     */
-    public function codec(LanguageProfile $profile): Codec
-    {
-        return new Codec($profile->grammar);
-    }
-
-    /**
-     * Answers the token comparison keys.
-     */
-    public function leafKeys(LanguageProfile $profile): LeafKeys
-    {
-        return new LeafKeys();
-    }
-
-    /**
-     * Creates a context: the temporary schema and `pg_catalog` are searched before the path unless the path names them, and names compare exactly.
      * @param list<string>|null $searchPath
-     * @param list<Model\Statement\Declaration\Table> $tables
+     * @param list<TableDeclaration> $tables
+     * @throws InvalidArgumentException When the search path is empty
      */
     public function context(LanguageProfile $profile, ?array $searchPath, array $tables, bool $complete): AnalysisContext
     {
         $schemas = $searchPath ?? ['public'];
-        $path = [];
-        foreach (['pg_temp', 'pg_catalog'] as $implicit) {
-            if (!in_array($implicit, $schemas, true)) {
-                $path[] = new Name($implicit);
-            }
+        if ($schemas === []) {
+            throw new InvalidArgumentException('PostgreSQL search path must contain at least one schema.');
         }
-        $first = null;
-        foreach ($schemas as $schema) {
-            $name = new Name($schema);
-            $path[] = $name;
-            if ($first === null && $schema !== 'pg_temp' && $schema !== 'pg_catalog') {
-                $first = $name;
-            }
-        }
+        $path = $schemas[0] === 'pg_temp' ? $schemas : ['pg_temp', ...$schemas];
+        $defaultSchema = $schemas[0] === 'pg_temp' ? ($schemas[1] ?? 'public') : $schemas[0];
+        $catalog = new Catalog($tables, $path, false, $complete, $defaultSchema);
 
-        return new AnalysisContext($profile, $path, $tables, $complete, Comparison::Sensitive, Comparison::Sensitive, $first ?? $path[0]);
-    }
-
-    /**
-     * Answers the namespace of the PostgreSQL statement values.
-     */
-    public function statementNamespace(): string
-    {
-        return 'SqlSemantics\\Platform\\PostgreSql\\Statement\\';
+        return new AnalysisContext($profile, $catalog);
     }
 }

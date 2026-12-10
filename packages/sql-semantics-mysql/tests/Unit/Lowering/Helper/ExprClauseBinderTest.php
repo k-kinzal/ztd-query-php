@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Lowering\Helper;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use SqlSemantics\Overlay\Binding\Field;
+use SqlSemantics\Overlay\Nullability;
+use SqlSemantics\Overlay\Span;
+use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
+use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Lowering\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Helper\ExprClauseBinder;
+use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\Scope;
+use SqlSemantics\Platform\MySql\Lowering\SelectBinder;
+use SqlSemantics\Platform\MySql\Lowering\VisibleRelation;
+use SqlSemantics\Platform\MySql\Platform;
+
+#[CoversClass(ExprClauseBinder::class)]
+final class ExprClauseBinderTest extends TestCase
+{
+    public function testBindClausesResolvesWhereGroupHavingOrderAndLimit(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE sales (id INT PRIMARY KEY, grp INT, amount INT)'), $platform->context($profile, null, [], true));
+        $decl = $seed->declarations[0];
+        $scope = (new Scope($platform->context($profile, null, [$decl], true)->catalog))->withRelation(new VisibleRelation('sales', VisibleRelation::shapeOf($decl), null, false, $decl));
+
+        $builder = new OverlayBuilder();
+        $spec = DdlBinder::findDescendant($parser->parse('SELECT grp, SUM(amount) AS total FROM sales WHERE id > ? GROUP BY grp HAVING total > 10'), ['query_specification']);
+        self::assertNotNull($spec);
+
+        $totalField = new Field('total', new Span(0, 5), $decl->columns[2]->type, Nullability::Nullable);
+        (new SelectBinder($builder))->clauseBinder()->bindClauses($spec, $scope, ['total' => $totalField]);
+        $overlay = $builder->build();
+
+        self::assertFalse($overlay->hasErrors());
+        self::assertCount(1, $overlay->parameters);
+    }
+
+    public function testBindWindowClauseBindsPartitionAndOrderColumns(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE sales (id INT PRIMARY KEY, grp INT)'), $platform->context($profile, null, [], true));
+        $decl = $seed->declarations[0];
+        $scope = (new Scope($platform->context($profile, null, [$decl], true)->catalog))->withRelation(new VisibleRelation('sales', VisibleRelation::shapeOf($decl), null, false, $decl));
+
+        $builder = new OverlayBuilder();
+        $win = DdlBinder::findDescendant($parser->parse('SELECT id FROM sales WINDOW w AS (PARTITION BY grp ORDER BY id)'), ['opt_window_clause']);
+        self::assertNotNull($win);
+
+        (new SelectBinder($builder))->clauseBinder()->bindWindowClause($win, $scope, []);
+
+        self::assertFalse($builder->build()->hasErrors());
+        self::assertCount(2, $builder->build()->columnReferences);
+    }
+}

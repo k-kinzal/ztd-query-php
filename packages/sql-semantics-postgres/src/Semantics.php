@@ -4,49 +4,41 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\PostgreSql;
 
+use function array_push;
+
 use InvalidArgumentException;
 use SqlParser\Lexer\SourceException;
 use SqlParser\Parser\SqlParser;
 use SqlSemantics\AnalysisContext as Context;
 use SqlSemantics\Analyzer;
 use SqlSemantics\Contract\Mode;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\AnalysisContext;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\LanguageProfile;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\ParameterStyle;
-use SqlSemantics\Platform\PostgreSql\Model\Contract\SearchPath;
-use SqlSemantics\Platform\PostgreSql\Model\Diagnostic\AnalysisException;
-use SqlSemantics\Platform\PostgreSql\Model\Diagnostic\Check;
-use SqlSemantics\Platform\PostgreSql\Model\Diagnostic\InvalidConstruction;
-use SqlSemantics\Platform\PostgreSql\Model\Diagnostic\SemanticException;
-use SqlSemantics\Platform\PostgreSql\Model\Facade\Splitter;
-use SqlSemantics\Platform\PostgreSql\Model\Lowering\Leaves;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Declaration\Table;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Fact\Diagnostic;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Operation;
-use SqlSemantics\Platform\PostgreSql\Model\Validation\LeafEmbedding;
-use SqlSemantics\Platform\PostgreSql\Model\Validation\Publication;
-use SqlSemantics\Platform\PostgreSql\Model\Validation\TokenCorrespondence;
-use SqlSemantics\Platform\PostgreSql\Model\Validation\ValueGraph;
-use SqlSemantics\Platform\PostgreSql\Statement\Object\Problem\AttributeProblem;
-use SqlSemantics\Query;
+use SqlSemantics\Overlay\Diagnostic\DiagnosticSeverity;
+use SqlSemantics\Overlay\Schema\TableDeclaration;
+use SqlSemantics\Platform\PostgreSql\Contract\AnalysisContext;
+use SqlSemantics\Platform\PostgreSql\Contract\AnalysisException;
+use SqlSemantics\Platform\PostgreSql\Contract\LanguageProfile;
+use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
+use SqlSemantics\Platform\PostgreSql\Contract\SearchPath;
+use SqlSemantics\Platform\PostgreSql\Contract\SemanticException;
+use SqlSemantics\Platform\PostgreSql\Contract\Splitter;
+use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer as LoweringAnalyzer;
 
 /**
- * Analyzes SQL of one fixed language profile into read-only operations.
+ * Analyzes PostgreSQL SQL into read-only CST-anchored semantic operations.
  *
- * An operation holds the concrete structure of the statement, the facts
- * derived against an explicit declaration context, and SQL rendered from that
- * structure. Nothing here changes an operation: a different statement is
- * analyzed anew or built from explicit inputs.
+ * Each operation preserves the lossless CST (`toString()` returns the exact
+ * input SQL) alongside a semantic `Overlay` holding resolved tables, columns,
+ * result shape, write targets, parameters, schema effects, and diagnostics.
  *
  * @visibility public
  * @example Resolving a query against the declaration it depends on
  *     $semantics = new \SqlSemantics\Platform\PostgreSql\Semantics();
- *     $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
- *     $query = $semantics->analyze('SELECT name FROM users WHERE id = 1', [$users]);
- *     $query->field('name')->column() === $users->declarations()[0]->columns[1] // => true
- * @example Rendering SQL from the analyzed structure
+ *     $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+ *     $query = $semantics->analyze('SELECT name FROM users WHERE id = $1', [$users]);
+ *     $query->field('name')?->sourceColumn?->name // => 'name'
+ * @example Preserving exact source SQL via the lossless CST
  *     $semantics = new \SqlSemantics\Platform\PostgreSql\Semantics();
- *     $semantics->analyze('select   1')->toString() // => 'SELECT 1'
+ *     $semantics->analyze('select   1')->toString() // => 'select   1'
  * @example Finding the statements of a script
  *     $semantics = new \SqlSemantics\Platform\PostgreSql\Semantics();
  *     $semantics->split("SELECT 1; SELECT ';'") // => ['SELECT 1;', " SELECT ';'"]
@@ -65,14 +57,14 @@ final class Semantics implements Analyzer
     private readonly ?array $searchPath;
 
     /**
-     * Fixes the language profile: database, grammar release, session mode and parameter style.
+     * Fixes the PostgreSQL language profile: grammar release, session mode (none), parameter style, and search path.
      *
-     * @param string|null $grammarVersion A release tag the database package ships, or null for its default
-     * @param Mode|null $mode The session settings SQL is read under, or null for the defaults of the database
-     * @param ParameterStyle $parameters Which parameter markers are read; the named style adds `:name`
-     * @param SearchPath|null $searchPath The schemas an unqualified relation name is searched in, or null for the default of the database
+     * @param string|null $grammarVersion A release tag shipped by this package (e.g. `pg-17.2`), or null for the default
+     * @param Mode|null $mode Always null for PostgreSQL
+     * @param ParameterStyle $parameters Parameter marker style
+     * @param SearchPath|null $searchPath Schema search path, or null for `public`
      *
-     * @throws InvalidArgumentException When the release, mode or search path does not belong to the database
+     * @throws InvalidArgumentException When the release, mode, or search path is invalid for PostgreSQL
      */
     public function __construct(?string $grammarVersion = null, ?Mode $mode = null, ParameterStyle $parameters = ParameterStyle::Native, ?SearchPath $searchPath = null)
     {
@@ -84,7 +76,7 @@ final class Semantics implements Analyzer
     }
 
     /**
-     * Answers the fixed language profile.
+     * Returns the fixed PostgreSQL language profile.
      */
     public function profile(): LanguageProfile
     {
@@ -94,29 +86,29 @@ final class Semantics implements Analyzer
     /**
      * Prepares an immutable declaration context or verifies a supplied context.
      *
-     * Null declarations give an open context: relations that are not declared
-     * may exist. A list, even an empty one, gives a context that enumerates
-     * every relation unless `$complete` is false. An operation in the list
-     * contributes the declarations it provides; it is not executed, and ALTER,
-     * DROP and writes contribute nothing.
+     * @param list<TableDeclaration|Operation>|Context|null $declarations Declaration list, prepared context, or null for open context
+     * @param bool $complete Whether a supplied list enumerates every existing relation
      *
-     * @param list<Table|Operation>|Context|null $declarations A declaration list, a prepared context, or null for an open context
-     * @param bool $complete Whether a given list enumerates every relation
-     *
-     * @throws InvalidConstruction When a declaration belongs to another language profile
+     * @throws InvalidArgumentException When a context or operation belongs to another dialect or profile
      */
     public function context(array|Context|null $declarations = null, bool $complete = true): AnalysisContext
     {
         if ($declarations instanceof Context) {
-            Check::input($declarations instanceof AnalysisContext, 'The context must belong to the selected database.');
-            Check::input($this->profile->compatibleWith($declarations->profile), 'The context must match the selected language profile.');
+            if (!$declarations instanceof AnalysisContext) {
+                throw new InvalidArgumentException('The context must belong to the selected database.');
+            }
+            if (!$this->profile->compatibleWith($declarations->profile)) {
+                throw new InvalidArgumentException('The context must match the selected language profile.');
+            }
 
             return $declarations;
         }
         $tables = [];
         foreach ($declarations ?? [] as $declaration) {
             if ($declaration instanceof Operation) {
-                Check::input($this->profile->compatibleWith($declaration->profile()), 'A declaring operation must belong to the selected language profile.');
+                if (!$this->profile->compatibleWith($declaration->profile())) {
+                    throw new InvalidArgumentException('A declaring operation must belong to the selected language profile.');
+                }
                 array_push($tables, ...$declaration->declarations());
             } else {
                 $tables[] = $declaration;
@@ -127,22 +119,37 @@ final class Semantics implements Analyzer
     }
 
     /**
-     * Analyzes SQL and returns a checked operation against the given declarations.
+     * Returns a new context obtained by applying an operation's DDL `schemaEffects` to `$context`.
+     */
+    public function apply(Operation $operation, AnalysisContext $context): AnalysisContext
+    {
+        $verified = $this->context($context);
+        $catalog = $verified->catalog;
+        foreach ($operation->overlay->schemaEffects as $effect) {
+            $catalog = $catalog->apply($effect);
+        }
+
+        return new AnalysisContext($verified->profile, $catalog);
+    }
+
+    /**
+     * Analyzes SQL and returns a checked operation, throwing `SemanticException` on semantic errors.
      *
-     * @param list<Table|Operation>|Context|null $context A declaration list, a prepared context, or null for an open context
-     * @return Operation
+     * @param list<TableDeclaration|Operation>|Context|null $context
      *
      * @throws AnalysisException When the grammar rejects the SQL
-     * @throws SemanticException When the analysis establishes a semantic problem
-     * @throws InvalidConstruction When the context belongs to another dialect or language profile
+     * @throws SemanticException When the overlay contains semantic errors
+     * @throws InvalidArgumentException When the context belongs to another dialect or profile
      */
-    public function analyze(string $sql, array|Context|null $context = null): Query
+    public function analyze(string $sql, array|Context|null $context = null): Operation
     {
         $operation = $this->inspect($sql, $context);
-        $errors = array_values(array_filter(
-            $operation->facts->diagnostics,
-            static fn (Diagnostic $problem): bool => !($problem instanceof AttributeProblem && $problem->warning()),
-        ));
+        $errors = [];
+        foreach ($operation->overlay->diagnostics as $diag) {
+            if ($diag->severity === DiagnosticSeverity::Error) {
+                $errors[] = $diag;
+            }
+        }
         if ($errors !== []) {
             throw new SemanticException($errors);
         }
@@ -151,12 +158,12 @@ final class Semantics implements Analyzer
     }
 
     /**
-     * Checks the structure and derives facts, including diagnostics for invalid statements.
+     * Parses SQL and derives its semantic `Overlay`, retaining any diagnostics instead of throwing.
      *
-     * @visibility SqlSemantics
-     * @param list<Table|Operation>|Context|null $context
+     * @param list<TableDeclaration|Operation>|Context|null $context
+     *
      * @throws AnalysisException When the grammar rejects the SQL
-     * @throws InvalidConstruction When the context belongs to another dialect or language profile
+     * @throws InvalidArgumentException When the context belongs to another dialect or profile
      */
     public function inspect(string $sql, array|Context|null $context = null): Operation
     {
@@ -166,32 +173,19 @@ final class Semantics implements Analyzer
         } catch (SourceException $error) {
             throw new AnalysisException($error->getMessage(), 0, $error);
         }
-        $leaves = new Leaves();
-        $statement = (new Publication())->root($this->platform->lower($tree, $this->profile, $leaves));
-        $operation = new Operation($declarations, $statement);
+        $overlay = LoweringAnalyzer::analyze($tree, $sql, $declarations->catalog, $this->platform->productions($this->profile));
 
-        $graph = new ValueGraph(['SqlSemantics\\Platform\\PostgreSql\\Model\\Statement\\', 'SqlSemantics\\Platform\\PostgreSql\\Model\\Contract\\', $this->platform->statementNamespace()]);
-        $dropped = (new LeafEmbedding())->dropped($leaves, $graph->objects($statement));
-        Check::invariant($dropped === null, 'The statement lost an operand of the input: ' . ($dropped === null ? '' : $dropped::class));
-        $tokens = new TokenCorrespondence();
-        $keys = $this->platform->leafKeys($this->profile);
-        $productions = $this->platform->productions($this->profile);
-        $difference = $tokens->difference($tokens->keys($tree, $productions, $keys), $tokens->keys($this->parser->parse($operation->toString()), $productions, $keys));
-        Check::invariant($difference === null, 'The rendered SQL does not carry the tokens of the input: ' . $difference . ' in: ' . $operation->toString());
-
-        return $operation;
+        return new Operation($declarations, $tree, $overlay);
     }
 
     /**
      * Analyzes each statement of a script against the same explicit declaration context.
      *
-     * No statement is executed for the ones after it.
-     *
-     * @param list<Table|Operation>|Context|null $context The declarations, a prepared context, or null for an open context
+     * @param list<TableDeclaration|Operation>|Context|null $context
      * @return list<Operation>
      *
      * @throws AnalysisException When a statement is outside the selected grammar
-     * @throws SemanticException When a statement has a semantic problem
+     * @throws SemanticException When a statement has a semantic error
      */
     public function analyzeAll(string $sql, array|Context|null $context = null): array
     {
@@ -205,11 +199,7 @@ final class Semantics implements Analyzer
     }
 
     /**
-     * Finds the statement boundaries of a script, as the database finds them.
-     *
-     * Each text ends with its own terminator; trailing whitespace and comments
-     * stay with the last statement. A semicolon inside a string, a comment, or
-     * a compound statement ends nothing.
+     * Splits a SQL script into individual statements using the PostgreSQL grammar.
      *
      * @return list<string>
      *

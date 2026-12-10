@@ -5,121 +5,107 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Medium;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\AnalysisContext;
-use SqlSemantics\AnalysisException;
-use SqlSemantics\Analyzer;
-use SqlSemantics\Platform\PostgreSql\Model\Diagnostic\SemanticException;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Operation;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Type\Dependent;
+use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
+use SqlSemantics\Overlay\Binding\TableResolutionKind;
+use SqlSemantics\Overlay\Binding\WriteKind;
+use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
+use SqlSemantics\Overlay\Schema\SchemaEffectKind;
+use SqlSemantics\Overlay\StatementKind;
+use SqlSemantics\Platform\PostgreSql\Contract\SemanticException;
 use SqlSemantics\Platform\PostgreSql\Semantics;
-use SqlSemantics\Query;
 
 #[CoversClass(Semantics::class)]
-#[Medium]
 final class SemanticsTest extends TestCase
 {
-    /**
-     * @throws AnalysisException
-     */
-    public function testAnalyzeReturnsTheDatabaseOperationThroughTheCommonInterface(): void
+    public function testProfileReturnsLanguageProfile(): void
+    {
+        $semantics = new Semantics('pg-16.6');
+
+        self::assertSame('pg-16.6', $semantics->profile()->grammar->value);
+    }
+
+    public function testContextReturnsEmptyContext(): void
+    {
+        $context = (new Semantics())->context();
+
+        self::assertSame([], $context->catalog->tables);
+        self::assertSame('public', $context->catalog->defaultSchema);
+    }
+
+    public function testApplyUpdatesContextFromDdl(): void
     {
         $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (id INTEGER)');
-        $context = $semantics->context([$table]);
-        $analyze = static fn (Analyzer $analyzer): Query => $analyzer->analyze('select id from t', $context);
-        $query = $analyze($semantics);
+        $op = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL)');
+        $ctx = $semantics->apply($op, $semantics->context());
 
-        self::assertInstanceOf(Operation::class, $query);
-        self::assertSame('SELECT id FROM t', $query->toString());
-        self::assertSame($table->declarations()[0]->columns[0], $query->field('id')->column());
-        self::assertSame($context, $query->context);
+        self::assertCount(1, $ctx->catalog->tables);
+        self::assertSame('users', $ctx->catalog->tables[0]->name->name);
     }
 
-    public function testLeavesMissingInputsInAnOpenContextAsFacts(): void
-    {
-        $query = (new Semantics())->analyze('SELECT id FROM t');
-
-        $type = $query->field(0)->type;
-        self::assertInstanceOf(Dependent::class, $type);
-        self::assertSame('the declaration of relation t', $type->missing[0]->describe());
-        self::assertSame([], $query->facts->diagnostics);
-    }
-
-    public function testThrowsAnAnalysisExceptionForSqlOutsideTheGrammar(): void
-    {
-        $this->expectException(AnalysisException::class);
-
-        (new Semantics())->analyze('SELECT FROM WHERE');
-    }
-
-    public function testThrowsAnExceptionWithTheSemanticDiagnostics(): void
+    public function testAnalyzeBindsSelectJoinCteAndSystemColumns(): void
     {
         $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (id INTEGER)');
+        $ctx = $semantics->context();
+        $ctx = $semantics->apply($semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL)'), $ctx);
+        $ctx = $semantics->apply($semantics->analyze('CREATE TABLE posts (id INT PRIMARY KEY, user_id INT, title TEXT)'), $ctx);
 
-        try {
-            $semantics->analyze('SELECT missing FROM t', [$table]);
-            self::fail('Expected a semantic error.');
-        } catch (AnalysisException $error) {
-            self::assertInstanceOf(SemanticException::class, $error);
-            self::assertStringContainsString('missing', $error->getMessage());
-            self::assertStringContainsString('missing', $error->diagnostics[0]->message());
-        }
+        $sql = 'WITH active AS (SELECT id, name FROM users) SELECT a.id, a.name, p.title, p.ctid FROM active a LEFT JOIN posts p ON a.id = p.user_id';
+        $op = $semantics->analyze($sql, $ctx);
+        $overlay = $op->overlay();
+
+        self::assertSame($sql, $op->toString());
+        self::assertSame(StatementKind::Select, $overlay->kind);
+        self::assertFalse($overlay->hasErrors());
+        self::assertCount(1, $overlay->ctes);
+        self::assertCount(3, $overlay->tableReferences);
+        self::assertSame(TableResolutionKind::Declared, $overlay->tableReferences[0]->resolution);
+        self::assertSame(TableResolutionKind::CommonTable, $overlay->tableReferences[1]->resolution);
+        self::assertSame(TableResolutionKind::Declared, $overlay->tableReferences[2]->resolution);
+        self::assertNotNull($overlay->shape);
+        self::assertSame(['id', 'name', 'title', 'ctid'], array_map(static fn ($f): ?string => $f->name, $overlay->shape->fields));
+        self::assertSame(ColumnResolutionKind::Implicit, $overlay->columnReferences[7]->resolution);
     }
 
-    public function testKeepsWarningsOnTheQuery(): void
+    public function testAnalyzeThrowsSemanticExceptionOnUnknownTable(): void
     {
-        $query = (new Semantics())->analyze('CREATE OPERATOR === (rightarg = int4, function = int4eq, colour = red)');
+        $semantics = new Semantics();
 
-        self::assertSame('operator attribute "colour" not recognized', $query->facts->diagnostics[0]->message());
-    }
-
-    public function testRejectsAContextOfAnotherImplementation(): void
-    {
-        $this->expectExceptionMessage('The context must belong to the selected database.');
-
-        (new Semantics())->analyze('SELECT 1', new class () implements AnalysisContext {
-        });
-    }
-
-    public function testAnalyzeAllThrowsWhenAnyStatementHasASemanticError(): void
-    {
         $this->expectException(SemanticException::class);
-
-        (new Semantics())->analyzeAll('CREATE TABLE t (id INTEGER); SELECT id FROM t', []);
+        $semantics->analyze('SELECT id FROM ghost', []);
     }
 
-    public function testProfileIsFixedForAnAnalyzer(): void
+    public function testInspectReturnsDiagnosticsWithoutThrowing(): void
     {
         $semantics = new Semantics();
+        $op = $semantics->inspect('SELECT id FROM ghost', []);
 
-        self::assertSame($semantics->profile(), $semantics->profile());
+        self::assertTrue($op->overlay()->hasErrors());
+        self::assertSame(DiagnosticCode::UnknownTable, $op->overlay()->diagnostics[0]->code);
     }
 
-    public function testContextPreparesDeclarationsAndChecksPreparedContexts(): void
+    public function testAnalyzeAllEvolvesSchemaAcrossStatements(): void
     {
         $semantics = new Semantics();
-        $declaration = $semantics->analyze('CREATE TABLE t (id INTEGER)');
-        $context = $semantics->context([$declaration]);
+        $ops = $semantics->analyzeAll(
+            "CREATE TABLE items (id INT PRIMARY KEY, label TEXT); INSERT INTO items (id, label) VALUES (1, 'a') RETURNING id; SELECT id, label FROM items;",
+        );
 
-        self::assertSame($declaration->declarations(), $context->tables);
-        self::assertSame($context, $semantics->context($context));
+        self::assertCount(3, $ops);
+        self::assertSame(SchemaEffectKind::CreateTable, $ops[0]->overlay()->schemaEffects[0]->kind);
+        self::assertSame(WriteKind::Insert, $ops[1]->overlay()->writeTargets[0]->kind);
+        $shape1 = $ops[1]->overlay()->shape;
+        self::assertNotNull($shape1);
+        self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $shape1->fields));
+        $shape2 = $ops[2]->overlay()->shape;
+        self::assertNotNull($shape2);
+        self::assertSame(['id', 'label'], array_map(static fn ($f): ?string => $f->name, $shape2->fields));
     }
 
-    public function testSplitFindsTheStatementBoundaries(): void
+    public function testSplitSeparatesMultipleStatements(): void
     {
-        $semantics = new Semantics();
+        $parts = (new Semantics())->split('SELECT 1; SELECT 2;');
 
-        self::assertSame(['SELECT 1;', ' SELECT 2;'], $semantics->split('SELECT 1; SELECT 2;'));
-    }
-
-    public function testInspectRetainsDiagnosticsForStatementValidation(): void
-    {
-        $operation = (new Semantics())->inspect('SELECT * FROM t', []);
-
-        self::assertSame('SELECT * FROM t', $operation->toString());
-        self::assertNotEmpty($operation->facts->diagnostics);
+        self::assertSame(['SELECT 1;', ' SELECT 2;'], $parts);
     }
 }
