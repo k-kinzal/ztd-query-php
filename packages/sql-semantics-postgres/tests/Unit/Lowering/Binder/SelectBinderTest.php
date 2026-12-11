@@ -7,19 +7,19 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(SelectBinder::class)]
 final class SelectBinderTest extends TestCase
@@ -30,7 +30,7 @@ final class SelectBinderTest extends TestCase
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $shape = SelectBinder::bindSelect($stmt, $scope, $builder, $sql);
 
@@ -42,7 +42,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT 1 AS a, 2 AS b';
         $targetList = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('target_list')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $shape = SelectBinder::bindTargetList($targetList, $scope, $builder, $sql);
 
@@ -54,7 +54,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT 1 AS a ORDER BY a LIMIT 1';
         $node = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('select_no_parens')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $shape = SelectBinder::bindSelectNoParens($node, $scope, $builder, $sql);
 
@@ -67,7 +67,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT 1 UNION SELECT 1, 2';
         $simple = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('simple_select')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         SelectBinder::bindSimpleSelect($simple, $scope, $builder, $sql);
 
@@ -84,7 +84,7 @@ final class SelectBinderTest extends TestCase
         $scope = new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public'));
         $sql = 'SELECT id FROM users WHERE id > 0';
         $simple = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('simple_select')[0];
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $shape = SelectBinder::bindSelectCore($simple, $scope, $builder, $sql);
 
@@ -96,7 +96,7 @@ final class SelectBinderTest extends TestCase
         $sql = "VALUES (1, 'a')";
         $values = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('values_clause')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $shape = SelectBinder::bindValues($values, $scope, $builder, $sql);
 
@@ -108,7 +108,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT 42 AS answer';
         $el = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('target_el')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $field = SelectBinder::bindTargetElement($el, $scope, $builder, $sql);
 
@@ -140,7 +140,7 @@ final class SelectBinderTest extends TestCase
         );
         $scope = (new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public')))
             ->withRelation(new VisibleRelation('u', VisibleRelation::shapeOf($decl), null, false, $decl));
-        $builder = new OverlayBuilder(new Span(0, 3));
+        $builder = new StatementAnalysisBuilder(new Span(0, 3));
 
         [$fields] = SelectBinder::expandQualifiedStar('u', $scope, $builder, new Span(0, 3));
 

@@ -8,12 +8,12 @@ use function count;
 use function in_array;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
 
 use function strtolower;
@@ -38,9 +38,9 @@ final class SelectBinder
     /**
      * Creates a MySQL query binder and its collaborator binders.
      *
-     * @param OverlayBuilder $builder Shared overlay accumulator for this statement.
+     * @param StatementAnalysisBuilder $builder Shared analysis accumulator for this statement.
      */
-    public function __construct(private readonly OverlayBuilder $builder)
+    public function __construct(private readonly StatementAnalysisBuilder $builder)
     {
         $this->exprBinder = new ExprBinder($builder, $this);
         $this->clauseBinder = new ExprClauseBinder($this->exprBinder);

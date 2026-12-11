@@ -7,19 +7,19 @@ namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Binding\WriteKind;
-use SqlSemantics\Overlay\Binding\WriteTarget;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\StatementKind;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\WriteKind;
+use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Span;
+use SqlSemantics\StatementKind;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds SQLite INSERT, REPLACE, UPDATE, DELETE, UPSERT, and RETURNING clauses.
@@ -31,7 +31,7 @@ final class DmlBinder
     /**
      * Binds an `INSERT` or `REPLACE` command.
      */
-    public static function bindInsert(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindInsert(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $insertCmd = NameCodec::childNode($cmd, 'insert_cmd');
         $isReplace = $insertCmd !== null && NameCodec::hasToken($insertCmd, 'REPLACE');
@@ -72,7 +72,7 @@ final class DmlBinder
     /**
      * Binds an `UPDATE` command including optional `WITH`, `FROM`, `SET`, `WHERE`, and `RETURNING`.
      */
-    public static function bindUpdate(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindUpdate(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::Update;
         $with = NameCodec::childNode($cmd, 'with');
@@ -101,7 +101,7 @@ final class DmlBinder
     /**
      * Binds a `DELETE` command including optional `WITH`, `WHERE`, and `RETURNING`.
      */
-    public static function bindDelete(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindDelete(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::Delete;
         $with = NameCodec::childNode($cmd, 'with');
@@ -126,7 +126,7 @@ final class DmlBinder
      *
      * @return array{VisibleRelation, TableReference}
      */
-    public static function bindWriteRelation(Node $xfull, Scope $scope, OverlayBuilder $builder): array
+    public static function bindWriteRelation(Node $xfull, Scope $scope, StatementAnalysisBuilder $builder): array
     {
         [$qname, $alias] = NameCodec::fromXfullname($xfull);
         $span = NameCodec::spanOf($xfull);
@@ -141,7 +141,7 @@ final class DmlBinder
      *
      * @return list<string>
      */
-    public static function bindTargetColumns(?Node $idListOpt, VisibleRelation $targetRel, OverlayBuilder $builder): array
+    public static function bindTargetColumns(?Node $idListOpt, VisibleRelation $targetRel, StatementAnalysisBuilder $builder): array
     {
         if ($idListOpt === null) {
             return [];
@@ -161,7 +161,7 @@ final class DmlBinder
     /**
      * Binds and validates one target column `nm` node on a write target relation.
      */
-    public static function bindTargetColumnNode(Node $nm, VisibleRelation $targetRel, OverlayBuilder $builder): string
+    public static function bindTargetColumnNode(Node $nm, VisibleRelation $targetRel, StatementAnalysisBuilder $builder): string
     {
         $name = NameCodec::extractName($nm);
         $span = NameCodec::spanOf($nm);
@@ -192,7 +192,7 @@ final class DmlBinder
         VisibleRelation $targetRel,
         RowShape $sourceShape,
         Span $span,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
     ): void {
         if (!$sourceShape->complete) {
             return;
@@ -230,7 +230,7 @@ final class DmlBinder
      *
      * @return list<string>
      */
-    public static function bindSetList(Node $setList, VisibleRelation $targetRel, Scope $execScope, OverlayBuilder $builder, string $sql): array
+    public static function bindSetList(Node $setList, VisibleRelation $targetRel, Scope $execScope, StatementAnalysisBuilder $builder, string $sql): array
     {
         $cols = [];
         $prev = NameCodec::childNode($setList, 'setlist');
@@ -258,7 +258,7 @@ final class DmlBinder
     /**
      * Binds an `upsert` clause (`ON CONFLICT ... DO UPDATE SET ... RETURNING ...`) and returns any RETURNING shape.
      */
-    public static function bindUpsert(Node $upsert, Scope $scope, VisibleRelation $targetRel, OverlayBuilder $builder, string $sql): ?RowShape
+    public static function bindUpsert(Node $upsert, Scope $scope, VisibleRelation $targetRel, StatementAnalysisBuilder $builder, string $sql): ?RowShape
     {
         $targetScope = $scope->hasLocalAlias($targetRel->alias) ? $scope : $scope->withRelation($targetRel);
         $upsertScope = $targetScope->withRelation(new VisibleRelation('excluded', $targetRel->shape, null, false, $targetRel->tableDecl));
@@ -305,7 +305,7 @@ final class DmlBinder
     /**
      * Binds a `where_opt_ret` clause (optional `WHERE expr` and optional `RETURNING selcollist`).
      */
-    public static function bindWhereOptRet(?Node $node, Scope $scope, OverlayBuilder $builder, string $sql): ?RowShape
+    public static function bindWhereOptRet(?Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): ?RowShape
     {
         if ($node === null) {
             return null;

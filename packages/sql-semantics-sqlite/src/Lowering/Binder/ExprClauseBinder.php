@@ -6,16 +6,16 @@ namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds CAST, CASE, function calls, window specs, sort lists, and `IN table` expressions.
@@ -30,7 +30,7 @@ final class ExprClauseBinder
      * @param array<string, Field> $extraAliases
      * @return array{TypeHint, Nullability}
      */
-    public static function bindCast(Node $expr, Scope $scope, OverlayBuilder $builder, string $sql, array $extraAliases): array
+    public static function bindCast(Node $expr, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases): array
     {
         $inner = NameCodec::childNode($expr, 'expr');
         $nullability = Nullability::Unknown;
@@ -48,7 +48,7 @@ final class ExprClauseBinder
      * @param array<string, Field> $extraAliases
      * @return array{TypeHint, Nullability}
      */
-    public static function bindCase(Node $expr, Scope $scope, OverlayBuilder $builder, string $sql, array $extraAliases): array
+    public static function bindCase(Node $expr, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases): array
     {
         $operand = NameCodec::childNode($expr, 'case_operand');
         if ($operand !== null) {
@@ -83,7 +83,7 @@ final class ExprClauseBinder
      *
      * @param array<string, Field> $extraAliases
      */
-    public static function bindCaseBranches(Node $node, Scope $scope, OverlayBuilder $builder, string $sql, array $extraAliases): TypeHint
+    public static function bindCaseBranches(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases): TypeHint
     {
         $type = TypeHint::unknown();
         $prev = NameCodec::childNode($node, 'case_exprlist');
@@ -114,7 +114,7 @@ final class ExprClauseBinder
         Node $expr,
         Token $fnToken,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $sql,
         array $extraAliases,
     ): array {
@@ -140,7 +140,7 @@ final class ExprClauseBinder
      *
      * @param array<string, Field> $extraAliases
      */
-    public static function bindSortList(Node $sortList, Scope $scope, OverlayBuilder $builder, string $sql, array $extraAliases = []): void
+    public static function bindSortList(Node $sortList, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases = []): void
     {
         $prev = NameCodec::childNode($sortList, 'sortlist');
         if ($prev !== null) {
@@ -157,7 +157,7 @@ final class ExprClauseBinder
      *
      * @param array<string, Field> $extraAliases
      */
-    public static function bindFilterOver(Node $filterOver, Scope $scope, OverlayBuilder $builder, string $sql, array $extraAliases = []): void
+    public static function bindFilterOver(Node $filterOver, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases = []): void
     {
         $filter = NameCodec::childNode($filterOver, 'filter_clause');
         if ($filter !== null) {
@@ -180,7 +180,7 @@ final class ExprClauseBinder
      *
      * @param array<string, Field> $extraAliases
      */
-    public static function bindWindow(Node $window, Scope $scope, OverlayBuilder $builder, string $sql, array $extraAliases = []): void
+    public static function bindWindow(Node $window, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases = []): void
     {
         $partition = NameCodec::childNode($window, 'nexprlist');
         if ($partition !== null) {
@@ -201,7 +201,7 @@ final class ExprClauseBinder
     /**
      * Resolves a table referenced directly in SQLite's `expr IN table_name` shorthand.
      */
-    public static function bindInTable(Node $nm, Node $dbnm, Scope $scope, OverlayBuilder $builder): void
+    public static function bindInTable(Node $nm, Node $dbnm, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $qname = NameCodec::fromNmAndDbnm($nm, $dbnm);
         $span = NameCodec::coverSpan([$nm, $dbnm]);

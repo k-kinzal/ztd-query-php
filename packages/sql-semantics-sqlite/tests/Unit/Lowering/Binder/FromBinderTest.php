@@ -7,23 +7,23 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\FromBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(FromBinder::class)]
 final class FromBinderTest extends TestCase
@@ -41,7 +41,7 @@ final class FromBinderTest extends TestCase
         $sql = 'SELECT a.id FROM a LEFT JOIN b ON a.id = b.id';
         $from = $platform->parser($profile)->parse($sql)->find('from')[0] ?? null;
         self::assertNotNull($from);
-        $scope = FromBinder::bindFrom($from, new Scope(new Catalog([$a, $b], ['main'], true, true, 'main')), new OverlayBuilder(), $sql);
+        $scope = FromBinder::bindFrom($from, new Scope(new Catalog([$a, $b], ['main'], true, true, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertCount(2, $scope->relations);
         self::assertTrue($scope->relations[1]->nullable);
@@ -60,7 +60,7 @@ final class FromBinderTest extends TestCase
         $sql = 'SELECT * FROM (SELECT id FROM a) sub JOIN b USING (id)';
         $list = $platform->parser($profile)->parse($sql)->find('seltablist')[0] ?? null;
         self::assertNotNull($list);
-        $scope = FromBinder::bindSelTabList($list, new Scope(new Catalog([$a, $b], ['main'], true, true, 'main')), new OverlayBuilder(), $sql);
+        $scope = FromBinder::bindSelTabList($list, new Scope(new Catalog([$a, $b], ['main'], true, true, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertCount(2, $scope->relations);
     }
@@ -96,7 +96,7 @@ final class FromBinderTest extends TestCase
         $sql = 'SELECT * FROM a AS x';
         $list = $platform->parser($profile)->parse($sql)->find('seltablist')[0] ?? null;
         self::assertNotNull($list);
-        $next = FromBinder::bindTabItem($list, new Scope(new Catalog([$a], ['main'], true, true, 'main')), new OverlayBuilder(), $sql, false);
+        $next = FromBinder::bindTabItem($list, new Scope(new Catalog([$a], ['main'], true, true, 'main')), new StatementAnalysisBuilder(), $sql, false);
 
         self::assertCount(1, $next->relations);
         self::assertSame('x', $next->relations[0]->alias);
@@ -111,7 +111,7 @@ final class FromBinderTest extends TestCase
         ]);
         $list = $platform->parser($profile)->parse('SELECT * FROM a')->find('seltablist')[0] ?? null;
         self::assertNotNull($list);
-        $next = FromBinder::bindNamedTable($list, 'a_alias', new Scope(new Catalog([$a], ['main'], true, true, 'main')), new OverlayBuilder(), false);
+        $next = FromBinder::bindNamedTable($list, 'a_alias', new Scope(new Catalog([$a], ['main'], true, true, 'main')), new StatementAnalysisBuilder(), false);
 
         self::assertCount(1, $next->relations);
         self::assertSame('a_alias', $next->relations[0]->alias);
@@ -119,7 +119,7 @@ final class FromBinderTest extends TestCase
 
     public function testResolveRelationDetectsMissingAndOpenTables(): void
     {
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $rel = FromBinder::resolveRelation(new QualifiedName(null, 'missing'), null, new Span(0, 7), new Scope(new Catalog([], ['main'], true, true, 'main')), $builder, false);
         self::assertFalse($rel->shape->complete);
         self::assertTrue($builder->build()->hasErrors());
@@ -137,7 +137,7 @@ final class FromBinderTest extends TestCase
         $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))
             ->withRelation(new VisibleRelation('a', new RowShape([$field], true)))
             ->withRelation(new VisibleRelation('b', new RowShape([$field], true)));
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         FromBinder::bindOnUsing($using, $scope, $builder, $sql);
         self::assertCount(1, $builder->build()->columnReferences);
     }

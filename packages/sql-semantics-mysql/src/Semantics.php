@@ -10,8 +10,7 @@ use SqlParser\Parser\SqlParser;
 use SqlSemantics\AnalysisContext as Context;
 use SqlSemantics\Analyzer;
 use SqlSemantics\Contract\Mode as ModeContract;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticSeverity;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
+use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Contract\AnalysisException;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
@@ -19,6 +18,7 @@ use SqlSemantics\Platform\MySql\Contract\ParameterStyle;
 use SqlSemantics\Platform\MySql\Contract\SearchPath;
 use SqlSemantics\Platform\MySql\Contract\SemanticException;
 use SqlSemantics\Platform\MySql\Contract\Splitter;
+use SqlSemantics\Schema\TableDeclaration;
 
 /**
  * Analyzes MySQL SQL into CST-anchored read-only semantic operations.
@@ -74,7 +74,7 @@ final class Semantics implements Analyzer
     /**
      * Prepares an immutable declaration context or validates a supplied context.
      *
-     * @param list<TableDeclaration|Operation>|Context|null $declarations
+     * @param list<TableDeclaration|Statement>|Context|null $declarations
      * @throws InvalidArgumentException When a context or operation belongs to another profile
      */
     public function context(array|Context|null $declarations = null, bool $complete = true): AnalysisContext
@@ -88,7 +88,7 @@ final class Semantics implements Analyzer
         }
         $tables = [];
         foreach ($declarations ?? [] as $declaration) {
-            if ($declaration instanceof Operation) {
+            if ($declaration instanceof Statement) {
                 if (!$this->profile->compatibleWith($declaration->profile())) {
                     throw new InvalidArgumentException('A declaring operation must belong to the selected MySQL language profile.');
                 }
@@ -104,11 +104,11 @@ final class Semantics implements Analyzer
     /**
      * Returns a new context obtained by applying an operation's DDL `schemaEffects` to `$context`.
      */
-    public function apply(Operation $operation, AnalysisContext $context): AnalysisContext
+    public function apply(Statement $operation, AnalysisContext $context): AnalysisContext
     {
         $verified = $this->context($context);
         $catalog = $verified->catalog;
-        foreach ($operation->overlay->schemaEffects as $effect) {
+        foreach ($operation->schemaEffects() as $effect) {
             $catalog = $catalog->apply($effect);
         }
 
@@ -118,15 +118,15 @@ final class Semantics implements Analyzer
     /**
      * Analyzes SQL and throws SemanticException when binding reports error diagnostics.
      *
-     * @param list<TableDeclaration|Operation>|Context|null $context
+     * @param list<TableDeclaration|Statement>|Context|null $context
      * @throws AnalysisException When the parser rejects the SQL
      * @throws SemanticException When binding reports one or more semantic error diagnostics
      */
-    public function analyze(string $sql, array|Context|null $context = null): Operation
+    public function analyze(string $sql, array|Context|null $context = null): Statement
     {
         $operation = $this->inspect($sql, $context);
         $errors = [];
-        foreach ($operation->overlay->diagnostics as $diag) {
+        foreach ($operation->diagnostics() as $diag) {
             if ($diag->severity === DiagnosticSeverity::Error) {
                 $errors[] = $diag;
             }
@@ -139,12 +139,12 @@ final class Semantics implements Analyzer
     }
 
     /**
-     * Analyzes SQL into an Operation without throwing on semantic diagnostics.
+     * Analyzes SQL into an Statement without throwing on semantic diagnostics.
      *
-     * @param list<TableDeclaration|Operation>|Context|null $context
+     * @param list<TableDeclaration|Statement>|Context|null $context
      * @throws AnalysisException When the parser rejects the SQL
      */
-    public function inspect(string $sql, array|Context|null $context = null): Operation
+    public function inspect(string $sql, array|Context|null $context = null): Statement
     {
         $analysisContext = $this->context($context);
         try {
@@ -153,14 +153,14 @@ final class Semantics implements Analyzer
             throw new AnalysisException($error->getMessage(), 0, $error);
         }
 
-        return new Operation($analysisContext, $tree, $this->platform->analyzeTree($tree, $analysisContext));
+        return new Statement($analysisContext, $tree, $this->platform->analyzeTree($tree, $analysisContext));
     }
 
     /**
      * Analyzes each statement of a script against the same explicit declaration context.
      *
-     * @param list<TableDeclaration|Operation>|Context|null $context
-     * @return list<Operation>
+     * @param list<TableDeclaration|Statement>|Context|null $context
+     * @return list<Statement>
      * @throws AnalysisException When a statement cannot be parsed
      * @throws SemanticException When a statement has a semantic error
      */

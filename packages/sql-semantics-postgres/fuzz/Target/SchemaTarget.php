@@ -32,22 +32,22 @@ final class SchemaTarget
     public function verify(string $sql, string $input): void
     {
         try {
-            $operation = $this->semantics->inspect($sql, []);
-            if (count($operation->declarations()) !== 1) {
-                throw new Error('A table definition must declare exactly one table; ' . count($operation->declarations()) . ' declared.');
+            $statement = $this->semantics->inspect($sql, []);
+            if (count($statement->declarations()) !== 1) {
+                throw new Error('A table definition must declare exactly one table; ' . count($statement->declarations()) . ' declared.');
             }
-            if ($operation->toString() !== $sql) {
-                throw new Error('Lossless CST round-trip mismatch: ' . $operation->toString());
+            if ($statement->toString() !== $sql) {
+                throw new Error('Lossless CST round-trip mismatch: ' . $statement->toString());
             }
-            $again = $this->semantics->inspect($operation->toString(), []);
-            if (serialize($operation->overlay) !== serialize($again->overlay)) {
-                throw new Error('Repeated schema analysis produced a different overlay.');
+            $again = $this->semantics->inspect($statement->toString(), []);
+            if (serialize($statement) !== serialize($again)) {
+                throw new Error('Repeated schema analysis produced a different statement.');
             }
-            $dependent = $this->semantics->inspect($sql, [$operation]);
+            $dependent = $this->semantics->inspect($sql, [$statement]);
             if (count($dependent->declarations()) !== 1) {
                 throw new Error('A table definition analyzed with its own declaration in the context must still declare one table.');
             }
-            if (serialize($operation->declarations()[0]) !== serialize($dependent->declarations()[0])) {
+            if (serialize($statement->declarations()[0]) !== serialize($dependent->declarations()[0])) {
                 throw new Error('The declaration context changed the declared table.');
             }
         } catch (Throwable $error) {

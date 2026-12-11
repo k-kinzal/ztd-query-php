@@ -13,13 +13,13 @@ use SqlParser\Parser\SqlParser;
 use SqlParser\Resource\VersionRegistry;
 use SqlParser\Sqlite\SqliteParser;
 use SqlSemantics\Contract\Mode;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
 use SqlSemantics\Platform\Sqlite\Contract\AnalysisContext;
 use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
 use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Productions;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\TableDeclaration;
 
 use function strcasecmp;
 

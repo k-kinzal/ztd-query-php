@@ -9,16 +9,16 @@ use function in_array;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Span;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 use function strtoupper;
 
@@ -38,7 +38,7 @@ final class ExprBinder
     public static function bindExpr(
         Node $expr,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $sql,
         array $extraAliases = [],
     ): array {
@@ -85,7 +85,7 @@ final class ExprBinder
     public static function bindComplexExpr(
         Node $expr,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $sql,
         array $extraAliases,
     ): array {
@@ -123,7 +123,7 @@ final class ExprBinder
     public static function bindOperatorExpr(
         Node $expr,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $sql,
         array $extraAliases,
     ): array {
@@ -225,7 +225,7 @@ final class ExprBinder
     public static function bindUnqualifiedIdent(
         Token $token,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         array $extraAliases,
     ): array {
         $name = NameCodec::unquote($token->text);
@@ -272,7 +272,7 @@ final class ExprBinder
         Span $span,
         string $status,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
     ): array {
         if ($status === 'ambiguous') {
             $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Ambiguous, null, null, TypeHint::unknown(), Nullability::Unknown));
@@ -296,7 +296,7 @@ final class ExprBinder
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bindQualifiedColumn(Node $expr, Scope $scope, OverlayBuilder $builder): array
+    public static function bindQualifiedColumn(Node $expr, Scope $scope, StatementAnalysisBuilder $builder): array
     {
         $nms = NameCodec::childNodes($expr, 'nm');
         $span = NameCodec::spanOf($expr);
@@ -336,7 +336,7 @@ final class ExprBinder
      * @param array<string, Field> $extraAliases
      * @return list<array{TypeHint, Nullability}>
      */
-    public static function bindExprList(Node $node, Scope $scope, OverlayBuilder $builder, string $sql, array $extraAliases = []): array
+    public static function bindExprList(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases = []): array
     {
         $results = [];
         foreach ($node->children as $child) {

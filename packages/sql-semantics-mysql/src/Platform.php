@@ -11,9 +11,6 @@ use SqlParser\MySql\SqlMode;
 use SqlParser\Parser\Node;
 use SqlParser\Parser\SqlParser;
 use SqlParser\Resource\VersionRegistry;
-use SqlSemantics\Overlay\Overlay;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
 use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
@@ -22,9 +19,12 @@ use SqlSemantics\Platform\MySql\Contract\ParameterStyle;
 use SqlSemantics\Platform\MySql\Contract\SearchPath;
 use SqlSemantics\Platform\MySql\Lowering\Analyzer;
 use SqlSemantics\Platform\MySql\Lowering\Productions;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\StatementAnalysis;
 
 /**
- * Wires MySQL grammar releases, parsers, contexts and CST overlay lowering.
+ * Wires MySQL grammar releases, parsers, contexts and CST semantic lowering.
  *
  * @visibility SqlSemantics
  */
@@ -108,9 +108,9 @@ final class Platform
     }
 
     /**
-     * Analyzes a parsed MySQL CST into a semantic overlay under the given context.
+     * Analyzes a parsed MySQL CST into a statement analysis under the given context.
      */
-    public function analyzeTree(Node $tree, AnalysisContext $context): Overlay
+    public function analyzeTree(Node $tree, AnalysisContext $context): StatementAnalysis
     {
         return (new Analyzer($context->catalog))->analyze($tree);
     }

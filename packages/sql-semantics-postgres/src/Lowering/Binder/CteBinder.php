@@ -7,13 +7,13 @@ namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\CteDefinition;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\CteDefinition;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds PostgreSQL `WITH` / `WITH RECURSIVE` CTE clauses into lexical scopes.
@@ -25,7 +25,7 @@ final class CteBinder
     /**
      * Binds an optional `with_clause` or `opt_with_clause` node and returns the extended scope.
      */
-    public static function bindWithClause(Node $withNode, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindWithClause(Node $withNode, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $clause = $withNode->name === 'with_clause' ? $withNode : NameCodec::childNode($withNode, 'with_clause');
         if ($clause === null) {
@@ -51,7 +51,7 @@ final class CteBinder
     /**
      * Binds a single `common_table_expr` node into a `CteDefinition`.
      */
-    public static function bindOne(Node $cteNode, bool $recursive, Scope $scope, OverlayBuilder $builder, string $sql): ?CteDefinition
+    public static function bindOne(Node $cteNode, bool $recursive, Scope $scope, StatementAnalysisBuilder $builder, string $sql): ?CteDefinition
     {
         $nameNode = NameCodec::childNode($cteNode, 'name');
         if ($nameNode === null) {

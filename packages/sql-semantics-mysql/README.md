@@ -6,7 +6,7 @@
 [![Docs](https://img.shields.io/badge/docs-sql--semantics--mysql-0969da?logo=php&logoColor=white)](https://k-kinzal.github.io/ztd-query-php/k-kinzal/sql-semantics-mysql/)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/k-kinzal/ztd-query-php)
 
-SQL Semantics for MySQL adds MySQL support to [SQL Semantics](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md): lossless CST parsing of the official MySQL grammars with 100% production coverage (4,920/4,920 productions across all 9 releases from MySQL 5.6.51 through 9.1.0, zero `Opaque` nodes), `sql_mode`-aware lexical analysis, MySQL table/column/CTE/`VALUES ROW(...)`/`JSON_TABLE`/multi-table DML binding, DDL schema effects, and span-anchored semantic overlays. No database connection is required.
+SQL Semantics for MySQL adds MySQL support to [SQL Semantics](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md): lossless CST parsing of the official MySQL grammars with 100% production coverage (4,920/4,920 productions across all 9 releases from MySQL 5.6.51 through 9.1.0, zero `Opaque` nodes), `sql_mode`-aware lexical analysis, MySQL table/column/CTE/`VALUES ROW(...)`/`JSON_TABLE`/multi-table DML binding, DDL schema effects, and span-anchored semantic analysis. No database connection is required.
 
 ## Requirements
 
@@ -38,21 +38,21 @@ composer require k-kinzal/sql-semantics-mysql
 ## Usage
 
 ```php
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeCategory;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Semantics;
+use SqlSemantics\TypeCategory;
 
 $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id INT NOT NULL PRIMARY KEY, name VARCHAR(40))');
-$query = $semantics->analyze('select id, upper(name) as label from users where id > 10', [$users]);
+$stmt = $semantics->analyze('select id, upper(name) as label from users where id > 10', [$users]);
 
-$query->toString();                       // => 'select id, upper(name) as label from users where id > 10'
-$query->field('label')?->type->category;  // => TypeCategory::Text
-$query->field('id')?->nullability;        // => Nullability::NonNull
+$stmt->toString();                       // => 'select id, upper(name) as label from users where id > 10'
+$stmt->field('label')?->type->category;  // => TypeCategory::Text
+$stmt->field('id')?->nullability;        // => Nullability::NonNull
 $semantics->analyze('SELECT missing FROM users', [$users]); // throws SemanticException
 ```
 
-See the [SQL Semantics documentation](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md) for the shared `Overlay` model, `AnalysisContext`, lossless CST preservation, and guarantees.
+See the [SQL Semantics documentation](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md) for the shared `Statement` model, `AnalysisContext`, lossless CST preservation, and guarantees.
 
 ### Releases
 
@@ -87,29 +87,29 @@ The mode is part of the `LanguageProfile`; contexts or declarations from a diffe
 MySQL searches unqualified table names in a single current database. Name it with `SearchPath`; without one, the default schema is `(current)`.
 
 ```php
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\MySql\Contract\ParameterStyle;
 use SqlSemantics\Platform\MySql\Contract\SearchPath;
 use SqlSemantics\Platform\MySql\Semantics;
 
 $semantics = new Semantics(null, null, ParameterStyle::Native, new SearchPath('shop'));
 $users = $semantics->analyze('CREATE TABLE users (id INT)');
-$query = $semantics->analyze('SELECT id FROM shop.users', [$users]);
+$stmt = $semantics->analyze('SELECT id FROM shop.users', [$users]);
 
-$query->overlay()->tableReferences[0]->resolution; // => TableResolutionKind::Declared
+$stmt->tableReferences()[0]->resolution; // => TableResolutionKind::Declared
 new Semantics(null, null, ParameterStyle::Native, new SearchPath('shop', 'other')); // throws InvalidArgumentException
 ```
 
 ### Parameters
 
-`ParameterStyle::Native` reads `?` markers. `ParameterStyle::Named` also accepts `:name` markers (as used by PDO). Every placeholder is recorded in `$overlay->parameters` with its exact source `Span`.
+`ParameterStyle::Native` reads `?` markers. `ParameterStyle::Named` also accepts `:name` markers (as used by PDO). Every placeholder is recorded in `$statement->parameters()` with its exact source `Span`.
 
 ```php
 use SqlSemantics\Platform\MySql\Contract\ParameterStyle;
 use SqlSemantics\Platform\MySql\Semantics;
 
 $named = new Semantics(null, null, ParameterStyle::Named);
-$named->analyze('SELECT :id, ?')->overlay()->parameters[0]->name; // => 'id'
+$named->analyze('SELECT :id, ?')->parameters()[0]->name; // => 'id'
 (new Semantics())->analyze('SELECT :id'); // throws AnalysisException
 ```
 
@@ -118,7 +118,7 @@ $named->analyze('SELECT :id, ?')->overlay()->parameters[0]->name; // => 'id'
 - Table and database names are compared case-sensitively (`lower_case_table_names=0`). Column names and output field names are compared ASCII case-insensitively.
 - Unaliased select items preserve MySQL's column naming (column name for bare/qualified column references; exact expression text otherwise).
 - MySQL 8.0+ constructs — including `WITH` / `WITH RECURSIVE` CTEs, `LATERAL` derived tables, `VALUES ROW(...)` (`column_0`, `column_1`, ...), `TABLE t`, `JSON_TABLE(...) COLUMNS(...)`, window clauses, `INSERT ... ON DUPLICATE KEY UPDATE`, `REPLACE`, and multi-table `UPDATE`/`DELETE` — are bound with exact source spans.
-- `CREATE TABLE` and `CREATE VIEW` produce `TableDeclaration`s (marking `GENERATED ALWAYS AS (...)` columns with `$generated === true`), and `Semantics::apply($ddlOp, $context)` applies DDL `SchemaEffect`s immutably.
+- `CREATE TABLE` and `CREATE VIEW` produce `TableDeclaration`s (marking `GENERATED ALWAYS AS (...)` columns with `$generated === true`), and `Semantics::apply($ddlStatement, $context)` applies DDL `SchemaEffect`s immutably.
 
 ## Limitations
 

@@ -6,11 +6,11 @@ namespace Tests\Unit\Contract;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Diagnostic\Diagnostic;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticSeverity;
-use SqlSemantics\Overlay\Span;
+use SqlSemantics\Diagnostic\Diagnostic;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Platform\MySql\Contract\SemanticException;
+use SqlSemantics\Span;
 
 #[CoversClass(SemanticException::class)]
 final class SemanticExceptionTest extends TestCase

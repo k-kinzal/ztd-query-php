@@ -6,20 +6,20 @@ namespace Tests\Unit\Contract;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\SchemaEffect;
-use SqlSemantics\Overlay\Schema\SchemaEffectKind;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\Sqlite\Contract\AnalysisContext;
 use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
 use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\SchemaEffect;
+use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(AnalysisContext::class)]
 final class AnalysisContextTest extends TestCase

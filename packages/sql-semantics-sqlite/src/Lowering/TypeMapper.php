@@ -7,9 +7,9 @@ namespace SqlSemantics\Platform\Sqlite\Lowering;
 use function implode;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Nullability;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 use function str_contains;
 use function strtoupper;

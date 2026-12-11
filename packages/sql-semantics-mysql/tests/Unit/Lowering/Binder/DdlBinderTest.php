@@ -6,16 +6,16 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\Schema\SchemaEffectKind;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\Schema\SchemaEffectKind;
 
 #[CoversClass(DdlBinder::class)]
 final class DdlBinderTest extends TestCase
@@ -28,7 +28,7 @@ final class DdlBinderTest extends TestCase
         $stmt = DdlBinder::findDescendant($tree, ['create_table_stmt']);
         self::assertNotNull($stmt);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->bindCreate($stmt, new Scope($platform->context($profile, null, [], true)->catalog));
 
         self::assertCount(1, $builder->build()->declarations);
@@ -42,12 +42,12 @@ final class DdlBinderTest extends TestCase
         $stmt = DdlBinder::findDescendant($tree, ['create_table_stmt']);
         self::assertNotNull($stmt);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->bindCreateTable($stmt, new Scope($platform->context($profile, null, [], true)->catalog));
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertSame(SchemaEffectKind::CreateTable, $overlay->schemaEffects[0]->kind);
-        self::assertCount(2, $overlay->declarations[0]->columns);
+        self::assertSame(SchemaEffectKind::CreateTable, $analysis->schemaEffects[0]->kind);
+        self::assertCount(2, $analysis->declarations[0]->columns);
     }
 
     public function testBindCreateViewDerivesColumnsFromQuery(): void
@@ -60,12 +60,12 @@ final class DdlBinderTest extends TestCase
         self::assertNotNull($stmt);
         self::assertNotNull($tail);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->bindCreateView($tail, $stmt, new Scope($platform->context($profile, null, [], true)->catalog));
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertSame(SchemaEffectKind::CreateView, $overlay->schemaEffects[0]->kind);
-        self::assertSame('a', $overlay->declarations[0]->columns[0]->name);
+        self::assertSame(SchemaEffectKind::CreateView, $analysis->schemaEffects[0]->kind);
+        self::assertSame('a', $analysis->declarations[0]->columns[0]->name);
     }
 
     public function testBindCreateIndexRecordsIndexEffect(): void
@@ -80,7 +80,7 @@ final class DdlBinderTest extends TestCase
         $stmt = DdlBinder::findDescendant($tree, ['create_index_stmt']);
         self::assertNotNull($stmt);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->bindCreateIndex($stmt, new Scope($ctx->catalog));
 
         self::assertSame(SchemaEffectKind::CreateIndex, $builder->build()->schemaEffects[0]->kind);
@@ -98,7 +98,7 @@ final class DdlBinderTest extends TestCase
         $stmt = DdlBinder::findDescendant($tree, ['alter_table_stmt']);
         self::assertNotNull($stmt);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->bindAlterTable($stmt, new Scope($ctx->catalog));
         $effect = $builder->build()->schemaEffects[0];
 
@@ -119,7 +119,7 @@ final class DdlBinderTest extends TestCase
         $dropped = [];
         $renamed = [];
         $renamedTo = null;
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->collectAlterItem($item, $added, $dropped, $renamed, $renamedTo);
 
         self::assertSame(['total'], $dropped);
@@ -133,7 +133,7 @@ final class DdlBinderTest extends TestCase
         $stmt = DdlBinder::findDescendant($tree, ['drop_table_stmt']);
         self::assertNotNull($stmt);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->bindDrop($stmt, new Scope($platform->context($profile, null, [], true)->catalog));
 
         self::assertSame(SchemaEffectKind::DropTable, $builder->build()->schemaEffects[0]->kind);
@@ -151,7 +151,7 @@ final class DdlBinderTest extends TestCase
         $stmt = DdlBinder::findDescendant($tree, ['truncate_stmt']);
         self::assertNotNull($stmt);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->bindRenameOrTruncate($stmt, new Scope($ctx->catalog));
 
         self::assertSame(TableResolutionKind::Declared, $builder->build()->tableReferences[0]->resolution);
@@ -169,7 +169,7 @@ final class DdlBinderTest extends TestCase
         $identNode = DdlBinder::findDescendant($tree, ['table_ident']);
         self::assertNotNull($identNode);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new DdlBinder($builder, new SelectBinder($builder)))->recordTableLookup($identNode, new QualifiedName(null, 'orders'), new Scope($ctx->catalog));
 
         self::assertSame(TableResolutionKind::Declared, $builder->build()->tableReferences[0]->resolution);

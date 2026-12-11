@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering;
 
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 /**
  * Maps MySQL SQL type names and function calls to coarse `TypeHint` values.

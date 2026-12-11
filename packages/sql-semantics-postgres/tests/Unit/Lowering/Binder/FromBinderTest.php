@@ -7,20 +7,20 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\FromBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(FromBinder::class)]
 final class FromBinderTest extends TestCase
@@ -35,7 +35,7 @@ final class FromBinderTest extends TestCase
         $scope = new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public'));
         $sql = 'SELECT id FROM users u';
         $from = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('from_clause')[0];
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $bound = FromBinder::bindFromClause($from, $scope, $builder, $sql);
 
@@ -48,7 +48,7 @@ final class FromBinderTest extends TestCase
         $scope = new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public'));
         $sql = 'SELECT * FROM users';
         $ref = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('table_ref')[0];
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $bound = FromBinder::bindTableRef($ref, $scope, $builder, $sql);
 
@@ -59,7 +59,7 @@ final class FromBinderTest extends TestCase
     {
         $decl = new TableDeclaration(new QualifiedName('public', 'users'), RelationKind::BaseTable, []);
         $scope = new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, 5));
+        $builder = new StatementAnalysisBuilder(new Span(0, 5));
 
         [$tableRef, $visible] = FromBinder::resolveRelation(new QualifiedName(null, 'users'), 'u', new Span(0, 5), $scope, $builder, false);
 
@@ -83,7 +83,7 @@ final class FromBinderTest extends TestCase
         $scope = new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public'));
         $tree = (new PostgreSqlParser('pg-17.2'))->parse('SELECT * FROM users');
         $relExpr = $tree->find('relation_expr')[0];
-        $builder = new OverlayBuilder(new Span(0, 19));
+        $builder = new StatementAnalysisBuilder(new Span(0, 19));
 
         $bound = FromBinder::bindRelationRef($relExpr, null, $scope, $builder);
 
@@ -97,7 +97,7 @@ final class FromBinderTest extends TestCase
         $tree = (new PostgreSqlParser('pg-17.2'))->parse($sql);
         $tableRef = $tree->find('table_ref')[0];
         $sub = $tree->find('select_with_parens')[0];
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $bound = FromBinder::bindDerivedTable($tableRef, $sub, $scope, $builder, $sql);
 
@@ -111,7 +111,7 @@ final class FromBinderTest extends TestCase
         $tree = (new PostgreSqlParser('pg-17.2'))->parse($sql);
         $tableRef = $tree->find('table_ref')[0];
         $funcTable = $tree->find('func_table')[0];
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $bound = FromBinder::bindFuncTable($tableRef, $funcTable, $scope, $builder, $sql);
 
@@ -133,7 +133,7 @@ final class FromBinderTest extends TestCase
         $scope = new Scope(new Catalog([$a, $b], ['pg_temp', 'public'], false, true, 'public'));
         $sql = 'SELECT * FROM a LEFT JOIN b ON a.id = b.id';
         $joined = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('joined_table')[0];
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $bound = FromBinder::bindJoinedTable($joined, $scope, $builder, $sql);
 
@@ -159,7 +159,7 @@ final class FromBinderTest extends TestCase
             ->withRelation(new VisibleRelation('b', VisibleRelation::shapeOf($b), null, false, $b));
         $sql = 'SELECT * FROM a JOIN b ON a.id = b.id';
         $qual = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('join_qual')[0];
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         FromBinder::bindJoinQual($qual, $scope, $builder, $sql);
 

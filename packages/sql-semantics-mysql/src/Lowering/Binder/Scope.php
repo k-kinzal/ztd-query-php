@@ -7,10 +7,10 @@ namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 use function array_map;
 use function count;
 
-use SqlSemantics\Overlay\Binding\CteDefinition;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Schema\Catalog;
+use SqlSemantics\Binding\CteDefinition;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Nullability;
+use SqlSemantics\Schema\Catalog;
 
 use function strtolower;
 

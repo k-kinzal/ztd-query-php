@@ -8,13 +8,13 @@ use function count;
 use function end;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Span;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Span;
 
 /**
  * Binds PostgreSQL `SELECT` statements (including CTEs, set operations, `VALUES`, `TABLE`, stars, and post-clauses).
@@ -26,7 +26,7 @@ final class SelectBinder
     /**
      * Binds a `SelectStmt`, `select_no_parens`, `select_with_parens`, `select_clause`, or `simple_select` node.
      */
-    public static function bindSelect(Node $node, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindSelect(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         if ($node->name === 'SelectStmt' || $node->name === 'select_with_parens' || $node->name === 'select_clause') {
             foreach ($node->children as $child) {
@@ -50,7 +50,7 @@ final class SelectBinder
     /**
      * Binds a `target_list` node against `$scope` and returns its projected `RowShape`.
      */
-    public static function bindTargetList(Node $targetList, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindTargetList(Node $targetList, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $fields = [];
         $complete = true;
@@ -87,7 +87,7 @@ final class SelectBinder
     /**
      * Binds a `select_no_parens` node (optional `WITH`, core `select_clause`, `ORDER BY`, `LIMIT/OFFSET`).
      */
-    public static function bindSelectNoParens(Node $node, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindSelectNoParens(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $withClause = NameCodec::childNode($node, 'with_clause');
         $selectScope = $withClause !== null ? CteBinder::bindWithClause($withClause, $scope, $builder, $sql) : $scope;
@@ -98,7 +98,7 @@ final class SelectBinder
             $simple = $clause->name === 'simple_select' ? $clause : NameCodec::childNode($clause, 'simple_select');
             $fromClause = $simple !== null ? NameCodec::childNode($simple, 'from_clause') : null;
             if ($fromClause !== null) {
-                $postScope = FromBinder::bindFromClause($fromClause, $selectScope, new OverlayBuilder(), '');
+                $postScope = FromBinder::bindFromClause($fromClause, $selectScope, new StatementAnalysisBuilder(), '');
             }
         }
         $optSort = NameCodec::childNode($node, 'opt_sort_clause');
@@ -117,7 +117,7 @@ final class SelectBinder
     /**
      * Binds a `simple_select` node (set operation, `VALUES`, `TABLE`, or standard `SELECT` core).
      */
-    public static function bindSimpleSelect(Node $simple, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindSimpleSelect(Node $simple, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $subClauses = NameCodec::childNodes($simple, 'select_clause');
         if (count($subClauses) >= 2) {
@@ -149,7 +149,7 @@ final class SelectBinder
     /**
      * Binds the core clauses (`FROM`, `WHERE`, target list, `GROUP BY`, `HAVING`, `WINDOW`) of a `simple_select`.
      */
-    public static function bindSelectCore(Node $simple, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindSelectCore(Node $simple, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $fromClause = NameCodec::childNode($simple, 'from_clause');
         $coreScope = $fromClause !== null ? FromBinder::bindFromClause($fromClause, $scope, $builder, $sql) : $scope;
@@ -179,7 +179,7 @@ final class SelectBinder
     /**
      * Binds a `values_clause` node, naming columns `column1`, `column2`, ... per PostgreSQL rules.
      */
-    public static function bindValues(Node $values, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindValues(Node $values, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $fields = [];
         $first = true;
@@ -201,11 +201,11 @@ final class SelectBinder
     /**
      * Binds a single non-star `target_el` node into an output `Field`.
      */
-    public static function bindTargetElement(Node $el, Scope $scope, OverlayBuilder $builder, string $sql): Field
+    public static function bindTargetElement(Node $el, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Field
     {
         $expr = NameCodec::childNode($el, 'a_expr');
         $colCountBefore = count($builder->columns);
-        [$type, $nullability] = $expr !== null ? ExprBinder::bind($expr, $scope, $builder, $sql) : [\SqlSemantics\Overlay\TypeHint::unknown(), Nullability::Unknown];
+        [$type, $nullability] = $expr !== null ? ExprBinder::bind($expr, $scope, $builder, $sql) : [\SqlSemantics\TypeHint::unknown(), Nullability::Unknown];
         $aliasNode = NameCodec::childNode($el, 'ColLabel') ?? NameCodec::childNode($el, 'BareColLabel');
         $name = $aliasNode !== null
             ? NameCodec::extractName($aliasNode)
@@ -254,7 +254,7 @@ final class SelectBinder
      *
      * @return array{list<Field>, bool}
      */
-    public static function expandQualifiedStar(string $qualifier, Scope $scope, OverlayBuilder $builder, Span $span): array
+    public static function expandQualifiedStar(string $qualifier, Scope $scope, StatementAnalysisBuilder $builder, Span $span): array
     {
         $found = $scope->findQualifier($qualifier);
         if ($found === null) {

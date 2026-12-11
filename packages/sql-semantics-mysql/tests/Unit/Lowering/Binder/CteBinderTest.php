@@ -6,20 +6,20 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
 use SqlSemantics\Platform\MySql\Lowering\Binder\CteBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(CteBinder::class)]
 final class CteBinderTest extends TestCase
@@ -31,7 +31,7 @@ final class CteBinderTest extends TestCase
         $withNode = DdlBinder::findDescendant($platform->parser($profile)->parse('WITH c (x, y) AS (SELECT 1, 2) SELECT x, y FROM c'), ['with_clause']);
         self::assertNotNull($withNode);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $scope = (new SelectBinder($builder))->cteBinder()->bindWithClause($withNode, new Scope($platform->context($profile, null, [], true)->catalog));
 
         $cte = $scope->findCte('c');
@@ -47,7 +47,7 @@ final class CteBinderTest extends TestCase
         $cteNode = DdlBinder::findDescendant($platform->parser($profile)->parse('WITH c (only_one) AS (SELECT 1, 2) SELECT * FROM c'), ['common_table_expr']);
         self::assertNotNull($cteNode);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new SelectBinder($builder))->cteBinder()->bindOneCte($cteNode, new Scope($platform->context($profile, null, [], true)->catalog), false);
 
         self::assertSame(DiagnosticCode::ColumnCountMismatch, $builder->build()->diagnostics[0]->code);
@@ -60,14 +60,14 @@ final class CteBinderTest extends TestCase
         $cteNode = DdlBinder::findDescendant($platform->parser($profile)->parse('WITH c (x, y) AS (SELECT 1, 2) SELECT x, y FROM c'), ['common_table_expr']);
         self::assertNotNull($cteNode);
 
-        $cols = (new SelectBinder(new OverlayBuilder()))->cteBinder()->extractDerivedColumns($cteNode);
+        $cols = (new SelectBinder(new StatementAnalysisBuilder()))->cteBinder()->extractDerivedColumns($cteNode);
 
         self::assertSame(['x', 'y'], $cols);
     }
 
     public function testApplyColumnAliasesRenamesFields(): void
     {
-        $renamed = (new SelectBinder(new OverlayBuilder()))->cteBinder()->applyColumnAliases(
+        $renamed = (new SelectBinder(new StatementAnalysisBuilder()))->cteBinder()->applyColumnAliases(
             new RowShape([new Field('a', new Span(0, 1), TypeHint::unknown(), Nullability::Unknown)], true),
             ['renamed'],
         );

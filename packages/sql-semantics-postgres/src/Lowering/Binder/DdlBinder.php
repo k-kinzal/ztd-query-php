@@ -7,19 +7,19 @@ namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\SchemaEffect;
-use SqlSemantics\Overlay\Schema\SchemaEffectKind;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\StatementKind;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\SchemaEffect;
+use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\StatementKind;
 
 /**
  * Binds PostgreSQL DDL statements (`CREATE TABLE`, `CREATE VIEW`, `ALTER TABLE`, `RENAME`, `DROP`, `CREATE INDEX`).
@@ -31,7 +31,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `CreateStmt` (`CREATE [TEMP] TABLE ...`).
      */
-    public static function bindCreateTable(Node $stmt, OverlayBuilder $builder): void
+    public static function bindCreateTable(Node $stmt, StatementAnalysisBuilder $builder): void
     {
         $builder->statementKind = StatementKind::CreateTable;
         $qnameNode = NameCodec::childNode($stmt, 'qualified_name');
@@ -52,7 +52,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `CreateAsStmt` (`CREATE TABLE ... AS SELECT ...`).
      */
-    public static function bindCreateTableAs(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindCreateTableAs(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::CreateTable;
         $target = NameCodec::childNode($stmt, 'create_as_target');
@@ -75,7 +75,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `ViewStmt` (`CREATE VIEW`) or `CreateMatViewStmt` (`CREATE MATERIALIZED VIEW`).
      */
-    public static function bindCreateView(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql, bool $materialized): void
+    public static function bindCreateView(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql, bool $materialized): void
     {
         $builder->statementKind = StatementKind::CreateView;
         $qnameNode = NameCodec::childNode($stmt, 'qualified_name') ?? ($stmt->find('qualified_name')[0] ?? null);
@@ -97,7 +97,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `AlterTableStmt` (`ALTER TABLE ... ADD COLUMN / DROP COLUMN`).
      */
-    public static function bindAlterTable(Node $stmt, Scope $scope, OverlayBuilder $builder): void
+    public static function bindAlterTable(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $builder->statementKind = StatementKind::AlterTable;
         $relExpr = NameCodec::childNode($stmt, 'relation_expr');
@@ -131,7 +131,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `RenameStmt` (`ALTER TABLE ... RENAME TO ...` or `RENAME COLUMN ... TO ...`).
      */
-    public static function bindRename(Node $stmt, Scope $scope, OverlayBuilder $builder): void
+    public static function bindRename(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $builder->statementKind = StatementKind::AlterTable;
         $relExpr = NameCodec::childNode($stmt, 'relation_expr');
@@ -159,7 +159,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `DropStmt` (`DROP TABLE / VIEW / MATERIALIZED VIEW / INDEX`).
      */
-    public static function bindDrop(Node $stmt, Scope $scope, OverlayBuilder $builder): void
+    public static function bindDrop(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $objType = NameCodec::childNode($stmt, 'object_type_any_name');
         $isView = $objType !== null && NameCodec::containsToken($objType, 'VIEW');
@@ -184,7 +184,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `IndexStmt` (`CREATE [UNIQUE] INDEX ... ON table (...)`).
      */
-    public static function bindCreateIndex(Node $stmt, Scope $scope, OverlayBuilder $builder): void
+    public static function bindCreateIndex(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $builder->statementKind = StatementKind::CreateIndex;
         $relExpr = NameCodec::childNode($stmt, 'relation_expr');
@@ -200,7 +200,7 @@ final class DdlBinder
     /**
      * Records a non-write table/view object reference against the schema catalog.
      */
-    public static function recordObjectRef(QualifiedName $qname, Span $span, Scope $scope, OverlayBuilder $builder): void
+    public static function recordObjectRef(QualifiedName $qname, Span $span, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $lookup = $scope->catalog->resolve($qname);
         $builder->addTable(new TableReference($span, $qname, null, $lookup->kind, $lookup->declaration, null, false));

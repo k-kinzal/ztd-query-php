@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
 
 /**
  * One relation currently visible in a PostgreSQL query's FROM/JOIN scope.

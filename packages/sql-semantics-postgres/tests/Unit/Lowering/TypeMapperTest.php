@@ -8,8 +8,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
-use SqlSemantics\Overlay\TypeCategory;
 use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
+use SqlSemantics\TypeCategory;
 
 #[CoversClass(TypeMapper::class)]
 final class TypeMapperTest extends TestCase

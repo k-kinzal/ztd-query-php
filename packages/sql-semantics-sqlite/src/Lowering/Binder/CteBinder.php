@@ -7,15 +7,15 @@ namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\CteDefinition;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\CteDefinition;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds SQLite `WITH` / `WITH RECURSIVE` CTE clauses and column alias lists.
@@ -27,7 +27,7 @@ final class CteBinder
     /**
      * Binds a `with` clause attached to a DML statement and returns the extended scope.
      */
-    public static function bindWithClause(Node $withNode, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindWithClause(Node $withNode, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $wqList = NameCodec::childNode($withNode, 'wqlist');
         if ($wqList === null) {
@@ -40,7 +40,7 @@ final class CteBinder
     /**
      * Binds a left-recursive `wqlist` of CTE items.
      */
-    public static function bindWqList(Node $wqList, bool $recursive, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindWqList(Node $wqList, bool $recursive, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $prev = NameCodec::childNode($wqList, 'wqlist');
         if ($prev !== null) {
@@ -57,7 +57,7 @@ final class CteBinder
     /**
      * Binds a single `wqitem` CTE definition.
      */
-    public static function bindWqItem(Node $item, bool $recursive, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindWqItem(Node $item, bool $recursive, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $withNm = NameCodec::childNode($item, 'withnm');
         $name = $withNm !== null ? NameCodec::extractName($withNm) : '';
@@ -117,7 +117,7 @@ final class CteBinder
         RowShape $shape,
         array $aliases,
         Span $span,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $label,
     ): RowShape {
         if ($aliases === []) {

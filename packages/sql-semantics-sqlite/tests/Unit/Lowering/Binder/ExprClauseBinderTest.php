@@ -6,23 +6,23 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprClauseBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(ExprClauseBinder::class)]
 final class ExprClauseBinderTest extends TestCase
@@ -40,7 +40,7 @@ final class ExprClauseBinderTest extends TestCase
         $sql = 'SELECT CAST(id AS TEXT) FROM t';
         $expr = $platform->parser($profile)->parse($sql)->find('expr')[0] ?? null;
         self::assertNotNull($expr);
-        [$type] = ExprClauseBinder::bindCast($expr, $scope, new OverlayBuilder(), $sql, []);
+        [$type] = ExprClauseBinder::bindCast($expr, $scope, new StatementAnalysisBuilder(), $sql, []);
         self::assertSame(TypeCategory::Text, $type->category);
     }
 
@@ -57,7 +57,7 @@ final class ExprClauseBinderTest extends TestCase
         $sql = "SELECT CASE WHEN id > 0 THEN 'yes' ELSE 'no' END FROM t";
         $expr = $platform->parser($profile)->parse($sql)->find('expr')[0] ?? null;
         self::assertNotNull($expr);
-        [$type] = ExprClauseBinder::bindCase($expr, $scope, new OverlayBuilder(), $sql, []);
+        [$type] = ExprClauseBinder::bindCase($expr, $scope, new StatementAnalysisBuilder(), $sql, []);
         self::assertSame(TypeCategory::Text, $type->category);
     }
 
@@ -74,7 +74,7 @@ final class ExprClauseBinderTest extends TestCase
         $sql = "SELECT CASE WHEN id > 0 THEN 'yes' ELSE 'no' END FROM t";
         $branches = $platform->parser($profile)->parse($sql)->find('case_exprlist')[0] ?? null;
         self::assertNotNull($branches);
-        self::assertSame(TypeCategory::Text, ExprClauseBinder::bindCaseBranches($branches, $scope, new OverlayBuilder(), $sql, [])->category);
+        self::assertSame(TypeCategory::Text, ExprClauseBinder::bindCaseBranches($branches, $scope, new StatementAnalysisBuilder(), $sql, [])->category);
     }
 
     public function testBindFunctionCallInfersReturnType(): void
@@ -90,7 +90,7 @@ final class ExprClauseBinderTest extends TestCase
         $sql = 'SELECT COUNT(id) FILTER (WHERE id > 0) OVER (PARTITION BY id ORDER BY id) FROM t';
         $expr = $platform->parser($profile)->parse($sql)->find('expr')[0] ?? null;
         self::assertNotNull($expr);
-        [$type] = ExprClauseBinder::bindFunctionCall($expr, $expr->tokens()[0], $scope, new OverlayBuilder(), $sql, []);
+        [$type] = ExprClauseBinder::bindFunctionCall($expr, $expr->tokens()[0], $scope, new StatementAnalysisBuilder(), $sql, []);
         self::assertSame(TypeCategory::Integer, $type->category);
     }
 
@@ -107,7 +107,7 @@ final class ExprClauseBinderTest extends TestCase
         $sql = 'SELECT COUNT(id) FILTER (WHERE id > 0) OVER (PARTITION BY id ORDER BY id) FROM t';
         $fo = $platform->parser($profile)->parse($sql)->find('filter_over')[0] ?? null;
         self::assertNotNull($fo);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         ExprClauseBinder::bindFilterOver($fo, $scope, $builder, $sql, []);
         self::assertNotEmpty($builder->build()->columnReferences);
     }
@@ -125,7 +125,7 @@ final class ExprClauseBinderTest extends TestCase
         $sql = 'SELECT COUNT(id) OVER (PARTITION BY id ORDER BY id) FROM t';
         $win = $platform->parser($profile)->parse($sql)->find('window')[0] ?? null;
         self::assertNotNull($win);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         ExprClauseBinder::bindWindow($win, $scope, $builder, $sql, []);
         self::assertNotEmpty($builder->build()->columnReferences);
     }
@@ -143,7 +143,7 @@ final class ExprClauseBinderTest extends TestCase
         $sql = 'SELECT id FROM t ORDER BY id DESC';
         $sort = $platform->parser($profile)->parse($sql)->find('sortlist')[0] ?? null;
         self::assertNotNull($sort);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         ExprClauseBinder::bindSortList($sort, $scope, $builder, $sql);
         self::assertCount(1, $builder->build()->columnReferences);
     }
@@ -162,7 +162,7 @@ final class ExprClauseBinderTest extends TestCase
         $dbnm = $tree->find('dbnm')[0] ?? null;
         self::assertNotNull($nm);
         self::assertNotNull($dbnm);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         ExprClauseBinder::bindInTable($nm, $dbnm, $scope, $builder);
         self::assertCount(1, $builder->build()->tableReferences);
     }

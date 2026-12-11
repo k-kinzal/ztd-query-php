@@ -7,11 +7,11 @@ SQL Semantics does **not** lower SQL into a lossy abstract syntax tree and rende
 For every analyzed statement:
 
 ```php
-$op = $semantics->analyze($sql, $context);
-$op->toString() === $sql; // => true
+$stmt = $semantics->analyze($sql, $context);
+$stmt->toString() === $sql; // => true
 ```
 
-`$op->toString()` delegates directly to `$op->tree()->toString()`, reproducing the exact input SQL byte-for-byte — including whitespace, comments, keyword casing, identifier quoting, optimizer hints, version comments, and dialect-specific clauses.
+`$stmt->toString()` delegates directly to `$stmt->tree()->toString()`, reproducing the exact input SQL byte-for-byte — including whitespace, comments, keyword casing, identifier quoting, optimizer hints, version comments, and dialect-specific clauses.
 
 Because there is no destructive AST-to-SQL printer:
 
@@ -21,11 +21,11 @@ Because there is no destructive AST-to-SQL printer:
 
 ## Inspecting the CST
 
-Call `$op->tree()` to inspect the lossless `SqlParser\Parser\Node` tree whenever you need syntactic detail beyond what `Overlay` summarizes. Every node in the CST reproduces its exact SQL substring via `$node->toString()`.
+Call `$stmt->tree()` to inspect the lossless `SqlParser\Parser\Node` tree whenever you need syntactic detail beyond what `Statement` exposes. Every node in the CST reproduces its exact SQL substring via `$node->toString()`.
 
 ## Span-Anchored Rewriting
 
-Downstream tools that transform or catalog SQL — such as CTE shadowing in `ztd-query-php`, query analysis in `sql-catalog`, or fixture generation in `sql-fixture` — use the `Span`s in `Overlay` to perform targeted edits directly on `$op->toString()` (applying span replacements from highest byte offset to lowest so earlier offsets remain valid):
+Downstream tools that transform or catalog SQL — such as CTE shadowing in `ztd-query-php`, query analysis in `sql-catalog`, or fixture generation in `sql-fixture` — use the `Span`s on `Statement` to perform targeted edits directly on `$stmt->toString()` (applying span replacements from highest byte offset to lowest so earlier offsets remain valid):
 
 ```php
 use SqlSemantics\Platform\MySql\Semantics;
@@ -34,9 +34,9 @@ $semantics = new Semantics('8.4.7');
 $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(64))');
 
 $sql = 'SELECT u.id, u.name FROM users u WHERE u.id = ?';
-$op = $semantics->analyze($sql, [$users]);
+$stmt = $semantics->analyze($sql, [$users]);
 
-foreach ($op->overlay()->externalTableReferences() as $ref) {
+foreach ($stmt->externalTableReferences() as $ref) {
     $ref->span->slice($sql); // => 'users'
     $ref->effectiveName();   // => 'u'
 }

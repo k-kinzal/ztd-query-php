@@ -7,19 +7,19 @@ namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\SchemaEffect;
-use SqlSemantics\Overlay\Schema\SchemaEffectKind;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\StatementKind;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\SchemaEffect;
+use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\StatementKind;
 
 /**
  * Binds SQLite DDL statements (`CREATE TABLE`, `CREATE VIEW`, `ALTER TABLE`, `DROP`, `CREATE INDEX`, `CREATE TRIGGER`, `CREATE VIRTUAL TABLE`).
@@ -31,7 +31,7 @@ final class DdlBinder
     /**
      * Binds a `CREATE TABLE` command (column list or `AS SELECT`).
      */
-    public static function bindCreateTable(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindCreateTable(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::CreateTable;
         $header = NameCodec::childNode($cmd, 'create_table');
@@ -67,7 +67,7 @@ final class DdlBinder
     /**
      * Binds a `CREATE VIEW` command and emits a `CreateView` schema effect.
      */
-    public static function bindCreateView(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindCreateView(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::CreateView;
         $nm = NameCodec::childNode($cmd, 'nm');
@@ -93,7 +93,7 @@ final class DdlBinder
     /**
      * Binds an `ALTER TABLE` command (RENAME TABLE, ADD COLUMN, DROP COLUMN, RENAME COLUMN).
      */
-    public static function bindAlterTable(Node $cmd, Scope $scope, OverlayBuilder $builder): void
+    public static function bindAlterTable(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $builder->statementKind = StatementKind::AlterTable;
         $full = NameCodec::childNode($cmd, 'fullname');
@@ -134,7 +134,7 @@ final class DdlBinder
     /**
      * Binds `DROP TABLE`, `DROP VIEW`, `DROP INDEX`, or `DROP TRIGGER`.
      */
-    public static function bindDrop(Node $cmd, Scope $scope, OverlayBuilder $builder): void
+    public static function bindDrop(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $full = NameCodec::childNode($cmd, 'fullname');
         if ($full === null) {
@@ -169,7 +169,7 @@ final class DdlBinder
     /**
      * Binds a `CREATE INDEX` command and its indexed expressions / partial index predicate.
      */
-    public static function bindCreateIndex(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindCreateIndex(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::CreateIndex;
         $nms = NameCodec::childNodes($cmd, 'nm');
@@ -199,7 +199,7 @@ final class DdlBinder
     /**
      * Binds a `CREATE TRIGGER` command including target table, `WHEN` expression, and trigger body statements.
      */
-    public static function bindCreateTrigger(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindCreateTrigger(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::Ddl;
         $decl = NameCodec::childNode($cmd, 'trigger_decl');
@@ -231,7 +231,7 @@ final class DdlBinder
     /**
      * Binds a `CREATE VIRTUAL TABLE` command as an incomplete table declaration.
      */
-    public static function bindCreateVtab(Node $cmd, Scope $scope, OverlayBuilder $builder): void
+    public static function bindCreateVtab(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $builder->statementKind = StatementKind::CreateTable;
         $vtab = NameCodec::childNode($cmd, 'create_vtab');
@@ -270,7 +270,7 @@ final class DdlBinder
     /**
      * Records a non-diagnostic object reference (for ALTER/DROP/REFERENCES) against the catalog.
      */
-    public static function recordObjectRef(QualifiedName $qname, Span $span, Scope $scope, OverlayBuilder $builder): void
+    public static function recordObjectRef(QualifiedName $qname, Span $span, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $lookup = $scope->catalog->resolve($qname);
         if ($lookup->kind === TableResolutionKind::Declared && $lookup->declaration !== null) {

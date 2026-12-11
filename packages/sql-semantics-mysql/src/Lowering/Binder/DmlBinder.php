@@ -7,16 +7,16 @@ namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\WriteKind;
-use SqlSemantics\Overlay\Binding\WriteTarget;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\StatementKind;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\WriteKind;
+use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\StatementKind;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds MySQL DML statements (`INSERT`, `REPLACE`, `UPDATE`, `DELETE`) including multi-table joins and `ON DUPLICATE KEY UPDATE`.
@@ -26,13 +26,13 @@ use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
 final class DmlBinder
 {
     /**
-     * Creates a DML binder backed by the shared overlay builder and query binder.
+     * Creates a DML binder backed by the shared statement analysis builder and query binder.
      *
-     * @param OverlayBuilder $builder      Accumulator for write targets, columns, and diagnostics.
+     * @param StatementAnalysisBuilder $builder      Accumulator for write targets, columns, and diagnostics.
      * @param SelectBinder   $selectBinder Query binder supplying FROM, CTE, clause, and expression binders.
      */
     public function __construct(
-        private readonly OverlayBuilder $builder,
+        private readonly StatementAnalysisBuilder $builder,
         private readonly SelectBinder $selectBinder,
     ) {
     }

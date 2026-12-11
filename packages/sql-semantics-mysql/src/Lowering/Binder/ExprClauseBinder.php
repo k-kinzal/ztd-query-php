@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\Field;
+use SqlSemantics\Binding\Field;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 
 /**

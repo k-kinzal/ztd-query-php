@@ -1,6 +1,6 @@
 # Contexts
 
-Bindings, row shapes, types, and diagnostics depend on what is known about the database schema. That schema snapshot is passed explicitly as an immutable `AnalysisContext` pairing a `LanguageProfile` with a `SqlSemantics\Overlay\Schema\Catalog`. Nothing is read from a live connection, the host locale, the clock, or mutable global state, and analyzing a statement never mutates a context.
+Bindings, row shapes, types, and diagnostics depend on what is known about the database schema. That schema snapshot is passed explicitly as an immutable `AnalysisContext` pairing a `LanguageProfile` with a `SqlSemantics\Schema\Catalog`. Nothing is read from a live connection, the host locale, the clock, or mutable global state, and analyzing a statement never mutates a context.
 
 ## Creating Contexts
 
@@ -9,7 +9,7 @@ Pass declarations directly to `analyze()` / `inspect()`, or prepare a reusable `
 | Argument | Resulting Context |
 |----------|-------------------|
 | `null` (default) | Open (`complete: false`): no declarations; referenced relations may exist at runtime |
-| A list (`[$op1, $op2]` or `[]`) | Complete (`complete: true`): enumerates every existing relation |
+| A list (`[$stmt1, $stmt2]` or `[]`) | Complete (`complete: true`): enumerates every existing relation |
 | `$semantics->context($list, false)` | Partial (`complete: false`): supplied declarations bind; unlisted relations remain `Undeclared` |
 | An `AnalysisContext` | Reused as-is after verifying profile compatibility |
 
@@ -31,18 +31,18 @@ count($context->catalog->tables);                  // => 1
 
 There are two ways to populate a context:
 
-**From DDL statements.** Analyzing `CREATE TABLE`, `CREATE VIEW`, or `CREATE MATERIALIZED VIEW` produces `TableDeclaration` objects accessible through `$operation->declarations()` and `$operation->overlay()->schemaEffects`. Passing the `Operation` directly in a context array contributes those declarations automatically.
+**From DDL statements.** Analyzing `CREATE TABLE`, `CREATE VIEW`, or `CREATE MATERIALIZED VIEW` produces `TableDeclaration` objects accessible through `$statement->declarations()` and `$statement->schemaEffects()`. Passing the `Statement` directly in a context array contributes those declarations automatically.
 
-**Programmatically from your own catalog.** Construct `TableDeclaration` and `ColumnDeclaration` directly under `SqlSemantics\Overlay\Schema`:
+**Programmatically from your own catalog.** Construct `TableDeclaration` and `ColumnDeclaration` directly under `SqlSemantics\Schema`:
 
 ```php
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Semantics;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\TypeHint;
 
 $semantics = new Semantics();
 $users = new TableDeclaration(
@@ -54,15 +54,15 @@ $users = new TableDeclaration(
     ],
 );
 
-$query = $semantics->analyze('SELECT name FROM users', [$users]);
-$query->field('name')?->sourceColumn === $users->columns[1]; // => true
+$stmt = $semantics->analyze('SELECT name FROM users', [$users]);
+$stmt->field('name')?->sourceColumn === $users->columns[1]; // => true
 ```
 
 A table whose column list is only partially known can be declared with `complete: false`. Its listed columns bind as `Declared`, unlisted column names resolve as `Undeclared`, and `SELECT *` produces an open `RowShape` (`complete: false`).
 
 ## Relation Kinds and Generated Columns
 
-`TableDeclaration::$kind` is a `SqlSemantics\Overlay\RelationKind`:
+`TableDeclaration::$kind` is a `SqlSemantics\RelationKind`:
 
 - `BaseTable` — ordinary table (`CREATE TABLE`)
 - `TemporaryTable` — temporary table (`CREATE TEMPORARY TABLE`)
@@ -87,7 +87,7 @@ Each platform's `Semantics::context()` configures the `Catalog` with dialect-acc
 
 ## Immutable Schema Transitions
 
-Analyzing a DDL statement never mutates an `AnalysisContext`. Instead, DDL statements (`CREATE TABLE`, `CREATE VIEW`, `ALTER TABLE`, `DROP TABLE`, `DROP VIEW`, `CREATE INDEX`, `DROP INDEX`) record declarative `SchemaEffect` items in `$operation->overlay()->schemaEffects`.
+Analyzing a DDL statement never mutates an `AnalysisContext`. Instead, DDL statements (`CREATE TABLE`, `CREATE VIEW`, `ALTER TABLE`, `DROP TABLE`, `DROP VIEW`, `CREATE INDEX`, `DROP INDEX`) record declarative `SchemaEffect` items in `$statement->schemaEffects()`.
 
 Callers that want to advance schema state across a migration or session do so explicitly and immutably with `Semantics::apply()` or `AnalysisContext::applyEffects()`:
 
@@ -100,7 +100,7 @@ $ctx = $semantics->apply($create, $ctx);
 $alter = $semantics->analyze('ALTER TABLE users ADD COLUMN email TEXT', $ctx);
 $ctx = $semantics->apply($alter, $ctx);
 
-$query = $semantics->analyze('SELECT email FROM users', $ctx);
+$stmt = $semantics->analyze('SELECT email FROM users', $ctx);
 ```
 
-A context belongs to one `LanguageProfile`. Passing a context or declaring operation from another database or an incompatible profile throws `InvalidArgumentException`.
+A context belongs to one `LanguageProfile`. Passing a context or declaring statement from another database or an incompatible profile throws `InvalidArgumentException`.

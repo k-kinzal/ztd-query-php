@@ -7,20 +7,20 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
-use SqlSemantics\Overlay\Binding\WriteKind;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\WriteKind;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(DmlBinder::class)]
 final class DmlBinderTest extends TestCase
@@ -36,14 +36,14 @@ final class DmlBinderTest extends TestCase
         $sql = 'INSERT INTO users (id) VALUES (1) RETURNING id';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DmlBinder::bindInsert($stmt, $scope, $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->writeTargets);
-        self::assertSame(WriteKind::Insert, $overlay->writeTargets[0]->kind);
-        $shape = $overlay->shape;
+        self::assertCount(1, $analysis->writeTargets);
+        self::assertSame(WriteKind::Insert, $analysis->writeTargets[0]->kind);
+        $shape = $analysis->shape;
         self::assertNotNull($shape);
         self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $shape->fields));
     }
@@ -62,14 +62,14 @@ final class DmlBinderTest extends TestCase
         $sql = "UPDATE users SET name = 'a' WHERE id = 1";
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DmlBinder::bindUpdate($stmt, $scope, $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->writeTargets);
-        self::assertSame(WriteKind::Update, $overlay->writeTargets[0]->kind);
-        self::assertSame(['name'], $overlay->writeTargets[0]->targetColumns);
+        self::assertCount(1, $analysis->writeTargets);
+        self::assertSame(WriteKind::Update, $analysis->writeTargets[0]->kind);
+        self::assertSame(['name'], $analysis->writeTargets[0]->targetColumns);
     }
 
     public function testBindDeleteRecordsDeleteWrite(): void
@@ -83,13 +83,13 @@ final class DmlBinderTest extends TestCase
         $sql = 'DELETE FROM users WHERE id = 1';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DmlBinder::bindDelete($stmt, $scope, $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->writeTargets);
-        self::assertSame(WriteKind::Delete, $overlay->writeTargets[0]->kind);
+        self::assertCount(1, $analysis->writeTargets);
+        self::assertSame(WriteKind::Delete, $analysis->writeTargets[0]->kind);
     }
 
     public function testBindMergeRecordsMergeWrite(): void
@@ -108,13 +108,13 @@ final class DmlBinderTest extends TestCase
         $sql = 'MERGE INTO users u USING src s ON u.id = s.id WHEN MATCHED THEN DELETE';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DmlBinder::bindMerge($stmt, $scope, $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->writeTargets);
-        self::assertSame(WriteKind::Merge, $overlay->writeTargets[0]->kind);
+        self::assertCount(1, $analysis->writeTargets);
+        self::assertSame(WriteKind::Merge, $analysis->writeTargets[0]->kind);
     }
 
     public function testBindInsertRestExtractsTargetColumns(): void
@@ -129,7 +129,7 @@ final class DmlBinderTest extends TestCase
         $sql = 'INSERT INTO users (id) VALUES (1)';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $cols = DmlBinder::bindInsertRest($stmt, $visible, $scope, $builder, $sql);
 
@@ -151,7 +151,7 @@ final class DmlBinderTest extends TestCase
         $sql = "INSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name";
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DmlBinder::bindOnConflict($stmt, $visible, $scope, $builder, $sql);
 
@@ -170,7 +170,7 @@ final class DmlBinderTest extends TestCase
         $sql = "UPDATE users SET name = 'x'";
         $tree = (new PostgreSqlParser('pg-17.2'))->parse($sql);
         $setList = $tree->find('set_clause_list')[0];
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $cols = DmlBinder::bindSetClauseList($setList, $visible, $scope, $builder, $sql);
 
@@ -185,7 +185,7 @@ final class DmlBinderTest extends TestCase
             [new ColumnDeclaration('id', TypeHint::unknown(), Nullability::NonNull, primaryKey: true)],
         );
         $visible = new VisibleRelation('users', VisibleRelation::shapeOf($decl), null, false, $decl);
-        $builder = new OverlayBuilder(new Span(0, 7));
+        $builder = new StatementAnalysisBuilder(new Span(0, 7));
 
         DmlBinder::bindTargetColumn('missing', new Span(0, 7), $visible, $builder);
 
@@ -198,7 +198,7 @@ final class DmlBinderTest extends TestCase
         $scope = new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public'));
         $tree = (new PostgreSqlParser('pg-17.2'))->parse('DELETE FROM users u');
         $relOpt = $tree->find('relation_expr_opt_alias')[0];
-        $builder = new OverlayBuilder(new Span(0, 19));
+        $builder = new StatementAnalysisBuilder(new Span(0, 19));
 
         [, $visible] = DmlBinder::resolveOptAliasRelation($relOpt, $scope, $builder);
 
@@ -217,7 +217,7 @@ final class DmlBinderTest extends TestCase
         $sql = 'DELETE FROM users RETURNING id';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DmlBinder::bindReturning($stmt, $scope, $builder, $sql);
         $shape = $builder->build()->shape;

@@ -7,9 +7,9 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeCategory;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\TypeCategory;
 
 #[CoversClass(TableDefinitionBinder::class)]
 final class TableDefinitionBinderTest extends TestCase

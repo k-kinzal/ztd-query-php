@@ -5,16 +5,16 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds MySQL FROM clauses, joins, single tables, derived subqueries, and JSON_TABLE across 5.6–9.1 grammars.
@@ -24,15 +24,15 @@ use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
 final class FromBinder
 {
     /**
-     * Creates a FROM/JOIN binder backed by the shared overlay, query, expression, and CTE binders.
+     * Creates a FROM/JOIN binder backed by the shared analysis, query, expression, and CTE binders.
      *
-     * @param OverlayBuilder $builder      Accumulator for table references and diagnostics.
+     * @param StatementAnalysisBuilder $builder      Accumulator for table references and diagnostics.
      * @param SelectBinder   $selectBinder Query binder for derived tables.
      * @param ExprBinder     $exprBinder   Expression binder for ON clauses and JSON_TABLE arguments.
      * @param CteBinder      $cteBinder    CTE helper for derived column alias lists.
      */
     public function __construct(
-        private readonly OverlayBuilder $builder,
+        private readonly StatementAnalysisBuilder $builder,
         private readonly SelectBinder $selectBinder,
         private readonly ExprBinder $exprBinder,
         private readonly CteBinder $cteBinder,

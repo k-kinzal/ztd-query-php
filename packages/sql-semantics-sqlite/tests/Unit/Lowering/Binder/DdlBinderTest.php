@@ -7,23 +7,23 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\StatementKind;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\StatementKind;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(DdlBinder::class)]
 final class DdlBinderTest extends TestCase
@@ -35,12 +35,12 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT NOT NULL)';
         $cmd = $platform->parser($profile)->parse($sql)->find('cmd')[0] ?? null;
         self::assertNotNull($cmd);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         DdlBinder::bindCreateTable($cmd, new Scope(new Catalog([], ['main'], true, true, 'main')), $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertSame(StatementKind::CreateTable, $overlay->kind);
-        self::assertCount(1, $overlay->schemaEffects);
+        self::assertSame(StatementKind::CreateTable, $analysis->kind);
+        self::assertCount(1, $analysis->schemaEffects);
     }
 
     public function testBindCreateViewEmitsCreateViewEffect(): void
@@ -53,12 +53,12 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE VIEW v(x) AS SELECT id FROM t';
         $cmd = $platform->parser($profile)->parse($sql)->find('cmd')[0] ?? null;
         self::assertNotNull($cmd);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         DdlBinder::bindCreateView($cmd, new Scope(new Catalog([$table], ['main'], true, true, 'main')), $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertSame(StatementKind::CreateView, $overlay->kind);
-        self::assertSame('x', $overlay->schemaEffects[0]->declaration?->columns[0]->name);
+        self::assertSame(StatementKind::CreateView, $analysis->kind);
+        self::assertSame('x', $analysis->schemaEffects[0]->declaration?->columns[0]->name);
     }
 
     /**
@@ -83,7 +83,7 @@ final class DdlBinderTest extends TestCase
         ]);
         $cmd = $platform->parser($profile)->parse($sql)->find('cmd')[0] ?? null;
         self::assertNotNull($cmd);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         DdlBinder::bindAlterTable($cmd, new Scope(new Catalog([$table], ['main'], true, true, 'main')), $builder);
         self::assertCount(1, $builder->build()->schemaEffects);
     }
@@ -105,7 +105,7 @@ final class DdlBinderTest extends TestCase
         $profile = $platform->profile(null, null, ParameterStyle::Native);
         $cmd = $platform->parser($profile)->parse($sql)->find('cmd')[0] ?? null;
         self::assertNotNull($cmd);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         DdlBinder::bindDrop($cmd, new Scope(new Catalog([], ['main'], true, false, 'main')), $builder);
         self::assertSame($expected, $builder->build()->kind);
     }
@@ -120,12 +120,12 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE INDEX idx_t ON t (id) WHERE id > 0';
         $cmd = $platform->parser($profile)->parse($sql)->find('cmd')[0] ?? null;
         self::assertNotNull($cmd);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         DdlBinder::bindCreateIndex($cmd, new Scope(new Catalog([$table], ['main'], true, true, 'main')), $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertSame(StatementKind::CreateIndex, $overlay->kind);
-        self::assertFalse($overlay->hasErrors());
+        self::assertSame(StatementKind::CreateIndex, $analysis->kind);
+        self::assertFalse($analysis->hasErrors());
     }
 
     public function testBindCreateTriggerBindsTriggerBodyAndNewOld(): void
@@ -138,12 +138,12 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE TRIGGER trg AFTER INSERT ON t WHEN NEW.id > 0 BEGIN SELECT NEW.id; END';
         $cmd = $platform->parser($profile)->parse($sql)->find('cmd')[0] ?? null;
         self::assertNotNull($cmd);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         DdlBinder::bindCreateTrigger($cmd, new Scope(new Catalog([$table], ['main'], true, true, 'main')), $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertSame(StatementKind::Ddl, $overlay->kind);
-        self::assertFalse($overlay->hasErrors());
+        self::assertSame(StatementKind::Ddl, $analysis->kind);
+        self::assertFalse($analysis->hasErrors());
     }
 
     public function testBindCreateVtabEmitsIncompleteTableDeclaration(): void
@@ -153,11 +153,11 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE VIRTUAL TABLE docs USING fts5(title, body)';
         $cmd = $platform->parser($profile)->parse($sql)->find('cmd')[0] ?? null;
         self::assertNotNull($cmd);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         DdlBinder::bindCreateVtab($cmd, new Scope(new Catalog([], ['main'], true, true, 'main')), $builder);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertFalse($overlay->schemaEffects[0]->declaration?->complete);
+        self::assertFalse($analysis->schemaEffects[0]->declaration?->complete);
     }
 
     public function testDeclarationFromShapeConvertsFieldsToColumns(): void
@@ -172,7 +172,7 @@ final class DdlBinderTest extends TestCase
     public function testRecordObjectRefAddsTableReference(): void
     {
         $table = new TableDeclaration(new QualifiedName('main', 't'), RelationKind::BaseTable, []);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         DdlBinder::recordObjectRef(new QualifiedName(null, 't'), new Span(0, 1), new Scope(new Catalog([$table], ['main'], true, true, 'main')), $builder);
         self::assertCount(1, $builder->build()->tableReferences);
     }

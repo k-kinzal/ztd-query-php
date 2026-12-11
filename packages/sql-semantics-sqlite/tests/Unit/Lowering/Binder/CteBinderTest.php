@@ -6,18 +6,18 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\CteBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Span;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(CteBinder::class)]
 final class CteBinderTest extends TestCase
@@ -29,7 +29,7 @@ final class CteBinderTest extends TestCase
         $sql = 'WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM cnt WHERE n < 5) DELETE FROM t WHERE id IN (SELECT n FROM cnt)';
         $with = $platform->parser($profile)->parse($sql)->find('with')[0] ?? null;
         self::assertNotNull($with);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $scope = CteBinder::bindWithClause($with, new Scope(new Catalog([], ['main'], true, false, 'main')), $builder, $sql);
 
         self::assertNotNull($scope->findCte('cnt'));
@@ -43,7 +43,7 @@ final class CteBinderTest extends TestCase
         $sql = 'WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM cnt WHERE n < 5) SELECT n FROM cnt';
         $wqList = $platform->parser($profile)->parse($sql)->find('wqlist')[0] ?? null;
         self::assertNotNull($wqList);
-        $scope = CteBinder::bindWqList($wqList, true, new Scope(new Catalog([], ['main'], true, false, 'main')), new OverlayBuilder(), $sql);
+        $scope = CteBinder::bindWqList($wqList, true, new Scope(new Catalog([], ['main'], true, false, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertNotNull($scope->findCte('cnt'));
     }
@@ -55,7 +55,7 @@ final class CteBinderTest extends TestCase
         $sql = 'WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM cnt WHERE n < 5) SELECT n FROM cnt';
         $wqItem = $platform->parser($profile)->parse($sql)->find('wqitem')[0] ?? null;
         self::assertNotNull($wqItem);
-        $scope = CteBinder::bindWqItem($wqItem, true, new Scope(new Catalog([], ['main'], true, false, 'main')), new OverlayBuilder(), $sql);
+        $scope = CteBinder::bindWqItem($wqItem, true, new Scope(new Catalog([], ['main'], true, false, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertNotNull($scope->findCte('cnt'));
     }
@@ -72,7 +72,7 @@ final class CteBinderTest extends TestCase
     public function testApplyColumnAliasesRenamesAndChecksCount(): void
     {
         $shape = new RowShape([new Field('c1', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull)], true);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $aliased = CteBinder::applyColumnAliases($shape, ['x'], new Span(0, 1), $builder, 'CTE');
 
         self::assertSame('x', $aliased->fields[0]->name);

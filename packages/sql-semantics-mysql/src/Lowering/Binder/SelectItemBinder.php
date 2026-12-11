@@ -8,11 +8,11 @@ use function count;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 
 /**
  * Binds MySQL SELECT projection lists, including `*`, `t.*`, and aliased/implicit expressions.
@@ -22,13 +22,13 @@ use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
 final class SelectItemBinder
 {
     /**
-     * Creates a projection list binder backed by the overlay builder and expression binder.
+     * Creates a projection list binder backed by the statement analysis builder and expression binder.
      *
-     * @param OverlayBuilder $builder    Overlay accumulator for diagnostics.
+     * @param StatementAnalysisBuilder $builder    StatementAnalysis accumulator for diagnostics.
      * @param ExprBinder     $exprBinder Expression binder for projected expressions.
      */
     public function __construct(
-        private readonly OverlayBuilder $builder,
+        private readonly StatementAnalysisBuilder $builder,
         private readonly ExprBinder $exprBinder,
     ) {
     }

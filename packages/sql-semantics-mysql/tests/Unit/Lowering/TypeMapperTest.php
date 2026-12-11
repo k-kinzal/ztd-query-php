@@ -6,9 +6,9 @@ namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
 use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(TypeMapper::class)]
 final class TypeMapperTest extends TestCase

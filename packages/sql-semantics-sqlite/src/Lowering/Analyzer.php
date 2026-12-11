@@ -5,29 +5,29 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\Sqlite\Lowering;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Overlay;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\StatementKind;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\SelectBinder;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\StatementAnalysis;
+use SqlSemantics\StatementKind;
 
 /**
- * Orchestrates CST verification against the 4-role production ledger and builds the SQLite semantic `Overlay`.
+ * Orchestrates CST verification against the 4-role production ledger and builds the SQLite semantic `StatementAnalysis`.
  *
  * @visibility SqlSemantics\Platform\Sqlite
  */
 final class Analyzer
 {
     /**
-     * Analyzes a parsed SQLite CST against an explicit schema catalog and returns its `Overlay`.
+     * Analyzes a parsed SQLite CST against an explicit schema catalog and returns its `StatementAnalysis`.
      */
-    public static function analyze(Node $tree, string $sql, Catalog $catalog, Productions $productions): Overlay
+    public static function analyze(Node $tree, string $sql, Catalog $catalog, Productions $productions): StatementAnalysis
     {
         ProductionLedger::verifyTree($tree, $productions);
-        $builder = new OverlayBuilder(NameCodec::spanOf($tree));
+        $builder = new StatementAnalysisBuilder(NameCodec::spanOf($tree));
         $scope = new Scope($catalog);
         $ecmd = self::firstEcmd($tree);
         if ($ecmd === null) {
@@ -63,7 +63,7 @@ final class Analyzer
     /**
      * Dispatches a SQLite `cmd` CST node to its corresponding statement binder.
      */
-    public static function dispatchCmd(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function dispatchCmd(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $select = NameCodec::childNode($cmd, 'select');
         if ($select !== null && NameCodec::childNode($cmd, 'insert_cmd') === null && !NameCodec::hasToken($cmd, 'VIEW')) {
@@ -93,7 +93,7 @@ final class Analyzer
     /**
      * Dispatches DDL, transaction, session, and admin commands.
      */
-    public static function dispatchDdlOrControl(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function dispatchDdlOrControl(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         if (NameCodec::childNode($cmd, 'create_table') !== null) {
             DdlBinder::bindCreateTable($cmd, $scope, $builder, $sql);
@@ -136,7 +136,7 @@ final class Analyzer
     /**
      * Classifies SQLite transaction, PRAGMA, ATTACH/DETACH, VACUUM, REINDEX, and ANALYZE statements.
      */
-    public static function dispatchControlCmd(Node $cmd, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function dispatchControlCmd(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         if (NameCodec::hasToken($cmd, 'BEGIN') || NameCodec::hasToken($cmd, 'COMMIT') || NameCodec::hasToken($cmd, 'END') || NameCodec::hasToken($cmd, 'ROLLBACK') || NameCodec::hasToken($cmd, 'SAVEPOINT') || NameCodec::hasToken($cmd, 'RELEASE')) {
             $builder->statementKind = StatementKind::Transaction;

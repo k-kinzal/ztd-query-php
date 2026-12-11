@@ -14,13 +14,13 @@ use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlParser\PostgreSql\PostgreSqlVersion;
 use SqlParser\Resource\VersionRegistry;
 use SqlSemantics\Contract\Mode;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
 use SqlSemantics\Platform\PostgreSql\Contract\AnalysisContext;
 use SqlSemantics\Platform\PostgreSql\Contract\GrammarRelease;
 use SqlSemantics\Platform\PostgreSql\Contract\LanguageProfile;
 use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
 use SqlSemantics\Platform\PostgreSql\Lowering\Productions;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\TableDeclaration;
 
 /**
  * Wires the PostgreSQL grammar releases, parser instances, and production tables into semantic analysis.

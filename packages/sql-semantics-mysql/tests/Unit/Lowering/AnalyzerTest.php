@@ -6,8 +6,7 @@ namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\StatementKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
 use SqlSemantics\Platform\MySql\Lowering\Analyzer;
@@ -15,8 +14,9 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
+use SqlSemantics\StatementKind;
 
 #[CoversClass(Analyzer::class)]
 final class AnalyzerTest extends TestCase
@@ -50,7 +50,7 @@ final class AnalyzerTest extends TestCase
         $stmt = Analyzer::extractStatement($platform->parser($profile)->parse('SELECT 1 AS a'));
         self::assertNotNull($stmt);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $selectBinder = new SelectBinder($builder);
         $analyzer = new Analyzer($platform->context($profile, null, [], true)->catalog);
         $analyzer->dispatchStatement($stmt, new Scope($platform->context($profile, null, [], true)->catalog), $builder, $selectBinder, new DmlBinder($builder, $selectBinder), new DdlBinder($builder, $selectBinder));
@@ -64,7 +64,7 @@ final class AnalyzerTest extends TestCase
         $profile = new LanguageProfile(GrammarRelease::MySql8044);
         $parser = $platform->parser($profile);
         $scope = new Scope($platform->context($profile, null, [], true)->catalog);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $dmlBinder = new DmlBinder($builder, new SelectBinder($builder));
         $analyzer = new Analyzer($scope->catalog);
 
@@ -83,7 +83,7 @@ final class AnalyzerTest extends TestCase
         $profile = new LanguageProfile(GrammarRelease::MySql8044);
         $parser = $platform->parser($profile);
         $scope = new Scope($platform->context($profile, null, [], true)->catalog);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $ddlBinder = new DdlBinder($builder, new SelectBinder($builder));
         $analyzer = new Analyzer($scope->catalog);
 
@@ -104,7 +104,7 @@ final class AnalyzerTest extends TestCase
         self::assertNotNull($stmt);
 
         $scope = new Scope($platform->context($profile, null, [], true)->catalog);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $selectBinder = new SelectBinder($builder);
         $analyzer = new Analyzer($scope->catalog);
         $analyzer->bindExplain($stmt, $scope, $builder, $selectBinder, new DmlBinder($builder, $selectBinder), new DdlBinder($builder, $selectBinder));

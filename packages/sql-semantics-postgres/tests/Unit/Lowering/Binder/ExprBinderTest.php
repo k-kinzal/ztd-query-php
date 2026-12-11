@@ -7,19 +7,19 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(ExprBinder::class)]
 final class ExprBinderTest extends TestCase
@@ -29,7 +29,7 @@ final class ExprBinderTest extends TestCase
         $sql = 'SELECT 42';
         $expr = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('a_expr')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         [$type] = ExprBinder::bind($expr, $scope, $builder, $sql, null);
 
@@ -39,7 +39,7 @@ final class ExprBinderTest extends TestCase
     public function testBindParametersInFindsDollarParameters(): void
     {
         $tree = (new PostgreSqlParser('pg-17.2'))->parse('SELECT $1, $2');
-        $builder = new OverlayBuilder(new Span(0, 13));
+        $builder = new StatementAnalysisBuilder(new Span(0, 13));
 
         ExprBinder::bindParametersIn($tree, $builder);
 
@@ -60,7 +60,7 @@ final class ExprBinderTest extends TestCase
         $sql = 'SELECT 1 = 1';
         $expr = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('a_expr')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         [$type] = ExprBinder::bindComposite($expr, $scope, $builder, $sql, null);
 
@@ -72,7 +72,7 @@ final class ExprBinderTest extends TestCase
         $sql = 'SELECT 1::text';
         $expr = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('a_expr')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         [$type] = ExprBinder::bindTypecast($expr, $scope, $builder, $sql, null);
 
@@ -84,7 +84,7 @@ final class ExprBinderTest extends TestCase
         $sql = 'SELECT count(*)';
         $expr = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('func_expr')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         [$type, $nullability] = ExprBinder::bindFuncExpr($expr, $scope, $builder, $sql, null);
 
@@ -102,7 +102,7 @@ final class ExprBinderTest extends TestCase
         $scope = (new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public')))
             ->withRelation(new VisibleRelation('u', VisibleRelation::shapeOf($decl), null, false, $decl));
         $colRef = (new PostgreSqlParser('pg-17.2'))->parse('SELECT u.id FROM users u')->find('columnref')[0];
-        $builder = new OverlayBuilder(new Span(0, 24));
+        $builder = new StatementAnalysisBuilder(new Span(0, 24));
 
         ExprBinder::bindColumnRef($colRef, $scope, $builder, null);
 
@@ -113,7 +113,7 @@ final class ExprBinderTest extends TestCase
     public function testBindQualifiedColumnReportsUnknownQualifier(): void
     {
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, 8));
+        $builder = new StatementAnalysisBuilder(new Span(0, 8));
 
         ExprBinder::bindQualifiedColumn('ghost', 'id', new Span(0, 8), $scope, $builder);
 
@@ -125,7 +125,7 @@ final class ExprBinderTest extends TestCase
         $decl = new TableDeclaration(new QualifiedName('public', 'users'), RelationKind::BaseTable, []);
         $scope = (new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public')))
             ->withRelation(new VisibleRelation('users', VisibleRelation::shapeOf($decl), null, false, $decl));
-        $builder = new OverlayBuilder(new Span(0, 7));
+        $builder = new StatementAnalysisBuilder(new Span(0, 7));
 
         ExprBinder::bindUnqualifiedColumn('missing', new Span(0, 7), $scope, $builder, null);
 

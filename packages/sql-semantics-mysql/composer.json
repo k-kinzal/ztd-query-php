@@ -1,6 +1,6 @@
 {
     "name": "k-kinzal/sql-semantics-mysql",
-    "description": "MySQL CST-anchored semantic overlay and schema binding for SQL Semantics",
+    "description": "MySQL CST-anchored semantic analysis and schema binding for SQL Semantics",
     "type": "library",
     "license": "MIT",
     "support": {

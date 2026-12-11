@@ -1,62 +1,50 @@
 # Model
 
-`Semantics::analyze()` and `Semantics::inspect()` return a `SqlSemantics\Query` implemented as an `Operation` in the selected database package. Every value described on this page is immutable with `readonly` properties and lives under `SqlSemantics\Overlay\*`, shared across MySQL, PostgreSQL, and SQLite.
+`Semantics::analyze()` and `Semantics::inspect()` return a `SqlSemantics\Statement`, implemented by each database package's concrete `Statement` class. Every value described on this page is immutable with `readonly` properties and lives under `SqlSemantics\*`, shared across MySQL, PostgreSQL, and SQLite.
 
-## Operations
+## Statements
 
-An `Operation` pairs two immutable artifacts:
+A `Statement` pairs two immutable artifacts and exposes every semantic fact directly on itself:
 
-1. **The lossless CST** (`$operation->tree(): SqlParser\Parser\Node`) produced by the official grammar in `k-kinzal/sql-parser`, preserving every token, comment, and byte of whitespace (`$operation->toString() === $sql`).
-2. **The semantic `Overlay`** (`$operation->overlay(): SqlSemantics\Overlay\Overlay`), which attaches resolved declarations, bindings, shapes, write targets, parameters, schema effects, and diagnostics to exact byte `Span`s in the original SQL text.
+1. **The lossless CST** (`$statement->tree(): SqlParser\Parser\Node`) produced by the official grammar in `k-kinzal/sql-parser`, preserving every token, comment, and byte of whitespace (`$statement->toString() === $sql`).
+2. **CST-anchored semantic facts** — resolved declarations, bindings, row shapes, write targets, parameters, schema effects, and diagnostics anchored to exact byte `Span`s in the original SQL text.
 
-| Member | Content |
-|--------|---------|
-| `$operation->context` | The `AnalysisContext` (language profile and schema `Catalog`) used during analysis. See [Contexts](contexts.md). |
-| `$operation->tree` / `tree()` | The root `SqlParser\Parser\Node` of the lossless CST. |
-| `$operation->overlay` / `overlay()` | The CST-anchored semantic `Overlay`. |
-| `toString()` | The exact original SQL text verbatim from the CST (`$tree->toString()`). |
-| `profile()` | The fixed `LanguageProfile`: grammar release, lexical settings, and parameter style. |
-| `declarations()` | The `list<TableDeclaration>` introduced by DDL statements (`CREATE TABLE`, `CREATE VIEW`, etc.). |
-| `fields()` | The ordered `list<Field>` of result columns produced by the statement (empty if the statement returns no rows). |
-| `field(string $name)` | The first `Field` matching `$name` under the platform's identifier comparison rule, or `null`. |
+| Method / Member | Return Type | Description |
+|-----------------|-------------|-------------|
+| `toString()` | `string` | Exact original SQL text verbatim from the CST (`$tree->toString()`) |
+| `tree()` | `SqlParser\Parser\Node` | Root node of the lossless CST (on platform `Statement`) |
+| `profile()` | `LanguageProfile` | Fixed language profile: grammar release, lexical settings, and parameter style |
+| `$statement->context` | `AnalysisContext` | The `AnalysisContext` (profile and schema `Catalog`) used during analysis. See [Contexts](contexts.md). |
+| `kind()` | `StatementKind` | Statement classification (`Select`, `Insert`, `Update`, `Delete`, `Replace`, `Merge`, `CreateTable`, `CreateView`, `CreateIndex`, `AlterTable`, `DropTable`, `DropView`, `DropIndex`, `Ddl`, `Explain`, `Transaction`, `Session`, `ObjectCommand`, `Admin`) |
+| `span()` | `Span` | Byte span of the statement |
+| `shape()` | `?RowShape` | Output row shape when the statement returns rows |
+| `fields()` | `list<Field>` | Ordered result columns produced by the statement (empty if it returns no rows) |
+| `field(string $name)` | `?Field` | First `Field` matching `$name` under the platform's identifier comparison rule, or `null` |
+| `declarations()` | `list<TableDeclaration>` | Table or view declarations introduced by DDL (`CREATE TABLE`, `CREATE VIEW`, etc.) |
+| `schemaEffects()` | `list<SchemaEffect>` | Declarative catalog effects of DDL statements |
+| `ctes()` | `list<CteDefinition>` | Common Table Expressions defined in `WITH` clauses |
+| `tableReferences()` | `list<TableReference>` | All table/relation references in source order |
+| `columnReferences()` | `list<ColumnReference>` | All column references in source order |
+| `externalTableReferences()` | `list<TableReference>` | Table references that do not resolve to a CTE or derived table |
+| `tableReferencesIn(Span $span)` | `list<TableReference>` | Table references contained in `$span` |
+| `columnReferencesIn(Span $span)` | `list<ColumnReference>` | Column references contained in `$span` |
+| `writeTargets()` | `list<WriteTarget>` | DML mutation targets (`INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `MERGE`) |
+| `parameters()` | `list<ParameterReference>` | Bound parameter placeholders in source order |
+| `diagnostics()` | `list<Diagnostic>` | Static semantic diagnostics in derivation order |
+| `hasErrors()` | `bool` | `true` when any diagnostic has `DiagnosticSeverity::Error` |
 
 ## Span
 
-Every semantic object carries a `Span(int $start, int $end)` representing a half-open byte range `[start, end)` into `$operation->toString()`:
+Every semantic object carries a `Span(int $start, int $end)` representing a half-open byte range `[start, end)` into `$statement->toString()`:
 
 - `$span->slice($sql)` extracts the exact source substring.
 - `$span->length()` returns `$end - $start`.
 - `$span->contains(Span $other)` checks whether `$other` lies inside `$span`.
 - `$span->overlaps(Span $other)` checks whether two spans intersect.
 
-## Overlay
-
-`SqlSemantics\Overlay\Overlay` holds the complete semantic projection of one analyzed statement:
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `kind` | `StatementKind` | Statement classification (`Select`, `Insert`, `Update`, `Delete`, `Replace`, `Merge`, `CreateTable`, `CreateView`, `CreateIndex`, `AlterTable`, `DropTable`, `DropView`, `DropIndex`, `Ddl`, `Explain`, `Transaction`, `Session`, `ObjectCommand`, `Admin`) |
-| `span` | `Span` | Byte span of the statement |
-| `declarations` | `list<TableDeclaration>` | Table or view declarations introduced by DDL |
-| `schemaEffects` | `list<SchemaEffect>` | Declarative catalog effects of DDL statements |
-| `ctes` | `list<CteDefinition>` | Common Table Expressions defined in `WITH` clauses |
-| `tableReferences` | `list<TableReference>` | All table/relation references in source order |
-| `columnReferences` | `list<ColumnReference>` | All column references in source order |
-| `writeTargets` | `list<WriteTarget>` | DML mutation targets (`INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `MERGE`) |
-| `parameters` | `list<ParameterReference>` | Bound parameter placeholders in source order |
-| `shape` | `?RowShape` | Output row shape when the statement returns rows |
-| `diagnostics` | `list<Diagnostic>` | Static semantic diagnostics in derivation order |
-
-Query methods on `Overlay`:
-
-- `hasErrors(): bool` — true when any diagnostic has `DiagnosticSeverity::Error`.
-- `tableReferencesIn(Span $span): list<TableReference>` — table references contained in `$span`.
-- `columnReferencesIn(Span $span): list<ColumnReference>` — column references contained in `$span`.
-- `externalTableReferences(): list<TableReference>` — table references that do not resolve to a CTE or derived table.
-
 ## RowShape and Field
 
-When a statement returns rows (`SELECT`, `VALUES`, `TABLE`, `INSERT/UPDATE/DELETE ... RETURNING`, `CREATE VIEW`), `$overlay->shape` is a `RowShape`:
+When a statement returns rows (`SELECT`, `VALUES`, `TABLE`, `INSERT/UPDATE/DELETE ... RETURNING`, `CREATE VIEW`), `$statement->shape()` is a `RowShape`:
 
 - `fields: list<Field>` — ordered output columns.
 - `complete: bool` — `true` when every output column is known; `false` when an unexpanded `*` or `t.*` targets an undeclared or incomplete relation.
@@ -132,4 +120,4 @@ Each `Diagnostic` records:
 | `span` | `?Span` | Source byte span of the offending token or clause |
 | `severity` | `DiagnosticSeverity` | `Error` or `Warning` |
 
-`Semantics::analyze()` throws `SemanticException` when any `Error`-severity diagnostic is present. `Semantics::inspect()` returns the `Operation` with all diagnostics intact.
+`Semantics::analyze()` throws `SemanticException` when any `Error`-severity diagnostic is present. `Semantics::inspect()` returns the `Statement` with all diagnostics intact.

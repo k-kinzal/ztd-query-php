@@ -5,29 +5,29 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\PostgreSql\Lowering;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Overlay;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\StatementKind;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\StatementAnalysis;
+use SqlSemantics\StatementKind;
 
 /**
- * Orchestrates CST verification against the 4-role production ledger and builds the PostgreSQL semantic `Overlay`.
+ * Orchestrates CST verification against the 4-role production ledger and builds the PostgreSQL semantic `StatementAnalysis`.
  *
  * @visibility SqlSemantics\Platform\PostgreSql
  */
 final class Analyzer
 {
     /**
-     * Analyzes a parsed PostgreSQL CST against an explicit schema catalog and returns its `Overlay`.
+     * Analyzes a parsed PostgreSQL CST against an explicit schema catalog and returns its `StatementAnalysis`.
      */
-    public static function analyze(Node $tree, string $sql, Catalog $catalog, Productions $productions): Overlay
+    public static function analyze(Node $tree, string $sql, Catalog $catalog, Productions $productions): StatementAnalysis
     {
         ProductionLedger::verifyTree($tree, $productions);
-        $builder = new OverlayBuilder(NameCodec::spanOf($tree));
+        $builder = new StatementAnalysisBuilder(NameCodec::spanOf($tree));
         $scope = new Scope($catalog);
         $stmt = self::firstStmt($tree);
         if ($stmt === null) {
@@ -65,7 +65,7 @@ final class Analyzer
     /**
      * Dispatches a concrete PostgreSQL statement node (`SelectStmt`, `InsertStmt`, etc.) to its binder.
      */
-    public static function dispatchStmt(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function dispatchStmt(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         if ($stmt->name === 'SelectStmt') {
             $builder->statementKind = StatementKind::Select;
@@ -98,7 +98,7 @@ final class Analyzer
     /**
      * Dispatches DDL, transaction, session, and admin statement nodes.
      */
-    public static function dispatchDdlOrControl(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function dispatchDdlOrControl(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         match ($stmt->name) {
             'CreateStmt' => DdlBinder::bindCreateTable($stmt, $builder),
@@ -116,7 +116,7 @@ final class Analyzer
     /**
      * Classifies transaction, session, admin, and generic object-command statements and records table/parameter references.
      */
-    public static function bindControlOrObject(Node $stmt, Scope $scope, OverlayBuilder $builder): void
+    public static function bindControlOrObject(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $builder->statementKind = match ($stmt->name) {
             'TransactionStmt', 'TransactionStmtLegacy', 'LockStmt', 'ConstraintsSetStmt' => StatementKind::Transaction,

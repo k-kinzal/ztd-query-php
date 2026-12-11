@@ -6,14 +6,14 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(VisibleRelation::class)]
 final class VisibleRelationTest extends TestCase

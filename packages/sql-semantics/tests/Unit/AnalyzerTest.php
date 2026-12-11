@@ -9,7 +9,7 @@ use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\AnalysisException;
 use SqlSemantics\Analyzer;
-use SqlSemantics\Query;
+use SqlSemantics\Statement;
 
 #[CoversClass(Analyzer::class)]
 #[Small]
@@ -20,10 +20,10 @@ final class AnalyzerTest extends TestCase
      */
     public function testAnalyzeAcceptsSqlWithoutAnExplicitContext(): void
     {
-        $query = self::createStub(Query::class);
+        $statement = self::createStub(Statement::class);
         $analyzer = self::createStub(Analyzer::class);
-        $analyzer->method('analyze')->willReturn($query);
+        $analyzer->method('analyze')->willReturn($statement);
 
-        self::assertSame($query, $analyzer->analyze('SELECT 1'));
+        self::assertSame($statement, $analyzer->analyze('SELECT 1'));
     }
 }

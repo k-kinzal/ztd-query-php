@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\Sqlite\Contract;
 
 use SqlSemantics\AnalysisContext as CoreContext;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\SchemaEffect;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\SchemaEffect;
+use SqlSemantics\Schema\TableDeclaration;
 
 /**
  * Immutable SQLite declaration context pairing a language profile with a schema catalog.

@@ -8,10 +8,10 @@ use function count;
 use function ctype_digit;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
 
 /**
  * Binds `GROUP BY`, `HAVING`, `ORDER BY`, `WINDOW`, and `LIMIT/OFFSET` clauses for PostgreSQL `SELECT`.
@@ -23,7 +23,7 @@ final class ExprClauseBinder
     /**
      * Binds `GROUP BY` items, validating positive integer ordinals against the SELECT list.
      */
-    public static function bindGroupBy(Node $groupClause, Scope $scope, RowShape $outputShape, OverlayBuilder $builder, string $sql): void
+    public static function bindGroupBy(Node $groupClause, Scope $scope, RowShape $outputShape, StatementAnalysisBuilder $builder, string $sql): void
     {
         foreach ($groupClause->find('group_by_item') as $item) {
             $expr = NameCodec::childNode($item, 'a_expr');
@@ -40,7 +40,7 @@ final class ExprClauseBinder
     /**
      * Binds `ORDER BY` sort items, validating positive integer ordinals and resolving SELECT aliases.
      */
-    public static function bindOrderBy(Node $sortClause, Scope $scope, RowShape $outputShape, OverlayBuilder $builder, string $sql): void
+    public static function bindOrderBy(Node $sortClause, Scope $scope, RowShape $outputShape, StatementAnalysisBuilder $builder, string $sql): void
     {
         foreach ($sortClause->find('sortby') as $sortby) {
             $expr = NameCodec::childNode($sortby, 'a_expr');
@@ -57,7 +57,7 @@ final class ExprClauseBinder
     /**
      * Binds a `HAVING`, `WINDOW`, or `LIMIT/OFFSET` clause subtree.
      */
-    public static function bindClauseExpressions(Node $clause, Scope $scope, OverlayBuilder $builder, string $sql, ?RowShape $outputShape = null): void
+    public static function bindClauseExpressions(Node $clause, Scope $scope, StatementAnalysisBuilder $builder, string $sql, ?RowShape $outputShape = null): void
     {
         foreach ($clause->children as $child) {
             if (!$child instanceof Node) {
@@ -74,7 +74,7 @@ final class ExprClauseBinder
     /**
      * Checks whether `$expr` is a bare positive integer ordinal for `GROUP BY`/`ORDER BY` and validates its range.
      */
-    public static function checkOrdinal(Node $expr, RowShape $outputShape, OverlayBuilder $builder, string $clauseName): bool
+    public static function checkOrdinal(Node $expr, RowShape $outputShape, StatementAnalysisBuilder $builder, string $clauseName): bool
     {
         $tokens = $expr->tokens();
         if (count($tokens) !== 1 || $tokens[0]->name !== 'ICONST' || !ctype_digit($tokens[0]->text)) {

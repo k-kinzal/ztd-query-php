@@ -10,9 +10,9 @@ use Error;
 
 use function serialize;
 
-use SqlSemantics\Overlay\Overlay;
-use SqlSemantics\Overlay\Span;
 use SqlSemantics\Platform\PostgreSql\Semantics;
+use SqlSemantics\Span;
+use SqlSemantics\Statement;
 
 use function strlen;
 
@@ -31,7 +31,7 @@ final class RoundTripTarget
     }
 
     /**
-     * Verifies CST losslessness, span validity, and overlay determinism as fuzz properties.
+     * Verifies CST losslessness, span validity, and analysis determinism as fuzz properties.
      */
     public function verify(string $sql, string $input): void
     {
@@ -40,17 +40,17 @@ final class RoundTripTarget
             throw new Error("Statement generation returned an empty string\n{$context}");
         }
         try {
-            $operation = $this->semantics->inspect($sql);
-            if ($operation->toString() !== $sql) {
-                throw new Error('Lossless CST round-trip mismatch: ' . $operation->toString());
+            $statement = $this->semantics->inspect($sql);
+            if ($statement->toString() !== $sql) {
+                throw new Error('Lossless CST round-trip mismatch: ' . $statement->toString());
             }
-            $this->assertSpansValid($operation->overlay, strlen($sql));
-            $again = $this->semantics->inspect($operation->toString());
+            $this->assertSpansValid($statement, strlen($sql));
+            $again = $this->semantics->inspect($statement->toString());
             if ($again->toString() !== $sql) {
                 throw new Error('Second parse CST round-trip mismatch: ' . $again->toString());
             }
-            if (serialize($operation->overlay) !== serialize($again->overlay)) {
-                throw new Error('Semantic overlay is not deterministic across repeated analysis.');
+            if (serialize($statement) !== serialize($again)) {
+                throw new Error('Statement analysis is not deterministic across repeated analysis.');
             }
         } catch (Throwable $failure) {
             throw new Error("Semantic round trip failed\n{$context}\nError: {$failure->getMessage()}", 0, $failure);
@@ -58,23 +58,23 @@ final class RoundTripTarget
     }
 
     /**
-     * Checks that every source span in an overlay lies within `[0, $length]`.
+     * Checks that every source span on a statement lies within `[0, $length]`.
      */
-    public function assertSpansValid(Overlay $overlay, int $length): void
+    public function assertSpansValid(Statement $statement, int $length): void
     {
-        foreach ($overlay->tableReferences as $ref) {
+        foreach ($statement->tableReferences() as $ref) {
             $this->assertSpan($ref->span, $length);
         }
-        foreach ($overlay->columnReferences as $ref) {
+        foreach ($statement->columnReferences() as $ref) {
             $this->assertSpan($ref->span, $length);
         }
-        foreach ($overlay->parameters as $param) {
+        foreach ($statement->parameters() as $param) {
             $this->assertSpan($param->span, $length);
         }
-        foreach ($overlay->schemaEffects as $effect) {
+        foreach ($statement->schemaEffects() as $effect) {
             $this->assertSpan($effect->span, $length);
         }
-        foreach ($overlay->diagnostics as $diag) {
+        foreach ($statement->diagnostics() as $diag) {
             if ($diag->span !== null) {
                 $this->assertSpan($diag->span, $length);
             }

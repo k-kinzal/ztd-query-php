@@ -6,11 +6,11 @@
 [![Docs](https://img.shields.io/badge/docs-sql--semantics-0969da?logo=php&logoColor=white)](https://k-kinzal.github.io/ztd-query-php/k-kinzal/sql-semantics/)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/k-kinzal/ztd-query-php)
 
-SQL Semantics analyzes SQL of a specific database release into an immutable, CST-anchored semantic overlay. An analyzed statement is an `Operation`: the lossless concrete syntax tree (CST) from [SQL Parser](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-parser/README.md) paired with an immutable semantic `Overlay` anchored to exact byte spans in the original SQL text.
+SQL Semantics analyzes SQL of a specific database release into an immutable, CST-anchored `Statement`. Each `Statement` pairs the lossless concrete syntax tree (CST) from [SQL Parser](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-parser/README.md) with resolved schema bindings, row shapes, write targets, parameters, DDL effects, and diagnostics anchored to exact byte spans in the original SQL text.
 
-The model is read-only. Analyzing a statement never mutates an analysis context, never requires a database connection, and never alters or re-renders the input SQL (`$operation->toString() === $sql`). Every grammar production of every shipped release is handled with zero `Opaque` escape hatches.
+The model is read-only. Analyzing a statement never mutates an analysis context, never requires a database connection, and never alters or re-renders the input SQL (`$statement->toString() === $sql`). Every grammar production of every shipped release is handled with zero `Opaque` escape hatches.
 
-This package defines the common interfaces (`Analyzer`, `Query`, `AnalysisContext`, `AnalysisException`) and the shared `SqlSemantics\Overlay\*` model. Each database package supplies the dialect analyzer, language profile, grammar production ledger, and platform bindings. Install the package of your database: [MySQL](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-mysql/README.md), [PostgreSQL](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-postgres/README.md) or [SQLite](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-sqlite/README.md).
+This package defines the common interfaces (`Analyzer`, `Statement`, `AnalysisContext`, `AnalysisException`) and the shared `SqlSemantics\*` model (`Binding`, `Diagnostic`, `Schema`, `Span`, `StatementKind`, `TypeHint`, `Nullability`). Each database package supplies the dialect analyzer, language profile, grammar production ledger, and concrete `Statement` implementation. Install the package of your database: [MySQL](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-mysql/README.md), [PostgreSQL](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-postgres/README.md) or [SQLite](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-sqlite/README.md).
 
 ## Requirements
 
@@ -51,7 +51,7 @@ The following grammar releases are available. Pass a version tag to your databas
 
 ## Installation
 
-Install the package of your database. It installs `k-kinzal/sql-semantics` and `k-kinzal/sql-parser`. Libraries that operate across dialects against `Analyzer`, `Query`, `AnalysisContext`, or `SqlSemantics\Overlay\*` can require `k-kinzal/sql-semantics` directly.
+Install the package of your database. It installs `k-kinzal/sql-semantics` and `k-kinzal/sql-parser`. Libraries that operate across dialects against `Analyzer`, `Statement`, `AnalysisContext`, or `SqlSemantics\*` can require `k-kinzal/sql-semantics` directly.
 
 MySQL:
 
@@ -75,64 +75,63 @@ composer require k-kinzal/sql-semantics-sqlite
 
 ### Analyzing a statement
 
-`Semantics` fixes a language profile: the database, the grammar release, the session mode (MySQL), the parameter style, and the search path. `analyze()` returns a `SqlSemantics\Query` implemented by the database package’s `Operation`.
+`Semantics` fixes a language profile: the database, the grammar release, the session mode (MySQL), the parameter style, and the search path. `analyze()` returns a `SqlSemantics\Statement` implemented by the database package’s `Statement`.
 
 ```php
-use SqlSemantics\Overlay\StatementKind;
 use SqlSemantics\Platform\Sqlite\Semantics;
+use SqlSemantics\StatementKind;
 
 $semantics = new Semantics();
-$query = $semantics->analyze('select   id, name  from users -- active users');
+$stmt = $semantics->analyze('select   id, name  from users -- active users');
 
-$query->overlay()->kind; // => StatementKind::Select
-$query->toString();      // => 'select   id, name  from users -- active users'
+$stmt->kind();     // => StatementKind::Select
+$stmt->toString(); // => 'select   id, name  from users -- active users'
 $semantics->profile()->grammar->value; // => 'sqlite-3.47.2'
 ```
 
-`$query->tree()` returns the lossless `SqlParser\Parser\Node` CST; `toString()` returns the exact original SQL byte-for-byte. See [Lossless CST & Span-Anchored Rewriting](docs/rendering.md).
+`$stmt->tree()` returns the lossless `SqlParser\Parser\Node` CST; `toString()` returns the exact original SQL byte-for-byte. See [Lossless CST & Span-Anchored Rewriting](docs/rendering.md).
 
 ### Reading fields, bindings, and spans
 
-The bindings in an `Overlay` depend on the declarations passed in the context. A `CREATE TABLE` or `CREATE VIEW` operation exposes its declarations via `declarations()`; pass the operation (or `TableDeclaration` values, or a prepared `AnalysisContext`) as the context of subsequent analyses.
+The bindings on a `Statement` depend on the declarations passed in the context. A `CREATE TABLE` or `CREATE VIEW` statement exposes its declarations via `declarations()`; pass the statement (or `TableDeclaration` values, or a prepared `AnalysisContext`) as the context of subsequent analyses.
 
 ```php
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeCategory;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Semantics;
+use SqlSemantics\TypeCategory;
 
 $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT)');
-$query = $semantics->analyze('SELECT u.id, upper(name) AS label, email FROM users AS u WHERE u.id = ?', [$users]);
+$stmt = $semantics->analyze('SELECT u.id, upper(name) AS label, email FROM users AS u WHERE u.id = ?', [$users]);
 
-count($query->fields());                       // => 3
-$query->field('label')?->type->category;       // => TypeCategory::Text
-$query->field('email')?->nullability;          // => Nullability::Nullable
-$query->field('email')?->sourceColumn?->name;  // => 'email'
+count($stmt->fields());                                       // => 3
+$stmt->field('label')?->type->category;                       // => TypeCategory::Text
+$stmt->field('email')?->nullability;                          // => Nullability::Nullable
+$stmt->field('email')?->sourceColumn?->name;                  // => 'email'
 
-$overlay = $query->overlay();
-$overlay->tableReferences[0]->resolution;      // => TableResolutionKind::Declared
-$overlay->tableReferences[0]->effectiveName(); // => 'u'
-$overlay->tableReferences[0]->span->slice($query->toString()); // => 'users'
-$overlay->columnReferences[0]->resolution;     // => ColumnResolutionKind::Declared
-$overlay->parameters[0]->raw;                  // => '?'
+$stmt->tableReferences()[0]->resolution;                      // => TableResolutionKind::Declared
+$stmt->tableReferences()[0]->effectiveName();                 // => 'u'
+$stmt->tableReferences()[0]->span->slice($stmt->toString());  // => 'users'
+$stmt->columnReferences()[0]->resolution;                     // => ColumnResolutionKind::Declared
+$stmt->parameters()[0]->raw;                                  // => '?'
 ```
 
 ### Checking diagnostics with `analyze()` vs. `inspect()`
 
-`analyze()` throws `SemanticException` (which implements `SqlSemantics\AnalysisException`) when error-severity diagnostics are found against the supplied context. Use `inspect()` when you want the `Operation` and its `diagnostics` without throwing:
+`analyze()` throws `SemanticException` (which implements `SqlSemantics\AnalysisException`) when error-severity diagnostics are found against the supplied context. Use `inspect()` when you want the `Statement` and its `diagnostics()` without throwing:
 
 ```php
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\Sqlite\Semantics;
 
 $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
 
 $inspected = $semantics->inspect('SELECT nickname FROM users', [$users]);
-$inspected->overlay()->hasErrors();            // => true
-$inspected->overlay()->diagnostics[0]->code;   // => DiagnosticCode::UnknownColumn
+$inspected->hasErrors();            // => true
+$inspected->diagnostics()[0]->code; // => DiagnosticCode::UnknownColumn
 ```
 
 ### Open and complete contexts
@@ -161,7 +160,7 @@ $semantics->split("SELECT 1; SELECT ';'"); // => ['SELECT 1;', " SELECT ';'"]
 count($semantics->analyzeAll('SELECT id FROM users; SELECT name FROM users', [$users])); // => 2
 ```
 
-Every statement in `analyzeAll()` sees the same context; DDL earlier in the script does not mutate the context automatically. Call `$semantics->apply($ddlOp, $context)` to produce a new `AnalysisContext` with DDL `SchemaEffect`s applied.
+Every statement in `analyzeAll()` sees the same context; DDL earlier in the script does not mutate the context automatically. Call `$semantics->apply($ddlStatement, $context)` to produce a new `AnalysisContext` with DDL `SchemaEffect`s applied.
 
 ## What It Does Not Do
 
@@ -175,12 +174,12 @@ Every statement in `analyzeAll()` sees the same context; DDL earlier in the scri
 |-----------|--------|
 | SQL outside the selected grammar or lexical profile | `AnalysisException` |
 | Semantic errors under `analyze()` (missing table/column, ambiguous column, column count mismatch, duplicate alias, etc.) | `SemanticException` (implements `SqlSemantics\AnalysisException`) carrying `list<Diagnostic>` |
-| Semantic errors under `inspect()` | Returned on `$operation->overlay()->diagnostics` without throwing |
+| Semantic errors under `inspect()` | Returned on `$statement->diagnostics()` without throwing |
 | Unknown grammar release, foreign mode, invalid search path, or incompatible context | `InvalidArgumentException` |
 
 ## Documentation
 
-- [Model](docs/model.md) — `Operation`, `Overlay`, `Span`, `RowShape`, `Field`, `TableReference`, `ColumnReference`, `WriteTarget`, `CteDefinition`, `ParameterReference`, `TypeHint`, `Nullability`, and `Diagnostic`
+- [Model](docs/model.md) — `Statement`, `Span`, `RowShape`, `Field`, `TableReference`, `ColumnReference`, `WriteTarget`, `CteDefinition`, `ParameterReference`, `TypeHint`, `Nullability`, and `Diagnostic`
 - [Contexts](docs/contexts.md) — `AnalysisContext`, `Catalog`, `TableDeclaration`, `SchemaEffect`, completeness, search paths, name comparison, and immutable schema transitions
 - [Rendering](docs/rendering.md) — Lossless CST preservation (`toString()` / `tree()`), span-anchored rewriting, and why SQL Semantics does not re-render an AST
 - [Guarantees](docs/guarantees.md) — Core guarantees, 100% grammar production ledgers (zero `Opaque`), live database oracle verification, fuzzing, and known limitations

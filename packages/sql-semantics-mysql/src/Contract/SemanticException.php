@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\MySql\Contract;
 
 use RuntimeException;
-use SqlSemantics\Overlay\Diagnostic\Diagnostic;
+use SqlSemantics\Diagnostic\Diagnostic;
 
 /**
  * Raised by `Semantics::analyze()` when binding produces one or more semantic diagnostics.
  *
  * @visibility public
  * @example Reading the first diagnostic message
- *     (new \SqlSemantics\Platform\MySql\Contract\SemanticException([new \SqlSemantics\Overlay\Diagnostic\Diagnostic(\SqlSemantics\Overlay\Diagnostic\DiagnosticCode::UnknownTable, 'missing')]))->getMessage() // => 'missing'
+ *     (new \SqlSemantics\Platform\MySql\Contract\SemanticException([new \SqlSemantics\Diagnostic\Diagnostic(\SqlSemantics\Diagnostic\DiagnosticCode::UnknownTable, 'missing')]))->getMessage() // => 'missing'
  */
 final class SemanticException extends RuntimeException implements \SqlSemantics\AnalysisException
 {

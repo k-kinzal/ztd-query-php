@@ -6,7 +6,7 @@
 [![Docs](https://img.shields.io/badge/docs-sql--semantics--postgres-0969da?logo=php&logoColor=white)](https://k-kinzal.github.io/ztd-query-php/k-kinzal/sql-semantics-postgres/)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/k-kinzal/ztd-query-php)
 
-SQL Semantics for PostgreSQL adds PostgreSQL support to [SQL Semantics](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md): lossless CST parsing of the official PostgreSQL grammars with 100% production coverage (3,432/3,432 productions across `pg-16.6` and `pg-17.2`, zero `Opaque` nodes), PostgreSQL identifier folding, search-path resolution, CTE/lateral/RETURNING/MERGE binding, DDL schema effects, and span-anchored semantic overlays. No database connection is required.
+SQL Semantics for PostgreSQL adds PostgreSQL support to [SQL Semantics](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md): lossless CST parsing of the official PostgreSQL grammars with 100% production coverage (3,432/3,432 productions across `pg-16.6` and `pg-17.2`, zero `Opaque` nodes), PostgreSQL identifier folding, search-path resolution, CTE/lateral/RETURNING/MERGE binding, DDL schema effects, and span-anchored semantic analysis. No database connection is required.
 
 ## Requirements
 
@@ -31,22 +31,22 @@ composer require k-kinzal/sql-semantics-postgres
 ## Usage
 
 ```php
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeCategory;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Semantics;
+use SqlSemantics\TypeCategory;
 
 $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id integer NOT NULL PRIMARY KEY, name text)');
-$query = $semantics->analyze('select ID, upper(name) as label from Users where id > $1', [$users]);
+$stmt = $semantics->analyze('select ID, upper(name) as label from Users where id > $1', [$users]);
 
-$query->toString();                  // => 'select ID, upper(name) as label from Users where id > $1'
-$query->field('id')?->type->category; // => TypeCategory::Integer
-$query->field('id')?->nullability;    // => Nullability::NonNull
-$query->field('label')?->type->category; // => TypeCategory::Text
+$stmt->toString();                       // => 'select ID, upper(name) as label from Users where id > $1'
+$stmt->field('id')?->type->category;     // => TypeCategory::Integer
+$stmt->field('id')?->nullability;        // => Nullability::NonNull
+$stmt->field('label')?->type->category;  // => TypeCategory::Text
 $semantics->analyze('SELECT "ID" FROM users', [$users]); // throws SemanticException
 ```
 
-See the [SQL Semantics documentation](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md) for the shared `Overlay` model, `AnalysisContext`, lossless CST preservation, and guarantees.
+See the [SQL Semantics documentation](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md) for the shared `Statement` model, `AnalysisContext`, lossless CST preservation, and guarantees.
 
 ### Releases
 
@@ -89,14 +89,14 @@ $query->field('id')?->sourceTable?->name->schema; // => 'app'
 
 ### Parameters
 
-`ParameterStyle::Native` reads `$1`, `$2`, ... placeholders. `ParameterStyle::Named` also accepts `:name` markers (as used by PDO). Every placeholder is recorded in `$overlay->parameters` with its exact source `Span`.
+`ParameterStyle::Native` reads `$1`, `$2`, ... placeholders. `ParameterStyle::Named` also accepts `:name` markers (as used by PDO). Every placeholder is recorded in `$statement->parameters()` with its exact source `Span`.
 
 ```php
 use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
 use SqlSemantics\Platform\PostgreSql\Semantics;
 
 $named = new Semantics(null, null, ParameterStyle::Named);
-$named->analyze('SELECT :id')->overlay()->parameters[0]->name; // => 'id'
+$named->analyze('SELECT :id')->parameters()[0]->name; // => 'id'
 (new Semantics())->analyze('SELECT :id'); // throws AnalysisException
 ```
 
@@ -104,7 +104,7 @@ $named->analyze('SELECT :id')->overlay()->parameters[0]->name; // => 'id'
 
 - `CREATE VIEW` declares `RelationKind::View` and `CREATE MATERIALIZED VIEW` declares `RelationKind::MaterializedView`, deriving output columns from their defining queries.
 - Columns with `GENERATED ALWAYS AS (...) STORED` are marked `ColumnDeclaration::$generated === true`.
-- `Semantics::apply($ddlOp, $context)` applies DDL `SchemaEffect`s immutably to advance an `AnalysisContext`.
+- `Semantics::apply($ddlStatement, $context)` applies DDL `SchemaEffect`s immutably to advance an `AnalysisContext`.
 
 ## Limitations
 

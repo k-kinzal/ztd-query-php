@@ -8,16 +8,16 @@ use function count;
 use function in_array;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\SchemaEffect;
-use SqlSemantics\Overlay\Schema\SchemaEffectKind;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\StatementKind;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\SchemaEffect;
+use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\StatementKind;
 
 /**
  * Binds MySQL DDL statements (`CREATE TABLE`, `CREATE VIEW`, `ALTER TABLE`, `DROP`, `CREATE INDEX`, `RENAME`, `TRUNCATE`).
@@ -27,13 +27,13 @@ use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
 final class DdlBinder
 {
     /**
-     * Creates a DDL binder backed by the shared overlay builder and query binder.
+     * Creates a DDL binder backed by the shared statement analysis builder and query binder.
      *
-     * @param OverlayBuilder $builder      Accumulator for schema effects and table references.
+     * @param StatementAnalysisBuilder $builder      Accumulator for schema effects and table references.
      * @param SelectBinder   $selectBinder Query binder for CREATE VIEW and CREATE TABLE AS SELECT.
      */
     public function __construct(
-        private readonly OverlayBuilder $builder,
+        private readonly StatementAnalysisBuilder $builder,
         private readonly SelectBinder $selectBinder,
     ) {
     }
@@ -175,11 +175,11 @@ final class DdlBinder
     /**
      * Extracts column additions, drops, renames, or table renames from one `alter_list_item`.
      *
-     * @param list<\SqlSemantics\Overlay\Schema\ColumnDeclaration> $added
+     * @param list<\SqlSemantics\Schema\ColumnDeclaration> $added
      * @param list<string> $dropped
      * @param array<string, string> $renamed
      */
-    public function collectAlterItem(Node $item, array &$added, array &$dropped, array &$renamed, ?\SqlSemantics\Overlay\QualifiedName &$renamedTo): void
+    public function collectAlterItem(Node $item, array &$added, array &$dropped, array &$renamed, ?\SqlSemantics\QualifiedName &$renamedTo): void
     {
         $tokens = NameCodec::tokens($item);
         $head = $tokens !== [] ? strtoupper($tokens[0]->text) : '';
@@ -265,7 +265,7 @@ final class DdlBinder
     /**
      * Resolves a DDL-referenced table against the catalog and records its `TableReference`.
      */
-    public function recordTableLookup(Node $tableIdent, \SqlSemantics\Overlay\QualifiedName $qname, Scope $scope, bool $conditional = false): void
+    public function recordTableLookup(Node $tableIdent, \SqlSemantics\QualifiedName $qname, Scope $scope, bool $conditional = false): void
     {
         $lookup = $scope->catalog->resolve($qname);
         $span = NameCodec::spanOf($tableIdent);

@@ -7,21 +7,21 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\SchemaEffectKind;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(DdlBinder::class)]
 final class DdlBinderTest extends TestCase
@@ -31,13 +31,13 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE TABLE users (id INT PRIMARY KEY, name TEXT)';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DdlBinder::bindCreateTable($stmt, $builder);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->schemaEffects);
-        self::assertSame(SchemaEffectKind::CreateTable, $overlay->schemaEffects[0]->kind);
+        self::assertCount(1, $analysis->schemaEffects);
+        self::assertSame(SchemaEffectKind::CreateTable, $analysis->schemaEffects[0]->kind);
     }
 
     public function testBindCreateTableAsRecordsEffectFromQueryShape(): void
@@ -45,14 +45,14 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE TABLE copy_t AS SELECT 1 AS id';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
 
         DdlBinder::bindCreateTableAs($stmt, $scope, $builder, $sql);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->schemaEffects);
-        self::assertSame(SchemaEffectKind::CreateTable, $overlay->schemaEffects[0]->kind);
+        self::assertCount(1, $analysis->schemaEffects);
+        self::assertSame(SchemaEffectKind::CreateTable, $analysis->schemaEffects[0]->kind);
     }
 
     public function testBindCreateViewRecordsViewEffect(): void
@@ -60,14 +60,14 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE VIEW v AS SELECT 1 AS id';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
 
         DdlBinder::bindCreateView($stmt, $scope, $builder, $sql, false);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->schemaEffects);
-        self::assertSame(SchemaEffectKind::CreateView, $overlay->schemaEffects[0]->kind);
+        self::assertCount(1, $analysis->schemaEffects);
+        self::assertSame(SchemaEffectKind::CreateView, $analysis->schemaEffects[0]->kind);
     }
 
     public function testBindAlterTableRecordsAddColumn(): void
@@ -81,14 +81,14 @@ final class DdlBinderTest extends TestCase
         $sql = 'ALTER TABLE users ADD COLUMN email TEXT';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DdlBinder::bindAlterTable($stmt, $scope, $builder);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->schemaEffects);
-        self::assertSame(SchemaEffectKind::AlterTable, $overlay->schemaEffects[0]->kind);
-        self::assertCount(1, $overlay->schemaEffects[0]->addedColumns);
+        self::assertCount(1, $analysis->schemaEffects);
+        self::assertSame(SchemaEffectKind::AlterTable, $analysis->schemaEffects[0]->kind);
+        self::assertCount(1, $analysis->schemaEffects[0]->addedColumns);
     }
 
     public function testBindRenameRecordsRenameEffect(): void
@@ -98,14 +98,14 @@ final class DdlBinderTest extends TestCase
         $sql = 'ALTER TABLE users RENAME TO accounts';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DdlBinder::bindRename($stmt, $scope, $builder);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->schemaEffects);
-        self::assertSame(SchemaEffectKind::AlterTable, $overlay->schemaEffects[0]->kind);
-        self::assertSame('accounts', $overlay->schemaEffects[0]->renamedTo?->name);
+        self::assertCount(1, $analysis->schemaEffects);
+        self::assertSame(SchemaEffectKind::AlterTable, $analysis->schemaEffects[0]->kind);
+        self::assertSame('accounts', $analysis->schemaEffects[0]->renamedTo?->name);
     }
 
     public function testBindDropRecordsDropTableEffect(): void
@@ -115,13 +115,13 @@ final class DdlBinderTest extends TestCase
         $sql = 'DROP TABLE users';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DdlBinder::bindDrop($stmt, $scope, $builder);
-        $overlay = $builder->build();
+        $analysis = $builder->build();
 
-        self::assertCount(1, $overlay->schemaEffects);
-        self::assertSame(SchemaEffectKind::DropTable, $overlay->schemaEffects[0]->kind);
+        self::assertCount(1, $analysis->schemaEffects);
+        self::assertSame(SchemaEffectKind::DropTable, $analysis->schemaEffects[0]->kind);
     }
 
     public function testBindCreateIndexRecordsObjectReference(): void
@@ -135,7 +135,7 @@ final class DdlBinderTest extends TestCase
         $sql = 'CREATE INDEX idx_users_id ON users (id)';
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         DdlBinder::bindCreateIndex($stmt, $scope, $builder);
 
@@ -146,7 +146,7 @@ final class DdlBinderTest extends TestCase
     {
         $decl = new TableDeclaration(new QualifiedName('public', 'users'), RelationKind::BaseTable, []);
         $scope = new Scope(new Catalog([$decl], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, 5));
+        $builder = new StatementAnalysisBuilder(new Span(0, 5));
 
         DdlBinder::recordObjectRef(new QualifiedName(null, 'users'), new Span(0, 5), $scope, $builder);
 

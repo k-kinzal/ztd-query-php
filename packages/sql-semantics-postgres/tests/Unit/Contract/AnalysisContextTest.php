@@ -6,15 +6,15 @@ namespace Tests\Unit\Contract;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\SchemaEffect;
-use SqlSemantics\Overlay\Schema\SchemaEffectKind;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\PostgreSql\Contract\AnalysisContext;
 use SqlSemantics\Platform\PostgreSql\Semantics;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\SchemaEffect;
+use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
 
 #[CoversClass(AnalysisContext::class)]
 final class AnalysisContextTest extends TestCase

@@ -7,11 +7,11 @@ namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 use function in_array;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\TypeHint;
 
 /**
  * Extracts `ColumnDeclaration` metadata from PostgreSQL `CREATE TABLE` and `ALTER TABLE ADD COLUMN` CST nodes.

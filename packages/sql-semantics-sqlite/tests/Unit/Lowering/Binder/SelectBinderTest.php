@@ -6,23 +6,23 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(SelectBinder::class)]
 final class SelectBinderTest extends TestCase
@@ -37,7 +37,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'WITH c(x) AS (SELECT id FROM t) SELECT x FROM c UNION ALL SELECT id FROM t';
         $select = $platform->parser($profile)->parse($sql)->find('select')[0] ?? null;
         self::assertNotNull($select);
-        $shape = SelectBinder::bindSelect($select, new Scope(new Catalog([$decl], ['main'], true, true, 'main')), new OverlayBuilder(), $sql);
+        $shape = SelectBinder::bindSelect($select, new Scope(new Catalog([$decl], ['main'], true, true, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertCount(1, $shape->fields);
         self::assertSame('x', $shape->fields[0]->name);
@@ -50,7 +50,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT 1 UNION SELECT 1, 2';
         $snw = $platform->parser($profile)->parse($sql)->find('selectnowith')[0] ?? null;
         self::assertNotNull($snw);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         SelectBinder::bindSelectNoWith($snw, new Scope(new Catalog([], ['main'], true, true, 'main')), $builder, $sql);
 
         self::assertTrue($builder->build()->hasErrors());
@@ -77,7 +77,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT id, name FROM t GROUP BY id HAVING id > 0 WINDOW w AS (ORDER BY id) ORDER BY id LIMIT 5';
         $one = $platform->parser($profile)->parse($sql)->find('oneselect')[0] ?? null;
         self::assertNotNull($one);
-        $shape = SelectBinder::bindOneSelect($one, new Scope(new Catalog([$decl], ['main'], true, true, 'main')), new OverlayBuilder(), $sql);
+        $shape = SelectBinder::bindOneSelect($one, new Scope(new Catalog([$decl], ['main'], true, true, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertCount(2, $shape->fields);
     }
@@ -93,7 +93,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT id FROM t WHERE id > 0 GROUP BY id HAVING id > 0';
         $one = $platform->parser($profile)->parse($sql)->find('oneselect')[0] ?? null;
         self::assertNotNull($one);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         SelectBinder::bindPostSelectClauses($one, (new Scope(new Catalog([$decl], ['main'], true, true, 'main')))->withRelation($relation), VisibleRelation::shapeOf($decl), $builder, $sql);
 
         self::assertNotEmpty($builder->build()->columnReferences);
@@ -110,7 +110,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT id FROM t WINDOW w AS (ORDER BY id) ORDER BY id LIMIT 10 OFFSET 2';
         $one = $platform->parser($profile)->parse($sql)->find('oneselect')[0] ?? null;
         self::assertNotNull($one);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         SelectBinder::bindWindowOrderLimit($one, (new Scope(new Catalog([$decl], ['main'], true, true, 'main')))->withRelation($relation), [], $builder, $sql);
 
         self::assertNotEmpty($builder->build()->columnReferences);
@@ -128,7 +128,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT *, t.*, id AS user_id FROM t';
         $sel = $platform->parser($profile)->parse($sql)->find('selcollist')[0] ?? null;
         self::assertNotNull($sel);
-        $shape = SelectBinder::bindSelectList($sel, (new Scope(new Catalog([$decl], ['main'], true, true, 'main')))->withRelation($relation), new OverlayBuilder(), $sql);
+        $shape = SelectBinder::bindSelectList($sel, (new Scope(new Catalog([$decl], ['main'], true, true, 'main')))->withRelation($relation), new StatementAnalysisBuilder(), $sql);
 
         self::assertCount(5, $shape->fields);
     }
@@ -140,7 +140,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT *';
         $sel = $platform->parser($profile)->parse($sql)->find('selcollist')[0] ?? null;
         self::assertNotNull($sel);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $fields = [];
         $complete = true;
         SelectBinder::expandUnqualifiedStar($sel, new Scope(new Catalog([], ['main'], true, true, 'main')), $builder, $fields, $complete);
@@ -159,7 +159,7 @@ final class SelectBinderTest extends TestCase
         $sql = 'SELECT nope.* FROM t';
         $nm = $platform->parser($profile)->parse($sql)->find('nm')[0] ?? null;
         self::assertNotNull($nm);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $fields = [];
         $complete = true;
         SelectBinder::expandQualifiedStar($nm, (new Scope(new Catalog([$decl], ['main'], true, true, 'main')))->withRelation($relation), $builder, $fields, $complete);
@@ -198,7 +198,7 @@ final class SelectBinderTest extends TestCase
         self::assertNotNull($sel);
         $expr = $sel->find('expr')[0] ?? null;
         self::assertNotNull($expr);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         SelectBinder::bindSelectList($sel, (new Scope(new Catalog([$decl], ['main'], true, true, 'main')))->withRelation($relation), $builder, $sql);
 
         self::assertNotNull(SelectBinder::lastBoundColumnAt($builder, $expr));
@@ -211,7 +211,7 @@ final class SelectBinderTest extends TestCase
         $sql = "VALUES (1, 'a'), (2, 'b')";
         $mvalues = $platform->parser($profile)->parse($sql)->find('mvalues')[0] ?? null;
         self::assertNotNull($mvalues);
-        $shape = SelectBinder::bindMultiValues($mvalues, new Scope(new Catalog([], ['main'], true, true, 'main')), new OverlayBuilder(), $sql);
+        $shape = SelectBinder::bindMultiValues($mvalues, new Scope(new Catalog([], ['main'], true, true, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertCount(2, $shape->fields);
     }
@@ -223,7 +223,7 @@ final class SelectBinderTest extends TestCase
         $sql = "VALUES (1, 'a')";
         $values = $platform->parser($profile)->parse($sql)->find('values')[0] ?? null;
         self::assertNotNull($values);
-        $single = SelectBinder::bindValues($values, new Scope(new Catalog([], ['main'], true, true, 'main')), new OverlayBuilder(), $sql);
+        $single = SelectBinder::bindValues($values, new Scope(new Catalog([], ['main'], true, true, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertSame('column1', $single->fields[0]->name);
     }

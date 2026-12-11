@@ -6,16 +6,16 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\TypeHint;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableDefinitionBinder;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(TableDefinitionBinder::class)]
 final class TableDefinitionBinderTest extends TestCase
@@ -32,7 +32,7 @@ final class TableDefinitionBinderTest extends TestCase
             RelationKind::BaseTable,
             $args,
             new Scope(new Catalog([], ['main'], true, false, 'main')),
-            new OverlayBuilder(),
+            new StatementAnalysisBuilder(),
             $sql,
         );
 
@@ -97,7 +97,7 @@ final class TableDefinitionBinderTest extends TestCase
         $sql = 'CREATE TABLE child (id INT CHECK (id > 0), pid INT REFERENCES parent(id))';
         $args = $platform->parser($profile)->parse($sql)->find('create_table_args')[0] ?? null;
         self::assertNotNull($args);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         TableDefinitionBinder::bindTableExpressions($args, new Scope(new Catalog([], ['main'], true, false, 'main')), $builder, $sql);
 
         self::assertCount(1, $builder->build()->tableReferences);

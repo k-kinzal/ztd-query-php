@@ -7,15 +7,15 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\CteBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(CteBinder::class)]
 final class CteBinderTest extends TestCase
@@ -26,7 +26,7 @@ final class CteBinderTest extends TestCase
         $tree = (new PostgreSqlParser('pg-17.2'))->parse($sql);
         $withNode = $tree->find('with_clause')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $bound = CteBinder::bindWithClause($withNode, $scope, $builder, $sql);
         $cte = $bound->findCte('nums');
@@ -42,7 +42,7 @@ final class CteBinderTest extends TestCase
         $tree = (new PostgreSqlParser('pg-17.2'))->parse($sql);
         $cteNode = $tree->find('common_table_expr')[0];
         $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
-        $builder = new OverlayBuilder(new Span(0, strlen($sql)));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
 
         $cte = CteBinder::bindOne($cteNode, false, $scope, $builder, $sql);
 

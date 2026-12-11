@@ -7,14 +7,14 @@ namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\CteDefinition;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\CteDefinition;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds MySQL `WITH [RECURSIVE]` CTE clauses into the active lexical scope.
@@ -24,13 +24,13 @@ use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
 final class CteBinder
 {
     /**
-     * Creates a CTE binder backed by the shared overlay builder and query binder.
+     * Creates a CTE binder backed by the shared statement analysis builder and query binder.
      *
-     * @param OverlayBuilder $builder      Accumulator for CTE definitions.
+     * @param StatementAnalysisBuilder $builder      Accumulator for CTE definitions.
      * @param SelectBinder   $selectBinder Query binder for CTE bodies.
      */
     public function __construct(
-        private readonly OverlayBuilder $builder,
+        private readonly StatementAnalysisBuilder $builder,
         private readonly SelectBinder $selectBinder,
     ) {
     }
@@ -58,7 +58,7 @@ final class CteBinder
     }
 
     /**
-     * Binds one `common_table_expr` node and registers it in the scope and overlay builder.
+     * Binds one `common_table_expr` node and registers it in the scope and statement analysis builder.
      */
     public function bindOneCte(Node $cteNode, Scope $scope, bool $recursive): Scope
     {
@@ -133,7 +133,7 @@ final class CteBinder
             $orig = $shape->fields[$index] ?? null;
             $fields[] = new Field(
                 $alias,
-                $orig !== null ? $orig->span : new \SqlSemantics\Overlay\Span(0, 0),
+                $orig !== null ? $orig->span : new \SqlSemantics\Span(0, 0),
                 $orig !== null ? $orig->type : TypeHint::unknown(),
                 $orig !== null ? $orig->nullability : Nullability::Unknown,
                 $orig?->sourceTable,

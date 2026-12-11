@@ -8,15 +8,15 @@ use function count;
 use function in_array;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
-use SqlSemantics\Overlay\Span;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
 
 use function strtoupper;
 
@@ -35,7 +35,7 @@ final class TableDefinitionBinder
         RelationKind $kind,
         Node $args,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $sql,
         ?Span $span = null,
     ): TableDeclaration {
@@ -188,7 +188,7 @@ final class TableDefinitionBinder
     /**
      * Binds CHECK, DEFAULT, GENERATED expressions and REFERENCES target tables in a CREATE TABLE body.
      */
-    public static function bindTableExpressions(Node $args, Scope $selfScope, OverlayBuilder $builder, string $sql): void
+    public static function bindTableExpressions(Node $args, Scope $selfScope, StatementAnalysisBuilder $builder, string $sql): void
     {
         foreach ($args->find('ccons') as $ccons) {
             if (NameCodec::hasToken($ccons, 'REFERENCES')) {

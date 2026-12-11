@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\PostgreSql\Contract;
 
-use SqlSemantics\Overlay\Diagnostic\Diagnostic;
+use SqlSemantics\Diagnostic\Diagnostic;
 
 /**
- * Raised by `Semantics::analyze()` when the semantic overlay contains one or more error diagnostics.
+ * Raised by `Semantics::analyze()` when the statement analysis contains one or more error diagnostics.
  *
  * @visibility public
  * @example Reading the first diagnostic message
- *     $diag = new \SqlSemantics\Overlay\Diagnostic\Diagnostic(\SqlSemantics\Overlay\Diagnostic\DiagnosticCode::UnknownTable, 'unknown table: x');
+ *     $diag = new \SqlSemantics\Diagnostic\Diagnostic(\SqlSemantics\Diagnostic\DiagnosticCode::UnknownTable, 'unknown table: x');
  *     (new \SqlSemantics\Platform\PostgreSql\Contract\SemanticException([$diag]))->getMessage() // => 'unknown table: x'
  */
 final class SemanticException extends AnalysisException

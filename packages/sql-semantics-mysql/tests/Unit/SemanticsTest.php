@@ -34,12 +34,12 @@ final class SemanticsTest extends TestCase
 
         $op = $semantics->analyze('SELECT u.id, u.name FROM users u WHERE u.id = ?', $ctx);
 
-        self::assertFalse($op->overlay()->hasErrors());
+        self::assertFalse($op->hasErrors());
         self::assertCount(2, $op->fields());
-        self::assertCount(1, $op->overlay()->parameters);
+        self::assertCount(1, $op->parameters());
     }
 
-    public function testInspectReturnsOperationWithoutThrowing(): void
+    public function testInspectReturnsStatementWithoutThrowing(): void
     {
         $semantics = new Semantics('8.0.44');
         $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(64) NOT NULL)');
@@ -47,8 +47,8 @@ final class SemanticsTest extends TestCase
 
         $op = $semantics->inspect('SELECT u.id, u.name FROM users u WHERE u.id = ?', $ctx);
 
-        self::assertCount(1, $op->overlay()->parameters);
-        self::assertSame('users', $op->overlay()->tableReferences[0]->name->name);
+        self::assertCount(1, $op->parameters());
+        self::assertSame('users', $op->tableReferences()[0]->name->name);
     }
 
     public function testSplitBreaksScriptIntoStatements(): void

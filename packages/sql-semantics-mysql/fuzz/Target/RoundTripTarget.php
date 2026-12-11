@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Fuzz\Target;
 
 use Error;
+
+use function serialize;
+
 use SqlSemantics\Platform\MySql\Semantics;
 use Throwable;
 
 /**
- * Every generated statement must be analyzed into an immutable CST-anchored overlay whose lossless rendering analyzes identically.
+ * Every generated statement must be analyzed into an immutable CST-anchored statement whose lossless rendering analyzes identically.
  */
 final class RoundTripTarget
 {
@@ -28,14 +31,14 @@ final class RoundTripTarget
         }
         $rendered = null;
         try {
-            $operation = $this->semantics->inspect($sql);
-            $rendered = $operation->toString();
+            $statement = $this->semantics->inspect($sql);
+            $rendered = $statement->toString();
             if ($rendered !== $sql) {
                 throw new Error("Lossless CST round-trip mismatch:\nExpected: {$sql}\nActual: {$rendered}");
             }
             $again = $this->semantics->inspect($rendered);
-            if ($again->overlay !== $operation->overlay) {
-                throw new Error('The semantic overlay of the rendered SQL differs from the input.');
+            if (serialize($again) !== serialize($statement)) {
+                throw new Error('The semantic analysis of the rendered SQL differs from the input.');
             }
             if ($again->toString() !== $rendered) {
                 throw new Error('The rendering is not stable: ' . $again->toString());

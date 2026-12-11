@@ -9,15 +9,15 @@ use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\StatementKind;
-use SqlSemantics\Overlay\TypeCategory;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\Sqlite\Contract\SemanticException;
 use SqlSemantics\Platform\Sqlite\Semantics;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\StatementKind;
+use SqlSemantics\TypeCategory;
 
 #[CoversClass(Semantics::class)]
 final class SemanticsTest extends TestCase
@@ -28,7 +28,7 @@ final class SemanticsTest extends TestCase
         self::assertSame('sqlite', $s->profile()->grammar->database());
     }
 
-    public function testContextBuildsCatalogFromDdlOperations(): void
+    public function testContextBuildsCatalogFromDdlStatements(): void
     {
         $s = new Semantics();
         $users = $s->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, score REAL)');
@@ -52,8 +52,8 @@ final class SemanticsTest extends TestCase
 
         $ctx = $s->apply($s->analyze('DROP TABLE t', $ctx), $ctx);
         $inspected = $s->inspect('SELECT id FROM t', $ctx);
-        self::assertTrue($inspected->overlay()->hasErrors());
-        self::assertSame(DiagnosticCode::UnknownTable, $inspected->overlay()->diagnostics[0]->code);
+        self::assertTrue($inspected->hasErrors());
+        self::assertSame(DiagnosticCode::UnknownTable, $inspected->diagnostics()[0]->code);
     }
 
     public function testAnalyzeThrowsOnSemanticErrorAndResolvesValidQueries(): void
@@ -62,10 +62,10 @@ final class SemanticsTest extends TestCase
         $ctx = $s->context([$s->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')]);
 
         $op = $s->analyze('SELECT u.id, u.name, rowid FROM users AS u WHERE u.id = ?', $ctx);
-        self::assertSame(StatementKind::Select, $op->overlay()->kind);
+        self::assertSame(StatementKind::Select, $op->kind());
         self::assertCount(3, $op->fields());
-        self::assertCount(1, $op->overlay()->parameters);
-        self::assertSame(TableResolutionKind::Declared, $op->overlay()->tableReferences[0]->resolution);
+        self::assertCount(1, $op->parameters());
+        self::assertSame(TableResolutionKind::Declared, $op->tableReferences()[0]->resolution);
 
         $this->expectException(SemanticException::class);
         $s->analyze('SELECT nope FROM users', $ctx);
@@ -80,8 +80,8 @@ final class SemanticsTest extends TestCase
         ]);
 
         $op = $s->inspect('SELECT id FROM a JOIN b ON a.id = b.id', $ctx);
-        self::assertTrue($op->overlay()->hasErrors());
-        self::assertSame(DiagnosticCode::AmbiguousColumn, $op->overlay()->diagnostics[0]->code);
+        self::assertTrue($op->hasErrors());
+        self::assertSame(DiagnosticCode::AmbiguousColumn, $op->diagnostics()[0]->code);
     }
 
     public function testAnalyzeAllProcessesScriptAgainstContext(): void
@@ -91,8 +91,8 @@ final class SemanticsTest extends TestCase
         $ops = $s->analyzeAll("INSERT INTO t (id, v) VALUES (1, 'hi'); SELECT * FROM t;", $ctx);
 
         self::assertCount(2, $ops);
-        self::assertSame(StatementKind::Insert, $ops[0]->overlay()->kind);
-        self::assertSame(StatementKind::Select, $ops[1]->overlay()->kind);
+        self::assertSame(StatementKind::Insert, $ops[0]->kind());
+        self::assertSame(StatementKind::Select, $ops[1]->kind());
         self::assertSame(['id', 'v'], array_map(static fn (Field $f): ?string => $f->name, $ops[1]->fields()));
     }
 
@@ -140,9 +140,9 @@ final class SemanticsTest extends TestCase
 
         $op = $s->analyze($sql, $ctx);
         self::assertSame($sql, $op->toString());
-        self::assertFalse($op->overlay()->hasErrors());
-        self::assertSame([], array_filter($op->overlay()->tableReferences, static fn ($r): bool => $r->resolution === TableResolutionKind::Missing));
-        self::assertSame([], array_filter($op->overlay()->columnReferences, static fn ($c): bool => $c->resolution === ColumnResolutionKind::Missing));
+        self::assertFalse($op->hasErrors());
+        self::assertSame([], array_filter($op->tableReferences(), static fn ($r): bool => $r->resolution === TableResolutionKind::Missing));
+        self::assertSame([], array_filter($op->columnReferences(), static fn ($c): bool => $c->resolution === ColumnResolutionKind::Missing));
 
         $stmt = $pdo->query($sql);
         self::assertNotFalse($stmt);
@@ -194,6 +194,6 @@ final class SemanticsTest extends TestCase
         $u = $s->analyze($ddl1);
         $o = $s->analyze($ddl2, [$u]);
         $inspected = $s->inspect($badSql, $s->context([$u, $o]));
-        self::assertTrue($inspected->overlay()->hasErrors());
+        self::assertTrue($inspected->hasErrors());
     }
 }

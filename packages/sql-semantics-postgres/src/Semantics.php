@@ -12,8 +12,7 @@ use SqlParser\Parser\SqlParser;
 use SqlSemantics\AnalysisContext as Context;
 use SqlSemantics\Analyzer;
 use SqlSemantics\Contract\Mode;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticSeverity;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
+use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Platform\PostgreSql\Contract\AnalysisContext;
 use SqlSemantics\Platform\PostgreSql\Contract\AnalysisException;
 use SqlSemantics\Platform\PostgreSql\Contract\LanguageProfile;
@@ -22,12 +21,13 @@ use SqlSemantics\Platform\PostgreSql\Contract\SearchPath;
 use SqlSemantics\Platform\PostgreSql\Contract\SemanticException;
 use SqlSemantics\Platform\PostgreSql\Contract\Splitter;
 use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer as LoweringAnalyzer;
+use SqlSemantics\Schema\TableDeclaration;
 
 /**
  * Analyzes PostgreSQL SQL into read-only CST-anchored semantic operations.
  *
  * Each operation preserves the lossless CST (`toString()` returns the exact
- * input SQL) alongside a semantic `Overlay` holding resolved tables, columns,
+ * input SQL) alongside a semantic `StatementAnalysis` holding resolved tables, columns,
  * result shape, write targets, parameters, schema effects, and diagnostics.
  *
  * @visibility public
@@ -86,7 +86,7 @@ final class Semantics implements Analyzer
     /**
      * Prepares an immutable declaration context or verifies a supplied context.
      *
-     * @param list<TableDeclaration|Operation>|Context|null $declarations Declaration list, prepared context, or null for open context
+     * @param list<TableDeclaration|Statement>|Context|null $declarations Declaration list, prepared context, or null for open context
      * @param bool $complete Whether a supplied list enumerates every existing relation
      *
      * @throws InvalidArgumentException When a context or operation belongs to another dialect or profile
@@ -105,7 +105,7 @@ final class Semantics implements Analyzer
         }
         $tables = [];
         foreach ($declarations ?? [] as $declaration) {
-            if ($declaration instanceof Operation) {
+            if ($declaration instanceof Statement) {
                 if (!$this->profile->compatibleWith($declaration->profile())) {
                     throw new InvalidArgumentException('A declaring operation must belong to the selected language profile.');
                 }
@@ -121,11 +121,11 @@ final class Semantics implements Analyzer
     /**
      * Returns a new context obtained by applying an operation's DDL `schemaEffects` to `$context`.
      */
-    public function apply(Operation $operation, AnalysisContext $context): AnalysisContext
+    public function apply(Statement $operation, AnalysisContext $context): AnalysisContext
     {
         $verified = $this->context($context);
         $catalog = $verified->catalog;
-        foreach ($operation->overlay->schemaEffects as $effect) {
+        foreach ($operation->schemaEffects() as $effect) {
             $catalog = $catalog->apply($effect);
         }
 
@@ -135,17 +135,17 @@ final class Semantics implements Analyzer
     /**
      * Analyzes SQL and returns a checked operation, throwing `SemanticException` on semantic errors.
      *
-     * @param list<TableDeclaration|Operation>|Context|null $context
+     * @param list<TableDeclaration|Statement>|Context|null $context
      *
      * @throws AnalysisException When the grammar rejects the SQL
-     * @throws SemanticException When the overlay contains semantic errors
+     * @throws SemanticException When the statement contains semantic errors
      * @throws InvalidArgumentException When the context belongs to another dialect or profile
      */
-    public function analyze(string $sql, array|Context|null $context = null): Operation
+    public function analyze(string $sql, array|Context|null $context = null): Statement
     {
         $operation = $this->inspect($sql, $context);
         $errors = [];
-        foreach ($operation->overlay->diagnostics as $diag) {
+        foreach ($operation->diagnostics() as $diag) {
             if ($diag->severity === DiagnosticSeverity::Error) {
                 $errors[] = $diag;
             }
@@ -158,14 +158,14 @@ final class Semantics implements Analyzer
     }
 
     /**
-     * Parses SQL and derives its semantic `Overlay`, retaining any diagnostics instead of throwing.
+     * Parses SQL and derives its semantic `StatementAnalysis`, retaining any diagnostics instead of throwing.
      *
-     * @param list<TableDeclaration|Operation>|Context|null $context
+     * @param list<TableDeclaration|Statement>|Context|null $context
      *
      * @throws AnalysisException When the grammar rejects the SQL
      * @throws InvalidArgumentException When the context belongs to another dialect or profile
      */
-    public function inspect(string $sql, array|Context|null $context = null): Operation
+    public function inspect(string $sql, array|Context|null $context = null): Statement
     {
         $declarations = $this->context($context);
         try {
@@ -173,16 +173,16 @@ final class Semantics implements Analyzer
         } catch (SourceException $error) {
             throw new AnalysisException($error->getMessage(), 0, $error);
         }
-        $overlay = LoweringAnalyzer::analyze($tree, $sql, $declarations->catalog, $this->platform->productions($this->profile));
+        $analysis = LoweringAnalyzer::analyze($tree, $sql, $declarations->catalog, $this->platform->productions($this->profile));
 
-        return new Operation($declarations, $tree, $overlay);
+        return new Statement($declarations, $tree, $analysis);
     }
 
     /**
      * Analyzes each statement of a script against the same explicit declaration context.
      *
-     * @param list<TableDeclaration|Operation>|Context|null $context
-     * @return list<Operation>
+     * @param list<TableDeclaration|Statement>|Context|null $context
+     * @return list<Statement>
      *
      * @throws AnalysisException When a statement is outside the selected grammar
      * @throws SemanticException When a statement has a semantic error

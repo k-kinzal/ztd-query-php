@@ -13,7 +13,7 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\FromBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
 
 #[CoversClass(FromBinder::class)]
@@ -29,7 +29,7 @@ final class FromBinderTest extends TestCase
         $o = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)'), $empty);
         $catalog = $platform->context($profile, null, [...$u->declarations, ...$o->declarations], true)->catalog;
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $fromBinder = (new SelectBinder($builder))->fromBinder();
         $fromNode = DdlBinder::findDescendant($parser->parse('SELECT * FROM users JOIN orders USING (id)'), ['from_clause']);
         self::assertNotNull($fromNode);
@@ -51,7 +51,7 @@ final class FromBinderTest extends TestCase
 
         $ref = DdlBinder::findDescendant($parser->parse('SELECT id FROM users'), ['table_reference']);
         self::assertNotNull($ref);
-        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindTableItem($ref, new Scope($catalog));
+        $scope = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->bindTableItem($ref, new Scope($catalog));
 
         self::assertTrue($scope->hasLocalAlias('users'));
     }
@@ -66,7 +66,7 @@ final class FromBinderTest extends TestCase
 
         $node = DdlBinder::findDescendant($parser->parse('SELECT id FROM users'), ['table_reference_list']);
         self::assertNotNull($node);
-        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindWrapper($node, new Scope($catalog), false);
+        $scope = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->bindWrapper($node, new Scope($catalog), false);
 
         self::assertTrue($scope->hasLocalAlias('users'));
     }
@@ -81,7 +81,7 @@ final class FromBinderTest extends TestCase
 
         $node = DdlBinder::findDescendant($parser->parse('SELECT u.id FROM users u'), ['single_table']);
         self::assertNotNull($node);
-        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindSingleTable($node, new Scope($catalog), false);
+        $scope = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->bindSingleTable($node, new Scope($catalog), false);
 
         self::assertTrue($scope->hasLocalAlias('u'));
     }
@@ -94,7 +94,7 @@ final class FromBinderTest extends TestCase
         $u = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
         $catalog = $platform->context($profile, null, $u->declarations, true)->catalog;
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $ident = DdlBinder::findDescendant($parser->parse('SELECT id FROM users'), ['table_ident']);
         self::assertNotNull($ident);
         $scope = (new SelectBinder($builder))->fromBinder()->bindBareTableIdent($ident, new Scope($catalog), 'u', true);
@@ -110,7 +110,7 @@ final class FromBinderTest extends TestCase
         $node = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT d.x FROM (SELECT 1 AS x) d'), ['derived_table']);
         self::assertNotNull($node);
 
-        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindDerivedTable($node, new Scope($platform->context($profile, null, [], true)->catalog));
+        $scope = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->bindDerivedTable($node, new Scope($platform->context($profile, null, [], true)->catalog));
 
         self::assertTrue($scope->hasLocalAlias('d'));
     }
@@ -125,7 +125,7 @@ final class FromBinderTest extends TestCase
         );
         self::assertNotNull($node);
 
-        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindJsonTable($node, new Scope($platform->context($profile, null, [], true)->catalog));
+        $scope = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->bindJsonTable($node, new Scope($platform->context($profile, null, [], true)->catalog));
 
         self::assertTrue($scope->hasLocalAlias('jt'));
     }
@@ -142,7 +142,7 @@ final class FromBinderTest extends TestCase
 
         $node = DdlBinder::findDescendant($parser->parse('SELECT * FROM users LEFT JOIN orders ON users.id = orders.user_id'), ['joined_table']);
         self::assertNotNull($node);
-        $scope = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindJoinedTable($node, new Scope($catalog), false);
+        $scope = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->bindJoinedTable($node, new Scope($catalog), false);
 
         self::assertFalse($scope->relations[0]->nullable);
         self::assertTrue($scope->relations[1]->nullable);
@@ -159,7 +159,7 @@ final class FromBinderTest extends TestCase
 
         $left = (new Scope($empty->catalog))->withRelation(new VisibleRelation('users', VisibleRelation::shapeOf($u)));
         $right = (new Scope($empty->catalog))->withRelation(new VisibleRelation('orders', VisibleRelation::shapeOf($o)));
-        $common = (new SelectBinder(new OverlayBuilder()))->fromBinder()->commonColumnNames($left, $right);
+        $common = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->commonColumnNames($left, $right);
 
         self::assertSame(['id' => true], $common);
     }
@@ -178,7 +178,7 @@ final class FromBinderTest extends TestCase
 
         $left = (new Scope($empty->catalog))->withRelation(new VisibleRelation('users', VisibleRelation::shapeOf($u)));
         $right = (new Scope($empty->catalog))->withRelation(new VisibleRelation('orders', VisibleRelation::shapeOf($o)));
-        $cols = (new SelectBinder(new OverlayBuilder()))->fromBinder()->bindUsingColumns($using, $left, $right);
+        $cols = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->bindUsingColumns($using, $left, $right);
 
         self::assertSame(['id' => true], $cols);
     }

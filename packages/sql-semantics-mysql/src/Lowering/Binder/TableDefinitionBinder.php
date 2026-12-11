@@ -7,13 +7,13 @@ namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 use function in_array;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\RelationKind;
-use SqlSemantics\Overlay\Schema\ColumnDeclaration;
-use SqlSemantics\Overlay\Schema\TableDeclaration;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\TableDeclaration;
 
 use function strtolower;
 
@@ -96,7 +96,7 @@ final class TableDefinitionBinder
      *
      * @param list<string> $columnAliases
      */
-    public static function fromRowShape(QualifiedName $name, RelationKind $kind, \SqlSemantics\Overlay\Binding\RowShape $shape, array $columnAliases, \SqlSemantics\Overlay\Span $span): TableDeclaration
+    public static function fromRowShape(QualifiedName $name, RelationKind $kind, \SqlSemantics\Binding\RowShape $shape, array $columnAliases, \SqlSemantics\Span $span): TableDeclaration
     {
         $cols = [];
         foreach ($shape->fields as $idx => $field) {

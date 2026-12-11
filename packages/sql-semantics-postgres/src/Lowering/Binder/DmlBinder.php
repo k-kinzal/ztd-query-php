@@ -7,19 +7,19 @@ namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Binding\WriteKind;
-use SqlSemantics\Overlay\Binding\WriteTarget;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\StatementKind;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\WriteKind;
+use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Span;
+use SqlSemantics\StatementKind;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds PostgreSQL DML statements (`INSERT`, `UPDATE`, `DELETE`, `MERGE`), including `ON CONFLICT` and `RETURNING`.
@@ -31,7 +31,7 @@ final class DmlBinder
     /**
      * Binds a PostgreSQL `InsertStmt` CST node.
      */
-    public static function bindInsert(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindInsert(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::Insert;
         $optWith = NameCodec::childNode($stmt, 'opt_with_clause') ?? NameCodec::childNode($stmt, 'with_clause');
@@ -44,7 +44,7 @@ final class DmlBinder
         $aliasNode = NameCodec::childNode($target, 'ColId');
         $alias = $aliasNode !== null ? NameCodec::extractName($aliasNode) : null;
         [$tableRef, $visible] = FromBinder::resolveRelation(
-            $qnameNode !== null ? NameCodec::qualifiedName($qnameNode) : new \SqlSemantics\Overlay\QualifiedName(null, ''),
+            $qnameNode !== null ? NameCodec::qualifiedName($qnameNode) : new \SqlSemantics\QualifiedName(null, ''),
             $alias,
             NameCodec::spanOf($target),
             $workScope,
@@ -61,7 +61,7 @@ final class DmlBinder
     /**
      * Binds a PostgreSQL `UpdateStmt` CST node.
      */
-    public static function bindUpdate(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindUpdate(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::Update;
         $optWith = NameCodec::childNode($stmt, 'opt_with_clause') ?? NameCodec::childNode($stmt, 'with_clause');
@@ -88,7 +88,7 @@ final class DmlBinder
     /**
      * Binds a PostgreSQL `DeleteStmt` CST node.
      */
-    public static function bindDelete(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindDelete(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::Delete;
         $optWith = NameCodec::childNode($stmt, 'opt_with_clause') ?? NameCodec::childNode($stmt, 'with_clause');
@@ -114,7 +114,7 @@ final class DmlBinder
     /**
      * Binds a PostgreSQL `MergeStmt` CST node.
      */
-    public static function bindMerge(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindMerge(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $builder->statementKind = StatementKind::Merge;
         $optWith = NameCodec::childNode($stmt, 'opt_with_clause') ?? NameCodec::childNode($stmt, 'with_clause');
@@ -154,7 +154,7 @@ final class DmlBinder
      *
      * @return list<string>
      */
-    public static function bindInsertRest(Node $stmt, VisibleRelation $visible, Scope $scope, OverlayBuilder $builder, string $sql): array
+    public static function bindInsertRest(Node $stmt, VisibleRelation $visible, Scope $scope, StatementAnalysisBuilder $builder, string $sql): array
     {
         $rest = NameCodec::childNode($stmt, 'insert_rest');
         if ($rest === null) {
@@ -184,7 +184,7 @@ final class DmlBinder
     /**
      * Binds an `opt_on_conflict` clause, exposing the virtual `excluded` relation for `DO UPDATE`.
      */
-    public static function bindOnConflict(Node $stmt, VisibleRelation $visible, Scope $targetScope, OverlayBuilder $builder, string $sql): void
+    public static function bindOnConflict(Node $stmt, VisibleRelation $visible, Scope $targetScope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $conflict = NameCodec::childNode($stmt, 'opt_on_conflict');
         if ($conflict === null) {
@@ -205,7 +205,7 @@ final class DmlBinder
      *
      * @return list<string>
      */
-    public static function bindSetClauseList(?Node $setList, VisibleRelation $visible, Scope $scope, OverlayBuilder $builder, string $sql): array
+    public static function bindSetClauseList(?Node $setList, VisibleRelation $visible, Scope $scope, StatementAnalysisBuilder $builder, string $sql): array
     {
         if ($setList === null) {
             return [];
@@ -230,7 +230,7 @@ final class DmlBinder
     /**
      * Binds a single write-target column name against the target relation and returns its normalized name.
      */
-    public static function bindTargetColumn(string $name, Span $span, VisibleRelation $visible, OverlayBuilder $builder): string
+    public static function bindTargetColumn(string $name, Span $span, VisibleRelation $visible, StatementAnalysisBuilder $builder): string
     {
         $field = Scope::findFieldInRelation($visible, $name);
         if ($field !== null) {
@@ -252,14 +252,14 @@ final class DmlBinder
      *
      * @return array{TableReference, VisibleRelation}
      */
-    public static function resolveOptAliasRelation(Node $relOpt, Scope $scope, OverlayBuilder $builder): array
+    public static function resolveOptAliasRelation(Node $relOpt, Scope $scope, StatementAnalysisBuilder $builder): array
     {
         $relExpr = NameCodec::childNode($relOpt, 'relation_expr');
         $aliasNode = NameCodec::childNode($relOpt, 'ColId');
         $alias = $aliasNode !== null ? NameCodec::extractName($aliasNode) : null;
 
         return FromBinder::resolveRelation(
-            $relExpr !== null ? NameCodec::qualifiedName($relExpr) : new \SqlSemantics\Overlay\QualifiedName(null, ''),
+            $relExpr !== null ? NameCodec::qualifiedName($relExpr) : new \SqlSemantics\QualifiedName(null, ''),
             $alias,
             NameCodec::spanOf($relOpt),
             $scope,
@@ -271,7 +271,7 @@ final class DmlBinder
     /**
      * Binds a `returning_clause` node against the DML scope and attaches its output `RowShape` to the builder.
      */
-    public static function bindReturning(Node $stmt, Scope $scope, OverlayBuilder $builder, string $sql): ?RowShape
+    public static function bindReturning(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): ?RowShape
     {
         $returning = NameCodec::childNode($stmt, 'returning_clause');
         if ($returning === null) {

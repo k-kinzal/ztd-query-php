@@ -6,8 +6,8 @@ namespace SqlSemantics\Platform\MySql\Lowering;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\Span;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\Span;
 
 /**
  * Decodes MySQL identifiers, qualified table/column names, aliases, and CST children.

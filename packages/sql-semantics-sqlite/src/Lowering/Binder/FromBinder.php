@@ -5,18 +5,18 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 use function str_contains;
 use function strtoupper;
@@ -31,7 +31,7 @@ final class FromBinder
     /**
      * Binds a `from` node into the query scope.
      */
-    public static function bindFrom(Node $from, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindFrom(Node $from, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $list = NameCodec::childNode($from, 'seltablist');
         if ($list === null) {
@@ -44,7 +44,7 @@ final class FromBinder
     /**
      * Binds a left-recursive `seltablist` chain and returns the resulting scope.
      */
-    public static function bindSelTabList(Node $node, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindSelTabList(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $joinKind = 'INNER';
         $prefix = NameCodec::childNode($node, 'stl_prefix');
@@ -99,7 +99,7 @@ final class FromBinder
     public static function bindTabItem(
         Node $node,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $sql,
         bool $nullable,
     ): Scope {
@@ -142,7 +142,7 @@ final class FromBinder
         Node $node,
         ?string $alias,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         bool $nullable,
     ): Scope {
         $nm = NameCodec::childNode($node, 'nm');
@@ -169,7 +169,7 @@ final class FromBinder
         ?string $alias,
         Span $span,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         bool $nullable,
         bool $writeTarget = false,
     ): VisibleRelation {
@@ -213,7 +213,7 @@ final class FromBinder
     /**
      * Binds an `ON expr` or `USING (idlist)` join condition.
      */
-    public static function bindOnUsing(Node $onUsing, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindOnUsing(Node $onUsing, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $expr = NameCodec::childNode($onUsing, 'expr');
         if ($expr !== null) {
@@ -271,7 +271,7 @@ final class FromBinder
     /**
      * Finds a matching field in the scope for a `USING (col)` join column.
      */
-    public static function findUsingField(string $colName, Scope $scope): ?\SqlSemantics\Overlay\Binding\Field
+    public static function findUsingField(string $colName, Scope $scope): ?\SqlSemantics\Binding\Field
     {
         foreach ($scope->relations as $rel) {
             $field = Scope::findFieldInRelation($rel, $colName);

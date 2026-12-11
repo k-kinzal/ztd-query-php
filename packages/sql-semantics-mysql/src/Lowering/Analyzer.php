@@ -7,13 +7,13 @@ namespace SqlSemantics\Platform\MySql\Lowering;
 use function in_array;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Overlay;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\StatementKind;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\StatementAnalysis;
+use SqlSemantics\StatementKind;
 
 /**
  * Top-level CST-anchored analyzer for MySQL 5.6–9.1 parse trees.
@@ -35,11 +35,11 @@ final class Analyzer
     }
 
     /**
-     * Analyzes a parsed MySQL CST into an immutable semantic `Overlay`.
+     * Analyzes a parsed MySQL CST into an immutable semantic `StatementAnalysis`.
      */
-    public function analyze(Node $tree): Overlay
+    public function analyze(Node $tree): StatementAnalysis
     {
-        $builder = new OverlayBuilder(NameCodec::spanOf($tree));
+        $builder = new StatementAnalysisBuilder(NameCodec::spanOf($tree));
         $scope = new Scope($this->catalog);
         $stmt = self::extractStatement($tree);
         if ($stmt === null) {
@@ -61,7 +61,7 @@ final class Analyzer
     public function dispatchStatement(
         Node $stmt,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         SelectBinder $selectBinder,
         DmlBinder $dmlBinder,
         DdlBinder $ddlBinder,
@@ -144,7 +144,7 @@ final class Analyzer
     public function bindExplain(
         Node $stmt,
         Scope $scope,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         SelectBinder $selectBinder,
         DmlBinder $dmlBinder,
         DdlBinder $ddlBinder,

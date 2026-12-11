@@ -11,10 +11,10 @@ Every guarantee holds for a fixed **language profile** (database, grammar releas
 | ID | Guarantee | What backs it |
 |----|-----------|---------------|
 | G1 | **Zero `Opaque` escape hatches (100% grammar production coverage)** | Every production of every shipped grammar release is claimed in the platform's production ledger (`composer ledger`). Unclaimed or stale productions fail the check. |
-| G2 | **Lossless source fidelity** | `$operation->toString() === $sql` holds byte-for-byte because the CST from `k-kinzal/sql-parser` is preserved untouched. |
+| G2 | **Lossless source fidelity** | `$statement->toString() === $sql` holds byte-for-byte because the CST from `k-kinzal/sql-parser` is preserved untouched. |
 | G3 | **Pinned grammar artifacts** | Each platform's `GrammarRelease` verifies the SHA-256 digests of its compiled grammar and keyword tables in `k-kinzal/sql-parser`. |
-| G4 | **Pure, immutable analysis** | `AnalysisContext`, `Catalog`, `Operation`, and `Overlay` are strictly immutable with `readonly` properties; DDL statements never mutate a context. |
-| G5 | **Span integrity** | Every `Span` in `Overlay` satisfies `0 <= start <= end <= strlen($sql)` and slices the corresponding source token or clause. |
+| G4 | **Pure, immutable analysis** | `AnalysisContext`, `Catalog`, and `Statement` are strictly immutable with `readonly` properties; DDL statements never mutate a context. |
+| G5 | **Span integrity** | Every `Span` on a `Statement` satisfies `0 <= start <= end <= strlen($sql)` and slices the corresponding source token or clause. |
 | G6 | **Complete-context soundness & open-context conservatism** | Against a complete context, missing or ambiguous tables/columns produce structured diagnostics; against an open context, unknown names remain `Undeclared` and unexpanded wildcards leave `RowShape::$complete === false`. |
 | G7 | **Declaration identity** | Resolved `TableReference::$declaration` and `ColumnReference::$column` reference the exact objects supplied in the `AnalysisContext`. |
 
@@ -34,8 +34,8 @@ Each platform package is verified by five layers:
 - **Static checks (`composer lint`)**: strict PSR-4 autoload verification, PHP-CS-Fixer, PHPStan level max with strict rules, PHP 8.1+ compatibility (PHPCS), Deptrac layer checks (0 violations), file-size guard (`loc-guard`), and directory-structure guard (`tree-guard`).
 - **Unit tests & doctests (`composer test`, `composer doctest`)**: 1-to-1 unit tests covering every source class plus executable `@example` PHPDoc tests.
 - **Grammar-based fuzzing (`composer fuzz:smoke`)**: generates statements and schemas from the official grammars via [SQL Faker](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-faker/README.md) to verify CST round-trip fidelity, span bounds, and schema binding stability.
-- **Live database oracles**: compares analyzed overlays against real database engines (SQLite PDO, PostgreSQL 16 & 17.2, MySQL 8.0 & 9.1.0) across five properties:
-  1. Lossless CST round-trip (`$op->toString() === $sql`).
+- **Live database oracles**: compares analyzed statements against real database engines (SQLite PDO, PostgreSQL 16 & 17.2, MySQL 8.0 & 9.1.0) across five properties:
+  1. Lossless CST round-trip (`$stmt->toString() === $sql`).
   2. Output column count and exposed column names vs. server cursor metadata.
   3. Valid vs. semantic-error agreement (unknown table/column, ambiguous column, column count mismatch, duplicate alias).
   4. Byte-span accuracy against source SQL tokens.

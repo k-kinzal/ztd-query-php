@@ -8,19 +8,19 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SqlParser\Lexer\Token;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Schema\Catalog;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Span;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(ExprBinder::class)]
 final class ExprBinderTest extends TestCase
@@ -36,7 +36,7 @@ final class ExprBinderTest extends TestCase
         $sql = 'SELECT id + 1, ? FROM t';
         $exprs = $platform->parser($profile)->parse($sql)->find('expr');
 
-        [$type] = ExprBinder::bindExpr($exprs[0], $scope, new OverlayBuilder(), $sql);
+        [$type] = ExprBinder::bindExpr($exprs[0], $scope, new StatementAnalysisBuilder(), $sql);
         self::assertSame(TypeCategory::Integer, $type->category);
     }
 
@@ -63,7 +63,7 @@ final class ExprBinderTest extends TestCase
         self::assertNotNull($sel);
         $expr = $sel->find('expr')[0] ?? null;
         self::assertNotNull($expr);
-        $res = ExprBinder::bindComplexExpr($expr, $scope, new OverlayBuilder(), $sql, []);
+        $res = ExprBinder::bindComplexExpr($expr, $scope, new StatementAnalysisBuilder(), $sql, []);
         self::assertContains($res[1], [Nullability::NonNull, Nullability::Nullable, Nullability::Unknown]);
     }
 
@@ -78,7 +78,7 @@ final class ExprBinderTest extends TestCase
         $sql = 'SELECT id = 1 FROM t';
         $expr = $platform->parser($profile)->parse($sql)->find('expr')[0] ?? null;
         self::assertNotNull($expr);
-        [$eqType] = ExprBinder::bindOperatorExpr($expr, $scope, new OverlayBuilder(), $sql, []);
+        [$eqType] = ExprBinder::bindOperatorExpr($expr, $scope, new StatementAnalysisBuilder(), $sql, []);
         self::assertSame(TypeCategory::Boolean, $eqType->category);
     }
 
@@ -122,7 +122,7 @@ final class ExprBinderTest extends TestCase
             new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
         ], true));
         $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         [$type] = ExprBinder::bindUnqualifiedIdent(new Token(1, 'ID', 'id', 0), $scope, $builder, []);
         self::assertSame(TypeCategory::Integer, $type->category);
 
@@ -138,7 +138,7 @@ final class ExprBinderTest extends TestCase
             new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
         ], true));
         $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         ExprBinder::recordUnqualifiedFailure('nope', new Span(0, 4), 'missing', $scope, $builder);
         self::assertTrue($builder->build()->hasErrors());
     }
@@ -153,7 +153,7 @@ final class ExprBinderTest extends TestCase
         $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
         $expr = $platform->parser($profile)->parse('SELECT t.id FROM t')->find('expr')[0] ?? null;
         self::assertNotNull($expr);
-        [$type] = ExprBinder::bindQualifiedColumn($expr, $scope, new OverlayBuilder());
+        [$type] = ExprBinder::bindQualifiedColumn($expr, $scope, new StatementAnalysisBuilder());
 
         self::assertSame(TypeCategory::Integer, $type->category);
     }
@@ -169,7 +169,7 @@ final class ExprBinderTest extends TestCase
         $sql = 'SELECT COALESCE(id, 0) FROM t';
         $list = $platform->parser($profile)->parse($sql)->find('exprlist')[0] ?? null;
         self::assertNotNull($list);
-        $res = ExprBinder::bindExprList($list, $scope, new OverlayBuilder(), $sql);
+        $res = ExprBinder::bindExprList($list, $scope, new StatementAnalysisBuilder(), $sql);
 
         self::assertCount(2, $res);
     }

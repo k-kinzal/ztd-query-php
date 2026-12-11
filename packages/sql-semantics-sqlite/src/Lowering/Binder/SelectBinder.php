@@ -8,14 +8,14 @@ use function count;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
-use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\TypeHint;
 
 use function trim;
 
@@ -29,7 +29,7 @@ final class SelectBinder
     /**
      * Binds a `select` CST node and returns its output `RowShape`.
      */
-    public static function bindSelect(Node $select, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindSelect(Node $select, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $wqList = NameCodec::childNode($select, 'wqlist');
         if ($wqList !== null) {
@@ -46,7 +46,7 @@ final class SelectBinder
     /**
      * Binds a compound `selectnowith` node (`UNION`, `INTERSECT`, `EXCEPT`).
      */
-    public static function bindSelectNoWith(Node $node, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindSelectNoWith(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $leftNode = NameCodec::childNode($node, 'selectnowith');
         $one = NameCodec::childNode($node, 'oneselect');
@@ -87,7 +87,7 @@ final class SelectBinder
     /**
      * Binds a single `oneselect` node (`SELECT ...` or `VALUES ...`).
      */
-    public static function bindOneSelect(Node $node, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindOneSelect(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $values = NameCodec::childNode($node, 'values');
         if ($values !== null) {
@@ -115,7 +115,7 @@ final class SelectBinder
         Node $oneSelect,
         Scope $scope,
         RowShape $shape,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $sql,
     ): void {
         $aliasMap = [];
@@ -148,7 +148,7 @@ final class SelectBinder
         Node $oneSelect,
         Scope $scope,
         array $aliasMap,
-        OverlayBuilder $builder,
+        StatementAnalysisBuilder $builder,
         string $sql,
     ): void {
         $winClause = NameCodec::childNode($oneSelect, 'window_clause');
@@ -172,7 +172,7 @@ final class SelectBinder
     /**
      * Binds a `selcollist` node into an ordered `RowShape` (expanding `*` and `t.*` when known).
      */
-    public static function bindSelectList(Node $selColList, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindSelectList(Node $selColList, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $items = self::flattenSelectList($selColList);
         $fields = [];
@@ -206,7 +206,7 @@ final class SelectBinder
      *
      * @param list<Field> $fields
      */
-    public static function expandUnqualifiedStar(Node $item, Scope $scope, OverlayBuilder $builder, array &$fields, bool &$complete): void
+    public static function expandUnqualifiedStar(Node $item, Scope $scope, StatementAnalysisBuilder $builder, array &$fields, bool &$complete): void
     {
         if ($scope->relations === []) {
             $complete = false;
@@ -230,7 +230,7 @@ final class SelectBinder
      *
      * @param list<Field> $fields
      */
-    public static function expandQualifiedStar(Node $qualifierNode, Scope $scope, OverlayBuilder $builder, array &$fields, bool &$complete): void
+    public static function expandQualifiedStar(Node $qualifierNode, Scope $scope, StatementAnalysisBuilder $builder, array &$fields, bool &$complete): void
     {
         $qualifier = NameCodec::extractName($qualifierNode);
         $found = $scope->findQualifier($qualifier);
@@ -291,7 +291,7 @@ final class SelectBinder
     /**
      * Returns the just-recorded `ColumnReference` if `$expr` is a direct column reference.
      */
-    public static function lastBoundColumnAt(OverlayBuilder $builder, Node $expr): ?ColumnReference
+    public static function lastBoundColumnAt(StatementAnalysisBuilder $builder, Node $expr): ?ColumnReference
     {
         if ($builder->columns === []) {
             return null;
@@ -308,7 +308,7 @@ final class SelectBinder
     /**
      * Binds a single-row `VALUES (...)` node.
      */
-    public static function bindValues(Node $values, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindValues(Node $values, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $list = NameCodec::childNode($values, 'nexprlist');
         if ($list === null) {
@@ -327,7 +327,7 @@ final class SelectBinder
     /**
      * Binds a multi-row `VALUES (...), (...)` node and validates uniform row arity.
      */
-    public static function bindMultiValues(Node $mvalues, Scope $scope, OverlayBuilder $builder, string $sql): RowShape
+    public static function bindMultiValues(Node $mvalues, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
         $prev = NameCodec::childNode($mvalues, 'mvalues') ?? NameCodec::childNode($mvalues, 'values');
         $shape = $prev !== null

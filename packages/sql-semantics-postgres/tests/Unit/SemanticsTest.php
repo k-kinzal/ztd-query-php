@@ -6,14 +6,14 @@ namespace Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\Binding\WriteKind;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Schema\SchemaEffectKind;
-use SqlSemantics\Overlay\StatementKind;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Binding\WriteKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\PostgreSql\Contract\SemanticException;
 use SqlSemantics\Platform\PostgreSql\Semantics;
+use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\StatementKind;
 
 #[CoversClass(Semantics::class)]
 final class SemanticsTest extends TestCase
@@ -51,20 +51,19 @@ final class SemanticsTest extends TestCase
         $ctx = $semantics->apply($semantics->analyze('CREATE TABLE posts (id INT PRIMARY KEY, user_id INT, title TEXT)'), $ctx);
 
         $sql = 'WITH active AS (SELECT id, name FROM users) SELECT a.id, a.name, p.title, p.ctid FROM active a LEFT JOIN posts p ON a.id = p.user_id';
-        $op = $semantics->analyze($sql, $ctx);
-        $overlay = $op->overlay();
+        $stmt = $semantics->analyze($sql, $ctx);
 
-        self::assertSame($sql, $op->toString());
-        self::assertSame(StatementKind::Select, $overlay->kind);
-        self::assertFalse($overlay->hasErrors());
-        self::assertCount(1, $overlay->ctes);
-        self::assertCount(3, $overlay->tableReferences);
-        self::assertSame(TableResolutionKind::Declared, $overlay->tableReferences[0]->resolution);
-        self::assertSame(TableResolutionKind::CommonTable, $overlay->tableReferences[1]->resolution);
-        self::assertSame(TableResolutionKind::Declared, $overlay->tableReferences[2]->resolution);
-        self::assertNotNull($overlay->shape);
-        self::assertSame(['id', 'name', 'title', 'ctid'], array_map(static fn ($f): ?string => $f->name, $overlay->shape->fields));
-        self::assertSame(ColumnResolutionKind::Implicit, $overlay->columnReferences[7]->resolution);
+        self::assertSame($sql, $stmt->toString());
+        self::assertSame(StatementKind::Select, $stmt->kind());
+        self::assertFalse($stmt->hasErrors());
+        self::assertCount(1, $stmt->ctes());
+        self::assertCount(3, $stmt->tableReferences());
+        self::assertSame(TableResolutionKind::Declared, $stmt->tableReferences()[0]->resolution);
+        self::assertSame(TableResolutionKind::CommonTable, $stmt->tableReferences()[1]->resolution);
+        self::assertSame(TableResolutionKind::Declared, $stmt->tableReferences()[2]->resolution);
+        self::assertNotNull($stmt->shape());
+        self::assertSame(['id', 'name', 'title', 'ctid'], array_map(static fn ($f): ?string => $f->name, $stmt->fields()));
+        self::assertSame(ColumnResolutionKind::Implicit, $stmt->columnReferences()[7]->resolution);
     }
 
     public function testAnalyzeThrowsSemanticExceptionOnUnknownTable(): void
@@ -80,8 +79,8 @@ final class SemanticsTest extends TestCase
         $semantics = new Semantics();
         $op = $semantics->inspect('SELECT id FROM ghost', []);
 
-        self::assertTrue($op->overlay()->hasErrors());
-        self::assertSame(DiagnosticCode::UnknownTable, $op->overlay()->diagnostics[0]->code);
+        self::assertTrue($op->hasErrors());
+        self::assertSame(DiagnosticCode::UnknownTable, $op->diagnostics()[0]->code);
     }
 
     public function testAnalyzeAllEvolvesSchemaAcrossStatements(): void
@@ -92,12 +91,12 @@ final class SemanticsTest extends TestCase
         );
 
         self::assertCount(3, $ops);
-        self::assertSame(SchemaEffectKind::CreateTable, $ops[0]->overlay()->schemaEffects[0]->kind);
-        self::assertSame(WriteKind::Insert, $ops[1]->overlay()->writeTargets[0]->kind);
-        $shape1 = $ops[1]->overlay()->shape;
+        self::assertSame(SchemaEffectKind::CreateTable, $ops[0]->schemaEffects()[0]->kind);
+        self::assertSame(WriteKind::Insert, $ops[1]->writeTargets()[0]->kind);
+        $shape1 = $ops[1]->shape();
         self::assertNotNull($shape1);
         self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $shape1->fields));
-        $shape2 = $ops[2]->overlay()->shape;
+        $shape2 = $ops[2]->shape();
         self::assertNotNull($shape2);
         self::assertSame(['id', 'label'], array_map(static fn ($f): ?string => $f->name, $shape2->fields));
     }

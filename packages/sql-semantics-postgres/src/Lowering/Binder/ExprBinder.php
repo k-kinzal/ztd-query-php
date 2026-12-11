@@ -9,16 +9,16 @@ use function end;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 /**
  * Binds PostgreSQL expression CST nodes (`a_expr`, `c_expr`, `columnref`, `func_expr`, subqueries, parameters).
@@ -32,7 +32,7 @@ final class ExprBinder
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bind(Node $expr, Scope $scope, OverlayBuilder $builder, string $sql, ?RowShape $outputShape = null): array
+    public static function bind(Node $expr, Scope $scope, StatementAnalysisBuilder $builder, string $sql, ?RowShape $outputShape = null): array
     {
         if ($expr->name === 'columnref') {
             return self::bindColumnRef($expr, $scope, $builder, $outputShape);
@@ -70,7 +70,7 @@ final class ExprBinder
     /**
      * Collects parameter placeholders (`$1`, `:name`) in any subtree that is not expression-bound.
      */
-    public static function bindParametersIn(Node $node, OverlayBuilder $builder): void
+    public static function bindParametersIn(Node $node, StatementAnalysisBuilder $builder): void
     {
         foreach ($node->tokens() as $token) {
             if ($token->name === 'PARAM') {
@@ -118,7 +118,7 @@ final class ExprBinder
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bindComposite(Node $expr, Scope $scope, OverlayBuilder $builder, string $sql, ?RowShape $outputShape): array
+    public static function bindComposite(Node $expr, Scope $scope, StatementAnalysisBuilder $builder, string $sql, ?RowShape $outputShape): array
     {
         $last = [TypeHint::unknown(), Nullability::Unknown];
         $childExprCount = 0;
@@ -147,7 +147,7 @@ final class ExprBinder
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bindTypecast(Node $expr, Scope $scope, OverlayBuilder $builder, string $sql, ?RowShape $outputShape): array
+    public static function bindTypecast(Node $expr, Scope $scope, StatementAnalysisBuilder $builder, string $sql, ?RowShape $outputShape): array
     {
         $innerNullability = Nullability::Unknown;
         foreach ($expr->children as $child) {
@@ -166,7 +166,7 @@ final class ExprBinder
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bindFuncExpr(Node $expr, Scope $scope, OverlayBuilder $builder, string $sql, ?RowShape $outputShape): array
+    public static function bindFuncExpr(Node $expr, Scope $scope, StatementAnalysisBuilder $builder, string $sql, ?RowShape $outputShape): array
     {
         foreach ($expr->children as $child) {
             if ($child instanceof Node && $child->name !== 'func_name' && $child->name !== 'Typename') {
@@ -192,7 +192,7 @@ final class ExprBinder
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bindColumnRef(Node $colRef, Scope $scope, OverlayBuilder $builder, ?RowShape $outputShape): array
+    public static function bindColumnRef(Node $colRef, Scope $scope, StatementAnalysisBuilder $builder, ?RowShape $outputShape): array
     {
         $tokens = $colRef->tokens();
         if ($tokens !== [] && end($tokens)->text === '*') {
@@ -215,7 +215,7 @@ final class ExprBinder
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bindQualifiedColumn(string $qualifier, string $colName, \SqlSemantics\Overlay\Span $span, Scope $scope, OverlayBuilder $builder): array
+    public static function bindQualifiedColumn(string $qualifier, string $colName, \SqlSemantics\Span $span, Scope $scope, StatementAnalysisBuilder $builder): array
     {
         $found = $scope->findQualifier($qualifier);
         if ($found === null) {
@@ -245,7 +245,7 @@ final class ExprBinder
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bindUnqualifiedColumn(string $colName, \SqlSemantics\Overlay\Span $span, Scope $scope, OverlayBuilder $builder, ?RowShape $outputShape): array
+    public static function bindUnqualifiedColumn(string $colName, \SqlSemantics\Span $span, Scope $scope, StatementAnalysisBuilder $builder, ?RowShape $outputShape): array
     {
         $res = $scope->resolveUnqualifiedColumn($colName);
         if ($res['status'] === 'unique' && $res['relation'] !== null && $res['field'] !== null) {

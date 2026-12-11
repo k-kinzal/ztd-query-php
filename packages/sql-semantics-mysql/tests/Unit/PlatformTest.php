@@ -51,13 +51,13 @@ final class PlatformTest extends TestCase
         self::assertSame('(current)', $ctx->catalog->defaultSchema);
     }
 
-    public function testAnalyzeTreeProducesOverlay(): void
+    public function testAnalyzeTreeProducesStatementAnalysis(): void
     {
         $platform = Platform::shared();
         $profile = new LanguageProfile(GrammarRelease::MySql910);
         $tree = $platform->parser($profile)->parse('SELECT 1 AS x');
-        $overlay = $platform->analyzeTree($tree, $platform->context($profile, null, [], true));
+        $analysis = $platform->analyzeTree($tree, $platform->context($profile, null, [], true));
 
-        self::assertSame('x', $overlay->shape?->fields[0]->name);
+        self::assertSame('x', $analysis->shape?->fields[0]->name);
     }
 }

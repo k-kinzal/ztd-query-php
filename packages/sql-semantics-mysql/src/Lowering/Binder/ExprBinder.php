@@ -9,16 +9,16 @@ use function in_array;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\ColumnReference;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 use function str_contains;
 use function strtolower;
@@ -33,13 +33,13 @@ use function trim;
 final class ExprBinder
 {
     /**
-     * Creates an expression binder backed by the shared overlay builder and query binder.
+     * Creates an expression binder backed by the shared statement analysis builder and query binder.
      *
-     * @param OverlayBuilder $builder      Accumulator for column references, parameters, and diagnostics.
+     * @param StatementAnalysisBuilder $builder      Accumulator for column references, parameters, and diagnostics.
      * @param SelectBinder   $selectBinder Query binder for scalar and predicate subqueries.
      */
     public function __construct(
-        private readonly OverlayBuilder $builder,
+        private readonly StatementAnalysisBuilder $builder,
         private readonly SelectBinder $selectBinder,
     ) {
     }
@@ -48,7 +48,7 @@ final class ExprBinder
      * Binds an expression node and returns coarse type, nullability, and direct column lineage if any.
      *
      * @param array<string, Field> $selectAliases Optional map of lowercase SELECT aliases visible in GROUP BY / HAVING / ORDER BY
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
     public function bind(Node $node, Scope $scope, array $selectAliases = []): array
     {
@@ -66,7 +66,7 @@ final class ExprBinder
      * Binds a column reference (`col`, `t.col`, `db.t.col`).
      *
      * @param array<string, Field> $selectAliases
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
     public function bindColumnRef(Node $node, Scope $scope, array $selectAliases = []): array
     {
@@ -88,9 +88,9 @@ final class ExprBinder
      * Resolves an unqualified column reference against visible FROM relations, outer scopes, or SELECT aliases.
      *
      * @param array<string, Field> $selectAliases
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
-    public function bindUnqualifiedColumn(string $column, \SqlSemantics\Overlay\Span $span, Scope $scope, array $selectAliases): array
+    public function bindUnqualifiedColumn(string $column, \SqlSemantics\Span $span, Scope $scope, array $selectAliases): array
     {
         $res = $scope->resolveUnqualifiedColumn($column);
         if ($res['status'] === 'unique' && $res['relation'] !== null && $res['field'] !== null) {
@@ -135,9 +135,9 @@ final class ExprBinder
     /**
      * Resolves a qualified column reference (`qualifier.column`).
      *
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
-    public function bindQualifiedColumn(string $qualifier, string $column, \SqlSemantics\Overlay\Span $span, Scope $scope): array
+    public function bindQualifiedColumn(string $qualifier, string $column, \SqlSemantics\Span $span, Scope $scope): array
     {
         $found = $scope->findQualifier($qualifier);
         if ($found === null) {
@@ -176,7 +176,7 @@ final class ExprBinder
     /**
      * Binds a scalar or predicate subquery in a child scope.
      *
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
     public function bindSubquery(Node $node, Scope $scope): array
     {
@@ -196,7 +196,7 @@ final class ExprBinder
     /**
      * Infers type and nullability for a MySQL literal node.
      *
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
     public function inferLiteral(Node $node): array
     {
@@ -231,7 +231,7 @@ final class ExprBinder
      * Binds a MySQL function, aggregate, or window function call and infers its return type.
      *
      * @param array<string, Field> $selectAliases
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
     public function bindFunctionCall(Node $node, Scope $scope, array $selectAliases): array
     {
@@ -259,7 +259,7 @@ final class ExprBinder
     /**
      * Records a `param_marker` CST node as a parameter reference.
      *
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
     public function bindParamNode(Node $node): array
     {
@@ -272,7 +272,7 @@ final class ExprBinder
      * Recursively binds child CST nodes of any wrapper or operator expression node.
      *
      * @param array<string, Field> $selectAliases
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
     public function bindGeneric(Node $node, Scope $scope, array $selectAliases): array
     {
@@ -322,7 +322,7 @@ final class ExprBinder
     /**
      * Answers an untyped expression binding result.
      *
-     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}
+     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
     public function unknownResult(): array
     {

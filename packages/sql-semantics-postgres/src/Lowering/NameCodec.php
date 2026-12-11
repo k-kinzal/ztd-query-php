@@ -10,8 +10,8 @@ use function count;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\Span;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\Span;
 
 use function str_replace;
 use function strlen;

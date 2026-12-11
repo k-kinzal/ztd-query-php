@@ -7,13 +7,10 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\Lexer\Token;
-use SqlSemantics\Overlay\Binding\ColumnResolutionKind;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\Nullability;
-use SqlSemantics\Overlay\Span;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
@@ -21,8 +18,11 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\ExprBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
-use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
+use SqlSemantics\Span;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(ExprBinder::class)]
 final class ExprBinderTest extends TestCase
@@ -34,7 +34,7 @@ final class ExprBinderTest extends TestCase
         $expr = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT 42'), ['expr']);
         self::assertNotNull($expr);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $binder = new ExprBinder($builder, new SelectBinder($builder));
         $result = $binder->bind($expr, new Scope($platform->context($profile, null, [], true)->catalog));
 
@@ -53,7 +53,7 @@ final class ExprBinderTest extends TestCase
         $colNode = DdlBinder::findDescendant($parser->parse('SELECT users.id FROM users'), ['simple_ident_q']);
         self::assertNotNull($colNode);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $result = (new ExprBinder($builder, new SelectBinder($builder)))->bindColumnRef($colNode, $scope);
 
         self::assertSame(TypeCategory::Integer, $result['type']->category);
@@ -64,7 +64,7 @@ final class ExprBinderTest extends TestCase
     {
         $platform = Platform::shared();
         $scope = new Scope($platform->context(new LanguageProfile(GrammarRelease::MySql8044), null, [], true)->catalog);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $binder = new ExprBinder($builder, new SelectBinder($builder));
 
         $aliasField = new Field('total', new Span(0, 5), new TypeHint(TypeCategory::Integer, 'INT'), Nullability::NonNull);
@@ -79,7 +79,7 @@ final class ExprBinderTest extends TestCase
     {
         $platform = Platform::shared();
         $scope = new Scope($platform->context(new LanguageProfile(GrammarRelease::MySql8044), null, [], true)->catalog);
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new ExprBinder($builder, new SelectBinder($builder)))->bindQualifiedColumn('ghost', 'id', new Span(0, 8), $scope);
 
         self::assertSame(DiagnosticCode::UnknownTable, $builder->build()->diagnostics[0]->code);
@@ -92,7 +92,7 @@ final class ExprBinderTest extends TestCase
         $sub = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT (SELECT 1)'), ['subquery']);
         self::assertNotNull($sub);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $result = (new ExprBinder($builder, new SelectBinder($builder)))->bindSubquery($sub, new Scope($platform->context($profile, null, [], true)->catalog));
 
         self::assertSame(TypeCategory::Integer, $result['type']->category);
@@ -105,7 +105,7 @@ final class ExprBinderTest extends TestCase
         $lit = DdlBinder::findDescendant($platform->parser($profile)->parse("SELECT 'hi'"), ['literal']);
         self::assertNotNull($lit);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $result = (new ExprBinder($builder, new SelectBinder($builder)))->inferLiteral($lit);
 
         self::assertSame(TypeCategory::Text, $result['type']->category);
@@ -118,7 +118,7 @@ final class ExprBinderTest extends TestCase
         $fn = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT COUNT(*)'), ['sum_expr']);
         self::assertNotNull($fn);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $result = (new ExprBinder($builder, new SelectBinder($builder)))->bindFunctionCall($fn, new Scope($platform->context($profile, null, [], true)->catalog), []);
 
         self::assertSame(TypeCategory::Integer, $result['type']->category);
@@ -131,7 +131,7 @@ final class ExprBinderTest extends TestCase
         $node = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT ?'), ['simple_expr']);
         self::assertNotNull($node);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new ExprBinder($builder, new SelectBinder($builder)))->bindParamNode($node);
 
         self::assertCount(1, $builder->build()->parameters);
@@ -144,7 +144,7 @@ final class ExprBinderTest extends TestCase
         $node = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT ? + 1'), ['expr']);
         self::assertNotNull($node);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new ExprBinder($builder, new SelectBinder($builder)))->bindGeneric($node, new Scope($platform->context($profile, null, [], true)->catalog), []);
 
         self::assertCount(1, $builder->build()->parameters);
@@ -152,7 +152,7 @@ final class ExprBinderTest extends TestCase
 
     public function testIsParamTokenRecognizesQuestionMark(): void
     {
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $binder = new ExprBinder($builder, new SelectBinder($builder));
 
         self::assertTrue($binder->isParamToken(new Token(1, 'PARAM_MARKER', '?', 0)));
@@ -161,7 +161,7 @@ final class ExprBinderTest extends TestCase
 
     public function testUnknownResultReturnsUnknownTypeHint(): void
     {
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         $result = (new ExprBinder($builder, new SelectBinder($builder)))->unknownResult();
 
         self::assertSame(TypeCategory::Unknown, $result['type']->category);
@@ -174,7 +174,7 @@ final class ExprBinderTest extends TestCase
         $node = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT ?'), ['simple_expr']);
         self::assertNotNull($node);
 
-        $builder = new OverlayBuilder();
+        $builder = new StatementAnalysisBuilder();
         (new ExprBinder($builder, new SelectBinder($builder)))->bindChildren($node->children, new Scope($platform->context($profile, null, [], true)->catalog));
 
         self::assertCount(1, $builder->build()->parameters);

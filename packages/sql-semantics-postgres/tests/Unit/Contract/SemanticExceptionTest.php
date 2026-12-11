@@ -6,8 +6,8 @@ namespace Tests\Unit\Contract;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\Overlay\Diagnostic\Diagnostic;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
+use SqlSemantics\Diagnostic\Diagnostic;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\PostgreSql\Contract\SemanticException;
 
 #[CoversClass(SemanticException::class)]

@@ -19,5 +19,5 @@ interface Analyzer
      *
      * @throws AnalysisException When the SQL is rejected or the context is incompatible
      */
-    public function analyze(string $sql, ?AnalysisContext $context = null): Query;
+    public function analyze(string $sql, ?AnalysisContext $context = null): Statement;
 }

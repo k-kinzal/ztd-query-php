@@ -7,15 +7,15 @@ namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\Binding\Field;
-use SqlSemantics\Overlay\Binding\RowShape;
-use SqlSemantics\Overlay\Binding\TableReference;
-use SqlSemantics\Overlay\Binding\TableResolutionKind;
-use SqlSemantics\Overlay\Diagnostic\DiagnosticCode;
-use SqlSemantics\Overlay\QualifiedName;
-use SqlSemantics\Overlay\Span;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
-use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\Span;
 
 /**
  * Binds PostgreSQL `FROM` clauses, `JOIN` trees, derived subqueries, and table functions into a `Scope`.
@@ -27,7 +27,7 @@ final class FromBinder
     /**
      * Binds a `from_clause` or `from_list` node and returns the extended scope.
      */
-    public static function bindFromClause(Node $fromClause, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindFromClause(Node $fromClause, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $list = $fromClause->name === 'from_list' ? $fromClause : NameCodec::childNode($fromClause, 'from_list');
         if ($list === null) {
@@ -44,7 +44,7 @@ final class FromBinder
     /**
      * Binds a single `table_ref` node (base table/CTE, derived table, join tree, or function table).
      */
-    public static function bindTableRef(Node $tableRef, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindTableRef(Node $tableRef, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $joined = NameCodec::childNode($tableRef, 'joined_table');
         if ($joined !== null) {
@@ -75,7 +75,7 @@ final class FromBinder
      *
      * @return array{TableReference, VisibleRelation}
      */
-    public static function resolveRelation(QualifiedName $qname, ?string $alias, Span $span, Scope $scope, OverlayBuilder $builder, bool $writeTarget): array
+    public static function resolveRelation(QualifiedName $qname, ?string $alias, Span $span, Scope $scope, StatementAnalysisBuilder $builder, bool $writeTarget): array
     {
         $visibleAlias = $alias ?? $qname->name;
         if (!$writeTarget && $qname->schema === null) {
@@ -135,7 +135,7 @@ final class FromBinder
     /**
      * Binds a `relation_expr` + `opt_alias_clause` pair into `$scope`.
      */
-    public static function bindRelationRef(Node $relExpr, ?Node $optAlias, Scope $scope, OverlayBuilder $builder): Scope
+    public static function bindRelationRef(Node $relExpr, ?Node $optAlias, Scope $scope, StatementAnalysisBuilder $builder): Scope
     {
         $qname = NameCodec::qualifiedName($relExpr);
         [$alias, $colAliases] = self::extractAlias($optAlias);
@@ -154,7 +154,7 @@ final class FromBinder
     /**
      * Binds a derived subquery table (`(SELECT ...) AS alias`) into `$scope`.
      */
-    public static function bindDerivedTable(Node $tableRef, Node $subSelect, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindDerivedTable(Node $tableRef, Node $subSelect, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $isLateral = NameCodec::hasToken($tableRef, 'LATERAL_P');
         $subScope = $isLateral ? $scope : $scope->child();
@@ -175,7 +175,7 @@ final class FromBinder
     /**
      * Binds a `func_table` (`FROM unnest(...)`, `generate_series(...)`) into `$scope`.
      */
-    public static function bindFuncTable(Node $tableRef, Node $funcTable, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindFuncTable(Node $tableRef, Node $funcTable, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         ExprBinder::bind($funcTable, $scope, $builder, $sql);
         $aliasNode = NameCodec::childNode($tableRef, 'func_alias_clause') ?? NameCodec::childNode($tableRef, 'opt_alias_clause');
@@ -188,7 +188,7 @@ final class FromBinder
     /**
      * Binds a `joined_table` subtree, propagating outer-join nullability and binding `ON`/`USING` qualifiers.
      */
-    public static function bindJoinedTable(Node $joined, Scope $scope, OverlayBuilder $builder, string $sql): Scope
+    public static function bindJoinedTable(Node $joined, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $refs = NameCodec::childNodes($joined, 'table_ref');
         if (count($refs) < 2) {
@@ -220,7 +220,7 @@ final class FromBinder
     /**
      * Binds a `join_qual` node (`ON expr` or `USING (col, ...)`).
      */
-    public static function bindJoinQual(Node $qual, Scope $scope, OverlayBuilder $builder, string $sql): void
+    public static function bindJoinQual(Node $qual, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         $expr = NameCodec::childNode($qual, 'a_expr');
         if ($expr !== null) {

@@ -9,8 +9,8 @@ use function in_array;
 use function preg_replace;
 
 use SqlParser\Parser\Node;
-use SqlSemantics\Overlay\TypeCategory;
-use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 use function str_contains;
 use function str_ends_with;
