@@ -15,6 +15,7 @@ use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Schema\Catalog;
 use SqlSemantics\Span;
+use SqlSemantics\StatementKind;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(CteBinder::class)]
@@ -57,5 +58,40 @@ final class CteBinderTest extends TestCase
         $renamed = CteBinder::applyAliases($shape, ['x']);
 
         self::assertSame(['x'], array_map(static fn ($f): ?string => $f->name, $renamed->fields));
+    }
+
+    public function testExtractCteBodyIdentifiesDataModifyingCtes(): void
+    {
+        $sql = 'WITH d AS (DELETE FROM t RETURNING id) SELECT id FROM d';
+        $prep = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('PreparableStmt')[0];
+        [$node, $kind] = CteBinder::extractCteBody($prep);
+
+        self::assertNotNull($node);
+        self::assertSame(StatementKind::Delete, $kind);
+        self::assertSame([null, StatementKind::Select], CteBinder::extractCteBody(null));
+    }
+
+    public function testBindCteBodyPreservesEnclosingStatementKind(): void
+    {
+        $sql = 'WITH ins AS (INSERT INTO t (id) VALUES (1) RETURNING id) SELECT id FROM ins';
+        $prep = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('PreparableStmt')[0];
+        [$node, $kind] = CteBinder::extractCteBody($prep);
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, false, 'public'));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
+        $builder->statementKind = StatementKind::Select;
+
+        $shape = CteBinder::bindCteBody($node, $kind, $scope, $builder, $sql);
+
+        self::assertSame(StatementKind::Select, $builder->statementKind);
+        self::assertCount(1, $shape->fields);
+        self::assertCount(1, $builder->build()->writeClauses);
+    }
+
+    public function testCollectCteNodesFlattensDirectCteList(): void
+    {
+        $sql = 'WITH a AS (SELECT 1), b AS (SELECT 2) SELECT * FROM a, b';
+        $cteList = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('cte_list')[0];
+
+        self::assertCount(2, CteBinder::collectCteNodes($cteList));
     }
 }

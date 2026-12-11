@@ -9,11 +9,14 @@ use function count;
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\StatementKind;
 use SqlSemantics\TypeHint;
 
 /**
@@ -50,9 +53,20 @@ final class CteBinder
             return $scope;
         }
         $currentScope = $scope;
+        $boundCtes = [];
         foreach (NameCodec::flattenList($list, ['common_table_expr']) as $cteNode) {
+            $before = count($this->builder->ctes);
             $currentScope = $this->bindOneCte($cteNode, $currentScope, $recursive);
+            if (count($this->builder->ctes) > $before) {
+                $boundCtes[] = $this->builder->ctes[count($this->builder->ctes) - 1];
+            }
         }
+        $this->builder->addWithClause(new WithClause(
+            NameCodec::spanOf($withClause),
+            $recursive,
+            $boundCtes,
+            $scope->scopeId,
+        ));
 
         return $currentScope;
     }
@@ -72,15 +86,16 @@ final class CteBinder
         $bodyScope = $scope;
         $subquery = NameCodec::firstChild($cteNode, ['table_subquery', 'subquery']);
         $bodySpan = $subquery !== null ? NameCodec::spanOf($subquery) : $span;
+        $cteScopeId = $this->builder->openScope(QueryScopeKind::CommonTable, $bodySpan, $scope->scopeId);
         if ($recursive) {
             $seedFields = [];
             foreach ($colAliases as $colAlias) {
                 $seedFields[] = new Field($colAlias, $span, TypeHint::unknown(), Nullability::Unknown);
             }
             $seedShape = new RowShape($seedFields, $colAliases !== []);
-            $bodyScope = $scope->withCte(new CteDefinition($span, $bodySpan, $name, true, $colAliases, $seedShape));
+            $bodyScope = $scope->withCte(new CteDefinition($span, $bodySpan, $name, true, $colAliases, $seedShape, StatementKind::Select, $cteScopeId));
         }
-        $shape = $subquery !== null ? ($this->selectBinder->bindQuery($subquery, $bodyScope->child()) ?? new RowShape([], false)) : new RowShape([], false);
+        $shape = $subquery !== null ? ($this->selectBinder->bindQuery($subquery, $bodyScope->child($cteScopeId)) ?? new RowShape([], false)) : new RowShape([], false);
         if ($colAliases !== [] && $shape->complete && count($colAliases) !== count($shape->fields)) {
             $this->builder->addError(
                 DiagnosticCode::ColumnCountMismatch,
@@ -89,7 +104,7 @@ final class CteBinder
             );
         }
         $finalShape = $this->applyColumnAliases($shape, $colAliases);
-        $cte = new CteDefinition($span, $bodySpan, $name, $recursive, $colAliases, $finalShape);
+        $cte = new CteDefinition($span, $bodySpan, $name, $recursive, $colAliases, $finalShape, StatementKind::Select, $cteScopeId);
         $this->builder->addCte($cte);
 
         return $scope->withCte($cte);

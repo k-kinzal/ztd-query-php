@@ -9,6 +9,7 @@ use function in_array;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
@@ -160,8 +161,10 @@ final class SelectBinder
             return $this->bindQuery($branches[0], $scope);
         }
         if (count($branches) >= 2) {
-            $left = $this->bindQuery($branches[0], $scope);
-            $right = $this->bindQuery($branches[1], $scope);
+            $leftScopeId = $this->builder->openScope(QueryScopeKind::SetOperationBranch, NameCodec::spanOf($branches[0]), $scope->scopeId);
+            $rightScopeId = $this->builder->openScope(QueryScopeKind::SetOperationBranch, NameCodec::spanOf($branches[1]), $scope->scopeId);
+            $left = $this->bindQuery($branches[0], $scope->withScopeId($leftScopeId));
+            $right = $this->bindQuery($branches[1], $scope->withScopeId($rightScopeId));
 
             return $this->combineSetBranches($left, $right, $node);
         }

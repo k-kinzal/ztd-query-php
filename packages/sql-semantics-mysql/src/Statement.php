@@ -9,9 +9,12 @@ use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\ParameterReference;
+use SqlSemantics\Binding\QueryScope;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\WriteClause;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
 use SqlSemantics\Schema\SchemaEffect;
@@ -229,5 +232,35 @@ final class Statement implements StatementContract
     public function externalTableReferences(): array
     {
         return $this->analysis->externalTableReferences();
+    }
+
+    /**
+     * Returns hierarchical lexical query scopes in open order.
+     *
+     * @return list<QueryScope>
+     */
+    public function scopes(): array
+    {
+        return $this->analysis->scopes;
+    }
+
+    /**
+     * Returns `WITH` clauses anchored to their source spans and scopes.
+     *
+     * @return list<WithClause>
+     */
+    public function withClauses(): array
+    {
+        return $this->analysis->withClauses;
+    }
+
+    /**
+     * Returns clause-level descriptors for DML write statements.
+     *
+     * @return list<WriteClause>
+     */
+    public function writeClauses(): array
+    {
+        return $this->analysis->writeClauses;
     }
 }

@@ -107,4 +107,11 @@ final class ScopeTest extends TestCase
         $f = new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull);
         self::assertSame(Nullability::Nullable, Scope::widenNullability($f)->nullability);
     }
+
+    public function testWithIdAssignsScopeIdentifier(): void
+    {
+        $scope = new Scope(new Catalog([], ['main'], true, false, 'main'));
+        self::assertNull($scope->id);
+        self::assertSame(3, $scope->withId(3)->id);
+    }
 }

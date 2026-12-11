@@ -7,6 +7,7 @@ namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
@@ -115,7 +116,8 @@ final class FromBinder
         $alias = NameCodec::extractAlias(NameCodec::childNode($node, 'as'));
         $subSelect = NameCodec::childNode($node, 'select');
         if ($subSelect !== null) {
-            $shape = SelectBinder::bindSelect($subSelect, $scope->child(), $builder, $sql);
+            $subScopeId = $builder->openScope($scope->id, QueryScopeKind::DerivedTable, NameCodec::spanOf($subSelect));
+            $shape = SelectBinder::bindSelect($subSelect, $scope->child($subScopeId), $builder, $sql);
             $effectiveAlias = $alias ?? '';
             if ($effectiveAlias !== '' && $scope->hasLocalAlias($effectiveAlias)) {
                 $builder->addError(DiagnosticCode::DuplicateAlias, "Duplicate table alias '{$effectiveAlias}'.", NameCodec::spanOf($subSelect));
@@ -177,7 +179,7 @@ final class FromBinder
         if ($qname->schema === null) {
             $cte = $scope->findCte($qname->name);
             if ($cte !== null) {
-                $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, $writeTarget);
+                $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, $writeTarget, $scope->id);
                 $builder->addTable($ref);
 
                 return new VisibleRelation($effectiveAlias, $cte->shape, $ref, $nullable);
@@ -185,25 +187,25 @@ final class FromBinder
         }
         $lookup = $scope->catalog->resolve($qname);
         if ($lookup->kind === TableResolutionKind::Declared && $lookup->declaration !== null) {
-            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Declared, $lookup->declaration, null, $writeTarget);
+            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Declared, $lookup->declaration, null, $writeTarget, $scope->id);
             $builder->addTable($ref);
 
             return new VisibleRelation($effectiveAlias, VisibleRelation::shapeOf($lookup->declaration), $ref, $nullable, $lookup->declaration);
         }
         if ($lookup->kind === TableResolutionKind::Ambiguous) {
-            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Ambiguous, writeTarget: $writeTarget);
+            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Ambiguous, writeTarget: $writeTarget, scopeId: $scope->id);
             $builder->addTable($ref);
             $builder->addError(DiagnosticCode::AmbiguousTable, "Table '{$qname->toString()}' is ambiguous.", $span);
 
             return new VisibleRelation($effectiveAlias, new RowShape([], false), $ref, $nullable);
         }
         if ($lookup->kind === TableResolutionKind::Undeclared) {
-            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Undeclared, writeTarget: $writeTarget);
+            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Undeclared, writeTarget: $writeTarget, scopeId: $scope->id);
             $builder->addTable($ref);
 
             return new VisibleRelation($effectiveAlias, new RowShape([], false), $ref, $nullable);
         }
-        $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Missing, writeTarget: $writeTarget);
+        $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Missing, writeTarget: $writeTarget, scopeId: $scope->id);
         $builder->addTable($ref);
         $builder->addError(DiagnosticCode::UnknownTable, "Table '{$qname->toString()}' does not exist.", $span);
 
@@ -236,6 +238,7 @@ final class FromBinder
                     $matched?->sourceColumn,
                     $matched !== null ? $matched->type : TypeHint::unknown(),
                     $matched !== null ? $matched->nullability : Nullability::Unknown,
+                    $scope->id,
                 ));
                 if ($matched === null && $scope->catalog->complete && self::allRelationsComplete($scope)) {
                     $builder->addError(DiagnosticCode::UnknownColumn, "USING column '{$colName}' does not exist.", $span);

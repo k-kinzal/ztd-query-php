@@ -49,21 +49,28 @@ final class TypeMapper
         if ($raw === null || trim($raw) === '') {
             return TypeHint::unknown();
         }
+        $parsed = TypeHint::fromDeclaredType($raw);
         $upper = strtoupper($raw);
+        $category = TypeCategory::Numeric;
         if (str_contains($upper, 'INT')) {
-            return new TypeHint(TypeCategory::Integer, $raw);
-        }
-        if (str_contains($upper, 'CHAR') || str_contains($upper, 'CLOB') || str_contains($upper, 'TEXT')) {
-            return new TypeHint(TypeCategory::Text, $raw);
-        }
-        if (str_contains($upper, 'BLOB')) {
-            return new TypeHint(TypeCategory::Blob, $raw);
-        }
-        if (str_contains($upper, 'REAL') || str_contains($upper, 'FLOA') || str_contains($upper, 'DOUB')) {
-            return new TypeHint(TypeCategory::Float, $raw);
+            $category = TypeCategory::Integer;
+        } elseif (str_contains($upper, 'CHAR') || str_contains($upper, 'CLOB') || str_contains($upper, 'TEXT')) {
+            $category = TypeCategory::Text;
+        } elseif (str_contains($upper, 'BLOB')) {
+            $category = TypeCategory::Blob;
+        } elseif (str_contains($upper, 'REAL') || str_contains($upper, 'FLOA') || str_contains($upper, 'DOUB')) {
+            $category = TypeCategory::Float;
         }
 
-        return new TypeHint(TypeCategory::Numeric, $raw);
+        return new TypeHint(
+            $category,
+            $raw,
+            $parsed->length,
+            $parsed->precision,
+            $parsed->scale,
+            $parsed->unsigned,
+            $parsed->enumValues,
+        );
     }
 
     private const FUNCTION_SIGNATURES = [

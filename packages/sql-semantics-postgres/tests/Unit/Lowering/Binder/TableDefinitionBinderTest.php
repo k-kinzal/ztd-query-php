@@ -38,4 +38,45 @@ final class TableDefinitionBinderTest extends TestCase
         self::assertSame('age', $col->name);
         self::assertSame(Nullability::NonNull, $col->nullability);
     }
+
+    public function testExtractDefinitionIncludesConstraintsAndSerial(): void
+    {
+        $sql = 'CREATE TABLE t (id BIGSERIAL PRIMARY KEY, email TEXT UNIQUE, parent_id INT REFERENCES p(id), CHECK (id > 0))';
+        $create = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('CreateStmt')[0];
+        $def = TableDefinitionBinder::extractDefinition($create, $sql);
+
+        self::assertSame(['id'], $def['primaryKey']);
+        self::assertTrue($def['columns'][0]->autoIncrement);
+        self::assertTrue($def['columns'][0]->hasDefault);
+        self::assertCount(1, $def['uniques']);
+        self::assertCount(1, $def['foreignKeys']);
+        self::assertCount(1, $def['checks']);
+    }
+
+    public function testBuildColumnDeclarationAppliesSerialAndTablePk(): void
+    {
+        $sql = 'CREATE TABLE t (id SERIAL)';
+        $colDef = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('columnDef')[0];
+        $state = [
+            'notNull' => false,
+            'primaryKey' => false,
+            'unique' => false,
+            'hasDefault' => false,
+            'defaultExpression' => null,
+            'defaultSpan' => null,
+            'autoIncrement' => false,
+            'generated' => false,
+            'generatedExpression' => null,
+            'generatedSpan' => null,
+            'generatedStorage' => null,
+            'uniques' => [],
+            'foreignKeys' => [],
+            'checks' => [],
+        ];
+        $col = TableDefinitionBinder::buildColumnDeclaration($colDef, 'id', $state, ['id']);
+
+        self::assertTrue($col->primaryKey);
+        self::assertTrue($col->autoIncrement);
+        self::assertSame(Nullability::NonNull, $col->nullability);
+    }
 }

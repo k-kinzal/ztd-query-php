@@ -56,6 +56,7 @@ final class DmlBinder
         self::bindOnConflict($stmt, $visible, $targetScope, $builder, $sql);
         $returning = self::bindReturning($stmt, $targetScope, $builder, $sql);
         $builder->addWrite(new WriteTarget(NameCodec::spanOf($stmt), WriteKind::Insert, $tableRef, $targetCols, $returning));
+        $builder->addWriteClause(DmlClauseBinder::buildInsertClause($stmt, $tableRef, $targetCols, $returning, $workScope->scopeId));
     }
 
     /**
@@ -83,6 +84,7 @@ final class DmlBinder
         }
         $returning = self::bindReturning($stmt, $updateScope, $builder, $sql);
         $builder->addWrite(new WriteTarget(NameCodec::spanOf($stmt), WriteKind::Update, $tableRef, $targetCols, $returning));
+        $builder->addWriteClause(DmlClauseBinder::buildUpdateClause($stmt, $tableRef, $returning, $updateScope->scopeId));
     }
 
     /**
@@ -109,6 +111,7 @@ final class DmlBinder
         }
         $returning = self::bindReturning($stmt, $deleteScope, $builder, $sql);
         $builder->addWrite(new WriteTarget(NameCodec::spanOf($stmt), WriteKind::Delete, $tableRef, [], $returning));
+        $builder->addWriteClause(DmlClauseBinder::buildDeleteClause($stmt, $tableRef, $returning, $deleteScope->scopeId));
     }
 
     /**
@@ -125,9 +128,14 @@ final class DmlBinder
         }
         [$tableRef, $visible] = self::resolveOptAliasRelation($relOpt, $workScope, $builder);
         $mergeScope = $workScope->withRelation($visible);
+        $sourceTable = null;
         $sourceRef = NameCodec::childNode($stmt, 'table_ref');
         if ($sourceRef !== null) {
+            $beforeCount = count($mergeScope->relations);
             $mergeScope = FromBinder::bindTableRef($sourceRef, $mergeScope, $builder, $sql);
+            if (count($mergeScope->relations) === $beforeCount + 1) {
+                $sourceTable = $mergeScope->relations[$beforeCount]->tableRef;
+            }
         }
         $onExpr = NameCodec::childNode($stmt, 'a_expr');
         if ($onExpr !== null) {
@@ -136,6 +144,9 @@ final class DmlBinder
         $targetCols = [];
         $whenList = NameCodec::childNode($stmt, 'merge_when_list');
         if ($whenList !== null) {
+            foreach ($whenList->find('opt_merge_when_condition') as $cond) {
+                ExprClauseBinder::bindClauseExpressions($cond, $mergeScope, $builder, $sql);
+            }
             foreach ($whenList->find('set_clause_list') as $setList) {
                 foreach (self::bindSetClauseList($setList, $visible, $mergeScope, $builder, $sql) as $col) {
                     $targetCols[] = $col;
@@ -147,6 +158,7 @@ final class DmlBinder
         }
         $returning = self::bindReturning($stmt, $mergeScope, $builder, $sql);
         $builder->addWrite(new WriteTarget(NameCodec::spanOf($stmt), WriteKind::Merge, $tableRef, $targetCols, $returning));
+        $builder->addWriteClause(MergeClauseBinder::buildMergeClause($stmt, $tableRef, $sourceTable, $returning, $mergeScope->scopeId));
     }
 
     /**
@@ -166,7 +178,7 @@ final class DmlBinder
             foreach ($colList->find('insert_column_item') as $item) {
                 $colId = NameCodec::childNode($item, 'ColId');
                 if ($colId !== null) {
-                    $targetCols[] = self::bindTargetColumn(NameCodec::extractName($colId), NameCodec::spanOf($colId), $visible, $builder);
+                    $targetCols[] = self::bindTargetColumn(NameCodec::extractName($colId), NameCodec::spanOf($colId), $visible, $builder, $scope->scopeId);
                 }
             }
         }
@@ -215,7 +227,7 @@ final class DmlBinder
             foreach ($clause->find('set_target') as $target) {
                 $colId = NameCodec::childNode($target, 'ColId');
                 if ($colId !== null) {
-                    $cols[] = self::bindTargetColumn(NameCodec::extractName($colId), NameCodec::spanOf($colId), $visible, $builder);
+                    $cols[] = self::bindTargetColumn(NameCodec::extractName($colId), NameCodec::spanOf($colId), $visible, $builder, $scope->scopeId);
                 }
             }
             $rhs = NameCodec::childNode($clause, 'a_expr') ?? NameCodec::childNode($clause, 'c_expr');
@@ -230,16 +242,16 @@ final class DmlBinder
     /**
      * Binds a single write-target column name against the target relation and returns its normalized name.
      */
-    public static function bindTargetColumn(string $name, Span $span, VisibleRelation $visible, StatementAnalysisBuilder $builder): string
+    public static function bindTargetColumn(string $name, Span $span, VisibleRelation $visible, StatementAnalysisBuilder $builder, ?int $scopeId = null): string
     {
         $field = Scope::findFieldInRelation($visible, $name);
         if ($field !== null) {
-            $builder->addColumn(new ColumnReference($span, null, $name, $visible->resolutionKindFor($name), $field->sourceTable, $field->sourceColumn, $field->type, $field->nullability));
+            $builder->addColumn(new ColumnReference($span, null, $name, $visible->resolutionKindFor($name), $field->sourceTable, $field->sourceColumn, $field->type, $field->nullability, $scopeId));
 
             return $name;
         }
         $kind = $visible->shape->complete ? ColumnResolutionKind::Missing : ColumnResolutionKind::Undeclared;
-        $builder->addColumn(new ColumnReference($span, null, $name, $kind, $visible->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+        $builder->addColumn(new ColumnReference($span, null, $name, $kind, $visible->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scopeId));
         if ($visible->shape->complete) {
             $builder->addError(DiagnosticCode::UnknownColumn, 'Column "' . $name . '" of relation "' . $visible->alias . '" does not exist', $span);
         }

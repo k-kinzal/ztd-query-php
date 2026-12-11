@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
+use function array_map;
+use function array_push;
 use function in_array;
 
 use SqlParser\Parser\Node;
@@ -14,6 +16,8 @@ use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Schema\UniqueConstraint;
+use SqlSemantics\Span;
 
 use function strtolower;
 
@@ -61,6 +65,55 @@ final class TableDefinitionBinder
     }
 
     /**
+     * Builds a complete `TableDeclaration` (columns, primary keys, unique/FK/CHECK constraints, and optional query span) from a CREATE TABLE CST node.
+     */
+    public static function buildTableDeclaration(Node $createNode, QualifiedName $name, RelationKind $kind, Span $span, bool $complete = true, ?Span $querySpan = null): TableDeclaration
+    {
+        $columns = [];
+        $primaryKey = [];
+        $uniqueConstraints = [];
+        $foreignKeys = [];
+        $checkConstraints = [];
+        $listNode = self::findElementList($createNode);
+        if ($listNode !== null) {
+            foreach (NameCodec::flattenList($listNode, ['table_element', 'field_spec', 'create_field']) as $element) {
+                $colDef = $element->name === 'table_element' ? NameCodec::firstChild($element, ['column_def', 'field_spec']) : $element;
+                if ($colDef === null || !in_array($colDef->name, ['column_def', 'field_spec'], true)) {
+                    continue;
+                }
+                $col = self::extractOneColumn($colDef);
+                if ($col === null) {
+                    continue;
+                }
+                $columns[] = $col;
+                $meta = TableConstraintBinder::extractColumnConstraints($colDef, $col->name);
+                if ($meta['isPrimaryKey']) {
+                    $primaryKey[] = $col->name;
+                }
+                if ($meta['isUnique'] || TypeMapper::isSerialType($col->type->declaredType)) {
+                    $uniqueConstraints[] = new UniqueConstraint(null, [$col->name], $col->span);
+                }
+                if ($meta['inlineForeignKey'] !== null) {
+                    $foreignKeys[] = $meta['inlineForeignKey'];
+                }
+                array_push($checkConstraints, ...$meta['inlineChecks']);
+            }
+        }
+        $tableConstraints = TableConstraintBinder::extractTableConstraints($createNode);
+        foreach ($tableConstraints['primaryKey'] as $pkCol) {
+            if (!in_array(strtolower($pkCol), array_map('strtolower', $primaryKey), true)) {
+                $primaryKey[] = $pkCol;
+            }
+        }
+        $columns = self::applyPrimaryKeys($columns, array_map('strtolower', $primaryKey));
+        array_push($uniqueConstraints, ...$tableConstraints['uniqueConstraints']);
+        array_push($foreignKeys, ...$tableConstraints['foreignKeys']);
+        array_push($checkConstraints, ...$tableConstraints['checkConstraints']);
+
+        return new TableDeclaration($name, $kind, $columns, $complete, $span, [], $primaryKey, $uniqueConstraints, $foreignKeys, $checkConstraints, $querySpan);
+    }
+
+    /**
      * Extracts a single `ColumnDeclaration` from a `column_def`, `field_spec`, or `alter_list_item` ADD COLUMN node.
      */
     public static function extractOneColumn(Node $node): ?ColumnDeclaration
@@ -74,11 +127,16 @@ final class TableDefinitionBinder
         $typeNode = $fieldDef !== null && $fieldDef->name === 'field_def'
             ? NameCodec::firstChild($fieldDef, ['type'])
             : $fieldDef;
-        $type = TypeMapper::fromDeclaredType($typeNode?->toString());
-        $primaryKey = self::hasPrimaryKey($node);
-        $notNull = $primaryKey || self::hasNotNull($node);
-        $hasDefault = NameCodec::hasKeyword($node, 'DEFAULT') || NameCodec::hasKeyword($node, 'AUTO_INCREMENT');
-        $generated = NameCodec::hasKeyword($node, 'GENERATED') || NameCodec::hasKeyword($node, 'VIRTUAL') || NameCodec::hasKeyword($node, 'STORED');
+        $rawType = $typeNode?->toString();
+        $type = TypeMapper::fromDeclaredType($rawType);
+        $isSerial = TypeMapper::isSerialType($rawType);
+        $meta = TableConstraintBinder::extractColumnConstraints($node, $name);
+        $primaryKey = $meta['isPrimaryKey'] || self::hasPrimaryKey($node);
+        $notNull = $primaryKey || $isSerial || self::hasNotNull($node);
+        $autoIncrement = $meta['autoIncrement'] || $isSerial;
+        $hasDefault = $meta['defaultExpression'] !== null || NameCodec::hasKeyword($node, 'DEFAULT') || $autoIncrement;
+        $generated = $meta['generatedStorage'] !== null || NameCodec::hasKeyword($node, 'GENERATED') || NameCodec::hasKeyword($node, 'VIRTUAL') || NameCodec::hasKeyword($node, 'STORED');
+        $unique = $meta['isUnique'] || $isSerial;
 
         return new ColumnDeclaration(
             $name,
@@ -88,6 +146,13 @@ final class TableDefinitionBinder
             $generated,
             $primaryKey,
             NameCodec::spanOf($node),
+            $meta['defaultExpression'],
+            $meta['defaultSpan'],
+            $autoIncrement,
+            $meta['generatedExpression'],
+            $meta['generatedSpan'],
+            $meta['generatedStorage'],
+            $unique,
         );
     }
 
@@ -96,7 +161,7 @@ final class TableDefinitionBinder
      *
      * @param list<string> $columnAliases
      */
-    public static function fromRowShape(QualifiedName $name, RelationKind $kind, \SqlSemantics\Binding\RowShape $shape, array $columnAliases, \SqlSemantics\Span $span): TableDeclaration
+    public static function fromRowShape(QualifiedName $name, RelationKind $kind, \SqlSemantics\Binding\RowShape $shape, array $columnAliases, Span $span, ?Span $querySpan = null): TableDeclaration
     {
         $cols = [];
         foreach ($shape->fields as $idx => $field) {
@@ -104,7 +169,7 @@ final class TableDefinitionBinder
             $cols[] = new ColumnDeclaration($colName, $field->type, $field->nullability, false, false, false, $field->span);
         }
 
-        return new TableDeclaration($name, $kind, $cols, $shape->complete, $span);
+        return new TableDeclaration($name, $kind, $cols, $shape->complete, $span, [], [], [], [], [], $querySpan);
     }
 
     /**
@@ -169,7 +234,22 @@ final class TableDefinitionBinder
         $updated = [];
         foreach ($columns as $col) {
             if (in_array(strtolower($col->name), $pkNamesLower, true) && !$col->primaryKey) {
-                $updated[] = new ColumnDeclaration($col->name, $col->type, Nullability::NonNull, $col->hasDefault, $col->generated, true, $col->span);
+                $updated[] = new ColumnDeclaration(
+                    $col->name,
+                    $col->type,
+                    Nullability::NonNull,
+                    $col->hasDefault,
+                    $col->generated,
+                    true,
+                    $col->span,
+                    $col->defaultExpression,
+                    $col->defaultSpan,
+                    $col->autoIncrement,
+                    $col->generatedExpression,
+                    $col->generatedSpan,
+                    $col->generatedStorage,
+                    $col->unique,
+                );
             } else {
                 $updated[] = $col;
             }

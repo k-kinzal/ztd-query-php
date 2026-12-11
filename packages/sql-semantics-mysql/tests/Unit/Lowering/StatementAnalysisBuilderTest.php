@@ -10,11 +10,14 @@ use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\DeleteClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
@@ -83,6 +86,34 @@ final class StatementAnalysisBuilderTest extends TestCase
         $builder->addParameter('?', new Span(0, 1));
 
         self::assertCount(1, $builder->build()->parameters);
+    }
+
+    public function testOpenScopeAssignsSequentialScopeIds(): void
+    {
+        $builder = new StatementAnalysisBuilder(new Span(0, 20));
+        $root = $builder->openScope(QueryScopeKind::Root, new Span(0, 20));
+        $sub = $builder->openScope(QueryScopeKind::Subquery, new Span(5, 15), $root);
+
+        self::assertSame(1, $root);
+        self::assertSame(2, $sub);
+        self::assertCount(2, $builder->build()->scopes);
+    }
+
+    public function testAddWithClauseRecordsWithClause(): void
+    {
+        $builder = new StatementAnalysisBuilder(new Span(0, 20));
+        $builder->addWithClause(new WithClause(new Span(0, 10), false, [], 1));
+
+        self::assertCount(1, $builder->build()->withClauses);
+    }
+
+    public function testAddWriteClauseRecordsWriteClause(): void
+    {
+        $builder = new StatementAnalysisBuilder(new Span(0, 20));
+        $ref = new TableReference(new Span(12, 17), new QualifiedName(null, 'users'), null, TableResolutionKind::Declared);
+        $builder->addWriteClause(new DeleteClause(new Span(0, 20), [$ref]));
+
+        self::assertCount(1, $builder->build()->writeClauses);
     }
 
     public function testBuildReturnsImmutableStatementAnalysisWithKindAndShape(): void

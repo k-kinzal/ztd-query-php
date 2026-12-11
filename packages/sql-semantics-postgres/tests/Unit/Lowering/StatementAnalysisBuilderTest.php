@@ -10,11 +10,14 @@ use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\ParameterKind;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\DeleteClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
@@ -100,5 +103,33 @@ final class StatementAnalysisBuilderTest extends TestCase
 
         self::assertSame(StatementKind::Select, $analysis->kind);
         self::assertNotNull($analysis->shape);
+    }
+
+    public function testOpenScopeAssignsSequentialScopeIds(): void
+    {
+        $b = new StatementAnalysisBuilder(new Span(0, 10));
+        $rootId = $b->openScope(QueryScopeKind::Root, null, new Span(0, 10));
+        $subId = $b->openScope(QueryScopeKind::Subquery, $rootId, new Span(5, 9));
+
+        self::assertSame(1, $rootId);
+        self::assertSame(2, $subId);
+        self::assertCount(2, $b->build()->scopes);
+    }
+
+    public function testAddWithClauseRecordsWithClause(): void
+    {
+        $b = new StatementAnalysisBuilder(new Span(0, 10));
+        $b->addWithClause(new WithClause(new Span(0, 10), false, [], 0));
+
+        self::assertCount(1, $b->build()->withClauses);
+    }
+
+    public function testAddWriteClauseRecordsWriteClause(): void
+    {
+        $b = new StatementAnalysisBuilder(new Span(0, 10));
+        $table = new TableReference(new Span(0, 1), new QualifiedName(null, 't'), null, TableResolutionKind::Declared);
+        $b->addWriteClause(new DeleteClause(new Span(0, 10), [$table]));
+
+        self::assertCount(1, $b->build()->writeClauses);
     }
 }

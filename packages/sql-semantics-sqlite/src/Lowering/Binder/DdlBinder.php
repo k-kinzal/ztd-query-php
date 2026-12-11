@@ -7,6 +7,7 @@ namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
@@ -15,6 +16,7 @@ use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\IndexDeclaration;
 use SqlSemantics\Schema\SchemaEffect;
 use SqlSemantics\Schema\SchemaEffectKind;
 use SqlSemantics\Schema\TableDeclaration;
@@ -54,8 +56,9 @@ final class DdlBinder
         $cmdSpan = NameCodec::spanOf($cmd);
         $select = NameCodec::childNode($args, 'select');
         if ($select !== null) {
+            $selectSpan = NameCodec::spanOf($select);
             $shape = SelectBinder::bindSelect($select, $scope, $builder, $sql);
-            $decl = self::declarationFromShape($qname, $isTemp ? RelationKind::TemporaryTable : RelationKind::BaseTable, $shape, true, $cmdSpan);
+            $decl = self::declarationFromShape($qname, $isTemp ? RelationKind::TemporaryTable : RelationKind::BaseTable, $shape, true, $cmdSpan, $selectSpan);
             $builder->addSchemaEffect(new SchemaEffect($cmdSpan, SchemaEffectKind::CreateTable, $qname, $decl, $ifNotExists));
 
             return;
@@ -82,18 +85,20 @@ final class DdlBinder
             $qname = new QualifiedName($isTemp ? 'temp' : $scope->catalog->defaultSchema, $qname->name);
         }
         $ifNotExists = NameCodec::childNode($cmd, 'ifnotexists')?->children !== [];
-        $shape = SelectBinder::bindSelect($select, $scope, $builder, $sql);
+        $selectSpan = NameCodec::spanOf($select);
+        $viewScopeId = $builder->openScope($scope->id, QueryScopeKind::ViewBody, $selectSpan);
+        $shape = SelectBinder::bindSelect($select, $scope->child($viewScopeId), $builder, $sql);
         $aliases = CteBinder::extractEidListNames(NameCodec::childNode($cmd, 'eidlist_opt'));
         $shape = CteBinder::applyColumnAliases($shape, $aliases, NameCodec::spanOf($nm), $builder, "VIEW '{$qname->toString()}'");
         $cmdSpan = NameCodec::spanOf($cmd);
-        $decl = self::declarationFromShape($qname, RelationKind::View, $shape, false, $cmdSpan);
+        $decl = self::declarationFromShape($qname, RelationKind::View, $shape, false, $cmdSpan, $selectSpan);
         $builder->addSchemaEffect(new SchemaEffect($cmdSpan, SchemaEffectKind::CreateView, $qname, $decl, $ifNotExists));
     }
 
     /**
      * Binds an `ALTER TABLE` command (RENAME TABLE, ADD COLUMN, DROP COLUMN, RENAME COLUMN).
      */
-    public static function bindAlterTable(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder): void
+    public static function bindAlterTable(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql = ''): void
     {
         $builder->statementKind = StatementKind::AlterTable;
         $full = NameCodec::childNode($cmd, 'fullname');
@@ -110,7 +115,7 @@ final class DdlBinder
         if (NameCodec::hasToken($cmd, 'ADD')) {
             $colName = NameCodec::childNode($cmd, 'columnname');
             $cargList = NameCodec::childNode($cmd, 'carglist');
-            $added = $colName !== null ? [TableDefinitionBinder::extractSingleColumn($colName, $cargList, [])] : [];
+            $added = $colName !== null ? [TableDefinitionBinder::extractSingleColumn($colName, $cargList, [], $sql)] : [];
             $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::AlterTable, $qname, addedColumns: $added));
 
             return;
@@ -185,15 +190,24 @@ final class DdlBinder
         if ($sortList !== null) {
             ExprClauseBinder::bindSortList($sortList, $idxScope, $builder, $sql);
         }
+        $whereExpr = null;
+        $whereSpan = null;
         $where = NameCodec::childNode($cmd, 'where_opt');
         if ($where !== null) {
             $expr = NameCodec::childNode($where, 'expr');
             if ($expr !== null) {
                 ExprBinder::bindExpr($expr, $idxScope, $builder, $sql);
+                $whereSpan = NameCodec::spanOf($expr);
+                $whereExpr = $whereSpan->slice($sql);
             }
         }
+        $uniqueNode = NameCodec::childNode($cmd, 'uniqueflag');
+        $unique = $uniqueNode !== null && NameCodec::hasToken($uniqueNode, 'UNIQUE');
+        $idxCols = $sortList !== null ? TableConstraintBinder::extractSortListNames($sortList, $sql) : [];
+        $cmdSpan = NameCodec::spanOf($cmd);
+        $indexDecl = new IndexDeclaration($idxName, $tableQName, $idxCols, $unique, $whereExpr, $whereSpan, $cmdSpan);
         $ifNotExists = NameCodec::childNode($cmd, 'ifnotexists')?->children !== [];
-        $builder->addSchemaEffect(new SchemaEffect(NameCodec::spanOf($cmd), SchemaEffectKind::CreateIndex, $idxName, conditional: $ifNotExists));
+        $builder->addSchemaEffect(new SchemaEffect($cmdSpan, SchemaEffectKind::CreateIndex, $idxName, conditional: $ifNotExists, index: $indexDecl));
     }
 
     /**
@@ -256,15 +270,21 @@ final class DdlBinder
     /**
      * Converts a query `RowShape` into a `TableDeclaration` (for `CREATE VIEW` and `CREATE TABLE AS SELECT`).
      */
-    public static function declarationFromShape(QualifiedName $qname, RelationKind $kind, RowShape $shape, bool $withRowid, ?Span $span = null): TableDeclaration
-    {
+    public static function declarationFromShape(
+        QualifiedName $qname,
+        RelationKind $kind,
+        RowShape $shape,
+        bool $withRowid,
+        ?Span $span = null,
+        ?Span $querySpan = null,
+    ): TableDeclaration {
         $cols = [];
         foreach ($shape->fields as $i => $field) {
             $cols[] = new ColumnDeclaration($field->name ?? 'column' . ($i + 1), $field->type, $field->nullability, span: $field->span);
         }
         $implicit = $withRowid ? TableDefinitionBinder::buildImplicitColumns($cols, false) : [];
 
-        return new TableDeclaration($qname, $kind, $cols, $shape->complete, $span, $implicit);
+        return new TableDeclaration($qname, $kind, $cols, $shape->complete, $span, $implicit, querySpan: $querySpan);
     }
 
     /**
@@ -274,11 +294,11 @@ final class DdlBinder
     {
         $lookup = $scope->catalog->resolve($qname);
         if ($lookup->kind === TableResolutionKind::Declared && $lookup->declaration !== null) {
-            $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Declared, $lookup->declaration));
+            $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Declared, $lookup->declaration, null, false, $scope->id));
 
             return;
         }
         $kind = $scope->catalog->complete ? TableResolutionKind::Missing : TableResolutionKind::Undeclared;
-        $builder->addTable(new TableReference($span, $qname, null, $kind));
+        $builder->addTable(new TableReference($span, $qname, null, $kind, scopeId: $scope->id));
     }
 }

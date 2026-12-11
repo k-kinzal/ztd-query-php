@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
+use function array_slice;
 use function count;
 
 use SqlParser\Lexer\Token;
@@ -11,6 +12,7 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
@@ -33,7 +35,15 @@ final class SelectBinder
     {
         $wqList = NameCodec::childNode($select, 'wqlist');
         if ($wqList !== null) {
-            $scope = CteBinder::bindWqList($wqList, NameCodec::hasToken($select, 'RECURSIVE'), $scope, $builder, $sql);
+            $recursive = NameCodec::hasToken($select, 'RECURSIVE');
+            $before = count($builder->ctes);
+            $scope = CteBinder::bindWqList($wqList, $recursive, $scope, $builder, $sql);
+            $added = array_slice($builder->ctes, $before);
+            if ($added !== []) {
+                $withToken = DmlClauseBinder::firstToken($select, 'WITH');
+                $withSpan = $withToken !== null ? NameCodec::coverSpan([$withToken, $wqList]) : NameCodec::spanOf($wqList);
+                $builder->addWithClause(new WithClause($withSpan, $recursive, $added, $scope->id));
+            }
         }
         $body = NameCodec::childNode($select, 'selectnowith');
         if ($body === null) {

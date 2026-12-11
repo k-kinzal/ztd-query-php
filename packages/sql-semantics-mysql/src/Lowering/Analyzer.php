@@ -7,6 +7,7 @@ namespace SqlSemantics\Platform\MySql\Lowering;
 use function in_array;
 
 use SqlParser\Parser\Node;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
@@ -40,13 +41,14 @@ final class Analyzer
     public function analyze(Node $tree): StatementAnalysis
     {
         $builder = new StatementAnalysisBuilder(NameCodec::spanOf($tree));
-        $scope = new Scope($this->catalog);
         $stmt = self::extractStatement($tree);
         if ($stmt === null) {
             $builder->statementKind = StatementKind::Admin;
 
             return $builder->build();
         }
+        $rootScopeId = $builder->openScope(QueryScopeKind::Root, NameCodec::spanOf($stmt));
+        $scope = new Scope($this->catalog, [], [], null, $rootScopeId);
         $selectBinder = new SelectBinder($builder);
         $dmlBinder = new DmlBinder($builder, $selectBinder);
         $ddlBinder = new DdlBinder($builder, $selectBinder);

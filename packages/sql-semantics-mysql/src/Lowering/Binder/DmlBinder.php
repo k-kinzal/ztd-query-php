@@ -55,7 +55,7 @@ final class DmlBinder
         if ($ctor !== null) {
             $colList = NameCodec::firstChild($ctor, ['insert_columns', 'fields']);
             if ($colList !== null) {
-                $targetCols = $this->bindInsertColumns($colList, $targetRel);
+                $targetCols = $this->bindInsertColumns($colList, $targetRel, $targetScope->scopeId);
             }
             $values = NameCodec::firstChild($ctor, ['insert_values']);
             if ($values !== null) {
@@ -70,7 +70,7 @@ final class DmlBinder
         if ($querySrc !== null) {
             $colList = NameCodec::firstChild($querySrc, ['insert_columns', 'fields']);
             if ($colList !== null) {
-                $targetCols = $this->bindInsertColumns($colList, $targetRel);
+                $targetCols = $this->bindInsertColumns($colList, $targetRel, $targetScope->scopeId);
             }
             $this->selectBinder->bindQuery($querySrc, $scope);
         }
@@ -82,12 +82,8 @@ final class DmlBinder
             }
         }
         if ($targetRef !== null) {
-            $this->builder->addWrite(new WriteTarget(
-                NameCodec::spanOf($node),
-                $isReplace ? WriteKind::Replace : WriteKind::Insert,
-                $targetRef,
-                $targetCols,
-            ));
+            $this->builder->addWrite(new WriteTarget(NameCodec::spanOf($node), $isReplace ? WriteKind::Replace : WriteKind::Insert, $targetRef, $targetCols));
+            $this->builder->addWriteClause(DmlClauseBinder::buildInsertClause($node, $isReplace, $targetRef, $targetCols, $scope->scopeId));
         }
     }
 
@@ -105,10 +101,15 @@ final class DmlBinder
         $writtenCols = $setList !== null ? $this->bindUpdateList($setList, $updateScope) : [];
         $this->selectBinder->clauseBinder()->bindClauses($node, $updateScope);
         $span = NameCodec::spanOf($node);
+        $targetRefs = [];
         foreach ($updateScope->relations as $rel) {
             if ($rel->tableRef !== null) {
+                $targetRefs[] = $rel->tableRef;
                 $this->builder->addWrite(new WriteTarget($span, WriteKind::Update, $rel->tableRef, $writtenCols));
             }
+        }
+        if ($targetRefs !== []) {
+            $this->builder->addWriteClause(DmlClauseBinder::buildUpdateClause($node, $targetRefs, $activeScope->scopeId));
         }
     }
 
@@ -134,13 +135,18 @@ final class DmlBinder
         $this->selectBinder->clauseBinder()->bindClauses($node, $deleteScope);
         $span = NameCodec::spanOf($node);
         $targetAliases = $this->extractDeleteTargetAliases($node);
+        $targetRefs = [];
         foreach ($deleteScope->relations as $rel) {
             if ($rel->tableRef === null) {
                 continue;
             }
             if ($targetAliases === [] || in_array($rel->alias, $targetAliases, true)) {
+                $targetRefs[] = $rel->tableRef;
                 $this->builder->addWrite(new WriteTarget($span, WriteKind::Delete, $rel->tableRef));
             }
+        }
+        if ($targetRefs !== []) {
+            $this->builder->addWriteClause(DmlClauseBinder::buildDeleteClause($node, $targetRefs, $activeScope->scopeId));
         }
     }
 
@@ -149,7 +155,7 @@ final class DmlBinder
      *
      * @return list<string>
      */
-    public function bindInsertColumns(Node $colList, ?VisibleRelation $targetRel): array
+    public function bindInsertColumns(Node $colList, ?VisibleRelation $targetRel, ?int $scopeId = null): array
     {
         $cols = [];
         foreach (NameCodec::flattenList($colList, ['insert_column', 'simple_ident_nospvar', 'ident']) as $colNode) {
@@ -171,12 +177,13 @@ final class DmlBinder
                     $field->sourceColumn,
                     $field->type,
                     $field->nullability,
+                    $scopeId,
                 ));
             } elseif ($targetRel->shape->complete) {
-                $this->builder->addColumn(new ColumnReference($span, null, $colName, ColumnResolutionKind::Missing, $targetRel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+                $this->builder->addColumn(new ColumnReference($span, null, $colName, ColumnResolutionKind::Missing, $targetRel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scopeId));
                 $this->builder->addError(DiagnosticCode::UnknownColumn, sprintf("Unknown column '%s' in field list.", $colName), $span);
             } else {
-                $this->builder->addColumn(new ColumnReference($span, null, $colName, ColumnResolutionKind::Undeclared, $targetRel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+                $this->builder->addColumn(new ColumnReference($span, null, $colName, ColumnResolutionKind::Undeclared, $targetRel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scopeId));
             }
         }
 

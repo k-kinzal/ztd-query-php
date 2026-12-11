@@ -12,6 +12,7 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
@@ -105,28 +106,29 @@ final class ExprBinder
                 $field->sourceColumn,
                 $field->type,
                 $field->nullability,
+                $scope->scopeId,
             ));
 
             return ['type' => $field->type, 'nullability' => $field->nullability, 'sourceTable' => $field->sourceTable, 'sourceColumn' => $field->sourceColumn];
         }
         if ($res['status'] === 'ambiguous') {
-            $this->builder->addColumn(new ColumnReference($span, null, $column, ColumnResolutionKind::Ambiguous, null, null, TypeHint::unknown(), Nullability::Unknown));
+            $this->builder->addColumn(new ColumnReference($span, null, $column, ColumnResolutionKind::Ambiguous, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->scopeId));
             $this->builder->addError(DiagnosticCode::AmbiguousColumn, sprintf("Column '%s' is ambiguous.", $column), $span);
 
             return $this->unknownResult();
         }
         $aliasField = $selectAliases[strtolower($column)] ?? null;
         if ($aliasField !== null) {
-            $this->builder->addColumn(new ColumnReference($span, null, $column, ColumnResolutionKind::OutputAlias, $aliasField->sourceTable, $aliasField->sourceColumn, $aliasField->type, $aliasField->nullability));
+            $this->builder->addColumn(new ColumnReference($span, null, $column, ColumnResolutionKind::OutputAlias, $aliasField->sourceTable, $aliasField->sourceColumn, $aliasField->type, $aliasField->nullability, $scope->scopeId));
 
             return ['type' => $aliasField->type, 'nullability' => $aliasField->nullability, 'sourceTable' => $aliasField->sourceTable, 'sourceColumn' => $aliasField->sourceColumn];
         }
         if ($res['status'] === 'open' || !$scope->catalog->complete) {
-            $this->builder->addColumn(new ColumnReference($span, null, $column, ColumnResolutionKind::Undeclared, null, null, TypeHint::unknown(), Nullability::Unknown));
+            $this->builder->addColumn(new ColumnReference($span, null, $column, ColumnResolutionKind::Undeclared, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->scopeId));
 
             return $this->unknownResult();
         }
-        $this->builder->addColumn(new ColumnReference($span, null, $column, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown));
+        $this->builder->addColumn(new ColumnReference($span, null, $column, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->scopeId));
         $this->builder->addError(DiagnosticCode::UnknownColumn, sprintf("Unknown column '%s'.", $column), $span);
 
         return $this->unknownResult();
@@ -141,7 +143,7 @@ final class ExprBinder
     {
         $found = $scope->findQualifier($qualifier);
         if ($found === null) {
-            $this->builder->addColumn(new ColumnReference($span, $qualifier, $column, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown));
+            $this->builder->addColumn(new ColumnReference($span, $qualifier, $column, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->scopeId));
             $this->builder->addError(DiagnosticCode::UnknownTable, sprintf("Unknown table qualifier '%s'.", $qualifier), $span);
 
             return $this->unknownResult();
@@ -158,16 +160,17 @@ final class ExprBinder
                 $field->sourceColumn,
                 $field->type,
                 $field->nullability,
+                $scope->scopeId,
             ));
 
             return ['type' => $field->type, 'nullability' => $field->nullability, 'sourceTable' => $field->sourceTable, 'sourceColumn' => $field->sourceColumn];
         }
         if (!$rel->shape->complete) {
-            $this->builder->addColumn(new ColumnReference($span, $qualifier, $column, ColumnResolutionKind::Undeclared, $rel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+            $this->builder->addColumn(new ColumnReference($span, $qualifier, $column, ColumnResolutionKind::Undeclared, $rel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scope->scopeId));
 
             return $this->unknownResult();
         }
-        $this->builder->addColumn(new ColumnReference($span, $qualifier, $column, ColumnResolutionKind::Missing, $rel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+        $this->builder->addColumn(new ColumnReference($span, $qualifier, $column, ColumnResolutionKind::Missing, $rel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scope->scopeId));
         $this->builder->addError(DiagnosticCode::UnknownColumn, sprintf("Unknown column '%s.%s'.", $qualifier, $column), $span);
 
         return $this->unknownResult();
@@ -180,7 +183,8 @@ final class ExprBinder
      */
     public function bindSubquery(Node $node, Scope $scope): array
     {
-        $shape = $this->selectBinder->bindQuery($node, $scope->child());
+        $subScopeId = $this->builder->openScope(QueryScopeKind::Subquery, NameCodec::spanOf($node), $scope->scopeId);
+        $shape = $this->selectBinder->bindQuery($node, $scope->child($subScopeId));
         if ($shape !== null && count($shape->fields) === 1) {
             return [
                 'type' => $shape->fields[0]->type,

@@ -23,6 +23,7 @@ final class SchemaEffect
      * @param list<ColumnDeclaration> $addedColumns Columns added by ALTER TABLE
      * @param list<string> $droppedColumns Column names dropped by ALTER TABLE
      * @param array<string, string> $renamedColumns Old-to-new column renames in ALTER TABLE
+     * @param ?IndexDeclaration $index Index declaration introduced by CREATE INDEX
      */
     public function __construct(
         public readonly Span $span,
@@ -34,6 +35,7 @@ final class SchemaEffect
         public readonly array $addedColumns = [],
         public readonly array $droppedColumns = [],
         public readonly array $renamedColumns = [],
+        public readonly ?IndexDeclaration $index = null,
     ) {
     }
 }

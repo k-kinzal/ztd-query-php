@@ -7,6 +7,7 @@ namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
@@ -129,7 +130,7 @@ final class FromBinder
         if ($qname->schema === null) {
             $cte = $scope->findCte($qname->name);
             if ($cte !== null) {
-                $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, $writeTargets);
+                $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, $writeTargets, $scope->scopeId);
                 $this->builder->addTable($ref);
 
                 return $scope->withRelation(new VisibleRelation($effectiveAlias, $cte->shape, $ref));
@@ -137,19 +138,19 @@ final class FromBinder
         }
         $lookup = $scope->catalog->resolve($qname);
         if ($lookup->declaration !== null) {
-            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Declared, $lookup->declaration, null, $writeTargets);
+            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Declared, $lookup->declaration, null, $writeTargets, $scope->scopeId);
             $this->builder->addTable($ref);
 
             return $scope->withRelation(new VisibleRelation($effectiveAlias, VisibleRelation::shapeOf($lookup->declaration), $ref, false, $lookup->declaration));
         }
         if ($lookup->kind === TableResolutionKind::Missing) {
-            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Missing, null, null, $writeTargets);
+            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Missing, null, null, $writeTargets, $scope->scopeId);
             $this->builder->addTable($ref);
             $this->builder->addError(DiagnosticCode::UnknownTable, sprintf("Table '%s' doesn't exist.", $qname->toString()), $span);
 
             return $scope->withRelation(new VisibleRelation($effectiveAlias, new RowShape([], false), $ref));
         }
-        $ref = new TableReference($span, $qname, $alias, $lookup->kind, null, null, $writeTargets);
+        $ref = new TableReference($span, $qname, $alias, $lookup->kind, null, null, $writeTargets, $scope->scopeId);
         $this->builder->addTable($ref);
 
         return $scope->withRelation(new VisibleRelation($effectiveAlias, new RowShape([], false), $ref));
@@ -162,7 +163,12 @@ final class FromBinder
     {
         $subquery = NameCodec::firstChild($node, ['table_subquery', 'subquery', 'select_init', 'query_expression_parens']);
         $lateral = NameCodec::hasKeyword($node, 'LATERAL');
-        $subScope = $lateral ? $scope : $scope->child();
+        $derivedScopeId = $this->builder->openScope(
+            QueryScopeKind::DerivedTable,
+            NameCodec::spanOf($subquery ?? $node),
+            $scope->scopeId,
+        );
+        $subScope = $lateral ? $scope->withScopeId($derivedScopeId) : $scope->child($derivedScopeId);
         $shape = $subquery !== null ? ($this->selectBinder->bindQuery($subquery, $subScope) ?? new RowShape([], false)) : new RowShape([], false);
         $colAliases = $this->cteBinder->extractDerivedColumns($node);
         $finalShape = $this->cteBinder->applyColumnAliases($shape, $colAliases);
@@ -220,7 +226,7 @@ final class FromBinder
         if ($rightJoin) {
             $leftScope = $leftScope->withAllRelationsNullable();
         }
-        $rightOnly = $this->bindTableItem($operands[1], new Scope($scope->catalog, $scope->ctes, [], $scope->parent), $writeTargets);
+        $rightOnly = $this->bindTableItem($operands[1], new Scope($scope->catalog, $scope->ctes, [], $scope->parent, $scope->scopeId), $writeTargets);
         if ($leftJoin) {
             $rightOnly = $rightOnly->withAllRelationsNullable();
         }
@@ -297,9 +303,10 @@ final class FromBinder
                         $res['field']->sourceColumn,
                         $res['field']->type,
                         $res['field']->nullability,
+                        $side->scopeId,
                     ));
                 } elseif ($res['status'] === 'missing' && $side->catalog->complete) {
-                    $this->builder->addColumn(new ColumnReference($span, null, $col, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown));
+                    $this->builder->addColumn(new ColumnReference($span, null, $col, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown, $side->scopeId));
                     $this->builder->addError(DiagnosticCode::UnknownColumn, sprintf("Unknown column '%s' in USING clause.", $col), $span);
                 }
             }

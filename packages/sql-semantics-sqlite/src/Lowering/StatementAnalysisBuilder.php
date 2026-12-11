@@ -10,9 +10,13 @@ use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\ParameterKind;
 use SqlSemantics\Binding\ParameterReference;
+use SqlSemantics\Binding\QueryScope;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\WriteClause;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
@@ -97,9 +101,32 @@ final class StatementAnalysisBuilder
      */
     public array $diagnostics = [];
 
+    /**
+     * Hierarchical query scopes recorded during analysis.
+     *
+     * @var list<QueryScope>
+     */
+    public array $scopes = [];
+
+    /**
+     * `WITH` clauses recorded during analysis.
+     *
+     * @var list<WithClause>
+     */
+    public array $withClauses = [];
+
+    /**
+     * Structured DML write clauses recorded during analysis.
+     *
+     * @var list<WriteClause>
+     */
+    public array $writeClauses = [];
+
     private readonly Span $span;
 
     private int $nextPosition = 1;
+
+    private int $nextScopeId = 0;
 
     /**
      * Creates an statement analysis builder anchored to the statement root span.
@@ -107,6 +134,33 @@ final class StatementAnalysisBuilder
     public function __construct(?Span $span = null)
     {
         $this->span = $span ?? new Span(0, 0);
+    }
+
+    /**
+     * Allocates and records a new lexical `QueryScope`, returning its assigned identifier.
+     */
+    public function openScope(?int $parentId, QueryScopeKind $kind, Span $span): int
+    {
+        $id = $this->nextScopeId++;
+        $this->scopes[] = new QueryScope($id, $parentId, $kind, $span);
+
+        return $id;
+    }
+
+    /**
+     * Records a `WITH` clause header and its definitions.
+     */
+    public function addWithClause(WithClause $withClause): void
+    {
+        $this->withClauses[] = $withClause;
+    }
+
+    /**
+     * Records a structured DML write clause.
+     */
+    public function addWriteClause(WriteClause $writeClause): void
+    {
+        $this->writeClauses[] = $writeClause;
     }
 
     /**
@@ -201,6 +255,9 @@ final class StatementAnalysisBuilder
             $this->parameters,
             $this->resultShape,
             $this->diagnostics,
+            $this->scopes,
+            $this->withClauses,
+            $this->writeClauses,
         );
     }
 }

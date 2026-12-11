@@ -175,4 +175,31 @@ final class StatementTest extends TestCase
 
         self::assertTrue($stmt->hasErrors());
     }
+
+    public function testScopesReturnsQueryScopes(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
+        $stmt = $semantics->analyze('WITH c AS (SELECT id FROM users) SELECT c.id FROM c', [$users]);
+
+        self::assertCount(2, $stmt->scopes());
+    }
+
+    public function testWithClausesReturnsWithHeaderMetadata(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
+        $stmt = $semantics->analyze('WITH c AS (SELECT id FROM users) SELECT c.id FROM c', [$users]);
+
+        self::assertCount(1, $stmt->withClauses());
+    }
+
+    public function testWriteClausesReturnsStructuredDmlClause(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
+        $stmt = $semantics->analyze('DELETE FROM users WHERE id = 1', [$users]);
+
+        self::assertCount(1, $stmt->writeClauses());
+    }
 }

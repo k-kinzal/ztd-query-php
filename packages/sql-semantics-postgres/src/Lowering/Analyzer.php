@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\PostgreSql\Lowering;
 
 use SqlParser\Parser\Node;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprBinder;
@@ -69,7 +70,8 @@ final class Analyzer
     {
         if ($stmt->name === 'SelectStmt') {
             $builder->statementKind = StatementKind::Select;
-            $builder->resultShape = SelectBinder::bindSelect($stmt, $scope, $builder, $sql);
+            $rootScope = $scope->withScopeId($builder->openScope(QueryScopeKind::Root, $scope->scopeId, NameCodec::spanOf($stmt)));
+            $builder->resultShape = SelectBinder::bindSelect($stmt, $rootScope, $builder, $sql);
 
             return;
         }
@@ -86,13 +88,18 @@ final class Analyzer
 
             return;
         }
-        match ($stmt->name) {
-            'InsertStmt' => DmlBinder::bindInsert($stmt, $scope, $builder, $sql),
-            'UpdateStmt' => DmlBinder::bindUpdate($stmt, $scope, $builder, $sql),
-            'DeleteStmt' => DmlBinder::bindDelete($stmt, $scope, $builder, $sql),
-            'MergeStmt' => DmlBinder::bindMerge($stmt, $scope, $builder, $sql),
-            default => self::dispatchDdlOrControl($stmt, $scope, $builder, $sql),
-        };
+        if ($stmt->name === 'InsertStmt' || $stmt->name === 'UpdateStmt' || $stmt->name === 'DeleteStmt' || $stmt->name === 'MergeStmt') {
+            $rootScope = $scope->withScopeId($builder->openScope(QueryScopeKind::Root, $scope->scopeId, NameCodec::spanOf($stmt)));
+            match ($stmt->name) {
+                'InsertStmt' => DmlBinder::bindInsert($stmt, $rootScope, $builder, $sql),
+                'UpdateStmt' => DmlBinder::bindUpdate($stmt, $rootScope, $builder, $sql),
+                'DeleteStmt' => DmlBinder::bindDelete($stmt, $rootScope, $builder, $sql),
+                'MergeStmt' => DmlBinder::bindMerge($stmt, $rootScope, $builder, $sql),
+            };
+
+            return;
+        }
+        self::dispatchDdlOrControl($stmt, $scope, $builder, $sql);
     }
 
     /**
@@ -101,14 +108,14 @@ final class Analyzer
     public static function dispatchDdlOrControl(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         match ($stmt->name) {
-            'CreateStmt' => DdlBinder::bindCreateTable($stmt, $builder),
+            'CreateStmt' => DdlBinder::bindCreateTable($stmt, $builder, $sql),
             'CreateAsStmt' => DdlBinder::bindCreateTableAs($stmt, $scope, $builder, $sql),
             'ViewStmt' => DdlBinder::bindCreateView($stmt, $scope, $builder, $sql, false),
             'CreateMatViewStmt' => DdlBinder::bindCreateView($stmt, $scope, $builder, $sql, true),
             'AlterTableStmt' => DdlBinder::bindAlterTable($stmt, $scope, $builder),
             'RenameStmt' => DdlBinder::bindRename($stmt, $scope, $builder),
             'DropStmt' => DdlBinder::bindDrop($stmt, $scope, $builder),
-            'IndexStmt' => DdlBinder::bindCreateIndex($stmt, $scope, $builder),
+            'IndexStmt' => DdlBinder::bindCreateIndex($stmt, $scope, $builder, $sql),
             default => self::bindControlOrObject($stmt, $scope, $builder),
         };
     }

@@ -7,11 +7,21 @@ namespace Tests\Unit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Binding\WriteKind;
+use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\InsertSourceKind;
+use SqlSemantics\Clause\MergeActionKind;
+use SqlSemantics\Clause\MergeClause;
+use SqlSemantics\Clause\UpdateClause;
+use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\PostgreSql\Contract\SemanticException;
 use SqlSemantics\Platform\PostgreSql\Semantics;
+use SqlSemantics\Schema\GeneratedStorage;
+use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\Schema\SchemaEffectKind;
 use SqlSemantics\StatementKind;
 
@@ -106,5 +116,121 @@ final class SemanticsTest extends TestCase
         $parts = (new Semantics())->split('SELECT 1; SELECT 2;');
 
         self::assertSame(['SELECT 1;', ' SELECT 2;'], $parts);
+    }
+
+    public function testScopedShadowingAndDataModifyingCtesWithoutTree(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL)');
+        $orders = $semantics->analyze('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT, status TEXT)');
+        $sql = "WITH moved AS (DELETE FROM orders WHERE status = 'old' RETURNING id, user_id) SELECT u.name, m.id FROM users u JOIN moved m ON u.id = m.user_id WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)";
+        $stmt = $semantics->analyze($sql, [$users, $orders]);
+
+        self::assertSame(StatementKind::Select, $stmt->kind());
+        self::assertCount(1, $stmt->withClauses());
+        self::assertStringStartsWith('WITH moved AS', $stmt->withClauses()[0]->span->slice($sql));
+        self::assertCount(1, $stmt->ctes());
+        self::assertSame(StatementKind::Delete, $stmt->ctes()[0]->bodyKind);
+        self::assertCount(1, $stmt->writeClauses());
+        self::assertInstanceOf(DeleteClause::class, $stmt->writeClauses()[0]);
+        self::assertSame("status = 'old'", $stmt->writeClauses()[0]->whereSpan?->slice($sql));
+        self::assertSame('id, user_id', $stmt->writeClauses()[0]->returningSpan?->slice($sql));
+
+        $scopeKinds = array_map(static fn ($s): QueryScopeKind => $s->kind, $stmt->scopes());
+        self::assertContains(QueryScopeKind::Root, $scopeKinds);
+        self::assertContains(QueryScopeKind::CommonTable, $scopeKinds);
+        self::assertContains(QueryScopeKind::Subquery, $scopeKinds);
+
+        $declaredRefs = array_values(array_filter(
+            $stmt->tableReferences(),
+            static fn ($r): bool => $r->resolution === TableResolutionKind::Declared,
+        ));
+        self::assertCount(3, $declaredRefs);
+        self::assertNotNull($declaredRefs[0]->scopeId);
+        self::assertNotNull($declaredRefs[1]->scopeId);
+        self::assertNotNull($declaredRefs[2]->scopeId);
+        self::assertNotSame($declaredRefs[0]->scopeId, $declaredRefs[1]->scopeId);
+        self::assertNotSame($declaredRefs[1]->scopeId, $declaredRefs[2]->scopeId);
+    }
+
+    public function testDmlClausesSupportRewriteWithoutTree(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT, score INT)');
+        $staging = $semantics->analyze('CREATE TABLE staging (id INT PRIMARY KEY, name TEXT, score INT, deleted BOOLEAN)');
+
+        $insertSql = "INSERT INTO users (id, name, score) VALUES (1, 'a', 10) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name RETURNING id, name";
+        $insertStmt = $semantics->analyze($insertSql, [$users, $staging]);
+        self::assertCount(1, $insertStmt->writeClauses());
+        self::assertInstanceOf(InsertClause::class, $insertStmt->writeClauses()[0]);
+        self::assertSame(InsertSourceKind::Values, $insertStmt->writeClauses()[0]->sourceKind);
+        self::assertSame('10', $insertStmt->writeClauses()[0]->valueRows[0]->valueSpans[2]->slice($insertSql));
+        self::assertSame(UpsertAction::DoUpdate, $insertStmt->writeClauses()[0]->upsert?->action);
+        self::assertSame('EXCLUDED.name', $insertStmt->writeClauses()[0]->upsert->assignments[0]->valueSpan->slice($insertSql));
+        self::assertSame('id, name', $insertStmt->writeClauses()[0]->returningSpan?->slice($insertSql));
+
+        $updateSql = 'UPDATE users u SET (name, score) = (s.name, s.score) FROM staging s WHERE u.id = s.id RETURNING u.id';
+        $updateStmt = $semantics->analyze($updateSql, [$users, $staging]);
+        self::assertInstanceOf(UpdateClause::class, $updateStmt->writeClauses()[0]);
+        self::assertCount(2, $updateStmt->writeClauses()[0]->assignments);
+        self::assertSame('staging s', $updateStmt->writeClauses()[0]->fromSpan?->slice($updateSql));
+        self::assertSame('u.id = s.id', $updateStmt->writeClauses()[0]->whereSpan?->slice($updateSql));
+
+        $deleteSql = 'DELETE FROM users u USING staging s WHERE u.id = s.id AND s.deleted RETURNING u.id';
+        $deleteStmt = $semantics->analyze($deleteSql, [$users, $staging]);
+        self::assertInstanceOf(DeleteClause::class, $deleteStmt->writeClauses()[0]);
+        self::assertSame('staging s', $deleteStmt->writeClauses()[0]->fromSpan?->slice($deleteSql));
+        self::assertSame('u.id = s.id AND s.deleted', $deleteStmt->writeClauses()[0]->whereSpan?->slice($deleteSql));
+
+        $mergeSql = 'MERGE INTO users u USING staging s ON u.id = s.id WHEN MATCHED AND s.deleted THEN DELETE WHEN MATCHED THEN UPDATE SET name = s.name WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.id, s.name, s.score) RETURNING u.id';
+        $mergeStmt = $semantics->analyze($mergeSql, [$users, $staging]);
+        self::assertInstanceOf(MergeClause::class, $mergeStmt->writeClauses()[0]);
+        self::assertSame('u.id = s.id', $mergeStmt->writeClauses()[0]->onSpan->slice($mergeSql));
+        self::assertCount(3, $mergeStmt->writeClauses()[0]->whenClauses);
+        self::assertSame(MergeActionKind::Delete, $mergeStmt->writeClauses()[0]->whenClauses[0]->action);
+        self::assertSame(MergeActionKind::Update, $mergeStmt->writeClauses()[0]->whenClauses[1]->action);
+        self::assertSame(MergeActionKind::Insert, $mergeStmt->writeClauses()[0]->whenClauses[2]->action);
+        self::assertSame('u.id', $mergeStmt->writeClauses()[0]->returningSpan?->slice($mergeSql));
+    }
+
+    public function testRichDdlSchemaAndIndexMetadataWithoutTree(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id BIGSERIAL PRIMARY KEY, email VARCHAR(120) NOT NULL UNIQUE)');
+        $orders = $semantics->analyze(
+            'CREATE TABLE orders (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id INT NOT NULL REFERENCES users (id) ON DELETE CASCADE, total NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (total >= 0), tax NUMERIC(10, 2) GENERATED ALWAYS AS (total * 0.1) STORED)',
+            [$users],
+        );
+        $index = $semantics->analyze(
+            'CREATE UNIQUE INDEX idx_orders_user_active ON orders (user_id) WHERE total > 0',
+            [$users, $orders],
+        );
+
+        $usersTable = $users->schemaEffects()[0]->declaration;
+        self::assertNotNull($usersTable);
+        self::assertTrue($usersTable->columns[0]->autoIncrement);
+        self::assertSame(120, $usersTable->columns[1]->type->length);
+        self::assertCount(1, $usersTable->uniqueConstraints);
+
+        $ordersTable = $orders->schemaEffects()[0]->declaration;
+        self::assertNotNull($ordersTable);
+        self::assertSame(['id'], $ordersTable->primaryKey);
+        self::assertTrue($ordersTable->columns[0]->autoIncrement);
+        self::assertCount(1, $ordersTable->foreignKeys);
+        self::assertSame(ReferentialAction::Cascade, $ordersTable->foreignKeys[0]->onDelete);
+        self::assertSame(10, $ordersTable->columns[2]->type->precision);
+        self::assertSame(2, $ordersTable->columns[2]->type->scale);
+        self::assertSame('0.00', $ordersTable->columns[2]->defaultExpression);
+        self::assertCount(1, $ordersTable->checkConstraints);
+        self::assertSame('total >= 0', $ordersTable->checkConstraints[0]->expression);
+        self::assertTrue($ordersTable->columns[3]->generated);
+        self::assertSame('total * 0.1', $ordersTable->columns[3]->generatedExpression);
+        self::assertSame(GeneratedStorage::Stored, $ordersTable->columns[3]->generatedStorage);
+
+        $indexDecl = $index->schemaEffects()[0]->index;
+        self::assertNotNull($indexDecl);
+        self::assertTrue($indexDecl->unique);
+        self::assertSame(['user_id'], $indexDecl->columns);
+        self::assertSame('total > 0', $indexDecl->whereExpression);
     }
 }

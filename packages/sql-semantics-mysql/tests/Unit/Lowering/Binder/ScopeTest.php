@@ -47,6 +47,15 @@ final class ScopeTest extends TestCase
         self::assertTrue($scope->relations[0]->nullable);
     }
 
+    public function testWithScopeIdUpdatesScopeIdentifierImmutably(): void
+    {
+        $empty = new Scope(new Catalog([], ['(current)'], true, true, '(current)'));
+        $scoped = $empty->withScopeId(3);
+
+        self::assertNull($empty->scopeId);
+        self::assertSame(3, $scoped->scopeId);
+    }
+
     public function testChildLinksParentScope(): void
     {
         $rel = new VisibleRelation('u', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::Unknown)], true));

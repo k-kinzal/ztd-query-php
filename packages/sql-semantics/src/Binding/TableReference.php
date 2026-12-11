@@ -27,6 +27,7 @@ final class TableReference
      * @param ?TableDeclaration   $declaration Catalog declaration when resolved.
      * @param ?CteDefinition      $cte         CTE definition when bound to a WITH clause.
      * @param bool                $writeTarget Whether the reference is targeted by a DML write.
+     * @param ?int                $scopeId     Identifier of the enclosing QueryScope.
      */
     public function __construct(
         public readonly Span $span,
@@ -36,6 +37,7 @@ final class TableReference
         public readonly ?TableDeclaration $declaration = null,
         public readonly ?CteDefinition $cte = null,
         public readonly bool $writeTarget = false,
+        public readonly ?int $scopeId = null,
     ) {
     }
 

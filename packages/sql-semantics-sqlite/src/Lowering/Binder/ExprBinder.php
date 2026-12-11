@@ -12,6 +12,7 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
@@ -67,7 +68,8 @@ final class ExprBinder
         if ($first instanceof Token && $first->name === 'EXISTS') {
             $sub = NameCodec::childNode($expr, 'select');
             if ($sub !== null) {
-                SelectBinder::bindSelect($sub, $scope->child(), $builder, $sql);
+                $subScopeId = $builder->openScope($scope->id, QueryScopeKind::Subquery, NameCodec::spanOf($sub));
+                SelectBinder::bindSelect($sub, $scope->child($subScopeId), $builder, $sql);
             }
 
             return [new TypeHint(TypeCategory::Boolean), Nullability::NonNull];
@@ -100,7 +102,8 @@ final class ExprBinder
         if ($first instanceof Token && $first->name === 'LP') {
             $sub = NameCodec::childNode($expr, 'select');
             if ($sub !== null) {
-                $shape = SelectBinder::bindSelect($sub, $scope->child(), $builder, $sql);
+                $subScopeId = $builder->openScope($scope->id, QueryScopeKind::Subquery, NameCodec::spanOf($sub));
+                $shape = SelectBinder::bindSelect($sub, $scope->child($subScopeId), $builder, $sql);
                 $field = $shape->fields[0] ?? null;
 
                 return [$field !== null ? $field->type : TypeHint::unknown(), Nullability::Nullable];
@@ -138,7 +141,8 @@ final class ExprBinder
             } elseif ($child->name === 'exprlist' || $child->name === 'nexprlist' || $child->name === 'paren_exprlist') {
                 self::bindExprList($child, $scope, $builder, $sql, $extraAliases);
             } elseif ($child->name === 'select') {
-                SelectBinder::bindSelect($child, $scope->child(), $builder, $sql);
+                $subScopeId = $builder->openScope($scope->id, QueryScopeKind::Subquery, NameCodec::spanOf($child));
+                SelectBinder::bindSelect($child, $scope->child($subScopeId), $builder, $sql);
                 $hasSubquery = true;
             }
         }
@@ -243,6 +247,7 @@ final class ExprBinder
                 $field->sourceColumn,
                 $field->type,
                 $field->nullability,
+                $scope->id,
             ));
 
             return [$field->type, $field->nullability];
@@ -250,7 +255,7 @@ final class ExprBinder
         $aliasKey = NameCodec::normalize($name);
         if ($resolved['status'] !== 'ambiguous' && isset($extraAliases[$aliasKey])) {
             $aliasField = $extraAliases[$aliasKey];
-            $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::OutputAlias, $aliasField->sourceTable, $aliasField->sourceColumn, $aliasField->type, $aliasField->nullability));
+            $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::OutputAlias, $aliasField->sourceTable, $aliasField->sourceColumn, $aliasField->type, $aliasField->nullability, $scope->id));
 
             return [$aliasField->type, $aliasField->nullability];
         }
@@ -275,17 +280,17 @@ final class ExprBinder
         StatementAnalysisBuilder $builder,
     ): array {
         if ($status === 'ambiguous') {
-            $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Ambiguous, null, null, TypeHint::unknown(), Nullability::Unknown));
+            $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Ambiguous, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
             $builder->addError(DiagnosticCode::AmbiguousColumn, "Column '{$name}' is ambiguous.", $span);
 
             return [TypeHint::unknown(), Nullability::Unknown];
         }
         if ($status === 'open' || (!$scope->catalog->complete && $scope->relations === [])) {
-            $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Undeclared, null, null, TypeHint::unknown(), Nullability::Unknown));
+            $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Undeclared, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
 
             return [TypeHint::unknown(), Nullability::Unknown];
         }
-        $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown));
+        $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
         $builder->addError(DiagnosticCode::UnknownColumn, "Column '{$name}' does not exist.", $span);
 
         return [TypeHint::unknown(), Nullability::Unknown];
@@ -307,7 +312,7 @@ final class ExprBinder
         $qualifier = NameCodec::extractName($nms[count($nms) - 2]);
         $found = $scope->findQualifier($qualifier);
         if ($found === null) {
-            $builder->addColumn(new ColumnReference($span, $qualifier, $colName, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown));
+            $builder->addColumn(new ColumnReference($span, $qualifier, $colName, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
             $builder->addError(DiagnosticCode::UnknownTable, "Unknown qualifier '{$qualifier}'.", $span);
 
             return [TypeHint::unknown(), Nullability::Unknown];
@@ -315,16 +320,16 @@ final class ExprBinder
         [$rel] = $found;
         $field = Scope::findFieldInRelation($rel, $colName);
         if ($field !== null) {
-            $builder->addColumn(new ColumnReference($span, $qualifier, $colName, $rel->resolutionKindFor($colName), $field->sourceTable, $field->sourceColumn, $field->type, $field->nullability));
+            $builder->addColumn(new ColumnReference($span, $qualifier, $colName, $rel->resolutionKindFor($colName), $field->sourceTable, $field->sourceColumn, $field->type, $field->nullability, $scope->id));
 
             return [$field->type, $field->nullability];
         }
         if (!$rel->shape->complete) {
-            $builder->addColumn(new ColumnReference($span, $qualifier, $colName, ColumnResolutionKind::Undeclared, $rel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+            $builder->addColumn(new ColumnReference($span, $qualifier, $colName, ColumnResolutionKind::Undeclared, $rel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
 
             return [TypeHint::unknown(), Nullability::Unknown];
         }
-        $builder->addColumn(new ColumnReference($span, $qualifier, $colName, ColumnResolutionKind::Missing, $rel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+        $builder->addColumn(new ColumnReference($span, $qualifier, $colName, ColumnResolutionKind::Missing, $rel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
         $builder->addError(DiagnosticCode::UnknownColumn, "Column '{$qualifier}.{$colName}' does not exist.", $span);
 
         return [TypeHint::unknown(), Nullability::Unknown];

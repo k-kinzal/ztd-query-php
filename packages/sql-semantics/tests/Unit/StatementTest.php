@@ -159,4 +159,28 @@ final class StatementTest extends TestCase
 
         self::assertSame([], $statement->externalTableReferences());
     }
+
+    public function testScopesReturnsQueryScopes(): void
+    {
+        $statement = self::createStub(Statement::class);
+        $statement->method('scopes')->willReturn([]);
+
+        self::assertSame([], $statement->scopes());
+    }
+
+    public function testWithClausesReturnsWithClauses(): void
+    {
+        $statement = self::createStub(Statement::class);
+        $statement->method('withClauses')->willReturn([]);
+
+        self::assertSame([], $statement->withClauses());
+    }
+
+    public function testWriteClausesReturnsWriteClauses(): void
+    {
+        $statement = self::createStub(Statement::class);
+        $statement->method('writeClauses')->willReturn([]);
+
+        self::assertSame([], $statement->writeClauses());
+    }
 }

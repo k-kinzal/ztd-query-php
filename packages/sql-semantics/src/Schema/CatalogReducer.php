@@ -161,7 +161,19 @@ final class CatalogReducer
             }
             $columns = self::alterColumns($table->columns, $effect, $caseInsensitive);
             $newName = $effect->renamedTo ?? $table->name;
-            $result[] = new TableDeclaration($newName, $table->kind, $columns, $table->complete, $table->span, $table->implicitColumns);
+            $result[] = new TableDeclaration(
+                $newName,
+                $table->kind,
+                $columns,
+                $table->complete,
+                $table->span,
+                $table->implicitColumns,
+                $table->primaryKey,
+                $table->uniqueConstraints,
+                $table->foreignKeys,
+                $table->checkConstraints,
+                $table->querySpan,
+            );
         }
 
         return $result;
@@ -184,7 +196,22 @@ final class CatalogReducer
             }
             $renamed = self::renamedColumn($column->name, $effect->renamedColumns, $caseInsensitive);
             $updated[] = $renamed !== null
-                ? new ColumnDeclaration($renamed, $column->type, $column->nullability, $column->hasDefault, $column->generated, $column->primaryKey, $column->span)
+                ? new ColumnDeclaration(
+                    $renamed,
+                    $column->type,
+                    $column->nullability,
+                    $column->hasDefault,
+                    $column->generated,
+                    $column->primaryKey,
+                    $column->span,
+                    $column->defaultExpression,
+                    $column->defaultSpan,
+                    $column->autoIncrement,
+                    $column->generatedExpression,
+                    $column->generatedSpan,
+                    $column->generatedStorage,
+                    $column->unique,
+                )
                 : $column;
         }
         foreach ($effect->addedColumns as $added) {

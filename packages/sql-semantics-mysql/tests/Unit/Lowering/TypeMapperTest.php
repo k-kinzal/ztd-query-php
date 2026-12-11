@@ -42,4 +42,12 @@ final class TypeMapperTest extends TestCase
         self::assertSame(TypeCategory::Text, TypeMapper::widen($int, $text)->category);
         self::assertSame(TypeCategory::Integer, TypeMapper::widen(TypeHint::unknown(), $int)->category);
     }
+
+    public function testIsSerialTypeDetectsSerialAlias(): void
+    {
+        self::assertTrue(TypeMapper::isSerialType('SERIAL'));
+        self::assertTrue(TypeMapper::isSerialType(' serial '));
+        self::assertFalse(TypeMapper::isSerialType('BIGINT UNSIGNED'));
+        self::assertFalse(TypeMapper::isSerialType(null));
+    }
 }

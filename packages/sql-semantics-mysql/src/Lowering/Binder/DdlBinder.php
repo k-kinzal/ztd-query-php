@@ -77,28 +77,32 @@ final class DdlBinder
         $kind = NameCodec::hasKeyword($node, 'TEMPORARY') ? RelationKind::TemporaryTable : RelationKind::BaseTable;
         $conditional = NameCodec::hasKeyword($node, 'EXISTS');
         $queryNode = self::findDescendant($node, ['query_expression', 'select_init']);
-        $columns = TableDefinitionBinder::extractColumns($node);
+        $querySpan = $queryNode !== null ? NameCodec::spanOf($queryNode) : null;
+        $decl = TableDefinitionBinder::buildTableDeclaration($node, $qname, $kind, $span, true, $querySpan);
         if ($queryNode !== null) {
             $shape = $this->selectBinder->bindQuery($queryNode, $scope);
-            if ($columns === [] && $shape !== null) {
-                $decl = TableDefinitionBinder::fromRowShape($qname, $kind, $shape, [], $span);
+            if ($decl->columns === [] && $shape !== null) {
+                $decl = TableDefinitionBinder::fromRowShape($qname, $kind, $shape, [], $span, $querySpan);
                 $this->builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, $conditional));
 
                 return;
             }
         }
-        if ($columns === [] && NameCodec::hasKeyword($node, 'LIKE')) {
+        if ($decl->columns === [] && NameCodec::hasKeyword($node, 'LIKE')) {
             $allTableIdents = self::findAllDescendants($node, ['table_ident']);
             if (count($allTableIdents) >= 2) {
                 $likeName = NameCodec::qualifiedTableName($allTableIdents[1]);
                 $likeLookup = $scope->catalog->resolve($likeName);
-                $this->builder->addTable(new TableReference(NameCodec::spanOf($allTableIdents[1]), $likeName, null, $likeLookup->kind, $likeLookup->declaration));
+                $this->builder->addTable(new TableReference(NameCodec::spanOf($allTableIdents[1]), $likeName, null, $likeLookup->kind, $likeLookup->declaration, null, false, $scope->scopeId));
                 if ($likeLookup->declaration !== null) {
-                    $columns = $likeLookup->declaration->columns;
+                    $like = $likeLookup->declaration;
+                    $decl = new TableDeclaration($qname, $kind, $like->columns, $like->complete, $span, $like->implicitColumns, $like->primaryKey, $like->uniqueConstraints, $like->foreignKeys, $like->checkConstraints);
                 }
             }
         }
-        $decl = new TableDeclaration($qname, $kind, $columns, $columns !== [] || $queryNode === null, $span);
+        if ($decl->columns === [] && $queryNode !== null) {
+            $decl = new TableDeclaration($qname, $kind, [], false, $span, [], [], [], [], [], $querySpan);
+        }
         $this->builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, $conditional));
     }
 
@@ -116,10 +120,11 @@ final class DdlBinder
         $span = NameCodec::spanOf($stmtNode);
         $colAliases = $this->selectBinder->cteBinder()->extractDerivedColumns($viewTail);
         $queryBlock = NameCodec::firstChild($viewTail, ['view_query_block', 'select_init', 'query_expression']);
+        $querySpan = $queryBlock !== null ? NameCodec::spanOf($queryBlock) : null;
         $shape = $queryBlock !== null ? $this->selectBinder->bindQuery($queryBlock, $scope) : null;
         $decl = $shape !== null
-            ? TableDefinitionBinder::fromRowShape($qname, RelationKind::View, $shape, $colAliases, $span)
-            : new TableDeclaration($qname, RelationKind::View, [], false, $span);
+            ? TableDefinitionBinder::fromRowShape($qname, RelationKind::View, $shape, $colAliases, $span, $querySpan)
+            : new TableDeclaration($qname, RelationKind::View, [], false, $span, [], [], [], [], [], $querySpan);
         $this->builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateView, $qname, $decl, NameCodec::hasKeyword($stmtNode, 'REPLACE')));
     }
 
@@ -135,7 +140,19 @@ final class DdlBinder
         }
         $qname = NameCodec::qualifiedTableName($tableIdent);
         $this->recordTableLookup($tableIdent, $qname, $scope);
-        $this->builder->addSchemaEffect(new SchemaEffect(NameCodec::spanOf($node), SchemaEffectKind::CreateIndex, $qname));
+        $index = TableConstraintBinder::extractIndexDeclaration($node, $qname);
+        $this->builder->addSchemaEffect(new SchemaEffect(
+            NameCodec::spanOf($node),
+            SchemaEffectKind::CreateIndex,
+            $qname,
+            null,
+            false,
+            null,
+            [],
+            [],
+            [],
+            $index,
+        ));
     }
 
     /**
@@ -269,7 +286,7 @@ final class DdlBinder
     {
         $lookup = $scope->catalog->resolve($qname);
         $span = NameCodec::spanOf($tableIdent);
-        $this->builder->addTable(new TableReference($span, $qname, null, $lookup->kind, $lookup->declaration));
+        $this->builder->addTable(new TableReference($span, $qname, null, $lookup->kind, $lookup->declaration, null, false, $scope->scopeId));
         if (!$conditional && $lookup->kind === TableResolutionKind::Missing) {
             $this->builder->addError(DiagnosticCode::UnknownTable, sprintf("Table '%s' doesn't exist.", $qname->toString()), $span);
         }

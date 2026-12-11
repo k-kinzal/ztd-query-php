@@ -11,11 +11,19 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\InsertSourceKind;
+use SqlSemantics\Clause\UpdateClause;
+use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\Sqlite\Contract\SemanticException;
 use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\QualifiedName;
+use SqlSemantics\Schema\GeneratedStorage;
+use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\StatementKind;
 use SqlSemantics\TypeCategory;
 
@@ -195,5 +203,151 @@ final class SemanticsTest extends TestCase
         $o = $s->analyze($ddl2, [$u]);
         $inspected = $s->inspect($badSql, $s->context([$u, $o]));
         self::assertTrue($inspected->hasErrors());
+    }
+
+    public function testRewritesCteShadowingAndDmlWithoutTouchingCst(): void
+    {
+        $s = new Semantics();
+        $ddl = 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER DEFAULT 0)';
+        $ctx = $s->context([$s->analyze($ddl)]);
+        $shadowCte = "users(id, name, age) AS (SELECT 1, 'Alice', 30 UNION ALL SELECT 2, 'Bob', 40)";
+
+        $selectSql = 'WITH seniors AS (SELECT id, name FROM users WHERE age >= 35) SELECT id, name FROM seniors';
+        $selectStmt = $s->analyze($selectSql, $ctx);
+        $withClause = $selectStmt->withClauses()[0];
+        $mergedSelect = substr_replace($selectStmt->toString(), $shadowCte . ', ', $withClause->ctes[0]->span->start, 0);
+
+        $updateSql = "UPDATE users SET age = age + 5, name = 'Alice M.' WHERE id = 1 RETURNING id, name, age";
+        $updateStmt = $s->analyze($updateSql, $ctx);
+        $updateClause = $updateStmt->writeClauses()[0];
+        self::assertInstanceOf(UpdateClause::class, $updateClause);
+        self::assertNotNull($updateClause->whereSpan);
+        self::assertNotNull($updateClause->returningSpan);
+        $assignMap = array_combine(
+            array_map(static fn ($a): string => $a->column, $updateClause->assignments),
+            array_map(static fn ($a): string => trim($a->valueSpan->slice($updateSql)), $updateClause->assignments),
+        );
+        $rewrittenUpdate = 'WITH ' . $shadowCte
+            . ' SELECT id, ' . $assignMap['name'] . ' AS name, ' . $assignMap['age'] . ' AS age'
+            . ' FROM ' . $updateClause->targets[0]->name->name
+            . ' WHERE ' . trim($updateClause->whereSpan->slice($updateSql));
+
+        $insertSql = "INSERT INTO users (id, name, age) VALUES (3, 'Cara', 25) ON CONFLICT (id) DO UPDATE SET age = excluded.age RETURNING id, name, age";
+        $insertStmt = $s->analyze($insertSql, $ctx);
+        $insertClause = $insertStmt->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insertClause);
+        self::assertSame(InsertSourceKind::Values, $insertClause->sourceKind);
+        self::assertSame(UpsertAction::DoUpdate, $insertClause->upsert?->action);
+        self::assertSame(['id'], $insertClause->upsert->conflictColumns);
+        $rowValues = array_map(
+            static fn ($sp): string => trim($sp->slice($insertSql)),
+            $insertClause->valueRows[0]->valueSpans,
+        );
+        $rewrittenInsert = 'SELECT ' . implode(', ', array_map(
+            static fn (string $v, string $c): string => $v . ' AS ' . $c,
+            $rowValues,
+            $insertClause->targetColumns,
+        ));
+
+        $deleteSql = 'DELETE FROM users WHERE id = 2 RETURNING id';
+        $deleteStmt = $s->analyze($deleteSql, $ctx);
+        $deleteClause = $deleteStmt->writeClauses()[0];
+        self::assertInstanceOf(DeleteClause::class, $deleteClause);
+        self::assertNotNull($deleteClause->whereSpan);
+        self::assertNotNull($deleteClause->returningSpan);
+        $rewrittenDelete = 'WITH ' . $shadowCte
+            . ' SELECT ' . trim($deleteClause->returningSpan->slice($deleteSql))
+            . ' FROM ' . $deleteClause->targets[0]->name->name
+            . ' WHERE ' . trim($deleteClause->whereSpan->slice($deleteSql));
+
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $q1 = $pdo->query($mergedSelect);
+        self::assertNotFalse($q1);
+        self::assertSame([['id' => 2, 'name' => 'Bob']], $q1->fetchAll(PDO::FETCH_ASSOC));
+        $q2 = $pdo->query($rewrittenUpdate);
+        self::assertNotFalse($q2);
+        self::assertSame([['id' => 1, 'name' => 'Alice M.', 'age' => 35]], $q2->fetchAll(PDO::FETCH_ASSOC));
+        $q3 = $pdo->query($rewrittenInsert);
+        self::assertNotFalse($q3);
+        self::assertSame([['id' => 3, 'name' => 'Cara', 'age' => 25]], $q3->fetchAll(PDO::FETCH_ASSOC));
+        $q4 = $pdo->query($rewrittenDelete);
+        self::assertNotFalse($q4);
+        self::assertSame([['id' => 2]], $q4->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function testExposesRichSchemaConstraintsAndTypesWithoutTouchingCst(): void
+    {
+        $s = new Semantics();
+        $parent = $s->analyze('CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, email VARCHAR(120) NOT NULL UNIQUE)');
+        $childSql = 'CREATE TABLE invoices ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+            . 'account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE ON UPDATE RESTRICT, '
+            . 'amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00, '
+            . 'tax DECIMAL(10, 2) GENERATED ALWAYS AS (amount * 0.1) STORED, '
+            . 'CONSTRAINT chk_amount CHECK (amount >= 0)'
+            . ')';
+        $child = $s->analyze($childSql, [$parent]);
+        $ctx = $s->context([$parent, $child]);
+        $idxStmt = $s->analyze('CREATE UNIQUE INDEX uq_inv_acc ON invoices (account_id, amount) WHERE amount > 0', $ctx);
+        $viewStmt = $s->analyze('CREATE VIEW open_invoices AS SELECT id, amount FROM invoices WHERE amount > 0', $ctx);
+
+        $table = $child->declarations()[0];
+        self::assertSame(['id'], $table->primaryKey);
+        self::assertTrue($table->findColumns('id')[0]->autoIncrement);
+        self::assertSame(10, $table->findColumns('amount')[0]->type->precision);
+        self::assertSame(2, $table->findColumns('amount')[0]->type->scale);
+        self::assertSame('0.00', $table->findColumns('amount')[0]->defaultExpression);
+        self::assertTrue($table->findColumns('tax')[0]->generated);
+        self::assertSame('amount * 0.1', $table->findColumns('tax')[0]->generatedExpression);
+        self::assertSame(GeneratedStorage::Stored, $table->findColumns('tax')[0]->generatedStorage);
+        self::assertCount(1, $table->foreignKeys);
+        self::assertSame('accounts', $table->foreignKeys[0]->referencedTable->name);
+        self::assertSame(ReferentialAction::Cascade, $table->foreignKeys[0]->onDelete);
+        self::assertSame(ReferentialAction::Restrict, $table->foreignKeys[0]->onUpdate);
+        self::assertCount(1, $table->checkConstraints);
+        self::assertSame('chk_amount', $table->checkConstraints[0]->name);
+        self::assertSame('amount >= 0', $table->checkConstraints[0]->expression);
+
+        $index = $idxStmt->schemaEffects()[0]->index;
+        self::assertNotNull($index);
+        self::assertTrue($index->unique);
+        self::assertSame(['account_id', 'amount'], $index->columns);
+        self::assertNotNull($index->whereSpan);
+        self::assertSame('amount > 0', trim($index->whereSpan->slice($idxStmt->toString())));
+
+        $view = $viewStmt->declarations()[0];
+        self::assertNotNull($view->querySpan);
+        self::assertSame('SELECT id, amount FROM invoices WHERE amount > 0', trim($view->querySpan->slice($viewStmt->toString())));
+    }
+
+    public function testExposesScopeHierarchyAndParametersWithoutTouchingCst(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, org_id INTEGER)'),
+            $s->analyze('CREATE TABLE orgs (id INTEGER PRIMARY KEY, active INTEGER)'),
+        ]);
+        $sql = 'WITH active_orgs AS (SELECT id FROM orgs WHERE active = ?) '
+            . 'SELECT d.id FROM (SELECT id, org_id FROM users) AS d '
+            . 'WHERE EXISTS (SELECT 1 FROM active_orgs WHERE active_orgs.id = d.org_id)';
+        $stmt = $s->analyze($sql, $ctx);
+
+        $kinds = array_map(static fn ($sc): QueryScopeKind => $sc->kind, $stmt->scopes());
+        self::assertSame([
+            QueryScopeKind::Root,
+            QueryScopeKind::CommonTable,
+            QueryScopeKind::DerivedTable,
+            QueryScopeKind::Subquery,
+        ], $kinds);
+        self::assertSame(0, $stmt->scopes()[1]->parentId);
+        self::assertSame(0, $stmt->scopes()[2]->parentId);
+        self::assertSame(0, $stmt->scopes()[3]->parentId);
+        self::assertCount(1, $stmt->parameters());
+        self::assertSame(1, $stmt->parameters()[0]->position);
+        self::assertSame(['orgs', 'users'], array_map(
+            static fn ($r): string => $r->name->name,
+            $stmt->externalTableReferences(),
+        ));
     }
 }

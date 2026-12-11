@@ -125,4 +125,12 @@ final class ScopeTest extends TestCase
 
         self::assertSame(Nullability::Nullable, Scope::widenNullability($field)->nullability);
     }
+
+    public function testWithScopeIdSetsScopeId(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+
+        self::assertNull($scope->scopeId);
+        self::assertSame(3, $scope->withScopeId(3)->scopeId);
+    }
 }

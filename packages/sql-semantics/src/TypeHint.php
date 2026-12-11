@@ -14,14 +14,24 @@ namespace SqlSemantics;
 final class TypeHint
 {
     /**
-     * Construct a type hint from a broad category and optional declared SQL type.
+     * Construct a type hint from a broad category, optional declared SQL type, and structural type parameters.
      *
      * @param TypeCategory $category     Broad SQL type category.
      * @param ?string      $declaredType Raw declared SQL type name when known.
+     * @param ?int         $length       Declared character, binary, or display length (e.g. VARCHAR(255)).
+     * @param ?int         $precision    Declared numeric precision (e.g. DECIMAL(10, 2)).
+     * @param ?int         $scale        Declared numeric scale (e.g. DECIMAL(10, 2)).
+     * @param bool         $unsigned     Whether the declared numeric type carries the UNSIGNED modifier.
+     * @param list<string> $enumValues   Decoded member values for ENUM or SET type declarations.
      */
     public function __construct(
         public readonly TypeCategory $category,
         public readonly ?string $declaredType = null,
+        public readonly ?int $length = null,
+        public readonly ?int $precision = null,
+        public readonly ?int $scale = null,
+        public readonly bool $unsigned = false,
+        public readonly array $enumValues = [],
     ) {
     }
 
@@ -36,7 +46,7 @@ final class TypeHint
     }
 
     /**
-     * Classifies a declared SQL type name into a broad category.
+     * Classifies a declared SQL type name into a broad category and extracts structural parameters.
      *
      * @param ?string $declaredType Raw SQL type declaration or null.
      * @return self Classified type hint.
@@ -46,8 +56,7 @@ final class TypeHint
         if ($declaredType === null || trim($declaredType) === '') {
             return self::unknown();
         }
-        $trimmed = trim($declaredType);
 
-        return new self(TypeCategory::fromUpperType(strtoupper($trimmed)), $trimmed);
+        return DeclaredTypeParser::parse(trim($declaredType));
     }
 }

@@ -8,9 +8,12 @@ use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\ParameterReference;
+use SqlSemantics\Binding\QueryScope;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\WriteClause;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Schema\SchemaEffect;
 use SqlSemantics\Schema\TableDeclaration;
@@ -138,4 +141,25 @@ interface Statement
      * @return list<TableReference>
      */
     public function externalTableReferences(): array;
+
+    /**
+     * Returns lexical query scopes in traversal order.
+     *
+     * @return list<QueryScope>
+     */
+    public function scopes(): array;
+
+    /**
+     * Returns WITH clauses anchored to their source spans.
+     *
+     * @return list<WithClause>
+     */
+    public function withClauses(): array;
+
+    /**
+     * Returns structured DML write clauses in source order.
+     *
+     * @return list<WriteClause>
+     */
+    public function writeClauses(): array;
 }

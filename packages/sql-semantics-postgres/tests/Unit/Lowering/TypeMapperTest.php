@@ -51,6 +51,15 @@ final class TypeMapperTest extends TestCase
         self::assertSame(TypeCategory::Unknown, TypeMapper::classifyBase('custom_enum'));
     }
 
+    public function testIsSerialTypeDetectsSerialTypes(): void
+    {
+        self::assertTrue(TypeMapper::isSerialType('SERIAL'));
+        self::assertTrue(TypeMapper::isSerialType('bigserial'));
+        self::assertTrue(TypeMapper::isSerialType('smallserial'));
+        self::assertFalse(TypeMapper::isSerialType('INTEGER'));
+        self::assertFalse(TypeMapper::isSerialType(null));
+    }
+
     /**
      * @return iterable<string, array{string, TypeCategory}>
      */

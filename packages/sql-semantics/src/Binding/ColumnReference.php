@@ -30,6 +30,7 @@ final class ColumnReference
      * @param ?ColumnDeclaration   $column      Target column declaration when bound to catalog.
      * @param TypeHint             $type        Inferred type hint.
      * @param Nullability          $nullability Inferred nullability.
+     * @param ?int                 $scopeId     Identifier of the enclosing QueryScope.
      */
     public function __construct(
         public readonly Span $span,
@@ -40,6 +41,7 @@ final class ColumnReference
         public readonly ?ColumnDeclaration $column,
         public readonly TypeHint $type,
         public readonly Nullability $nullability,
+        public readonly ?int $scopeId = null,
     ) {
     }
 }

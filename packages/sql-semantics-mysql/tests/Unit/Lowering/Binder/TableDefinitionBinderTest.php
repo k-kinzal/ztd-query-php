@@ -42,6 +42,25 @@ final class TableDefinitionBinderTest extends TestCase
         self::assertTrue($cols[2]->generated);
     }
 
+    public function testBuildTableDeclarationIncludesConstraintsAndColumns(): void
+    {
+        $platform = Platform::shared();
+        $create = DdlBinder::findDescendant(
+            $platform->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('CREATE TABLE orders (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, code VARCHAR(20) UNIQUE, CONSTRAINT fk_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE, CONSTRAINT chk_code CHECK (code <> \'\'))'),
+            ['create_table_stmt'],
+        );
+        self::assertNotNull($create);
+
+        $decl = TableDefinitionBinder::buildTableDeclaration($create, new QualifiedName('(current)', 'orders'), RelationKind::BaseTable, new Span(0, 100));
+
+        self::assertSame(['id'], $decl->primaryKey);
+        self::assertTrue($decl->columns[0]->autoIncrement);
+        self::assertTrue($decl->columns[0]->type->unsigned);
+        self::assertCount(1, $decl->uniqueConstraints);
+        self::assertCount(1, $decl->foreignKeys);
+        self::assertCount(1, $decl->checkConstraints);
+    }
+
     public function testExtractOneColumnReadsColumnType(): void
     {
         $platform = Platform::shared();

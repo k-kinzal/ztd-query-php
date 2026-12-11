@@ -13,6 +13,9 @@ use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
@@ -33,8 +36,7 @@ final class DmlBinder
      */
     public static function bindInsert(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
-        $insertCmd = NameCodec::childNode($cmd, 'insert_cmd');
-        $isReplace = $insertCmd !== null && NameCodec::hasToken($insertCmd, 'REPLACE');
+        [$isReplace, $isIgnore] = DmlClauseBinder::classifyInsertCmd(NameCodec::childNode($cmd, 'insert_cmd'));
         $builder->statementKind = $isReplace ? StatementKind::Replace : StatementKind::Insert;
         $with = NameCodec::childNode($cmd, 'with');
         if ($with !== null) {
@@ -45,28 +47,34 @@ final class DmlBinder
             return;
         }
         [$targetRel, $targetRef] = self::bindWriteRelation($xfull, $scope, $builder);
-        $targetCols = self::bindTargetColumns(NameCodec::childNode($cmd, 'idlist_opt'), $targetRel, $builder);
+        $targetCols = self::bindTargetColumns(NameCodec::childNode($cmd, 'idlist_opt'), $targetRel, $builder, $scope->id);
         $source = NameCodec::childNode($cmd, 'select');
         if ($source !== null) {
             $sourceShape = SelectBinder::bindSelect($source, $scope, $builder, $sql);
             self::checkInsertArity($targetCols, $targetRel, $sourceShape, NameCodec::spanOf($source), $builder);
         }
+        [$sourceKind, $valueRows, $querySpan] = DmlClauseBinder::extractInsertSource($cmd, $source);
         $returningShape = null;
+        $returningSpan = null;
+        $upsertClause = null;
         $upsert = NameCodec::childNode($cmd, 'upsert');
         if ($upsert !== null) {
-            $returningShape = self::bindUpsert($upsert, $scope, $targetRel, $builder, $sql);
+            [$upsertClause, $returningSpan, $returningShape] = DmlClauseBinder::bindUpsertClause($upsert, $scope, $targetRel, $builder, $sql);
         }
         $returning = NameCodec::childNode($cmd, 'returning');
         if ($returning !== null) {
             $selCols = NameCodec::childNode($returning, 'selcollist');
             if ($selCols !== null) {
                 $returningShape = SelectBinder::bindSelectList($selCols, $scope->withRelation($targetRel), $builder, $sql);
+                $returningSpan = NameCodec::spanOf($selCols);
             }
         }
         if ($returningShape !== null) {
             $builder->resultShape = $returningShape;
         }
-        $builder->addWrite(new WriteTarget(NameCodec::spanOf($cmd), $isReplace ? WriteKind::Replace : WriteKind::Insert, $targetRef, $targetCols, $returningShape));
+        $cmdSpan = NameCodec::spanOf($cmd);
+        $builder->addWrite(new WriteTarget($cmdSpan, $isReplace ? WriteKind::Replace : WriteKind::Insert, $targetRef, $targetCols, $returningShape));
+        $builder->addWriteClause(new InsertClause($cmdSpan, $isReplace, $isIgnore, $targetRef, $targetCols, $sourceKind, $valueRows, $querySpan, [], $upsertClause, $returningSpan, $returningShape, $scope->id));
     }
 
     /**
@@ -86,16 +94,28 @@ final class DmlBinder
         [$targetRel, $targetRef] = self::bindWriteRelation($xfull, $scope, $builder);
         $execScope = $scope->withRelation($targetRel);
         $from = NameCodec::childNode($cmd, 'from');
+        $fromSpan = null;
         if ($from !== null) {
             $execScope = FromBinder::bindFrom($from, $execScope, $builder, $sql);
+            $tabList = NameCodec::childNode($from, 'seltablist');
+            $fromSpan = $tabList !== null ? NameCodec::spanOf($tabList) : null;
         }
         $setList = NameCodec::childNode($cmd, 'setlist');
-        $writtenCols = $setList !== null ? self::bindSetList($setList, $targetRel, $execScope, $builder, $sql) : [];
-        $returningShape = self::bindWhereOptRet(NameCodec::childNode($cmd, 'where_opt_ret'), $execScope, $builder, $sql);
+        [$writtenCols, $assignments] = $setList !== null ? DmlClauseBinder::bindAssignments($setList, $targetRel, $execScope, $builder, $sql) : [[], []];
+        $whereOptRet = NameCodec::childNode($cmd, 'where_opt_ret');
+        $returningShape = self::bindWhereOptRet($whereOptRet, $execScope, $builder, $sql);
+        $whereSpan = $whereOptRet !== null && NameCodec::childNode($whereOptRet, 'expr') !== null
+            ? NameCodec::spanOf(NameCodec::childNode($whereOptRet, 'expr'))
+            : null;
+        $returningSpan = $whereOptRet !== null && NameCodec::childNode($whereOptRet, 'selcollist') !== null
+            ? NameCodec::spanOf(NameCodec::childNode($whereOptRet, 'selcollist'))
+            : null;
         if ($returningShape !== null) {
             $builder->resultShape = $returningShape;
         }
-        $builder->addWrite(new WriteTarget(NameCodec::spanOf($cmd), WriteKind::Update, $targetRef, $writtenCols, $returningShape));
+        $cmdSpan = NameCodec::spanOf($cmd);
+        $builder->addWrite(new WriteTarget($cmdSpan, WriteKind::Update, $targetRef, $writtenCols, $returningShape));
+        $builder->addWriteClause(new UpdateClause($cmdSpan, [$targetRef], $assignments, $fromSpan, $whereSpan, null, null, $returningSpan, $returningShape, $scope->id));
     }
 
     /**
@@ -114,11 +134,20 @@ final class DmlBinder
         }
         [$targetRel, $targetRef] = self::bindWriteRelation($xfull, $scope, $builder);
         $execScope = $scope->withRelation($targetRel);
-        $returningShape = self::bindWhereOptRet(NameCodec::childNode($cmd, 'where_opt_ret'), $execScope, $builder, $sql);
+        $whereOptRet = NameCodec::childNode($cmd, 'where_opt_ret');
+        $returningShape = self::bindWhereOptRet($whereOptRet, $execScope, $builder, $sql);
+        $whereSpan = $whereOptRet !== null && NameCodec::childNode($whereOptRet, 'expr') !== null
+            ? NameCodec::spanOf(NameCodec::childNode($whereOptRet, 'expr'))
+            : null;
+        $returningSpan = $whereOptRet !== null && NameCodec::childNode($whereOptRet, 'selcollist') !== null
+            ? NameCodec::spanOf(NameCodec::childNode($whereOptRet, 'selcollist'))
+            : null;
         if ($returningShape !== null) {
             $builder->resultShape = $returningShape;
         }
-        $builder->addWrite(new WriteTarget(NameCodec::spanOf($cmd), WriteKind::Delete, $targetRef, [], $returningShape));
+        $cmdSpan = NameCodec::spanOf($cmd);
+        $builder->addWrite(new WriteTarget($cmdSpan, WriteKind::Delete, $targetRef, [], $returningShape));
+        $builder->addWriteClause(new DeleteClause($cmdSpan, [$targetRef], null, $whereSpan, null, null, $returningSpan, $returningShape, $scope->id));
     }
 
     /**
@@ -141,7 +170,7 @@ final class DmlBinder
      *
      * @return list<string>
      */
-    public static function bindTargetColumns(?Node $idListOpt, VisibleRelation $targetRel, StatementAnalysisBuilder $builder): array
+    public static function bindTargetColumns(?Node $idListOpt, VisibleRelation $targetRel, StatementAnalysisBuilder $builder, ?int $scopeId = null): array
     {
         if ($idListOpt === null) {
             return [];
@@ -152,7 +181,7 @@ final class DmlBinder
         }
         $cols = [];
         foreach (FromBinder::collectIdList($idList) as $nm) {
-            $cols[] = self::bindTargetColumnNode($nm, $targetRel, $builder);
+            $cols[] = self::bindTargetColumnNode($nm, $targetRel, $builder, $scopeId);
         }
 
         return $cols;
@@ -161,22 +190,22 @@ final class DmlBinder
     /**
      * Binds and validates one target column `nm` node on a write target relation.
      */
-    public static function bindTargetColumnNode(Node $nm, VisibleRelation $targetRel, StatementAnalysisBuilder $builder): string
+    public static function bindTargetColumnNode(Node $nm, VisibleRelation $targetRel, StatementAnalysisBuilder $builder, ?int $scopeId = null): string
     {
         $name = NameCodec::extractName($nm);
         $span = NameCodec::spanOf($nm);
         $field = Scope::findFieldInRelation($targetRel, $name);
         if ($field !== null) {
-            $builder->addColumn(new ColumnReference($span, null, $name, $targetRel->resolutionKindFor($name), $field->sourceTable, $field->sourceColumn, $field->type, $field->nullability));
+            $builder->addColumn(new ColumnReference($span, null, $name, $targetRel->resolutionKindFor($name), $field->sourceTable, $field->sourceColumn, $field->type, $field->nullability, $scopeId));
 
             return $name;
         }
         if (!$targetRel->shape->complete) {
-            $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Undeclared, $targetRel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+            $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Undeclared, $targetRel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scopeId));
 
             return $name;
         }
-        $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Missing, $targetRel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown));
+        $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Missing, $targetRel->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scopeId));
         $builder->addError(DiagnosticCode::UnknownColumn, "Target column '{$name}' does not exist on '{$targetRel->alias}'.", $span);
 
         return $name;
@@ -239,12 +268,12 @@ final class DmlBinder
         }
         $nm = NameCodec::childNode($setList, 'nm');
         if ($nm !== null) {
-            $cols[] = self::bindTargetColumnNode($nm, $targetRel, $builder);
+            $cols[] = self::bindTargetColumnNode($nm, $targetRel, $builder, $execScope->id);
         }
         $idList = NameCodec::childNode($setList, 'idlist');
         if ($idList !== null) {
             foreach (FromBinder::collectIdList($idList) as $colNode) {
-                $cols[] = self::bindTargetColumnNode($colNode, $targetRel, $builder);
+                $cols[] = self::bindTargetColumnNode($colNode, $targetRel, $builder, $execScope->id);
             }
         }
         $expr = NameCodec::childNode($setList, 'expr');

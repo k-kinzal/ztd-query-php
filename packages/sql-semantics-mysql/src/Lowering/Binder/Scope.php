@@ -35,7 +35,16 @@ final class Scope
         public readonly array $ctes = [],
         public readonly array $relations = [],
         public readonly ?self $parent = null,
+        public readonly ?int $scopeId = null,
     ) {
+    }
+
+    /**
+     * Returns a copy of this scope tagged with `$scopeId`.
+     */
+    public function withScopeId(int $scopeId): self
+    {
+        return new self($this->catalog, $this->ctes, $this->relations, $this->parent, $scopeId);
     }
 
     /**
@@ -46,7 +55,7 @@ final class Scope
         $ctes = $this->ctes;
         $ctes[strtolower($cte->name)] = $cte;
 
-        return new self($this->catalog, $ctes, $this->relations, $this->parent);
+        return new self($this->catalog, $ctes, $this->relations, $this->parent, $this->scopeId);
     }
 
     /**
@@ -57,7 +66,7 @@ final class Scope
         $relations = $this->relations;
         $relations[] = $relation;
 
-        return new self($this->catalog, $this->ctes, $relations, $this->parent);
+        return new self($this->catalog, $this->ctes, $relations, $this->parent, $this->scopeId);
     }
 
     /**
@@ -70,15 +79,16 @@ final class Scope
             $this->ctes,
             array_map(static fn (VisibleRelation $rel): VisibleRelation => $rel->asNullable(), $this->relations),
             $this->parent,
+            $this->scopeId,
         );
     }
 
     /**
      * Creates a child scope for a subquery that inherits catalog and CTEs and keeps this scope as outer parent.
      */
-    public function child(): self
+    public function child(?int $scopeId = null): self
     {
-        return new self($this->catalog, $this->ctes, [], $this);
+        return new self($this->catalog, $this->ctes, [], $this, $scopeId);
     }
 
     /**

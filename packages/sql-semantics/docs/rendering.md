@@ -25,7 +25,7 @@ Call `$stmt->tree()` to inspect the lossless `SqlParser\Parser\Node` tree whenev
 
 ## Span-Anchored Rewriting
 
-Downstream tools that transform or catalog SQL — such as CTE shadowing in `ztd-query-php`, query analysis in `sql-catalog`, or fixture generation in `sql-fixture` — use the `Span`s on `Statement` to perform targeted edits directly on `$stmt->toString()` (applying span replacements from highest byte offset to lowest so earlier offsets remain valid):
+Tools that rewrite, index, or inspect SQL use the `Span`s on `Statement` — together with `scopes()`, `withClauses()`, and `writeClauses()` — to perform targeted edits directly on `$stmt->toString()` (applying span replacements from highest byte offset to lowest so earlier offsets remain valid):
 
 ```php
 use SqlSemantics\Platform\MySql\Semantics;

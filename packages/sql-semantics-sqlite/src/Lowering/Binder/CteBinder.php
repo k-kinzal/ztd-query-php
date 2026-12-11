@@ -4,17 +4,21 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
+use function array_slice;
 use function count;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Span;
+use SqlSemantics\StatementKind;
 use SqlSemantics\TypeHint;
 
 /**
@@ -33,8 +37,15 @@ final class CteBinder
         if ($wqList === null) {
             return $scope;
         }
+        $recursive = NameCodec::hasToken($withNode, 'RECURSIVE');
+        $before = count($builder->ctes);
+        $nextScope = self::bindWqList($wqList, $recursive, $scope, $builder, $sql);
+        $added = array_slice($builder->ctes, $before);
+        if ($added !== []) {
+            $builder->addWithClause(new WithClause(NameCodec::spanOf($withNode), $recursive, $added, $scope->id));
+        }
 
-        return self::bindWqList($wqList, NameCodec::hasToken($withNode, 'RECURSIVE'), $scope, $builder, $sql);
+        return $nextScope;
     }
 
     /**
@@ -69,18 +80,19 @@ final class CteBinder
         if ($scope->findCte($name) !== null) {
             $builder->addError(DiagnosticCode::DuplicateAlias, "Duplicate CTE name '{$name}'.", $nameSpan);
         }
-        $bodyScope = $scope->child();
+        $bodyScopeId = $builder->openScope($scope->id, QueryScopeKind::CommonTable, $bodySpan);
+        $bodyScope = $scope->child($bodyScopeId);
         if ($recursive) {
             $seedFields = [];
             foreach ($colAliases as $alias) {
                 $seedFields[] = new Field($alias, $nameSpan, TypeHint::unknown(), Nullability::Unknown);
             }
             $seedShape = new RowShape($seedFields, $colAliases !== []);
-            $bodyScope = $bodyScope->withCte(new CteDefinition($nameSpan, $bodySpan, $name, true, $colAliases, $seedShape));
+            $bodyScope = $bodyScope->withCte(new CteDefinition($nameSpan, $bodySpan, $name, true, $colAliases, $seedShape, StatementKind::Select, $scope->id));
         }
         $shape = $subSelect !== null ? SelectBinder::bindSelect($subSelect, $bodyScope, $builder, $sql) : new RowShape([], false);
         $shape = self::applyColumnAliases($shape, $colAliases, $nameSpan, $builder, "CTE '{$name}'");
-        $cte = new CteDefinition($nameSpan, $bodySpan, $name, $recursive, $colAliases, $shape);
+        $cte = new CteDefinition($nameSpan, $bodySpan, $name, $recursive, $colAliases, $shape, StatementKind::Select, $scope->id);
         $builder->addCte($cte);
 
         return $scope->withCte($cte);

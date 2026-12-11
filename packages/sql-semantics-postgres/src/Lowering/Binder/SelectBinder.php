@@ -9,6 +9,7 @@ use function end;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
@@ -121,8 +122,10 @@ final class SelectBinder
     {
         $subClauses = NameCodec::childNodes($simple, 'select_clause');
         if (count($subClauses) >= 2) {
-            $left = self::bindSelect($subClauses[0], $scope, $builder, $sql);
-            $right = self::bindSelect($subClauses[1], $scope, $builder, $sql);
+            $leftScope = $scope->withScopeId($builder->openScope(QueryScopeKind::SetOperationBranch, $scope->scopeId, NameCodec::spanOf($subClauses[0])));
+            $rightScope = $scope->withScopeId($builder->openScope(QueryScopeKind::SetOperationBranch, $scope->scopeId, NameCodec::spanOf($subClauses[1])));
+            $left = self::bindSelect($subClauses[0], $leftScope, $builder, $sql);
+            $right = self::bindSelect($subClauses[1], $rightScope, $builder, $sql);
             if ($left->complete && $right->complete && $left->count() !== $right->count()) {
                 $builder->addError(DiagnosticCode::ColumnCountMismatch, 'Each UNION/INTERSECT/EXCEPT query must have the same number of columns', NameCodec::spanOf($simple));
             }

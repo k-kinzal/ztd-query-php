@@ -9,11 +9,14 @@ use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\CteDefinition;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\DeleteClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
@@ -92,5 +95,35 @@ final class StatementAnalysisBuilderTest extends TestCase
         $b = new StatementAnalysisBuilder();
         $b->statementKind = StatementKind::Select;
         self::assertSame(StatementKind::Select, $b->build()->kind);
+    }
+
+    public function testOpenScopeAssignsSequentialIdsAndRecordsScope(): void
+    {
+        $b = new StatementAnalysisBuilder();
+        $root = $b->openScope(null, QueryScopeKind::Root, new Span(0, 20));
+        $sub = $b->openScope($root, QueryScopeKind::Subquery, new Span(5, 15));
+
+        self::assertSame(0, $root);
+        self::assertSame(1, $sub);
+        self::assertCount(2, $b->build()->scopes);
+        self::assertSame(0, $b->build()->scopes[1]->parentId);
+    }
+
+    public function testAddWithClauseRecordsWithClause(): void
+    {
+        $b = new StatementAnalysisBuilder();
+        $cte = new CteDefinition(new Span(5, 6), new Span(11, 20), 'c', false, [], new RowShape([], true));
+        $b->addWithClause(new WithClause(new Span(0, 25), false, [$cte], 0));
+
+        self::assertCount(1, $b->build()->withClauses);
+    }
+
+    public function testAddWriteClauseRecordsWriteClause(): void
+    {
+        $b = new StatementAnalysisBuilder();
+        $ref = new TableReference(new Span(12, 17), new QualifiedName(null, 'users'), null, TableResolutionKind::Declared);
+        $b->addWriteClause(new DeleteClause(new Span(0, 17), [$ref]));
+
+        self::assertCount(1, $b->build()->writeClauses);
     }
 }

@@ -7,10 +7,13 @@ namespace SqlSemantics;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\ParameterReference;
+use SqlSemantics\Binding\QueryScope;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\WriteClause;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Schema\SchemaEffect;
@@ -38,6 +41,9 @@ final class StatementAnalysis
      * @param list<ParameterReference> $parameters Bound parameter markers in source order
      * @param RowShape|null $shape Output row shape when the statement returns rows
      * @param list<Diagnostic> $diagnostics Static semantic diagnostics in derivation order
+     * @param list<QueryScope> $scopes Lexical query scopes in traversal order
+     * @param list<WithClause> $withClauses WITH clauses anchored to their source spans
+     * @param list<WriteClause> $writeClauses Structured DML write clauses in source order
      */
     public function __construct(
         public readonly StatementKind $kind,
@@ -51,6 +57,9 @@ final class StatementAnalysis
         public readonly array $parameters = [],
         public readonly ?RowShape $shape = null,
         public readonly array $diagnostics = [],
+        public readonly array $scopes = [],
+        public readonly array $withClauses = [],
+        public readonly array $writeClauses = [],
     ) {
     }
 

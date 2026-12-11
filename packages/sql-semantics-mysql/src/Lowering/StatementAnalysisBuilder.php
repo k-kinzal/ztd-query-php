@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering;
 
+use function count;
+
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\ParameterKind;
 use SqlSemantics\Binding\ParameterReference;
+use SqlSemantics\Binding\QueryScope;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Clause\WriteClause;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
@@ -78,6 +84,21 @@ final class StatementAnalysisBuilder
      * @var list<Diagnostic>
      */
     public array $diagnostics = [];
+
+    /**
+     * @var list<QueryScope>
+     */
+    public array $scopes = [];
+
+    /**
+     * @var list<WithClause>
+     */
+    public array $withClauses = [];
+
+    /**
+     * @var list<WriteClause>
+     */
+    public array $writeClauses = [];
 
     private readonly Span $span;
 
@@ -158,6 +179,33 @@ final class StatementAnalysisBuilder
     }
 
     /**
+     * Opens a new hierarchical query scope and returns its assigned 1-based identifier.
+     */
+    public function openScope(QueryScopeKind $kind, Span $span, ?int $parentId = null): int
+    {
+        $id = count($this->scopes) + 1;
+        $this->scopes[] = new QueryScope($id, $parentId, $kind, $span);
+
+        return $id;
+    }
+
+    /**
+     * Records a `WITH` clause anchored to its source span and scope.
+     */
+    public function addWithClause(WithClause $withClause): void
+    {
+        $this->withClauses[] = $withClause;
+    }
+
+    /**
+     * Records a clause-level DML write descriptor.
+     */
+    public function addWriteClause(WriteClause $clause): void
+    {
+        $this->writeClauses[] = $clause;
+    }
+
+    /**
      * Finalizes and returns the immutable `StatementAnalysis`.
      */
     public function build(): StatementAnalysis
@@ -174,6 +222,9 @@ final class StatementAnalysisBuilder
             $this->parameters,
             $this->resultShape,
             $this->diagnostics,
+            $this->scopes,
+            $this->withClauses,
+            $this->writeClauses,
         );
     }
 }

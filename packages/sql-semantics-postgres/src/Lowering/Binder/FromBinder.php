@@ -8,6 +8,7 @@ use function count;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
@@ -81,7 +82,7 @@ final class FromBinder
         if (!$writeTarget && $qname->schema === null) {
             $cte = $scope->findCte($qname->name);
             if ($cte !== null) {
-                $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, false);
+                $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, false, $scope->scopeId);
                 $builder->addTable($ref);
 
                 return [$ref, new VisibleRelation($visibleAlias, $cte->shape, $ref, false, null)];
@@ -89,12 +90,12 @@ final class FromBinder
         }
         $lookup = $scope->catalog->resolve($qname);
         if ($lookup->kind === TableResolutionKind::Declared && $lookup->declaration !== null) {
-            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Declared, $lookup->declaration, null, $writeTarget);
+            $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Declared, $lookup->declaration, null, $writeTarget, $scope->scopeId);
             $builder->addTable($ref);
 
             return [$ref, new VisibleRelation($visibleAlias, VisibleRelation::shapeOf($lookup->declaration), $ref, false, $lookup->declaration)];
         }
-        $ref = new TableReference($span, $qname, $alias, $lookup->kind, null, null, $writeTarget);
+        $ref = new TableReference($span, $qname, $alias, $lookup->kind, null, null, $writeTarget, $scope->scopeId);
         $builder->addTable($ref);
         if ($lookup->kind === TableResolutionKind::Missing) {
             $builder->addError(DiagnosticCode::UnknownTable, 'Relation "' . $qname->toString() . '" does not exist', $span);
@@ -157,7 +158,8 @@ final class FromBinder
     public static function bindDerivedTable(Node $tableRef, Node $subSelect, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $isLateral = NameCodec::hasToken($tableRef, 'LATERAL_P');
-        $subScope = $isLateral ? $scope : $scope->child();
+        $derivedScopeId = $builder->openScope(QueryScopeKind::DerivedTable, $scope->scopeId, NameCodec::spanOf($subSelect));
+        $subScope = ($isLateral ? $scope : $scope->child())->withScopeId($derivedScopeId);
         $shape = SelectBinder::bindSelect($subSelect, $subScope, $builder, $sql);
         [$alias, $colAliases] = self::extractAlias(NameCodec::childNode($tableRef, 'opt_alias_clause'));
         $visibleAlias = $alias ?? '';
@@ -204,7 +206,7 @@ final class FromBinder
         if ($isRight || $isFull) {
             $leftScope = $leftScope->withAllRelationsNullable();
         }
-        $rightOnlyScope = self::bindTableRef($refs[1], new Scope($scope->catalog, $scope->ctes, [], $scope->parent), $builder, $sql);
+        $rightOnlyScope = self::bindTableRef($refs[1], new Scope($scope->catalog, $scope->ctes, [], $scope->parent, $scope->scopeId), $builder, $sql);
         $combined = $leftScope;
         foreach ($rightOnlyScope->relations as $rel) {
             $combined = $combined->withRelation(($isLeft || $isFull) ? $rel->asNullable() : $rel);

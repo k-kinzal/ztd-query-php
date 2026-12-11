@@ -208,23 +208,23 @@ final class ExprClauseBinder
         if ($qname->schema === null) {
             $cte = $scope->findCte($qname->name);
             if ($cte !== null) {
-                $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::CommonTable, null, $cte));
+                $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::CommonTable, null, $cte, false, $scope->id));
 
                 return;
             }
         }
         $lookup = $scope->catalog->resolve($qname);
         if ($lookup->kind === TableResolutionKind::Declared && $lookup->declaration !== null) {
-            $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Declared, $lookup->declaration));
+            $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Declared, $lookup->declaration, null, false, $scope->id));
 
             return;
         }
         if ($lookup->kind === TableResolutionKind::Undeclared) {
-            $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Undeclared));
+            $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Undeclared, scopeId: $scope->id));
 
             return;
         }
-        $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Missing));
+        $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Missing, scopeId: $scope->id));
         $builder->addError(DiagnosticCode::UnknownTable, "Table '{$qname->toString()}' does not exist.", $span);
     }
 }

@@ -9,10 +9,13 @@ use function count;
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\StatementKind;
 use SqlSemantics\TypeHint;
 
 /**
@@ -37,12 +40,17 @@ final class CteBinder
             return $scope;
         }
         $currentScope = $scope;
-        foreach ($cteList->find('common_table_expr') as $cteNode) {
+        $ctes = [];
+        foreach (self::collectCteNodes($cteList) as $cteNode) {
             $cte = self::bindOne($cteNode, $recursive, $currentScope, $builder, $sql);
             if ($cte !== null) {
                 $builder->addCte($cte);
+                $ctes[] = $cte;
                 $currentScope = $currentScope->withCte($cte);
             }
+        }
+        if ($ctes !== []) {
+            $builder->addWithClause(new WithClause(NameCodec::spanOf($clause), $recursive, $ctes, $scope->scopeId));
         }
 
         return $currentScope;
@@ -66,23 +74,103 @@ final class CteBinder
             }
         }
         $prep = NameCodec::childNode($cteNode, 'PreparableStmt');
-        $bodyNode = $prep !== null ? NameCodec::childNode($prep, 'SelectStmt') : null;
+        [$bodyNode, $bodyKind] = self::extractCteBody($prep);
         $cteSpan = NameCodec::spanOf($cteNode);
         $bodySpan = $bodyNode !== null ? NameCodec::spanOf($bodyNode) : $cteSpan;
-        $bodyScope = $scope->child();
+        $cteScopeId = $builder->openScope(QueryScopeKind::CommonTable, $scope->scopeId, $bodySpan);
+        $bodyScope = $scope->child()->withScopeId($cteScopeId);
         if ($recursive) {
             $pFields = [];
             foreach ($columnAliases as $alias) {
                 $pFields[] = new Field($alias, $cteSpan, TypeHint::unknown(), Nullability::Unknown);
             }
-            $placeholder = new CteDefinition($cteSpan, $bodySpan, $cteName, true, $columnAliases, new RowShape($pFields, $pFields !== []));
+            $placeholder = new CteDefinition($cteSpan, $bodySpan, $cteName, true, $columnAliases, new RowShape($pFields, $pFields !== []), $bodyKind, $cteScopeId);
             $bodyScope = $bodyScope->withCte($placeholder);
         }
-        $shape = $bodyNode !== null
-            ? SelectBinder::bindSelect($bodyNode, $bodyScope, $builder, $sql)
-            : new RowShape([], false);
+        $shape = self::bindCteBody($bodyNode, $bodyKind, $bodyScope, $builder, $sql);
 
-        return new CteDefinition($cteSpan, $bodySpan, $cteName, $recursive, $columnAliases, self::applyAliases($shape, $columnAliases));
+        return new CteDefinition($cteSpan, $bodySpan, $cteName, $recursive, $columnAliases, self::applyAliases($shape, $columnAliases), $bodyKind, $cteScopeId);
+    }
+
+    /**
+     * Extracts the inner body statement node and `StatementKind` from a `PreparableStmt` wrapper.
+     *
+     * @return array{?Node, StatementKind}
+     */
+    public static function extractCteBody(?Node $prep): array
+    {
+        if ($prep === null) {
+            return [null, StatementKind::Select];
+        }
+        $map = [
+            'SelectStmt' => StatementKind::Select,
+            'InsertStmt' => StatementKind::Insert,
+            'UpdateStmt' => StatementKind::Update,
+            'DeleteStmt' => StatementKind::Delete,
+            'MergeStmt' => StatementKind::Merge,
+        ];
+        foreach ($map as $nodeName => $kind) {
+            $found = NameCodec::childNode($prep, $nodeName);
+            if ($found !== null) {
+                return [$found, $kind];
+            }
+        }
+
+        return [null, StatementKind::Select];
+    }
+
+    /**
+     * Binds a CTE body (`SELECT` or data-modifying `INSERT`/`UPDATE`/`DELETE`/`MERGE`) without overwriting the enclosing statement kind or result shape.
+     */
+    public static function bindCteBody(?Node $bodyNode, StatementKind $bodyKind, Scope $bodyScope, StatementAnalysisBuilder $builder, string $sql): RowShape
+    {
+        if ($bodyNode === null) {
+            return new RowShape([], false);
+        }
+        if ($bodyKind === StatementKind::Select) {
+            return SelectBinder::bindSelect($bodyNode, $bodyScope, $builder, $sql);
+        }
+        $savedKind = $builder->statementKind;
+        $savedShape = $builder->resultShape;
+        $builder->resultShape = null;
+        if ($bodyKind === StatementKind::Insert) {
+            DmlBinder::bindInsert($bodyNode, $bodyScope, $builder, $sql);
+        } elseif ($bodyKind === StatementKind::Update) {
+            DmlBinder::bindUpdate($bodyNode, $bodyScope, $builder, $sql);
+        } elseif ($bodyKind === StatementKind::Delete) {
+            DmlBinder::bindDelete($bodyNode, $bodyScope, $builder, $sql);
+        } elseif ($bodyKind === StatementKind::Merge) {
+            DmlBinder::bindMerge($bodyNode, $bodyScope, $builder, $sql);
+        }
+        $shape = $builder->resultShape ?? new RowShape([], true);
+        $builder->statementKind = $savedKind;
+        $builder->resultShape = $savedShape;
+
+        return $shape;
+    }
+
+    /**
+     * Flattens a left-recursive `cte_list` into its direct `common_table_expr` nodes without descending into nested `WITH` clauses.
+     *
+     * @return list<Node>
+     */
+    public static function collectCteNodes(Node $cteList): array
+    {
+        $result = [];
+        foreach ($cteList->children as $child) {
+            if (!$child instanceof Node) {
+                continue;
+            }
+            if ($child->name === 'cte_list') {
+                foreach (self::collectCteNodes($child) as $nested) {
+                    $result[] = $nested;
+                }
+            } elseif ($child->name === 'common_table_expr') {
+                $result[] = $child;
+            }
+        }
+
+        return $result;
     }
 
     /**

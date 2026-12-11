@@ -22,12 +22,15 @@ A `Statement` pairs two immutable artifacts and exposes every semantic fact dire
 | `declarations()` | `list<TableDeclaration>` | Table or view declarations introduced by DDL (`CREATE TABLE`, `CREATE VIEW`, etc.) |
 | `schemaEffects()` | `list<SchemaEffect>` | Declarative catalog effects of DDL statements |
 | `ctes()` | `list<CteDefinition>` | Common Table Expressions defined in `WITH` clauses |
+| `scopes()` | `list<QueryScope>` | Lexical query scopes in source order (root, CTEs, derived tables, subqueries, set-operation branches, view bodies) |
+| `withClauses()` | `list<WithClause>` | `WITH` / `WITH RECURSIVE` clauses with insertion spans and their CTE definitions |
 | `tableReferences()` | `list<TableReference>` | All table/relation references in source order |
 | `columnReferences()` | `list<ColumnReference>` | All column references in source order |
 | `externalTableReferences()` | `list<TableReference>` | Table references that do not resolve to a CTE or derived table |
 | `tableReferencesIn(Span $span)` | `list<TableReference>` | Table references contained in `$span` |
 | `columnReferencesIn(Span $span)` | `list<ColumnReference>` | Column references contained in `$span` |
 | `writeTargets()` | `list<WriteTarget>` | DML mutation targets (`INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `MERGE`) |
+| `writeClauses()` | `list<WriteClause>` | Span-anchored DML clause descriptors (`InsertClause`, `UpdateClause`, `DeleteClause`, `MergeClause`) |
 | `parameters()` | `list<ParameterReference>` | Bound parameter placeholders in source order |
 | `diagnostics()` | `list<Diagnostic>` | Static semantic diagnostics in derivation order |
 | `hasErrors()` | `bool` | `true` when any diagnostic has `DiagnosticSeverity::Error` |
@@ -96,15 +99,40 @@ Each `ColumnReference` anchors a column identifier in `SELECT`, `WHERE`, `JOIN O
   - `Ambiguous` — matched columns in multiple visible relations (with `DiagnosticCode::AmbiguousColumn`).
   - `Missing` — not found in any visible complete relation (with `DiagnosticCode::UnknownColumn`).
 
-## WriteTarget, CteDefinition, and ParameterReference
+## WriteTarget, QueryScope, WithClause, and ParameterReference
 
 - **`WriteTarget`**: `span`, `kind` (`WriteKind::Insert`, `Update`, `Delete`, `Replace`, `Merge`), `table: TableReference`, `targetColumns: list<string>`, `returning: ?RowShape`.
-- **`CteDefinition`**: `span`, `bodySpan`, `name`, `recursive: bool`, `columnAliases: list<string>`, `shape: RowShape`.
+- **`QueryScope`**: `id: int`, `parentId: ?int`, `kind: QueryScopeKind` (`Root`, `CommonTable`, `DerivedTable`, `Subquery`, `SetOperationBranch`, `ViewBody`), `span: Span`, `label: ?string`. Every `TableReference`, `ColumnReference`, `CteDefinition`, `WithClause`, and `WriteClause` carries a `?int` `scopeId` linking it to its lexical scope.
+- **`WithClause`**: `span`, `recursive: bool`, `ctes: list<CteDefinition>`, `scopeId: ?int`.
+- **`CteDefinition`**: `span`, `bodySpan`, `name`, `recursive: bool`, `columnAliases: list<string>`, `shape: RowShape`, `scopeId: ?int`, `writeTargets: list<WriteTarget>` (populated for data-modifying CTEs such as `WITH moved AS (DELETE ... RETURNING *)`).
 - **`ParameterReference`**: `span`, `kind` (`ParameterKind::Positional`, `Numbered`, `Named`), `raw` (`?`, `$1`, `:id`, `@name`), `position: ?int` (1-based), `name: ?string`.
+
+## DML Clauses
+
+`$statement->writeClauses()` returns span-anchored descriptors under `SqlSemantics\Clause\*` (all implementing `WriteClause`) for DML statements, including writes nested inside data-modifying CTEs:
+
+- **`InsertClause`**: `span`, `isReplace: bool`, `ignore: bool`, `target`, `targetColumns`, `sourceKind: InsertSourceKind` (`Values`, `Query`, `DefaultValues`, `Assignments`), `valueRows: list<ValueRow>`, `querySpan`, `assignments: list<Assignment>`, `upsert: ?UpsertClause`, `returningSpan`, `returningShape`, `scopeId`.
+- **`UpdateClause`**: `span`, `targets: list<TableReference>`, `assignments: list<Assignment>`, `fromSpan`, `whereSpan`, `orderBySpan`, `limitSpan`, `returningSpan`, `returningShape`, `scopeId`.
+- **`DeleteClause`**: `span`, `targets: list<TableReference>`, `fromSpan`, `whereSpan`, `orderBySpan`, `limitSpan`, `returningSpan`, `returningShape`, `scopeId`.
+- **`MergeClause`**: `span`, `target`, `sourceSpan`, `sourceTable`, `onSpan`, `whenClauses: list<MergeWhenClause>`, `returningSpan`, `returningShape`, `scopeId`.
+- Supporting value objects: `Assignment` (`column`, `qualifier`, `targetSpan`, `valueSpan`, `isDefault`, `span`), `ValueRow` (`span`, `valueSpans`), `UpsertClause` (`span`, `action: UpsertAction`, `conflictColumns`, `conflictConstraint`, `conflictWhereSpan`, `assignments`, `whereSpan`), `MergeWhenClause` (`span`, `matched`, `conditionSpan`, `action: MergeActionKind`, `targetColumns`, `valueSpans`, `assignments`).
+
+## Schema Metadata, Constraints, and Indexes
+
+DDL statements populate rich metadata on `TableDeclaration`, `ColumnDeclaration`, and `SchemaEffect`:
+
+- **`ColumnDeclaration`**: `name`, `type: TypeHint`, `nullability`, `hasDefault`, `generated`, `primaryKey`, `span`, `defaultExpression`, `defaultSpan`, `autoIncrement`, `generatedExpression`, `generatedSpan`, `generatedStorage: ?GeneratedStorage` (`Virtual` or `Stored`), `unique`.
+- **`TableDeclaration`**: `name`, `kind`, `columns`, `complete`, `span`, `implicitColumns`, `primaryKey: list<string>`, `uniqueConstraints: list<UniqueConstraint>`, `foreignKeys: list<ForeignKeyConstraint>` (with `ReferentialAction` for `onDelete` / `onUpdate`), `checkConstraints: list<CheckConstraint>`, `querySpan: ?Span` (for `CREATE VIEW` / `CREATE TABLE ... AS SELECT`).
+- **`IndexDeclaration`**: `name`, `table`, `columns`, `unique`, `whereExpression`, `whereSpan`, `span` — attached to `SchemaEffect::$index` for `CREATE INDEX` statements.
 
 ## Types and Nullability
 
-`TypeHint` pairs a coarse portable `TypeCategory` (`Integer`, `Numeric`, `Float`, `Boolean`, `Text`, `Binary`, `DateTime`, `Json`, `Array`, `Unknown`) with the optional dialect-native `declaredType: ?string` (for example `'VARCHAR(64)'` or `'INTEGER'`).
+`TypeHint` pairs a coarse portable `TypeCategory` (`Integer`, `Numeric`, `Float`, `Boolean`, `Text`, `Binary`, `Blob`, `DateTime`, `Json`, `Array`, `Null`, `Unknown`) with optional dialect-native type metadata:
+
+- `declaredType: ?string` (for example `'VARCHAR(64)'`, `'DECIMAL(10, 2)'`, or `'ENUM(\'a\', \'b\')'`)
+- `length: ?int`, `precision: ?int`, `scale: ?int`
+- `unsigned: bool`
+- `enumValues: list<string>`
 
 `Nullability` is `NonNull`, `Nullable`, or `Unknown`. Outer joins widen non-nullable columns from the nullable side to `Nullable`, and `Nullability::widen()` merges branches across `UNION` and `CASE` expressions. When a type or nullability cannot be determined statically, the model reports `Unknown` rather than guessing.
 

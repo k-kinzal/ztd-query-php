@@ -7,6 +7,7 @@ namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 use function count;
 
 use SqlParser\Parser\Node;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
@@ -31,7 +32,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `CreateStmt` (`CREATE [TEMP] TABLE ...`).
      */
-    public static function bindCreateTable(Node $stmt, StatementAnalysisBuilder $builder): void
+    public static function bindCreateTable(Node $stmt, StatementAnalysisBuilder $builder, string $sql = ''): void
     {
         $builder->statementKind = StatementKind::CreateTable;
         $qnameNode = NameCodec::childNode($stmt, 'qualified_name');
@@ -43,9 +44,20 @@ final class DdlBinder
         $optTemp = NameCodec::childNode($stmt, 'OptTemp');
         $isTemp = $optTemp !== null && (NameCodec::containsToken($optTemp, 'TEMP') || NameCodec::containsToken($optTemp, 'TEMPORARY'));
         $conditional = NameCodec::hasToken($stmt, 'IF_P');
-        $columns = TableDefinitionBinder::extractColumns($stmt);
+        $def = TableDefinitionBinder::extractDefinition($stmt, $sql);
         $kind = $isTemp ? RelationKind::TemporaryTable : RelationKind::BaseTable;
-        $decl = new TableDeclaration($qname, $kind, $columns, true, $span, TypeMapper::SYSTEM_COLUMNS);
+        $decl = new TableDeclaration(
+            $qname,
+            $kind,
+            $def['columns'],
+            true,
+            $span,
+            TypeMapper::SYSTEM_COLUMNS,
+            $def['primaryKey'],
+            $def['uniques'],
+            $def['foreignKeys'],
+            $def['checks'],
+        );
         $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, $conditional));
     }
 
@@ -63,12 +75,14 @@ final class DdlBinder
         $qname = NameCodec::qualifiedName($qnameNode);
         $span = NameCodec::spanOf($stmt);
         $select = NameCodec::childNode($stmt, 'SelectStmt');
-        $shape = $select !== null ? SelectBinder::bindSelect($select, $scope, $builder, $sql) : new RowShape([], false);
+        $querySpan = $select !== null ? NameCodec::spanOf($select) : null;
+        $bodyScope = $select !== null ? $scope->withScopeId($builder->openScope(QueryScopeKind::ViewBody, $scope->scopeId, $querySpan ?? $span)) : $scope;
+        $shape = $select !== null ? SelectBinder::bindSelect($select, $bodyScope, $builder, $sql) : new RowShape([], false);
         $columns = self::columnsFromShape($shape, $target);
         $optTemp = NameCodec::childNode($stmt, 'OptTemp');
         $isTemp = $optTemp !== null && (NameCodec::containsToken($optTemp, 'TEMP') || NameCodec::containsToken($optTemp, 'TEMPORARY'));
         $kind = $isTemp ? RelationKind::TemporaryTable : RelationKind::BaseTable;
-        $decl = new TableDeclaration($qname, $kind, $columns, $shape->complete, $span, TypeMapper::SYSTEM_COLUMNS);
+        $decl = new TableDeclaration($qname, $kind, $columns, $shape->complete, $span, TypeMapper::SYSTEM_COLUMNS, [], [], [], [], $querySpan);
         $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, NameCodec::hasToken($stmt, 'IF_P')));
     }
 
@@ -85,11 +99,13 @@ final class DdlBinder
         $qname = NameCodec::qualifiedName($qnameNode);
         $span = NameCodec::spanOf($stmt);
         $select = NameCodec::childNode($stmt, 'SelectStmt');
-        $shape = $select !== null ? SelectBinder::bindSelect($select, $scope, $builder, $sql) : new RowShape([], false);
+        $querySpan = $select !== null ? NameCodec::spanOf($select) : null;
+        $bodyScope = $select !== null ? $scope->withScopeId($builder->openScope(QueryScopeKind::ViewBody, $scope->scopeId, $querySpan ?? $span)) : $scope;
+        $shape = $select !== null ? SelectBinder::bindSelect($select, $bodyScope, $builder, $sql) : new RowShape([], false);
         $columns = self::columnsFromShape($shape, $stmt);
         $kind = $materialized ? RelationKind::MaterializedView : RelationKind::View;
         $implicit = $materialized ? TypeMapper::SYSTEM_COLUMNS : [];
-        $decl = new TableDeclaration($qname, $kind, $columns, $shape->complete, $span, $implicit);
+        $decl = new TableDeclaration($qname, $kind, $columns, $shape->complete, $span, $implicit, [], [], [], [], $querySpan);
         $conditional = NameCodec::hasToken($stmt, 'IF_P') || NameCodec::hasToken($stmt, 'REPLACE');
         $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateView, $qname, $decl, $conditional));
     }
@@ -184,7 +200,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `IndexStmt` (`CREATE [UNIQUE] INDEX ... ON table (...)`).
      */
-    public static function bindCreateIndex(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder): void
+    public static function bindCreateIndex(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql = ''): void
     {
         $builder->statementKind = StatementKind::CreateIndex;
         $relExpr = NameCodec::childNode($stmt, 'relation_expr');
@@ -194,7 +210,8 @@ final class DdlBinder
         $qname = NameCodec::qualifiedName($relExpr);
         $span = NameCodec::spanOf($stmt);
         self::recordObjectRef($qname, NameCodec::spanOf($relExpr), $scope, $builder);
-        $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateIndex, $qname, null, NameCodec::hasToken($stmt, 'IF_P')));
+        $index = TableConstraintBinder::extractIndex($stmt, $qname, $sql);
+        $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateIndex, $qname, null, NameCodec::hasToken($stmt, 'IF_P'), null, [], [], [], $index));
     }
 
     /**

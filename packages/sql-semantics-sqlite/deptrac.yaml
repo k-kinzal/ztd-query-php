@@ -6,7 +6,7 @@ deptrac:
     - name: Core
       collectors:
         - type: classLike
-          value: '^SqlSemantics\\(AnalysisContext|AnalysisException|Analyzer|Nullability|QualifiedName|RelationKind|Span|Statement|StatementAnalysis|StatementKind|TypeCategory|TypeHint|Binding\\.*|Contract\\.*|Diagnostic\\.*|Schema\\.*)$'
+          value: '^SqlSemantics\\(AnalysisContext|AnalysisException|Analyzer|Nullability|QualifiedName|RelationKind|Span|Statement|StatementAnalysis|StatementKind|TypeCategory|TypeHint|Binding\\.*|Clause\\.*|Contract\\.*|Diagnostic\\.*|Schema\\.*)$'
     - name: Parser
       collectors:
         - type: classLike

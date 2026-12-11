@@ -33,7 +33,7 @@ final class TypeMapper
     public const SYSTEM_COLUMNS = ['tableoid', 'xmin', 'cmin', 'xmax', 'cmax', 'ctid'];
 
     /**
-     * Maps a PostgreSQL declared type string to a canonical TypeHint.
+     * Maps a PostgreSQL declared type string to a canonical TypeHint, preserving length/precision/scale modifiers.
      */
     public static function fromDeclaredType(?string $declaredType): TypeHint
     {
@@ -43,11 +43,25 @@ final class TypeMapper
         $normalized = strtolower(trim($declaredType));
         $base = preg_replace('/\s*\([^)]*\)/', '', $normalized) ?? $normalized;
         $base = trim(preg_replace('/\s+/', ' ', $base) ?? $base);
-        if (str_ends_with($base, '[]') || str_contains($base, ' array')) {
-            return new TypeHint(TypeCategory::Text, $declaredType);
+        $parsed = TypeHint::fromDeclaredType($declaredType);
+        if (str_ends_with($base, '[]') || str_ends_with($base, '[ ]') || str_contains($base, ' array')) {
+            return new TypeHint(TypeCategory::Text, $declaredType, $parsed->length, $parsed->precision, $parsed->scale, $parsed->unsigned, $parsed->enumValues);
         }
 
-        return new TypeHint(self::classifyBase($base), $declaredType);
+        return new TypeHint(self::classifyBase($base), $declaredType, $parsed->length, $parsed->precision, $parsed->scale, $parsed->unsigned, $parsed->enumValues);
+    }
+
+    /**
+     * Reports whether a declared PostgreSQL type is a pseudo-type SERIAL variant (`serial`, `smallserial`, `bigserial`, `serial2`, `serial4`, `serial8`).
+     */
+    public static function isSerialType(?string $declaredType): bool
+    {
+        if ($declaredType === null || trim($declaredType) === '') {
+            return false;
+        }
+        $base = strtolower(trim($declaredType));
+
+        return in_array($base, ['smallserial', 'serial2', 'serial', 'serial4', 'bigserial', 'serial8'], true);
     }
 
     /**

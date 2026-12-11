@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
+use function array_merge;
 use function count;
 use function in_array;
+use function preg_replace;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Nullability;
@@ -14,11 +16,16 @@ use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\CheckConstraint;
 use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\ForeignKeyConstraint;
+use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Schema\UniqueConstraint;
 use SqlSemantics\Span;
 
 use function strtoupper;
+use function trim;
 
 /**
  * Extracts column definitions, constraints, implicit `rowid`, and table-body expressions from SQLite `CREATE TABLE` nodes.
@@ -39,16 +46,77 @@ final class TableDefinitionBinder
         string $sql,
         ?Span $span = null,
     ): TableDeclaration {
-        $tablePkCols = self::extractTablePrimaryKeys(NameCodec::childNode($args, 'conslist_opt'));
+        $tableConstraints = TableConstraintBinder::extractTableConstraints(NameCodec::childNode($args, 'conslist_opt'), $sql);
+        $tablePkCols = [];
+        foreach ($tableConstraints['primaryKey'] as $pk) {
+            $tablePkCols[] = NameCodec::normalize($pk);
+        }
         $colList = NameCodec::childNode($args, 'columnlist');
-        $columns = $colList !== null ? self::extractColumns($colList, $tablePkCols) : [];
+        $columns = $colList !== null ? self::extractColumns($colList, $tablePkCols, $sql) : [];
+        $inline = self::collectInlineConstraints($colList, $sql);
+        $primaryKey = $tableConstraints['primaryKey'] !== [] ? $tableConstraints['primaryKey'] : self::columnPrimaryKeys($columns);
         $withoutRowid = self::hasWithoutRowid(NameCodec::childNode($args, 'table_option_set'));
-        $implicit = self::buildImplicitColumns($columns, $withoutRowid);
-        $decl = new TableDeclaration($qname, $kind, $columns, true, $span, $implicit);
+        $decl = new TableDeclaration(
+            $qname,
+            $kind,
+            $columns,
+            true,
+            $span,
+            self::buildImplicitColumns($columns, $withoutRowid),
+            $primaryKey,
+            array_merge($inline['unique'], $tableConstraints['unique']),
+            array_merge($inline['foreignKeys'], $tableConstraints['foreignKeys']),
+            array_merge($inline['checks'], $tableConstraints['checks']),
+        );
         $selfScope = $scope->withRelation(new VisibleRelation($qname->name, VisibleRelation::shapeOf($decl), null, false, $decl));
         self::bindTableExpressions($args, $selfScope, $builder, $sql);
 
         return $decl;
+    }
+
+    /**
+     * Collects inline `UNIQUE`, `FOREIGN KEY`, and `CHECK` constraints across all columns in `columnlist`.
+     *
+     * @return array{unique: list<UniqueConstraint>, foreignKeys: list<ForeignKeyConstraint>, checks: list<CheckConstraint>}
+     */
+    public static function collectInlineConstraints(?Node $colList, string $sql): array
+    {
+        $unique = [];
+        $foreignKeys = [];
+        $checks = [];
+        if ($colList === null) {
+            return ['unique' => $unique, 'foreignKeys' => $foreignKeys, 'checks' => $checks];
+        }
+        foreach (self::collectColumnNodes($colList) as [$colNameNode, $cargList]) {
+            $nm = NameCodec::childNode($colNameNode, 'nm');
+            if ($nm === null) {
+                continue;
+            }
+            $inline = TableConstraintBinder::extractInlineConstraints(NameCodec::extractName($nm), $cargList, $sql);
+            $unique = array_merge($unique, $inline['unique']);
+            $foreignKeys = array_merge($foreignKeys, $inline['foreignKeys']);
+            $checks = array_merge($checks, $inline['checks']);
+        }
+
+        return ['unique' => $unique, 'foreignKeys' => $foreignKeys, 'checks' => $checks];
+    }
+
+    /**
+     * Returns the names of columns marked `primaryKey` in declaration order.
+     *
+     * @param list<ColumnDeclaration> $columns
+     * @return list<string>
+     */
+    public static function columnPrimaryKeys(array $columns): array
+    {
+        $primaryKey = [];
+        foreach ($columns as $col) {
+            if ($col->primaryKey) {
+                $primaryKey[] = $col->name;
+            }
+        }
+
+        return $primaryKey;
     }
 
     /**
@@ -57,20 +125,40 @@ final class TableDefinitionBinder
      * @param list<string> $tablePkCols Normalized lowercase primary key column names
      * @return list<ColumnDeclaration>
      */
-    public static function extractColumns(Node $colList, array $tablePkCols): array
+    public static function extractColumns(Node $colList, array $tablePkCols, string $sql = ''): array
     {
         $cols = [];
         $prev = NameCodec::childNode($colList, 'columnlist');
         if ($prev !== null) {
-            $cols = self::extractColumns($prev, $tablePkCols);
+            $cols = self::extractColumns($prev, $tablePkCols, $sql);
         }
         $colName = NameCodec::childNode($colList, 'columnname');
         $cargList = NameCodec::childNode($colList, 'carglist');
         if ($colName !== null) {
-            $cols[] = self::extractSingleColumn($colName, $cargList, $tablePkCols);
+            $cols[] = self::extractSingleColumn($colName, $cargList, $tablePkCols, $sql);
         }
 
         return $cols;
+    }
+
+    /**
+     * Collects `[columnname, ?carglist]` pairs in declaration order from a left-recursive `columnlist` node.
+     *
+     * @return list<array{Node, ?Node}>
+     */
+    public static function collectColumnNodes(Node $colList): array
+    {
+        $pairs = [];
+        $prev = NameCodec::childNode($colList, 'columnlist');
+        if ($prev !== null) {
+            $pairs = self::collectColumnNodes($prev);
+        }
+        $colName = NameCodec::childNode($colList, 'columnname');
+        if ($colName !== null) {
+            $pairs[] = [$colName, NameCodec::childNode($colList, 'carglist')];
+        }
+
+        return $pairs;
     }
 
     /**
@@ -78,36 +166,88 @@ final class TableDefinitionBinder
      *
      * @param list<string> $tablePkCols
      */
-    public static function extractSingleColumn(Node $colName, ?Node $cargList, array $tablePkCols): ColumnDeclaration
+    public static function extractSingleColumn(Node $colName, ?Node $cargList, array $tablePkCols, string $sql = ''): ColumnDeclaration
     {
         $nm = NameCodec::childNode($colName, 'nm');
         $name = $nm !== null ? NameCodec::extractName($nm) : '';
         $rawType = TypeMapper::extractRawType(NameCodec::childNode($colName, 'typetoken'));
+        $flags = self::scanColumnConstraints($cargList, $sql);
+        $primaryKey = $flags['primaryKey'] || in_array(NameCodec::normalize($name), $tablePkCols, true);
+        if ($flags['generated'] && $rawType !== null) {
+            $cleaned = trim((string) preg_replace('/\s+GENERATED(?:\s+ALWAYS)?$/i', '', $rawType));
+            $rawType = $cleaned !== '' ? $cleaned : null;
+        }
         $type = TypeMapper::fromDeclaredType($rawType);
-        $notNull = false;
-        $hasDefault = false;
-        $generated = false;
-        $primaryKey = in_array(NameCodec::normalize($name), $tablePkCols, true);
-        if ($cargList !== null) {
-            foreach ($cargList->find('ccons') as $ccons) {
-                if (NameCodec::hasToken($ccons, 'NOT') && NameCodec::hasToken($ccons, 'NULL')) {
-                    $notNull = true;
-                }
-                if (NameCodec::hasToken($ccons, 'DEFAULT')) {
-                    $hasDefault = true;
-                }
-                if (NameCodec::hasToken($ccons, 'PRIMARY')) {
-                    $primaryKey = true;
-                }
-                if (NameCodec::childNode($ccons, 'generated') !== null) {
-                    $generated = true;
-                }
+        $isIntegerPk = $primaryKey && $rawType !== null && strtoupper($rawType) === 'INTEGER';
+        $nullability = ($flags['notNull'] || $isIntegerPk) ? Nullability::NonNull : Nullability::Nullable;
+
+        return new ColumnDeclaration(
+            $name,
+            $type,
+            $nullability,
+            $flags['hasDefault'] || $isIntegerPk,
+            $flags['generated'],
+            $primaryKey,
+            NameCodec::spanOf($colName),
+            $flags['defaultExpr'],
+            $flags['defaultSpan'],
+            $flags['autoIncrement'] || $isIntegerPk,
+            $flags['generatedExpr'],
+            $flags['generatedSpan'],
+            $flags['generatedStorage'],
+            $flags['unique'],
+        );
+    }
+
+    /**
+     * Scans inline column constraint clauses (`carglist`) into structured flags and spans.
+     *
+     * @return array{
+     *     notNull: bool,
+     *     hasDefault: bool,
+     *     defaultExpr: ?string,
+     *     defaultSpan: ?Span,
+     *     generated: bool,
+     *     generatedExpr: ?string,
+     *     generatedSpan: ?Span,
+     *     generatedStorage: ?GeneratedStorage,
+     *     primaryKey: bool,
+     *     autoIncrement: bool,
+     *     unique: bool
+     * }
+     */
+    public static function scanColumnConstraints(?Node $cargList, string $sql): array
+    {
+        $flags = [
+            'notNull' => false, 'hasDefault' => false, 'defaultExpr' => null, 'defaultSpan' => null,
+            'generated' => false, 'generatedExpr' => null, 'generatedSpan' => null, 'generatedStorage' => null,
+            'primaryKey' => false, 'autoIncrement' => false, 'unique' => false,
+        ];
+        if ($cargList === null) {
+            return $flags;
+        }
+        foreach ($cargList->find('ccons') as $ccons) {
+            if (NameCodec::hasToken($ccons, 'NOT') && NameCodec::hasToken($ccons, 'NULL')) {
+                $flags['notNull'] = true;
+            }
+            if (NameCodec::hasToken($ccons, 'DEFAULT')) {
+                $flags['hasDefault'] = true;
+                [$flags['defaultExpr'], $flags['defaultSpan']] = TableConstraintBinder::extractDefault($ccons, $sql);
+            }
+            if (NameCodec::hasToken($ccons, 'PRIMARY')) {
+                $flags['primaryKey'] = true;
+                $autoInc = NameCodec::childNode($ccons, 'autoinc');
+                $flags['autoIncrement'] = $flags['autoIncrement'] || ($autoInc !== null && NameCodec::hasToken($autoInc, 'AUTOINCR'));
+            }
+            $flags['unique'] = $flags['unique'] || NameCodec::hasToken($ccons, 'UNIQUE');
+            $genNode = NameCodec::childNode($ccons, 'generated');
+            if ($genNode !== null) {
+                $flags['generated'] = true;
+                [$flags['generatedExpr'], $flags['generatedSpan'], $flags['generatedStorage']] = TableConstraintBinder::extractGenerated($genNode, $sql);
             }
         }
-        $isIntegerPk = $primaryKey && $rawType !== null && strtoupper($rawType) === 'INTEGER';
-        $nullability = ($notNull || $isIntegerPk) ? Nullability::NonNull : Nullability::Nullable;
 
-        return new ColumnDeclaration($name, $type, $nullability, $hasDefault || $isIntegerPk, $generated, $primaryKey, NameCodec::spanOf($colName));
+        return $flags;
     }
 
     /**

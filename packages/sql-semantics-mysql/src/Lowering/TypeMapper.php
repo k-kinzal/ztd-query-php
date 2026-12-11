@@ -39,7 +39,31 @@ final class TypeMapper
             default => TypeCategory::Unknown,
         };
 
-        return new TypeHint($category, $normalized);
+        $parsed = TypeHint::fromDeclaredType($normalized);
+
+        return new TypeHint(
+            $category,
+            $normalized,
+            $parsed->length,
+            $parsed->precision,
+            $parsed->scale,
+            $parsed->unsigned,
+            $parsed->enumValues,
+        );
+    }
+
+    /**
+     * Reports whether `$raw` is MySQL's `SERIAL` shorthand type (`BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE`).
+     */
+    public static function isSerialType(?string $raw): bool
+    {
+        if ($raw === null || trim($raw) === '') {
+            return false;
+        }
+        $head = strtoupper(preg_replace('/\s*\(.*/s', '', trim($raw)) ?? '');
+        $token = strtok($head, " \t\n\r");
+
+        return $token === 'SERIAL';
     }
 
     /**

@@ -102,4 +102,49 @@ final class TableDefinitionBinderTest extends TestCase
 
         self::assertCount(1, $builder->build()->tableReferences);
     }
+
+    public function testCollectColumnNodesReturnsColumnPairsInOrder(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $colList = $platform->parser($profile)->parse('CREATE TABLE t (a INT, b TEXT NOT NULL)')->find('columnlist')[0] ?? null;
+        self::assertNotNull($colList);
+
+        self::assertCount(2, TableDefinitionBinder::collectColumnNodes($colList));
+    }
+
+    public function testCollectInlineConstraintsExtractsAllInlineConstraints(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $sql = 'CREATE TABLE t (a INT UNIQUE CHECK (a > 0), pid INT REFERENCES p(id))';
+        $colList = $platform->parser($profile)->parse($sql)->find('columnlist')[0] ?? null;
+        $inline = TableDefinitionBinder::collectInlineConstraints($colList, $sql);
+
+        self::assertCount(1, $inline['unique']);
+        self::assertCount(1, $inline['foreignKeys']);
+        self::assertCount(1, $inline['checks']);
+    }
+
+    public function testColumnPrimaryKeysFiltersPrimaryKeyColumns(): void
+    {
+        $cols = [
+            new ColumnDeclaration('id', TypeHint::unknown(), primaryKey: true),
+            new ColumnDeclaration('name', TypeHint::unknown(), primaryKey: false),
+        ];
+
+        self::assertSame(['id'], TableDefinitionBinder::columnPrimaryKeys($cols));
+    }
+
+    public function testScanColumnConstraintsExtractsDefaultAndAutoIncrement(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $sql = 'CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT)';
+        $cargList = $platform->parser($profile)->parse($sql)->find('carglist')[0] ?? null;
+        $flags = TableDefinitionBinder::scanColumnConstraints($cargList, $sql);
+
+        self::assertTrue($flags['primaryKey']);
+        self::assertTrue($flags['autoIncrement']);
+    }
 }

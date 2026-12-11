@@ -19,8 +19,13 @@ use SqlSemantics\Span;
 final class TableDeclaration
 {
     /**
-     * @param list<ColumnDeclaration> $columns Declared columns in declaration order
-     * @param list<string> $implicitColumns Implicit pseudo-column names (such as rowid or ctid)
+     * @param list<ColumnDeclaration>    $columns           Declared columns in declaration order
+     * @param list<string>               $implicitColumns   Implicit pseudo-column names (such as rowid or ctid)
+     * @param list<string>               $primaryKey        Ordered primary key column names (inline or composite)
+     * @param list<UniqueConstraint>     $uniqueConstraints Inline and table-level UNIQUE constraints
+     * @param list<ForeignKeyConstraint> $foreignKeys       Inline and table-level FOREIGN KEY constraints
+     * @param list<CheckConstraint>      $checkConstraints  Inline and table-level CHECK constraints
+     * @param ?Span                      $querySpan         Defining SELECT/VALUES query span for views or CREATE TABLE AS
      */
     public function __construct(
         public readonly QualifiedName $name,
@@ -29,6 +34,11 @@ final class TableDeclaration
         public readonly bool $complete = true,
         public readonly ?Span $span = null,
         public readonly array $implicitColumns = [],
+        public readonly array $primaryKey = [],
+        public readonly array $uniqueConstraints = [],
+        public readonly array $foreignKeys = [],
+        public readonly array $checkConstraints = [],
+        public readonly ?Span $querySpan = null,
     ) {
     }
 

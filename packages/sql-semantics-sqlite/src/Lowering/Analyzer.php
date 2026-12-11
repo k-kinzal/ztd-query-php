@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\Sqlite\Lowering;
 
 use SqlParser\Parser\Node;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
@@ -37,7 +38,8 @@ final class Analyzer
         $cmdx = NameCodec::childNode($ecmd, 'cmdx');
         $cmd = $cmdx !== null ? NameCodec::childNode($cmdx, 'cmd') : null;
         if ($cmd !== null) {
-            self::dispatchCmd($cmd, $scope, $builder, $sql);
+            $rootScopeId = $builder->openScope(null, QueryScopeKind::Root, NameCodec::spanOf($cmd));
+            self::dispatchCmd($cmd, $scope->withId($rootScopeId), $builder, $sql);
         }
         if ($isExplain) {
             $builder->statementKind = StatementKind::Explain;
@@ -106,7 +108,7 @@ final class Analyzer
             return;
         }
         if (NameCodec::hasToken($cmd, 'ALTER')) {
-            DdlBinder::bindAlterTable($cmd, $scope, $builder);
+            DdlBinder::bindAlterTable($cmd, $scope, $builder, $sql);
 
             return;
         }
