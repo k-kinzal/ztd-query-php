@@ -94,4 +94,25 @@ final class CteBinderTest extends TestCase
 
         self::assertCount(2, CteBinder::collectCteNodes($cteList));
     }
+
+    public function testPreseedRecursiveCtesResolvesForwardReference(): void
+    {
+        $sql = 'WITH RECURSIVE a AS (SELECT x FROM b), b AS (SELECT 1 AS x) SELECT x FROM a';
+        $cteNodes = CteBinder::collectCteNodes((new PostgreSqlParser('pg-17.2'))->parse($sql)->find('cte_list')[0]);
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+
+        $seeded = CteBinder::preseedRecursiveCtes($cteNodes, $scope, $sql);
+        $cteA = $seeded->findCte('a');
+
+        self::assertNotNull($cteA);
+        self::assertSame(['x'], array_map(static fn ($f): ?string => $f->name, $cteA->shape->fields));
+    }
+
+    public function testExtractColumnAliasesReadsOptNameList(): void
+    {
+        $sql = 'WITH c(x, y) AS (SELECT 1, 2) SELECT x, y FROM c';
+        $cteNode = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('common_table_expr')[0];
+
+        self::assertSame(['x', 'y'], CteBinder::extractColumnAliases($cteNode));
+    }
 }

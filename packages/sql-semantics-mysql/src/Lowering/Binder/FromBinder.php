@@ -85,8 +85,14 @@ final class FromBinder
         if ($node->name === 'table_factor' && NameCodec::hasKeyword($node, 'JSON_TABLE')) {
             return $this->bindJsonTable($node, $scope);
         }
+        if ($node->name === 'table_factor' && NameCodec::firstChild($node, ['select_derived_union']) !== null) {
+            return $this->selectBinder->legacyBinder()->bindParenthesizedFactor($node, $scope, $writeTargets);
+        }
         if ($node->name === 'table_factor' && NameCodec::firstChild($node, ['table_subquery', 'subquery']) !== null) {
             return $this->bindDerivedTable($node, $scope);
+        }
+        if ($node->name === 'table_factor' && NameCodec::firstChild($node, ['table_ident']) !== null) {
+            return $this->bindSingleTable($node, $scope, $writeTargets);
         }
         $current = $scope;
         foreach ($node->children as $child) {
@@ -130,7 +136,7 @@ final class FromBinder
         if ($qname->schema === null) {
             $cte = $scope->findCte($qname->name);
             if ($cte !== null) {
-                $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, $writeTargets, $scope->scopeId);
+                $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, false, $scope->scopeId);
                 $this->builder->addTable($ref);
 
                 return $scope->withRelation(new VisibleRelation($effectiveAlias, $cte->shape, $ref));
@@ -163,17 +169,19 @@ final class FromBinder
     {
         $subquery = NameCodec::firstChild($node, ['table_subquery', 'subquery', 'select_init', 'query_expression_parens']);
         $lateral = NameCodec::hasKeyword($node, 'LATERAL');
+        $aliasNode = NameCodec::firstChild($node, ['opt_table_alias', 'table_alias', 'ident']);
+        $alias = $aliasNode !== null ? (NameCodec::alias($aliasNode) ?? '') : '';
+        $bodyNode = $subquery !== null ? NameCodec::unwrapQueryBody($subquery) : $node;
         $derivedScopeId = $this->builder->openScope(
             QueryScopeKind::DerivedTable,
-            NameCodec::spanOf($subquery ?? $node),
+            NameCodec::spanOf($bodyNode),
             $scope->scopeId,
+            $alias !== '' ? $alias : null,
         );
-        $subScope = $lateral ? $scope->withScopeId($derivedScopeId) : $scope->child($derivedScopeId);
+        $subScope = $lateral ? $scope->child($derivedScopeId) : $scope->withoutSiblings($derivedScopeId);
         $shape = $subquery !== null ? ($this->selectBinder->bindQuery($subquery, $subScope) ?? new RowShape([], false)) : new RowShape([], false);
         $colAliases = $this->cteBinder->extractDerivedColumns($node);
         $finalShape = $this->cteBinder->applyColumnAliases($shape, $colAliases);
-        $aliasNode = NameCodec::firstChild($node, ['opt_table_alias', 'table_alias', 'ident']);
-        $alias = $aliasNode !== null ? (NameCodec::alias($aliasNode) ?? '') : '';
         if ($alias !== '' && $scope->hasLocalAlias($alias)) {
             $this->builder->addError(DiagnosticCode::DuplicateAlias, sprintf("Not unique table/alias: '%s'.", $alias), NameCodec::spanOf($node));
         }

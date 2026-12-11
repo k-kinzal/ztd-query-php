@@ -161,6 +161,17 @@ final class DmlClauseBinderTest extends TestCase
         self::assertSame('id > 0', trim($clause->conflictWhereSpan->slice($sql)));
     }
 
+    public function testPartitionUpsertWheresSeparatesConflictAndUpdatePredicates(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $omitted = $platform->parser($profile)->parse('INSERT INTO t VALUES (1) ON CONFLICT DO UPDATE SET v = excluded.v WHERE excluded.id > 0')->find('upsert')[0];
+        [$conflictWhere, $updateWhere] = DmlClauseBinder::partitionUpsertWheres($omitted);
+
+        self::assertNull($conflictWhere);
+        self::assertNotNull($updateWhere);
+    }
+
     public function testBindOptionalWhereReturnsPredicateSpanOrNull(): void
     {
         $platform = Platform::shared();

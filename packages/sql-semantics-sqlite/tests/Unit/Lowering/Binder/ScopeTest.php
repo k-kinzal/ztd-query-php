@@ -114,4 +114,25 @@ final class ScopeTest extends TestCase
         self::assertNull($scope->id);
         self::assertSame(3, $scope->withId(3)->id);
     }
+
+    public function testDetachedDropsSiblingAndOuterRelations(): void
+    {
+        $rel = new VisibleRelation('u', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::NonNull)], true));
+        $parent = (new Scope(new Catalog([], ['main'], true, false, 'main')))->withRelation($rel);
+        $detached = $parent->detached(2);
+
+        self::assertSame(2, $detached->id);
+        self::assertNull($detached->findQualifier('u'));
+    }
+
+    public function testHideColumnsFromHidesCoalescedRightSideColumns(): void
+    {
+        $f = new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull);
+        $scope = (new Scope(new Catalog([], ['main'], true, false, 'main')))
+            ->withRelation(new VisibleRelation('a', new RowShape([$f], true)))
+            ->withRelation(new VisibleRelation('b', new RowShape([$f], true)))
+            ->hideColumnsFrom(1, ['id']);
+
+        self::assertSame('unique', $scope->resolveUnqualifiedColumn('id')['status']);
+    }
 }

@@ -108,10 +108,12 @@ final class TableConstraintBinder
         if ($listNode === null) {
             return ['primaryKey' => [], 'uniqueConstraints' => [], 'foreignKeys' => [], 'checkConstraints' => []];
         }
-        foreach (NameCodec::flattenList($listNode, ['table_element', 'key_def', 'create_field']) as $el) {
+        foreach (NameCodec::flattenList($listNode, ['table_element', 'field_list_item', 'key_def', 'create_field']) as $el) {
             $constraint = $el->name === 'table_element'
                 ? NameCodec::firstChild($el, ['table_constraint_def'])
-                : ($el->name === 'key_def' ? $el : null);
+                : ($el->name === 'field_list_item'
+                    ? NameCodec::firstChild($el, ['key_def', 'table_constraint_def'])
+                    : ($el->name === 'key_def' ? $el : null));
             if ($constraint === null) {
                 continue;
             }
@@ -162,13 +164,13 @@ final class TableConstraintBinder
 
             return;
         }
-        $keyType = NameCodec::firstChild($constraint, ['constraint_key_type']);
-        if ($keyType !== null && NameCodec::hasKeyword($keyType, 'PRIMARY')) {
+        $keyType = NameCodec::firstChild($constraint, ['constraint_key_type']) ?? $constraint;
+        if (NameCodec::hasKeyword($keyType, 'PRIMARY')) {
             array_push($primaryKey, ...self::extractKeyColumnNames($constraint));
 
             return;
         }
-        if ($keyType !== null && NameCodec::hasKeyword($keyType, 'UNIQUE')) {
+        if (NameCodec::hasKeyword($keyType, 'UNIQUE')) {
             $cols = self::extractKeyColumnNames($constraint);
             $indexName = $name ?? self::extractIndexAliasName($constraint);
             if ($cols !== []) {
@@ -249,8 +251,10 @@ final class TableConstraintBinder
             return [null, null, null];
         }
         $storage = NameCodec::hasKeyword($colNode, 'STORED') ? GeneratedStorage::Stored : GeneratedStorage::Virtual;
-        $fieldDef = NameCodec::firstChild($colNode, ['field_def']) ?? $colNode;
-        $exprNode = NameCodec::firstChild($fieldDef, ['expr']);
+        $spec = NameCodec::firstChild($colNode, ['field_spec']) ?? $colNode;
+        $fieldDef = NameCodec::firstChild($spec, ['field_def']) ?? $spec;
+        $genFunc = NameCodec::firstChild($fieldDef, ['generated_column_func']);
+        $exprNode = NameCodec::firstChild($genFunc ?? $fieldDef, ['expr']);
         if ($exprNode === null) {
             return [$storage, null, null];
         }

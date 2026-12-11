@@ -36,6 +36,8 @@ final class SelectBinder
 
     private readonly SelectItemBinder $itemBinder;
 
+    private readonly LegacySelectBinder $legacyBinder;
+
     /**
      * Creates a MySQL query binder and its collaborator binders.
      *
@@ -48,6 +50,7 @@ final class SelectBinder
         $this->cteBinder = new CteBinder($builder, $this);
         $this->fromBinder = new FromBinder($builder, $this, $this->exprBinder, $this->cteBinder);
         $this->itemBinder = new SelectItemBinder($builder, $this->exprBinder);
+        $this->legacyBinder = new LegacySelectBinder($builder, $this, $this->fromBinder, $this->itemBinder, $this->clauseBinder);
     }
 
     /**
@@ -83,6 +86,14 @@ final class SelectBinder
     }
 
     /**
+     * Exposes the shared binder for MySQL 5.6 and 5.7 select trees.
+     */
+    public function legacyBinder(): LegacySelectBinder
+    {
+        return $this->legacyBinder;
+    }
+
+    /**
      * Binds any MySQL query CST node (`select_stmt`, `query_expression`, `select`, `select_init`, `subquery`, etc.).
      */
     public function bindQuery(Node $node, Scope $scope): ?RowShape
@@ -94,8 +105,9 @@ final class SelectBinder
             'query_specification' => $this->bindQuerySpec($node, $scope),
             'explicit_table' => $this->bindExplicitTable($node, $scope),
             'table_value_constructor' => $this->bindValuesConstructor($node, $scope),
-            'select', 'select_init', 'select_paren', 'select_init2', 'select_part2_derived' => $this->bindLegacySelect($node, $scope),
-            'select_part2' => $this->bindLegacySelectPart2($node, $scope),
+            'select', 'select_init', 'select_paren', 'select_init2', 'select_part2_derived', 'view_select', 'view_select_aux', 'create_view_select', 'create_view_select_paren' => $this->legacyBinder->bindSelect($node, $scope),
+            'select_part2', 'create_select' => $this->legacyBinder->bindSpecification($node, $scope),
+            'select_derived_union' => $this->legacyBinder->bindDerivedUnion($node, $scope),
             default => $this->unwrapQuery($node, $scope),
         };
     }
@@ -118,6 +130,7 @@ final class SelectBinder
                 'select',
                 'select_init',
                 'select_part2',
+                'create_select',
                 'select_paren',
                 'select_init2',
                 'select_into',
@@ -135,6 +148,8 @@ final class SelectBinder
 
     /**
      * Binds a MySQL 8.0+ `query_expression` (`[WITH ...] query_expression_body [ORDER BY ...] [LIMIT ...]`).
+     *
+     * ORDER BY and LIMIT of a lone SELECT see its FROM items, although the grammar attaches them to `query_expression`.
      */
     public function bindQueryExpression(Node $node, Scope $scope): ?RowShape
     {
@@ -144,11 +159,28 @@ final class SelectBinder
             $activeScope = $this->cteBinder->bindWithClause($withNode, $activeScope);
         }
         $body = NameCodec::firstChild($node, ['query_expression_body', 'query_expression_parens']);
+        $specification = $body !== null ? self::singleSpecification($body) : null;
+        if ($specification !== null) {
+            return $this->bindQuerySpec($specification, $activeScope, $node);
+        }
         $shape = $body !== null ? $this->bindQuery($body, $activeScope) : null;
         $aliases = $shape !== null ? $this->aliasMapFromShape($shape) : [];
         $this->clauseBinder->bindClauses($node, $activeScope, $aliases);
 
         return $shape;
+    }
+
+    /**
+     * Answers the `query_specification` a `query_expression_body` consists of, or null for a set operation or a parenthesized query.
+     */
+    public static function singleSpecification(Node $body): ?Node
+    {
+        if ($body->name !== 'query_expression_body' || count(NameCodec::directChildren($body, ['query_expression_body', 'query_primary', 'query_expression_parens'])) !== 1) {
+            return null;
+        }
+        $primary = NameCodec::firstChild($body, ['query_primary']);
+
+        return $primary !== null ? NameCodec::firstChild($primary, ['query_specification']) : null;
     }
 
     /**
@@ -184,15 +216,23 @@ final class SelectBinder
 
     /**
      * Binds a MySQL 8.0+ `query_specification` (`SELECT ... [FROM ...] [WHERE ...] [GROUP BY ...] [HAVING ...] [WINDOW ...] [QUALIFY ...]`).
+     *
+     * @param Node|null $trailing The enclosing `query_expression` whose ORDER BY and LIMIT belong to this lone SELECT
      */
-    public function bindQuerySpec(Node $node, Scope $scope): RowShape
+    public function bindQuerySpec(Node $node, Scope $scope, ?Node $trailing = null): RowShape
     {
+        $itemList = NameCodec::firstChild($node, ['select_item_list']);
+        if ($itemList === null) {
+            return $this->legacyBinder->bindSpecification($node, $scope);
+        }
         $fromNode = NameCodec::firstChild($node, ['opt_from_clause', 'from_clause']);
         $queryScope = $fromNode !== null ? $this->fromBinder->bindFromClause($fromNode, $scope) : $scope;
-        $itemList = NameCodec::firstChild($node, ['select_item_list']);
-        $shape = $itemList !== null ? $this->itemBinder->bindSelectItemList($itemList, $queryScope) : new RowShape([], false);
+        $shape = $this->itemBinder->bindSelectItemList($itemList, $queryScope);
         $aliases = $this->aliasMapFromShape($shape);
         $this->clauseBinder->bindClauses($node, $queryScope, $aliases);
+        if ($trailing !== null) {
+            $this->clauseBinder->bindClauses($trailing, $queryScope, $aliases);
+        }
 
         return $shape;
     }
@@ -251,81 +291,6 @@ final class SelectBinder
         }
 
         return new RowShape($fields, true);
-    }
-
-    /**
-     * Binds legacy MySQL 5.6/5.7 `select` / `select_init` / `select_paren` / `union_clause` trees.
-     */
-    public function bindLegacySelect(Node $node, Scope $scope): ?RowShape
-    {
-        $leftShape = null;
-        $unionNode = null;
-        foreach ($node->children as $child) {
-            if (!$child instanceof Node) {
-                continue;
-            }
-            if ($child->name === 'union_clause' || $child->name === 'union_opt') {
-                $unionNode = $child;
-            } elseif (in_array($child->name, ['select_init', 'select_init2', 'select_paren', 'select_part2', 'select_part2_derived', 'select_into'], true)) {
-                $leftShape = $this->bindQuery($child, $scope);
-            }
-        }
-        if ($unionNode !== null) {
-            $rightShape = $this->bindLegacyUnion($unionNode, $scope);
-            if ($rightShape !== null) {
-                return $this->combineSetBranches($leftShape, $rightShape, $unionNode);
-            }
-        }
-
-        return $leftShape;
-    }
-
-    /**
-     * Binds a legacy MySQL 5.6/5.7 `union_clause` / `union_opt` chain.
-     */
-    public function bindLegacyUnion(Node $node, Scope $scope): ?RowShape
-    {
-        $shape = null;
-        foreach ($node->children as $child) {
-            if (!$child instanceof Node) {
-                continue;
-            }
-            if ($child->name === 'union_list' || $child->name === 'union_clause' || $child->name === 'union_opt') {
-                $branch = $this->bindLegacyUnion($child, $scope);
-                $shape = $shape === null ? $branch : $this->combineSetBranches($shape, $branch, $child);
-            } elseif (in_array($child->name, ['select_init', 'select_init2', 'select_paren', 'select_part2', 'select_part2_derived', 'select_into'], true)) {
-                $branch = $this->bindQuery($child, $scope);
-                $shape = $shape === null ? $branch : $this->combineSetBranches($shape, $branch, $child);
-            }
-        }
-
-        return $shape;
-    }
-
-    /**
-     * Binds a legacy MySQL 5.6/5.7 `select_part2` node.
-     */
-    public function bindLegacySelectPart2(Node $node, Scope $scope): RowShape
-    {
-        $fromNode = NameCodec::firstChild($node, ['select_into', 'select_from', 'from_clause', 'opt_from_clause']);
-        if ($fromNode !== null && in_array($fromNode->name, ['select_into', 'select_from'], true)) {
-            $innerFrom = NameCodec::firstChild($fromNode, ['from_clause', 'opt_from_clause']);
-            $queryScope = $innerFrom !== null ? $this->fromBinder->bindFromClause($innerFrom, $scope) : $scope;
-        } else {
-            $queryScope = $fromNode !== null ? $this->fromBinder->bindFromClause($fromNode, $scope) : $scope;
-        }
-        $optionsAndItems = NameCodec::firstChild($node, ['select_options_and_item_list', 'select_item_list']);
-        $itemList = $optionsAndItems !== null && $optionsAndItems->name === 'select_options_and_item_list'
-            ? NameCodec::firstChild($optionsAndItems, ['select_item_list'])
-            : $optionsAndItems;
-        $shape = $itemList !== null ? $this->itemBinder->bindSelectItemList($itemList, $queryScope) : new RowShape([], false);
-        $aliases = $this->aliasMapFromShape($shape);
-        $this->clauseBinder->bindClauses($node, $queryScope, $aliases);
-        if ($fromNode !== null && in_array($fromNode->name, ['select_into', 'select_from'], true)) {
-            $this->clauseBinder->bindClauses($fromNode, $queryScope, $aliases);
-        }
-
-        return $shape;
     }
 
     /**

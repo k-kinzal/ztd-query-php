@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\MySql\Lowering;
 
 use InvalidArgumentException;
+use RuntimeException;
+use SqlParser\Parser\Node;
 
 /**
  * Shipped grammar production signatures for a single MySQL release.
@@ -14,10 +16,13 @@ use InvalidArgumentException;
 final class Productions
 {
     /**
-     * @param list<string> $signatures
+     * @param list<string>                $signatures
+     * @param array<string, list<string>> $table
      */
-    public function __construct(public readonly array $signatures)
-    {
+    public function __construct(
+        public readonly array $signatures,
+        private readonly array $table = [],
+    ) {
     }
 
     /**
@@ -35,17 +40,36 @@ final class Productions
             throw new InvalidArgumentException('Invalid production table: ' . $path);
         }
         $signatures = [];
-        foreach ($data as $rules) {
-            if (!is_array($rules)) {
+        $table = [];
+        foreach ($data as $nonterminal => $rules) {
+            if (!is_string($nonterminal) || !is_array($rules)) {
                 continue;
             }
+            $list = [];
             foreach ($rules as $rule) {
                 if (is_string($rule)) {
                     $signatures[] = $rule;
+                    $list[] = $rule;
                 }
             }
+            $table[$nonterminal] = $list;
         }
 
-        return new self($signatures);
+        return new self($signatures, $table);
+    }
+
+    /**
+     * Returns the exact grammar production signature for a CST node.
+     *
+     * @throws RuntimeException When the node's nonterminal or ordinal is unknown
+     */
+    public function signature(Node $node): string
+    {
+        $rules = $this->table[$node->name] ?? null;
+        if ($rules === null || !isset($rules[$node->ordinal])) {
+            throw new RuntimeException('Unknown MySQL production ' . $node->name . '#' . $node->ordinal);
+        }
+
+        return $rules[$node->ordinal];
     }
 }

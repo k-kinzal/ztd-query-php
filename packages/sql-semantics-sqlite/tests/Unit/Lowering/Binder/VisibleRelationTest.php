@@ -60,4 +60,21 @@ final class VisibleRelationTest extends TestCase
         self::assertSame(ColumnResolutionKind::Declared, $rel->resolutionKindFor('id'));
         self::assertSame(ColumnResolutionKind::Implicit, $rel->resolutionKindFor('rowid'));
     }
+
+    public function testWithHiddenColumnsTracksCoalescedColumns(): void
+    {
+        $rel = new VisibleRelation('b', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::NonNull)], true));
+        $hidden = $rel->withHiddenColumns(['ID']);
+
+        self::assertSame([], $rel->hiddenColumns);
+        self::assertSame(['id'], $hidden->hiddenColumns);
+    }
+
+    public function testIsHiddenColumnChecksCaseInsensitively(): void
+    {
+        $rel = (new VisibleRelation('b', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::NonNull)], true)))->withHiddenColumns(['ID']);
+
+        self::assertTrue($rel->isHiddenColumn('id'));
+        self::assertFalse($rel->isHiddenColumn('other'));
+    }
 }

@@ -29,10 +29,15 @@ final class Analyzer
     /**
      * Creates a MySQL CST analyzer bound to a read-only schema catalog.
      *
-     * @param Catalog $catalog Read-only catalog of declared tables and views.
+     * @param Catalog          $catalog          Read-only catalog of declared tables and views.
+     * @param bool             $backslashEscapes Whether backslash escapes are active in string literals.
+     * @param Productions|null $productions      Optional grammar production table for runtime ledger verification.
      */
-    public function __construct(private readonly Catalog $catalog)
-    {
+    public function __construct(
+        private readonly Catalog $catalog,
+        private readonly bool $backslashEscapes = true,
+        private readonly ?Productions $productions = null,
+    ) {
     }
 
     /**
@@ -40,6 +45,9 @@ final class Analyzer
      */
     public function analyze(Node $tree): StatementAnalysis
     {
+        if ($this->productions !== null) {
+            ProductionLedger::verifyTree($tree, $this->productions);
+        }
         $builder = new StatementAnalysisBuilder(NameCodec::spanOf($tree));
         $stmt = self::extractStatement($tree);
         if ($stmt === null) {
@@ -51,10 +59,12 @@ final class Analyzer
         $scope = new Scope($this->catalog, [], [], null, $rootScopeId);
         $selectBinder = new SelectBinder($builder);
         $dmlBinder = new DmlBinder($builder, $selectBinder);
-        $ddlBinder = new DdlBinder($builder, $selectBinder);
+        $ddlBinder = new DdlBinder($builder, $selectBinder, $this->backslashEscapes);
         $this->dispatchStatement($stmt, $scope, $builder, $selectBinder, $dmlBinder, $ddlBinder);
+        $analysis = $builder->build();
+        BindingVerifier::verify($tree, $analysis);
 
-        return $builder->build();
+        return $analysis;
     }
 
     /**
@@ -88,21 +98,21 @@ final class Analyzer
     }
 
     /**
-     * Dispatches INSERT, REPLACE, UPDATE, and DELETE statement nodes.
+     * Dispatches INSERT, REPLACE, UPDATE, and DELETE statement nodes (including legacy 5.6 names).
      */
     public function dispatchDml(Node $stmt, Scope $scope, DmlBinder $dmlBinder): bool
     {
-        if ($stmt->name === 'insert_stmt' || $stmt->name === 'replace_stmt') {
-            $dmlBinder->bindInsert($stmt, $scope, $stmt->name === 'replace_stmt');
+        if (in_array($stmt->name, ['insert_stmt', 'insert', 'replace_stmt', 'replace'], true)) {
+            $dmlBinder->bindInsert($stmt, $scope, $stmt->name === 'replace_stmt' || $stmt->name === 'replace');
 
             return true;
         }
-        if ($stmt->name === 'update_stmt') {
+        if ($stmt->name === 'update_stmt' || $stmt->name === 'update') {
             $dmlBinder->bindUpdate($stmt, $scope);
 
             return true;
         }
-        if ($stmt->name === 'delete_stmt') {
+        if ($stmt->name === 'delete_stmt' || $stmt->name === 'delete') {
             $dmlBinder->bindDelete($stmt, $scope);
 
             return true;
@@ -151,7 +161,7 @@ final class Analyzer
         DmlBinder $dmlBinder,
         DdlBinder $ddlBinder,
     ): void {
-        $inner = DdlBinder::findDescendant($stmt, ['select_stmt', 'select', 'insert_stmt', 'replace_stmt', 'update_stmt', 'delete_stmt']);
+        $inner = DdlBinder::findDescendant($stmt, ['select_stmt', 'select', 'insert_stmt', 'insert', 'replace_stmt', 'replace', 'update_stmt', 'update', 'delete_stmt', 'delete']);
         if ($inner !== null) {
             $this->dispatchStatement($inner, $scope, $builder, $selectBinder, $dmlBinder, $ddlBinder);
         } else {

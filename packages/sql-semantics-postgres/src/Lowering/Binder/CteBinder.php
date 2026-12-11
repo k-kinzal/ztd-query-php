@@ -39,9 +39,10 @@ final class CteBinder
         if ($cteList === null) {
             return $scope;
         }
-        $currentScope = $scope;
+        $cteNodes = self::collectCteNodes($cteList);
+        $currentScope = $recursive ? self::preseedRecursiveCtes($cteNodes, $scope, $sql) : $scope;
         $ctes = [];
-        foreach (self::collectCteNodes($cteList) as $cteNode) {
+        foreach ($cteNodes as $cteNode) {
             $cte = self::bindOne($cteNode, $recursive, $currentScope, $builder, $sql);
             if ($cte !== null) {
                 $builder->addCte($cte);
@@ -57,6 +58,73 @@ final class CteBinder
     }
 
     /**
+     * Pre-seeds all CTEs of a `WITH RECURSIVE` clause on a scratch builder so forward references resolve cleanly.
+     *
+     * @param list<Node> $cteNodes
+     */
+    public static function preseedRecursiveCtes(array $cteNodes, Scope $scope, string $sql): Scope
+    {
+        $seeded = $scope;
+        foreach ($cteNodes as $cteNode) {
+            $nameNode = NameCodec::childNode($cteNode, 'name');
+            if ($nameNode === null) {
+                continue;
+            }
+            $cteName = NameCodec::extractName($nameNode);
+            $aliases = self::extractColumnAliases($cteNode);
+            $span = NameCodec::spanOf($cteNode);
+            $fields = [];
+            foreach ($aliases as $alias) {
+                $fields[] = new Field($alias, $span, TypeHint::unknown(), Nullability::Unknown);
+            }
+            $seeded = $seeded->withCte(new CteDefinition($span, $span, $cteName, true, $aliases, new RowShape($fields, $fields !== []), StatementKind::Select, null));
+        }
+        $passes = count($cteNodes);
+        for ($pass = 0; $pass < $passes; ++$pass) {
+            $changed = false;
+            foreach ($cteNodes as $cteNode) {
+                $nameNode = NameCodec::childNode($cteNode, 'name');
+                if ($nameNode === null) {
+                    continue;
+                }
+                $cteName = NameCodec::extractName($nameNode);
+                $prev = $seeded->findCte($cteName);
+                if ($prev !== null && $prev->shape->complete && $prev->shape->fields !== []) {
+                    continue;
+                }
+                $resolved = self::bindOne($cteNode, true, $seeded, new StatementAnalysisBuilder(), $sql);
+                if ($resolved !== null && $resolved->shape->fields !== []) {
+                    $seeded = $seeded->withCte($resolved);
+                    $changed = true;
+                }
+            }
+            if (!$changed) {
+                break;
+            }
+        }
+
+        return $seeded;
+    }
+
+    /**
+     * Extracts explicit column aliases from a `common_table_expr`'s `opt_name_list`.
+     *
+     * @return list<string>
+     */
+    public static function extractColumnAliases(Node $cteNode): array
+    {
+        $columnAliases = [];
+        $optList = NameCodec::childNode($cteNode, 'opt_name_list');
+        if ($optList !== null) {
+            foreach ($optList->find('name') as $aliasNode) {
+                $columnAliases[] = NameCodec::extractName($aliasNode);
+            }
+        }
+
+        return $columnAliases;
+    }
+
+    /**
      * Binds a single `common_table_expr` node into a `CteDefinition`.
      */
     public static function bindOne(Node $cteNode, bool $recursive, Scope $scope, StatementAnalysisBuilder $builder, string $sql): ?CteDefinition
@@ -66,20 +134,16 @@ final class CteBinder
             return null;
         }
         $cteName = NameCodec::extractName($nameNode);
-        $columnAliases = [];
-        $optList = NameCodec::childNode($cteNode, 'opt_name_list');
-        if ($optList !== null) {
-            foreach ($optList->find('name') as $aliasNode) {
-                $columnAliases[] = NameCodec::extractName($aliasNode);
-            }
-        }
+        $columnAliases = self::extractColumnAliases($cteNode);
         $prep = NameCodec::childNode($cteNode, 'PreparableStmt');
         [$bodyNode, $bodyKind] = self::extractCteBody($prep);
         $cteSpan = NameCodec::spanOf($cteNode);
-        $bodySpan = $bodyNode !== null ? NameCodec::spanOf($bodyNode) : $cteSpan;
-        $cteScopeId = $builder->openScope(QueryScopeKind::CommonTable, $scope->scopeId, $bodySpan);
+        $bodySpan = $bodyNode !== null
+            ? NameCodec::spanOf($bodyKind === StatementKind::Select ? NameCodec::unwrapSelectBody($bodyNode) : $bodyNode)
+            : $cteSpan;
+        $cteScopeId = $builder->openScope(QueryScopeKind::CommonTable, $scope->scopeId, $bodySpan, $cteName);
         $bodyScope = $scope->child()->withScopeId($cteScopeId);
-        if ($recursive) {
+        if ($recursive && $scope->findCte($cteName) === null) {
             $pFields = [];
             foreach ($columnAliases as $alias) {
                 $pFields[] = new Field($alias, $cteSpan, TypeHint::unknown(), Nullability::Unknown);

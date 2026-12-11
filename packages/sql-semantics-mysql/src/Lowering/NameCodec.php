@@ -152,11 +152,58 @@ final class NameCodec
     }
 
     /**
+     * Concatenates raw leaf token text (excluding leading and trailing trivia/comments).
+     */
+    public static function tokenText(Node|Token $node): string
+    {
+        if ($node instanceof Token) {
+            return $node->text;
+        }
+        $text = '';
+        foreach (self::tokens($node) as $token) {
+            $text .= $token->text;
+        }
+
+        return $text;
+    }
+
+    /**
+     * Unwraps transparent parenthesized subquery wrappers to obtain the inner query body node.
+     */
+    public static function unwrapQueryBody(Node $node): Node
+    {
+        $current = $node;
+        while (in_array($current->name, ['table_subquery', 'subquery', 'query_expression_parens', 'query_expression_with_opt_locking_clauses', 'select_paren'], true)) {
+            $inner = self::firstChild($current, [
+                'subquery',
+                'query_expression_parens',
+                'query_expression_with_opt_locking_clauses',
+                'query_expression',
+                'query_expression_body',
+                'query_primary',
+                'query_specification',
+                'select',
+                'select_init',
+                'select_paren',
+                'select_init2',
+                'select_part2',
+                'select_part2_derived',
+            ]);
+            if ($inner === null) {
+                break;
+            }
+            $current = $inner;
+        }
+
+        return $current;
+    }
+
+    /**
      * Decodes a single identifier node (`ident`, `IDENT_sys`, `simple_ident`, etc.).
      */
     public static function ident(Node $node): string
     {
-        return self::unquote($node->toString());
+        return self::unquote(self::tokenText($node));
     }
 
     /**
@@ -178,7 +225,7 @@ final class NameCodec
         if (count($parts) === 1) {
             return [null, $parts[0]];
         }
-        $raw = explode('.', trim($node->toString()));
+        $raw = explode('.', trim(self::tokenText($node)));
         if (count($raw) >= 2) {
             return [self::unquote($raw[0]), self::unquote($raw[1])];
         }
@@ -211,7 +258,7 @@ final class NameCodec
         if ($parts !== []) {
             return $parts;
         }
-        $raw = trim($node->toString());
+        $raw = trim(self::tokenText($node));
 
         return $raw === '' ? [] : [self::unquote($raw)];
     }

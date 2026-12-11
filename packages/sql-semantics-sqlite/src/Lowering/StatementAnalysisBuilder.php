@@ -126,7 +126,7 @@ final class StatementAnalysisBuilder
 
     private int $nextPosition = 1;
 
-    private int $nextScopeId = 0;
+    private int $nextScopeId = 1;
 
     /**
      * Creates an statement analysis builder anchored to the statement root span.
@@ -139,10 +139,10 @@ final class StatementAnalysisBuilder
     /**
      * Allocates and records a new lexical `QueryScope`, returning its assigned identifier.
      */
-    public function openScope(?int $parentId, QueryScopeKind $kind, Span $span): int
+    public function openScope(?int $parentId, QueryScopeKind $kind, Span $span, ?string $label = null): int
     {
         $id = $this->nextScopeId++;
-        $this->scopes[] = new QueryScope($id, $parentId, $kind, $span);
+        $this->scopes[] = new QueryScope($id, $parentId, $kind, $span, $label);
 
         return $id;
     }

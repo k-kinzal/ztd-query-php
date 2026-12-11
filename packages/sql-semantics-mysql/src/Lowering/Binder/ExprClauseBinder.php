@@ -45,7 +45,7 @@ final class ExprClauseBinder
         if ($window !== null) {
             $this->bindWindowClause($window, $scope, $selectAliases);
         }
-        foreach (['opt_limit_clause', 'limit_clause', 'opt_simple_limit'] as $limitName) {
+        foreach (['opt_limit_clause', 'limit_clause', 'opt_simple_limit', 'delete_limit_clause'] as $limitName) {
             $limit = NameCodec::firstChild($node, [$limitName]);
             if ($limit !== null) {
                 $this->exprBinder->bind($limit, $scope);

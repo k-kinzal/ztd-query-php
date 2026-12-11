@@ -17,7 +17,7 @@ final class TypeMapper
     /**
      * Maps a raw MySQL type specification (e.g. `INT`, `VARCHAR(100)`, `DECIMAL(10,2)`) to a `TypeHint`.
      */
-    public static function fromDeclaredType(?string $raw): TypeHint
+    public static function fromDeclaredType(?string $raw, bool $backslashEscapes = true): TypeHint
     {
         if ($raw === null || trim($raw) === '') {
             return TypeHint::unknown();
@@ -39,7 +39,7 @@ final class TypeMapper
             default => TypeCategory::Unknown,
         };
 
-        $parsed = TypeHint::fromDeclaredType($normalized);
+        $parsed = TypeHint::fromDeclaredType($normalized, $backslashEscapes);
 
         return new TypeHint(
             $category,

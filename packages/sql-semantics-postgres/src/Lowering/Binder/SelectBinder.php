@@ -244,8 +244,11 @@ final class SelectBinder
                 $complete = false;
             }
             foreach ($rel->shape->fields as $f) {
+                if ($f->name !== null && $rel->isHiddenColumn($f->name)) {
+                    continue;
+                }
                 $adj = $rel->nullable ? Scope::widenNullability($f) : $f;
-                $fields[] = new Field($adj->name, $span, $adj->type, $adj->nullability, $adj->sourceTable, $adj->sourceColumn, true, $rel->alias);
+                $fields[] = new Field($adj->name, $span, $adj->type, $adj->nullability, $adj->sourceTable, $adj->sourceColumn, true, $rel->alias !== '' ? $rel->alias : $adj->qualifier);
             }
         }
 

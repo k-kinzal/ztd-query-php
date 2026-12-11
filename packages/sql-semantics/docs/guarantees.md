@@ -28,18 +28,16 @@ Every guarantee holds for a fixed **language profile** (database, grammar releas
 
 ## Verification Pipeline
 
-Each platform package is verified by five layers:
+Each platform package is verified by these layers:
 
 - **Production ledger (`composer ledger`)**: checks every compiled grammar release in `resources/productions` and fails on any unclaimed or stale production.
-- **Static checks (`composer lint`)**: strict PSR-4 autoload verification, PHP-CS-Fixer, PHPStan level max with strict rules, PHP 8.1+ compatibility (PHPCS), Deptrac layer checks (0 violations), file-size guard (`loc-guard`), and directory-structure guard (`tree-guard`).
-- **Unit tests & doctests (`composer test`, `composer doctest`)**: 1-to-1 unit tests covering every source class plus executable `@example` PHPDoc tests.
-- **Grammar-based fuzzing (`composer fuzz:smoke`)**: generates statements and schemas from the official grammars via [SQL Faker](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-faker/README.md) to verify CST round-trip fidelity, span bounds, and schema binding stability.
-- **Live database oracles**: compares analyzed statements against real database engines (SQLite PDO, PostgreSQL 16 & 17.2, MySQL 8.0 & 9.1.0) across five properties:
-  1. Lossless CST round-trip (`$stmt->toString() === $sql`).
-  2. Output column count and exposed column names vs. server cursor metadata.
-  3. Valid vs. semantic-error agreement (unknown table/column, ambiguous column, column count mismatch, duplicate alias).
-  4. Byte-span accuracy against source SQL tokens.
-  5. Dialect-specific binding semantics (`USING` / `NATURAL JOIN` column coalescing, CTEs and recursive CTEs, `RETURNING`, derived tables, `LATERAL`, `VALUES ROW(...)`, `JSON_TABLE`, case-folding, and quoting modes).
+- **Runtime checks on every analysis**: before a `Statement` is returned, the analyzer checks that every node of the parse tree uses a claimed production, that query scopes are numbered from 1 and form a tree that every reference points into, that no write target resolves to a CTE, and that `INSERT`, `UPDATE`, `DELETE`, `CREATE TABLE`, and CTE nodes were bound. In MySQL it also checks that every table named in a `FROM` or `JOIN` item has a table reference. A failed check throws `RuntimeException` instead of returning an analysis that silently lacks part of the statement.
+- **Static checks (`composer lint`)**: strict PSR-4 autoload verification, PHP-CS-Fixer, PHPStan level max with strict rules, PHP 8.1+ compatibility (PHPCS), Deptrac layer checks, file-size guard (`loc-guard`), and directory-structure guard (`tree-guard`).
+- **Unit tests & doctests (`composer test`, `composer doctest`)**: unit tests for every source class plus executable `@example` PHPDoc tests.
+- **Grammar-based fuzzing (`composer fuzz:smoke`)**: generates statements and schemas from the official grammars via [SQL Faker](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-faker/README.md) and checks CST round-trip fidelity, that every span lies inside the statement and follows the boundaries described in [Model](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/docs/model.md#span), the scope tree, and that a declared table analyzes back to the same columns.
+- **Server oracles**: fixed statements are run on the real database and analyzed against the same schema. SQLite runs in the unit tests on an in-memory PDO database; PostgreSQL 16.6 and 17.2 and MySQL 5.6.51, 5.7.44, 8.0.44, and 9.1.0 run in CI through `composer oracle`. For a statement the server accepts, the analysis must round-trip, report no error and no missing or ambiguous reference, and expose the same result column names as the server's cursor metadata; DML runs in a transaction that is rolled back. For a statement the server rejects, the analysis must report an error. The statements cover joins with `USING` and `NATURAL`, views, CTEs and forward references, derived tables and `LATERAL`, set operations and their `ORDER BY`, `RETURNING`, upserts, generated columns, and identifier spellings such as comments, Unicode escapes, and PostgreSQL's 63-byte truncation.
+
+What these layers establish is bounded by their inputs: the oracles check only the statements they list, and fuzzing checks properties of generated statements rather than agreement with a server.
 
 ## Known Limitations
 

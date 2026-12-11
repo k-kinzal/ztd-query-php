@@ -137,4 +137,24 @@ final class NameCodecTest extends TestCase
 
         self::assertSame('id', NameCodec::implicitColumnName($col));
     }
+
+    public function testTokenTextStripsCommentTrivia(): void
+    {
+        $tree = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('SELECT /* c */ name FROM /* t */ users');
+        $ident = DdlBinder::findDescendant($tree, ['table_ident']);
+        self::assertNotNull($ident);
+
+        self::assertSame('users', NameCodec::tokenText($ident));
+    }
+
+    public function testUnwrapQueryBodyStripsOuterParentheses(): void
+    {
+        $sql = 'SELECT * FROM (SELECT 1) sub';
+        $tree = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse($sql);
+        $subquery = DdlBinder::findDescendant($tree, ['table_subquery']);
+        self::assertNotNull($subquery);
+
+        $body = NameCodec::unwrapQueryBody($subquery);
+        self::assertSame('SELECT 1', NameCodec::spanOf($body)->slice($sql));
+    }
 }

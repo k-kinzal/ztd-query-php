@@ -183,7 +183,8 @@ final class ExprBinder
      */
     public function bindSubquery(Node $node, Scope $scope): array
     {
-        $subScopeId = $this->builder->openScope(QueryScopeKind::Subquery, NameCodec::spanOf($node), $scope->scopeId);
+        $bodyNode = NameCodec::unwrapQueryBody($node);
+        $subScopeId = $this->builder->openScope(QueryScopeKind::Subquery, NameCodec::spanOf($bodyNode), $scope->scopeId);
         $shape = $this->selectBinder->bindQuery($node, $scope->child($subScopeId));
         if ($shape !== null && count($shape->fields) === 1) {
             return [

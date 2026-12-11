@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 
+use function array_map;
+use function array_merge;
+use function array_slice;
 use function count;
 
 use SqlParser\Parser\Node;
@@ -158,10 +161,11 @@ final class FromBinder
     public static function bindDerivedTable(Node $tableRef, Node $subSelect, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $isLateral = NameCodec::hasToken($tableRef, 'LATERAL_P');
-        $derivedScopeId = $builder->openScope(QueryScopeKind::DerivedTable, $scope->scopeId, NameCodec::spanOf($subSelect));
-        $subScope = ($isLateral ? $scope : $scope->child())->withScopeId($derivedScopeId);
-        $shape = SelectBinder::bindSelect($subSelect, $subScope, $builder, $sql);
         [$alias, $colAliases] = self::extractAlias(NameCodec::childNode($tableRef, 'opt_alias_clause'));
+        $bodySpan = NameCodec::spanOf(NameCodec::unwrapSelectBody($subSelect));
+        $derivedScopeId = $builder->openScope(QueryScopeKind::DerivedTable, $scope->scopeId, $bodySpan, $alias);
+        $subScope = $isLateral ? $scope->child($derivedScopeId) : $scope->withoutSiblings($derivedScopeId);
+        $shape = SelectBinder::bindSelect($subSelect, $subScope, $builder, $sql);
         $visibleAlias = $alias ?? '';
         $visible = new VisibleRelation($visibleAlias, $shape, null, false, null);
         if ($colAliases !== []) {
@@ -188,7 +192,7 @@ final class FromBinder
     }
 
     /**
-     * Binds a `joined_table` subtree, propagating outer-join nullability and binding `ON`/`USING` qualifiers.
+     * Binds a `joined_table` subtree, propagating outer-join nullability, coalescing `USING`/`NATURAL` columns, and binding `ON` qualifiers.
      */
     public static function bindJoinedTable(Node $joined, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
@@ -202,17 +206,23 @@ final class FromBinder
         $isLeft = $jt !== null && NameCodec::hasToken($jt, 'LEFT');
         $isRight = $jt !== null && NameCodec::hasToken($jt, 'RIGHT');
         $isFull = $jt !== null && NameCodec::hasToken($jt, 'FULL');
+        $baseCount = count($scope->relations);
         $leftScope = self::bindTableRef($refs[0], $scope, $builder, $sql);
+        $leftRels = array_slice($leftScope->relations, $baseCount);
         if ($isRight || $isFull) {
-            $leftScope = $leftScope->withAllRelationsNullable();
+            $leftRels = array_map(static fn (VisibleRelation $rel): VisibleRelation => $rel->asNullable(), $leftRels);
         }
-        $rightOnlyScope = self::bindTableRef($refs[1], new Scope($scope->catalog, $scope->ctes, [], $scope->parent, $scope->scopeId), $builder, $sql);
-        $combined = $leftScope;
-        foreach ($rightOnlyScope->relations as $rel) {
-            $combined = $combined->withRelation(($isLeft || $isFull) ? $rel->asNullable() : $rel);
+        $rightInputScope = new Scope($scope->catalog, $scope->ctes, array_merge(array_slice($scope->relations, 0, $baseCount), $leftRels), $scope->parent, $scope->scopeId);
+        $rightAfterScope = self::bindTableRef($refs[1], $rightInputScope, $builder, $sql);
+        $rightRels = array_slice($rightAfterScope->relations, count($rightInputScope->relations));
+        if ($isLeft || $isFull) {
+            $rightRels = array_map(static fn (VisibleRelation $rel): VisibleRelation => $rel->asNullable(), $rightRels);
         }
         $qual = NameCodec::childNode($joined, 'join_qual');
-        if ($qual !== null) {
+        $coalescedCols = JoinCoalescer::extractCoalescedColumns($joined, $qual, $leftRels, $rightRels, $scope->catalog, $builder);
+        $combinedRels = JoinCoalescer::assembleJoinedRelations(array_slice($scope->relations, 0, $baseCount), $leftRels, $rightRels, $coalescedCols, $isRight, $isFull, $qual);
+        $combined = new Scope($scope->catalog, $scope->ctes, $combinedRels, $scope->parent, $scope->scopeId);
+        if ($qual !== null && NameCodec::childNode($qual, 'a_expr') !== null) {
             self::bindJoinQual($qual, $combined, $builder, $sql);
         }
 

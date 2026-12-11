@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
@@ -29,6 +30,34 @@ final class SelectBinderTest extends TestCase
         $binder = new SelectBinder(new StatementAnalysisBuilder());
 
         self::assertSame($binder->exprBinder(), $binder->exprBinder());
+    }
+
+    public function testLegacyBinderReturnsSharedInstance(): void
+    {
+        $binder = new SelectBinder(new StatementAnalysisBuilder());
+
+        self::assertSame($binder->legacyBinder(), $binder->legacyBinder());
+    }
+
+    #[TestWith(['SELECT 1 FROM t ORDER BY 1', 'query_specification'])]
+    #[TestWith(['SELECT 1 UNION SELECT 2', null])]
+    #[TestWith(['(SELECT 1) ORDER BY 1', null])]
+    public function testSingleSpecificationAnswersLoneSelect(string $sql, ?string $expected): void
+    {
+        $body = DdlBinder::findDescendant(Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse($sql), ['query_expression_body']);
+        self::assertNotNull($body);
+
+        self::assertSame($expected, SelectBinder::singleSpecification($body)?->name);
+    }
+
+    public function testBindQuerySpecBindsTrailingOrderByInItsFromScope(): void
+    {
+        $semantics = new \SqlSemantics\Platform\MySql\Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, age INT)');
+
+        $result = $semantics->analyze('SELECT u.id FROM users u ORDER BY u.age LIMIT 1', [$ddl]);
+
+        self::assertSame(['id', 'age'], array_map(static fn ($c) => $c->column?->name, $result->columnReferences()));
     }
 
     public function testFromBinderReturnsSharedInstance(): void
@@ -169,42 +198,6 @@ final class SelectBinderTest extends TestCase
         $shape = (new SelectBinder(new StatementAnalysisBuilder()))->bindValuesRow($node, new Scope($platform->context($profile, null, [], true)->catalog));
 
         self::assertCount(2, $shape->fields);
-    }
-
-    public function testBindLegacySelectHandlesMySql57Select(): void
-    {
-        $platform = Platform::shared();
-        $profile = new LanguageProfile(GrammarRelease::MySql5744);
-        $node = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT 1 AS a'), ['select']);
-        self::assertNotNull($node);
-
-        $shape = (new SelectBinder(new StatementAnalysisBuilder()))->bindLegacySelect($node, new Scope($platform->context($profile, null, [], true)->catalog));
-
-        self::assertSame('a', $shape?->fields[0]->name);
-    }
-
-    public function testBindLegacyUnionHandlesMySql57Union(): void
-    {
-        $platform = Platform::shared();
-        $profile = new LanguageProfile(GrammarRelease::MySql5744);
-        $node = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT 1 AS a UNION SELECT 2'), ['select']);
-        self::assertNotNull($node);
-
-        $shape = (new SelectBinder(new StatementAnalysisBuilder()))->bindLegacyUnion($node, new Scope($platform->context($profile, null, [], true)->catalog));
-
-        self::assertSame('a', $shape?->fields[0]->name);
-    }
-
-    public function testBindLegacySelectPart2HandlesMySql57Spec(): void
-    {
-        $platform = Platform::shared();
-        $profile = new LanguageProfile(GrammarRelease::MySql5744);
-        $node = DdlBinder::findDescendant($platform->parser($profile)->parse('SELECT 1 AS a'), ['select_part2']);
-        self::assertNotNull($node);
-
-        $shape = (new SelectBinder(new StatementAnalysisBuilder()))->bindLegacySelectPart2($node, new Scope($platform->context($profile, null, [], true)->catalog));
-
-        self::assertSame('a', $shape->fields[0]->name);
     }
 
     public function testCombineSetBranchesReportsArityMismatch(): void

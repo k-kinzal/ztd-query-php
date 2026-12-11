@@ -7,6 +7,7 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
 use SqlSemantics\QualifiedName;
@@ -57,5 +58,22 @@ final class VisibleRelationTest extends TestCase
 
         self::assertSame(ColumnResolutionKind::Declared, $rel->resolutionKindFor('id'));
         self::assertSame(ColumnResolutionKind::Implicit, $rel->resolutionKindFor('ctid'));
+    }
+
+    public function testWithHiddenColumnsTracksHiddenNames(): void
+    {
+        $rel = new VisibleRelation('t', new RowShape([], true));
+        $hidden = $rel->withHiddenColumns(['id']);
+
+        self::assertTrue($hidden->isHiddenColumn('id'));
+        self::assertFalse($hidden->isHiddenColumn('name'));
+    }
+
+    public function testIsHiddenColumnMatchesExactIdentifier(): void
+    {
+        $rel = new VisibleRelation('t', new RowShape([], true), null, false, null, ['id' => true]);
+
+        self::assertTrue($rel->isHiddenColumn('id'));
+        self::assertFalse($rel->isHiddenColumn('ID'));
     }
 }

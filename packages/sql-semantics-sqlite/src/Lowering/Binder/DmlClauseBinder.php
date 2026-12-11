@@ -220,14 +220,14 @@ final class DmlClauseBinder
             ExprClauseBinder::bindSortList($sortList, $targetScope, $builder, $sql);
             $conflictCols = TableConstraintBinder::extractSortListNames($sortList, $sql);
         }
-        $whereOpts = NameCodec::childNodes($upsert, 'where_opt');
-        $conflictWhereSpan = self::bindOptionalWhere($whereOpts[0] ?? null, $targetScope, $builder, $sql);
+        [$conflictWhere, $updateWhere] = self::partitionUpsertWheres($upsert);
+        $conflictWhereSpan = self::bindOptionalWhere($conflictWhere, $targetScope, $builder, $sql);
         $setList = NameCodec::childNode($upsert, 'setlist');
         $assignments = [];
         if ($setList !== null) {
             [, $assignments] = self::bindAssignments($setList, $targetRel, $upsertScope, $builder, $sql);
         }
-        $updateWhereSpan = self::bindOptionalWhere($whereOpts[1] ?? null, $upsertScope, $builder, $sql);
+        $updateWhereSpan = self::bindOptionalWhere($updateWhere, $upsertScope, $builder, $sql);
         $action = NameCodec::hasToken($upsert, 'UPDATE') ? UpsertAction::DoUpdate : UpsertAction::DoNothing;
         $clause = new UpsertClause(NameCodec::spanOf($upsert), $action, $conflictCols, null, $conflictWhereSpan, $assignments, $updateWhereSpan);
 
@@ -251,6 +251,34 @@ final class DmlClauseBinder
         }
 
         return [$clause, $retSpan, $retShape];
+    }
+
+    /**
+     * Separates the partial-index `ON CONFLICT (...) WHERE` node from the `DO UPDATE SET ... WHERE` node by child position relative to `setlist`.
+     *
+     * @return array{?Node, ?Node} `[conflictTargetWhere, doUpdateWhere]`
+     */
+    public static function partitionUpsertWheres(Node $upsert): array
+    {
+        $conflictWhere = null;
+        $updateWhere = null;
+        $seenSetList = false;
+        foreach ($upsert->children as $child) {
+            if (!$child instanceof Node) {
+                continue;
+            }
+            if ($child->name === 'setlist') {
+                $seenSetList = true;
+            } elseif ($child->name === 'where_opt') {
+                if ($seenSetList) {
+                    $updateWhere = $child;
+                } else {
+                    $conflictWhere = $child;
+                }
+            }
+        }
+
+        return [$conflictWhere, $updateWhere];
     }
 
     /**

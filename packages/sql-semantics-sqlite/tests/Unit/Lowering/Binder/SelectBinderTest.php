@@ -56,6 +56,16 @@ final class SelectBinderTest extends TestCase
         self::assertTrue($builder->build()->hasErrors());
     }
 
+    public function testCompoundBranchesAnswersBranchesLeftToRight(): void
+    {
+        $platform = Platform::shared();
+        $tree = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse('SELECT 1 UNION SELECT 2 EXCEPT SELECT 3');
+        $node = $tree->find('selectnowith')[0] ?? null;
+        self::assertNotNull($node);
+
+        self::assertSame(['SELECT 1', 'SELECT 2', 'SELECT 3'], array_map(static fn ($n) => trim($n->toString()), SelectBinder::compoundBranches($node)));
+    }
+
     public function testMergeCompoundShapesPreservesLeftNamesAndWidensNullability(): void
     {
         $left = new RowShape([new Field('a', new Span(0, 1), new TypeHint(TypeCategory::Integer), Nullability::NonNull)], true);

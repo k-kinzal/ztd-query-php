@@ -139,6 +139,10 @@
             "@deptrac"
         ],
         "loc-guard": "loc-guard --config=loc.yaml",
+        "oracle": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php fuzz/oracle_mysql.php"
+        ],
         "phpstan": "phpstan analyse --memory-limit=1G",
         "test": "paratest --processes=auto",
         "test:coverage": "@php -d memory_limit=1G vendor/bin/paratest --processes=auto --testsuite unit --coverage-xml build/coverage-xml --log-junit build/junit.xml",
@@ -165,6 +169,7 @@
         "ledger": "Check that the lowering rules claim every production of every shipped grammar release.",
         "lint": "Run every static check: autoload, formatting, PHPStan, PHP compatibility, size and tree guards, and layer dependencies.",
         "loc-guard": "Check file size limits.",
+        "oracle": "Compare the analysis of fixed statements with a live MySQL server named by MYSQL_DSN.",
         "phpstan": "Run PHPStan.",
         "test": "Run all test suites in parallel.",
         "test:coverage": "Run the unit tests in parallel and write the coverage and JUnit reports to build/.",

@@ -64,7 +64,7 @@ final class SelectBinder
             return $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql) : new RowShape([], false);
         }
         $left = self::bindSelectNoWith($leftNode, $scope, $builder, $sql);
-        $right = $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql) : new RowShape([], false);
+        $right = $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql, true) : new RowShape([], false);
         if ($left->complete && $right->complete && $left->count() !== $right->count()) {
             $builder->addError(
                 DiagnosticCode::ColumnCountMismatch,
@@ -72,8 +72,31 @@ final class SelectBinder
                 NameCodec::spanOf($node),
             );
         }
+        $merged = self::mergeCompoundShapes($left, $right);
+        $orderBy = $one !== null ? NameCodec::childNode($one, 'orderby_opt') : null;
+        $sortList = $orderBy !== null ? NameCodec::childNode($orderBy, 'sortlist') : null;
+        if ($sortList !== null) {
+            CompoundOrderBinder::bind($sortList, self::compoundBranches($node), $scope, $merged->count(), $builder, $sql);
+        }
 
-        return self::mergeCompoundShapes($left, $right);
+        return $merged;
+    }
+
+    /**
+     * Answers the `oneselect` branches of a `selectnowith` node, left to right.
+     *
+     * @return list<Node>
+     */
+    public static function compoundBranches(Node $node): array
+    {
+        $leftNode = NameCodec::childNode($node, 'selectnowith');
+        $branches = $leftNode !== null ? self::compoundBranches($leftNode) : [];
+        $one = NameCodec::childNode($node, 'oneselect');
+        if ($one !== null) {
+            $branches[] = $one;
+        }
+
+        return $branches;
     }
 
     /**
@@ -96,8 +119,10 @@ final class SelectBinder
 
     /**
      * Binds a single `oneselect` node (`SELECT ...` or `VALUES ...`).
+     *
+     * @param bool $compoundTail Whether the node is the last branch of a compound SELECT, whose ORDER BY orders the whole compound
      */
-    public static function bindOneSelect(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
+    public static function bindOneSelect(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql, bool $compoundTail = false): RowShape
     {
         $values = NameCodec::childNode($node, 'values');
         if ($values !== null) {
@@ -113,13 +138,15 @@ final class SelectBinder
         }
         $selCols = NameCodec::childNode($node, 'selcollist');
         $shape = $selCols !== null ? self::bindSelectList($selCols, $scope, $builder, $sql) : new RowShape([], false);
-        self::bindPostSelectClauses($node, $scope, $shape, $builder, $sql);
+        self::bindPostSelectClauses($node, $scope, $shape, $builder, $sql, $compoundTail);
 
         return $shape;
     }
 
     /**
      * Binds WHERE, GROUP BY, HAVING, WINDOW, ORDER BY, and LIMIT clauses of a SELECT.
+     *
+     * @param bool $compoundTail Whether ORDER BY belongs to an enclosing compound SELECT and is bound there
      */
     public static function bindPostSelectClauses(
         Node $oneSelect,
@@ -127,6 +154,7 @@ final class SelectBinder
         RowShape $shape,
         StatementAnalysisBuilder $builder,
         string $sql,
+        bool $compoundTail = false,
     ): void {
         $aliasMap = [];
         foreach ($shape->fields as $field) {
@@ -146,13 +174,14 @@ final class SelectBinder
         if ($having !== null && ($expr = NameCodec::childNode($having, 'expr')) !== null) {
             ExprBinder::bindExpr($expr, $scope, $builder, $sql, $aliasMap);
         }
-        self::bindWindowOrderLimit($oneSelect, $scope, $aliasMap, $builder, $sql);
+        self::bindWindowOrderLimit($oneSelect, $scope, $aliasMap, $builder, $sql, $compoundTail);
     }
 
     /**
      * Binds WINDOW, ORDER BY, and LIMIT clauses of a SELECT.
      *
      * @param array<string, Field> $aliasMap
+     * @param bool $compoundTail Whether ORDER BY belongs to an enclosing compound SELECT and is bound there
      */
     public static function bindWindowOrderLimit(
         Node $oneSelect,
@@ -160,6 +189,7 @@ final class SelectBinder
         array $aliasMap,
         StatementAnalysisBuilder $builder,
         string $sql,
+        bool $compoundTail = false,
     ): void {
         $winClause = NameCodec::childNode($oneSelect, 'window_clause');
         if ($winClause !== null) {
@@ -168,7 +198,7 @@ final class SelectBinder
             }
         }
         $orderBy = NameCodec::childNode($oneSelect, 'orderby_opt');
-        if ($orderBy !== null && ($sort = NameCodec::childNode($orderBy, 'sortlist')) !== null) {
+        if (!$compoundTail && $orderBy !== null && ($sort = NameCodec::childNode($orderBy, 'sortlist')) !== null) {
             ExprClauseBinder::bindSortList($sort, $scope, $builder, $sql, $aliasMap);
         }
         $limit = NameCodec::childNode($oneSelect, 'limit_opt');
@@ -229,6 +259,9 @@ final class SelectBinder
                 $complete = false;
             }
             foreach ($rel->shape->fields as $f) {
+                if ($f->name !== null && $rel->isHiddenColumn($f->name)) {
+                    continue;
+                }
                 $widened = $rel->nullable ? Scope::widenNullability($f) : $f;
                 $fields[] = new Field($widened->name, NameCodec::spanOf($item), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $rel->alias);
             }

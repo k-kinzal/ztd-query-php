@@ -22,4 +22,5 @@ enum DiagnosticCode: string
     case InvalidOrdinal = 'invalid_ordinal';
     case DuplicateAlias = 'duplicate_alias';
     case UnknownSchema = 'unknown_schema';
+    case GeneratedColumnWrite = 'generated_column_write';
 }

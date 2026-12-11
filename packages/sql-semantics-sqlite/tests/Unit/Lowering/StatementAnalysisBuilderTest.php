@@ -101,12 +101,13 @@ final class StatementAnalysisBuilderTest extends TestCase
     {
         $b = new StatementAnalysisBuilder();
         $root = $b->openScope(null, QueryScopeKind::Root, new Span(0, 20));
-        $sub = $b->openScope($root, QueryScopeKind::Subquery, new Span(5, 15));
+        $sub = $b->openScope($root, QueryScopeKind::Subquery, new Span(5, 15), 'sub');
 
-        self::assertSame(0, $root);
-        self::assertSame(1, $sub);
+        self::assertSame(1, $root);
+        self::assertSame(2, $sub);
         self::assertCount(2, $b->build()->scopes);
-        self::assertSame(0, $b->build()->scopes[1]->parentId);
+        self::assertSame(1, $b->build()->scopes[1]->parentId);
+        self::assertSame('sub', $b->build()->scopes[1]->label);
     }
 
     public function testAddWithClauseRecordsWithClause(): void

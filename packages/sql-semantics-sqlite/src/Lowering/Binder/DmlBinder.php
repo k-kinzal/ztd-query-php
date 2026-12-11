@@ -197,6 +197,9 @@ final class DmlBinder
         $field = Scope::findFieldInRelation($targetRel, $name);
         if ($field !== null) {
             $builder->addColumn(new ColumnReference($span, null, $name, $targetRel->resolutionKindFor($name), $field->sourceTable, $field->sourceColumn, $field->type, $field->nullability, $scopeId));
+            if ($field->sourceColumn !== null && $field->sourceColumn->generated) {
+                $builder->addError(DiagnosticCode::GeneratedColumnWrite, "Cannot modify generated column '{$name}' on '{$targetRel->alias}'.", $span);
+            }
 
             return $name;
         }
@@ -295,9 +298,9 @@ final class DmlBinder
         if ($sortList !== null) {
             ExprClauseBinder::bindSortList($sortList, $targetScope, $builder, $sql);
         }
-        $whereOpts = NameCodec::childNodes($upsert, 'where_opt');
-        if (isset($whereOpts[0])) {
-            $w0 = NameCodec::childNode($whereOpts[0], 'expr');
+        [$conflictWhere, $updateWhere] = DmlClauseBinder::partitionUpsertWheres($upsert);
+        if ($conflictWhere !== null) {
+            $w0 = NameCodec::childNode($conflictWhere, 'expr');
             if ($w0 !== null) {
                 ExprBinder::bindExpr($w0, $targetScope, $builder, $sql);
             }
@@ -306,8 +309,8 @@ final class DmlBinder
         if ($setList !== null) {
             self::bindSetList($setList, $targetRel, $upsertScope, $builder, $sql);
         }
-        if (isset($whereOpts[1])) {
-            $w1 = NameCodec::childNode($whereOpts[1], 'expr');
+        if ($updateWhere !== null) {
+            $w1 = NameCodec::childNode($updateWhere, 'expr');
             if ($w1 !== null) {
                 ExprBinder::bindExpr($w1, $upsertScope, $builder, $sql);
             }

@@ -133,4 +133,16 @@ final class ScopeTest extends TestCase
         self::assertNull($scope->scopeId);
         self::assertSame(3, $scope->withScopeId(3)->scopeId);
     }
+
+    public function testWithoutSiblingsHidesCurrentFromRelationsButKeepsParent(): void
+    {
+        $catalog = new Catalog([], ['pg_temp', 'public'], false, true, 'public');
+        $outer = (new Scope($catalog))->withRelation(new VisibleRelation('o', new RowShape([], true)));
+        $inner = $outer->child()->withRelation(new VisibleRelation('s', new RowShape([], true)));
+        $isolated = $inner->withoutSiblings(4);
+
+        self::assertSame(4, $isolated->scopeId);
+        self::assertNull($isolated->findQualifier('s'));
+        self::assertNotNull($isolated->findQualifier('o'));
+    }
 }

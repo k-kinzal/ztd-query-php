@@ -131,4 +131,116 @@ final class DmlBinderTest extends TestCase
 
         self::assertSame(['u'], $binder->extractDeleteTargetAliases($stmt));
     }
+
+    public function testBindInsertBodyAndGeneratedColumnChecks(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE items (id INT PRIMARY KEY, gen INT GENERATED ALWAYS AS (id * 2) STORED)'), $platform->context($profile, null, [], true));
+        $decl = $seed->declarations[0];
+        $catalog = $platform->context($profile, null, $seed->declarations, true)->catalog;
+        $rel = new VisibleRelation('items', VisibleRelation::shapeOf($decl), null, false, $decl);
+        $scope = (new Scope($catalog))->withRelation($rel);
+
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DmlBinder($builder, new SelectBinder($builder));
+        $insert = DdlBinder::findDescendant($parser->parse('INSERT INTO items (id, gen) VALUES (1, 2)'), ['insert_stmt']);
+        self::assertNotNull($insert);
+
+        $cols = $binder->bindInsertBody($insert, new Scope($catalog), $scope, $rel);
+        self::assertSame(['id', 'gen'], $cols);
+        self::assertSame(DiagnosticCode::GeneratedColumnWrite, $builder->build()->diagnostics[0]->code);
+    }
+
+    public function testBindUpdateListByRelationGroupsColumnsByRelation(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(50))'), $platform->context($profile, null, [], true));
+        $decl = $seed->declarations[0];
+        $catalog = $platform->context($profile, null, $seed->declarations, true)->catalog;
+        $scope = (new Scope($catalog))->withRelation(new VisibleRelation('u', VisibleRelation::shapeOf($decl), null, false, $decl));
+
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DmlBinder($builder, new SelectBinder($builder));
+        $list = DdlBinder::findDescendant($parser->parse("UPDATE users u SET u.name = 'x'"), ['update_list']);
+        self::assertNotNull($list);
+
+        self::assertSame([0 => ['name']], $binder->bindUpdateListByRelation($list, $scope));
+    }
+
+    public function testResolveAssignedRelationIndexMatchesQualifiedAndUnqualifiedTargets(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(50))'), $platform->context($profile, null, [], true));
+        $decl = $seed->declarations[0];
+        $catalog = $platform->context($profile, null, $seed->declarations, true)->catalog;
+        $scope = (new Scope($catalog))->withRelation(new VisibleRelation('u', VisibleRelation::shapeOf($decl), null, false, $decl));
+
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DmlBinder($builder, new SelectBinder($builder));
+
+        self::assertSame(0, $binder->resolveAssignedRelationIndex($scope, 'u', 'name'));
+        self::assertSame(0, $binder->resolveAssignedRelationIndex($scope, null, 'name'));
+        self::assertNull($binder->resolveAssignedRelationIndex($scope, 'other', 'name'));
+    }
+
+    public function testCheckGeneratedColumnWriteAllowsDefaultAndFlagsValue(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE items (id INT PRIMARY KEY, gen INT GENERATED ALWAYS AS (id * 2) STORED)'), $platform->context($profile, null, [], true));
+        $decl = $seed->declarations[0];
+        $rel = new VisibleRelation('items', VisibleRelation::shapeOf($decl), null, false, $decl);
+
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DmlBinder($builder, new SelectBinder($builder));
+        $binder->checkGeneratedColumnWrite($rel, 'gen', new \SqlSemantics\Span(0, 3), true);
+        self::assertSame([], $builder->build()->diagnostics);
+
+        $builder2 = new StatementAnalysisBuilder();
+        $binder2 = new DmlBinder($builder2, new SelectBinder($builder2));
+        $binder2->checkGeneratedColumnWrite($rel, 'gen', new \SqlSemantics\Span(0, 3), false);
+        self::assertCount(1, $builder2->build()->diagnostics);
+        self::assertSame(DiagnosticCode::GeneratedColumnWrite, $builder2->build()->diagnostics[0]->code);
+    }
+
+    public function testCheckGeneratedInsertValuesFlagsPositionalGeneratedColumn(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE items (id INT PRIMARY KEY, gen INT GENERATED ALWAYS AS (id * 2) STORED)'), $platform->context($profile, null, [], true));
+        $decl = $seed->declarations[0];
+        $rel = new VisibleRelation('items', VisibleRelation::shapeOf($decl), null, false, $decl);
+
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DmlBinder($builder, new SelectBinder($builder));
+        $valuesNode = DdlBinder::findDescendant($parser->parse('INSERT INTO items VALUES (1, 99)'), ['insert_values']);
+        self::assertNotNull($valuesNode);
+        $binder->checkGeneratedInsertValues($valuesNode, [], $rel);
+        self::assertCount(1, $builder->build()->diagnostics);
+        self::assertSame(DiagnosticCode::GeneratedColumnWrite, $builder->build()->diagnostics[0]->code);
+    }
+
+    public function testCheckGeneratedColumnListFlagsExplicitGeneratedColumn(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE items (id INT PRIMARY KEY, gen INT GENERATED ALWAYS AS (id * 2) STORED)'), $platform->context($profile, null, [], true));
+        $decl = $seed->declarations[0];
+        $rel = new VisibleRelation('items', VisibleRelation::shapeOf($decl), null, false, $decl);
+
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DmlBinder($builder, new SelectBinder($builder));
+        $binder->checkGeneratedColumnList(['id', 'gen'], $rel, new \SqlSemantics\Span(0, 10));
+        self::assertCount(1, $builder->build()->diagnostics);
+        self::assertSame(DiagnosticCode::GeneratedColumnWrite, $builder->build()->diagnostics[0]->code);
+    }
 }

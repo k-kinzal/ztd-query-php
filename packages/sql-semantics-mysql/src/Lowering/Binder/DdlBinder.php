@@ -29,12 +29,14 @@ final class DdlBinder
     /**
      * Creates a DDL binder backed by the shared statement analysis builder and query binder.
      *
-     * @param StatementAnalysisBuilder $builder      Accumulator for schema effects and table references.
-     * @param SelectBinder   $selectBinder Query binder for CREATE VIEW and CREATE TABLE AS SELECT.
+     * @param StatementAnalysisBuilder $builder          Accumulator for schema effects and table references.
+     * @param SelectBinder             $selectBinder     Query binder for CREATE VIEW and CREATE TABLE AS SELECT.
+     * @param bool                     $backslashEscapes Whether backslash escapes are active in string literals.
      */
     public function __construct(
         private readonly StatementAnalysisBuilder $builder,
         private readonly SelectBinder $selectBinder,
+        private readonly bool $backslashEscapes = true,
     ) {
     }
 
@@ -78,7 +80,7 @@ final class DdlBinder
         $conditional = NameCodec::hasKeyword($node, 'EXISTS');
         $queryNode = self::findDescendant($node, ['query_expression', 'select_init']);
         $querySpan = $queryNode !== null ? NameCodec::spanOf($queryNode) : null;
-        $decl = TableDefinitionBinder::buildTableDeclaration($node, $qname, $kind, $span, true, $querySpan);
+        $decl = TableDefinitionBinder::buildTableDeclaration($node, $qname, $kind, $span, true, $querySpan, $this->backslashEscapes);
         if ($queryNode !== null) {
             $shape = $this->selectBinder->bindQuery($queryNode, $scope);
             if ($decl->columns === [] && $shape !== null) {
@@ -119,7 +121,7 @@ final class DdlBinder
         $qname = NameCodec::qualifiedTableName($tableIdent);
         $span = NameCodec::spanOf($stmtNode);
         $colAliases = $this->selectBinder->cteBinder()->extractDerivedColumns($viewTail);
-        $queryBlock = NameCodec::firstChild($viewTail, ['view_query_block', 'select_init', 'query_expression']);
+        $queryBlock = NameCodec::firstChild($viewTail, ['view_query_block', 'view_select', 'select_init', 'query_expression']);
         $querySpan = $queryBlock !== null ? NameCodec::spanOf($queryBlock) : null;
         $shape = $queryBlock !== null ? $this->selectBinder->bindQuery($queryBlock, $scope) : null;
         $decl = $shape !== null
@@ -201,7 +203,7 @@ final class DdlBinder
         $tokens = NameCodec::tokens($item);
         $head = $tokens !== [] ? strtoupper($tokens[0]->text) : '';
         if ($head === 'ADD') {
-            $col = TableDefinitionBinder::extractOneColumn($item);
+            $col = TableDefinitionBinder::extractOneColumn($item, $this->backslashEscapes);
             if ($col !== null) {
                 $added[] = $col;
             }

@@ -86,4 +86,32 @@ final class NameCodecTest extends TestCase
         self::assertTrue(NameCodec::containsToken($tree, 'DISTINCT'));
         self::assertFalse(NameCodec::containsToken($tree, 'DELETE'));
     }
+
+    public function testTruncateIdentifierEnforcesNamedatalen(): void
+    {
+        $long = str_repeat('a', 70);
+        self::assertSame(63, strlen(NameCodec::truncateIdentifier($long)));
+        self::assertSame('short', NameCodec::truncateIdentifier('short'));
+        $utf8 = str_repeat('あ', 22);
+        self::assertSame(str_repeat('あ', 21), NameCodec::truncateIdentifier($utf8));
+    }
+
+    public function testDecodeUnicodeIdentifierDecodesEscapesAndSurrogates(): void
+    {
+        self::assertSame('data', NameCodec::decodeUnicodeIdentifier('U&"d\\0061t\\0061"'));
+        self::assertSame('data', NameCodec::decodeUnicodeIdentifier('U&"d#0061t#0061" UESCAPE \'#\''));
+        self::assertSame('a\\b', NameCodec::decodeUnicodeIdentifier('U&"a\\\\b"'));
+        self::assertSame('😀', NameCodec::decodeUnicodeIdentifier('U&"\\+01F600"'));
+        self::assertSame('😀', NameCodec::decodeUnicodeIdentifier('U&"\\D83D\\DE00"'));
+    }
+
+    public function testUnwrapSelectBodyStripsOuterParentheses(): void
+    {
+        $sql = 'SELECT * FROM (SELECT id FROM users) sub';
+        $tree = (new PostgreSqlParser('pg-17.2'))->parse($sql);
+        $sub = $tree->find('select_with_parens')[0];
+        $body = NameCodec::unwrapSelectBody($sub);
+
+        self::assertSame('SELECT id FROM users', NameCodec::spanOf($body)->slice($sql));
+    }
 }

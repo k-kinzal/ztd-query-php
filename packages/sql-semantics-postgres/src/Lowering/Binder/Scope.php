@@ -89,6 +89,15 @@ final class Scope
     }
 
     /**
+     * Creates a scope for a non-LATERAL derived table that inherits catalog, CTEs, and enclosing outer scopes,
+     * while hiding sibling relations from the current `FROM` clause.
+     */
+    public function withoutSiblings(?int $scopeId = null): self
+    {
+        return new self($this->catalog, $this->ctes, [], $this->parent, $scopeId ?? $this->scopeId);
+    }
+
+    /**
      * Looks up a CTE by folded name in this scope.
      */
     public function findCte(string $name): ?CteDefinition
@@ -101,6 +110,9 @@ final class Scope
      */
     public function hasLocalAlias(string $alias): bool
     {
+        if ($alias === '') {
+            return false;
+        }
         foreach ($this->relations as $rel) {
             if ($rel->alias === $alias) {
                 return true;
@@ -117,6 +129,9 @@ final class Scope
      */
     public function findQualifier(string $qualifier): ?array
     {
+        if ($qualifier === '') {
+            return null;
+        }
         foreach ($this->relations as $rel) {
             if ($rel->alias === $qualifier) {
                 return [$rel, false];
@@ -142,6 +157,9 @@ final class Scope
         $matches = [];
         $hasIncomplete = false;
         foreach ($this->relations as $rel) {
+            if ($rel->isHiddenColumn($name)) {
+                continue;
+            }
             $field = self::findFieldInRelation($rel, $name);
             if ($field !== null) {
                 $matches[] = [$rel, $field];

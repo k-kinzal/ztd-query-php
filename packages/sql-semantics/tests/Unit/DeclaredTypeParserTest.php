@@ -30,7 +30,15 @@ final class DeclaredTypeParserTest extends TestCase
     public function testExtractEnumValuesDecodesEscapedQuotes(): void
     {
         self::assertSame(['a', "b'c", 'd"e'], DeclaredTypeParser::extractEnumValues("ENUM('a', 'b''c', \"d\"\"e\")", "ENUM('A', 'B''C', \"D\"\"E\")"));
+        self::assertSame(['active', "in'active", 'a\\b'], DeclaredTypeParser::extractEnumValues("ENUM('active', 'in\\'active', 'a\\\\b')", "ENUM('ACTIVE', 'IN\\'ACTIVE', 'A\\\\B')"));
+        self::assertSame(['a\\b', "c'd"], DeclaredTypeParser::extractEnumValues("ENUM('a\\b', 'c''d')", "ENUM('A\\B', 'C''D')", false));
         self::assertSame([], DeclaredTypeParser::extractEnumValues('VARCHAR(10)', 'VARCHAR(10)'));
+    }
+
+    public function testReadQuotedLiteralRespectsBackslashEscapesFlag(): void
+    {
+        self::assertSame(["a'b\\c", 9], DeclaredTypeParser::readQuotedLiteral("'a\\'b\\\\c'", 0, true));
+        self::assertSame(['a\\b', 5], DeclaredTypeParser::readQuotedLiteral("'a\\b'", 0, false));
     }
 
     public function testExtractNumericParametersDistinguishesLengthAndPrecision(): void

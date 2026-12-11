@@ -86,6 +86,29 @@ final class FromBinderTest extends TestCase
         self::assertSame($expected, FromBinder::classifyJoin($joinOp));
     }
 
+    public function testIsNaturalJoinDetectsNaturalKeyword(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $natOp = $platform->parser($profile)->parse('SELECT * FROM a NATURAL JOIN b')->find('joinop')[0] ?? null;
+        $innerOp = $platform->parser($profile)->parse('SELECT * FROM a INNER JOIN b ON a.id = b.id')->find('joinop')[0] ?? null;
+
+        self::assertNotNull($natOp);
+        self::assertNotNull($innerOp);
+        self::assertTrue(FromBinder::isNaturalJoin($natOp));
+        self::assertFalse(FromBinder::isNaturalJoin($innerOp));
+    }
+
+    public function testSharedColumnsFindsOverlappingNames(): void
+    {
+        $id = new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::NonNull);
+        $x = new Field('x', new Span(0, 1), TypeHint::unknown(), Nullability::NonNull);
+        $left = [new VisibleRelation('a', new RowShape([$id, $x], true))];
+        $right = [new VisibleRelation('b', new RowShape([$id], true))];
+
+        self::assertSame(['id'], FromBinder::sharedColumns($left, $right));
+    }
+
     public function testBindTabItemHandlesNamedTableAndSubquery(): void
     {
         $platform = Platform::shared();

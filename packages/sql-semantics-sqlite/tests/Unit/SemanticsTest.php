@@ -116,14 +116,25 @@ final class SemanticsTest extends TestCase
     public static function providerValidOracleQueries(): iterable
     {
         yield 'simple select' => ['SELECT id, name, age FROM users'];
+        yield 'qualified order by and limit' => ['SELECT u.id FROM users u WHERE u.age > 1 ORDER BY u.age DESC, u.id LIMIT 1'];
+        yield 'derived table with union' => ['SELECT d.id FROM (SELECT id FROM users UNION SELECT user_id FROM orders ORDER BY 1) AS d'];
+        yield 'compound order by resolved through the first branch' => ['SELECT u.id FROM users u UNION SELECT id FROM orders ORDER BY u.id'];
+        yield 'compound order by alias and collation' => ['SELECT name AS label FROM users UNION SELECT CAST(amount AS TEXT) FROM orders ORDER BY label COLLATE NOCASE DESC'];
         yield 'inner join with alias' => ['SELECT u.id, o.amount AS amt FROM users u INNER JOIN orders o ON u.id = o.user_id'];
         yield 'view star expansion' => ['SELECT * FROM user_totals ORDER BY user_id'];
         yield 'cte with column aliases' => ['WITH top_users(uid, uname) AS (SELECT id, name FROM users WHERE age > 10) SELECT uid, uname FROM top_users'];
+        yield 'cte forward reference' => ['WITH a AS (SELECT id, name FROM b), b AS (SELECT id, name FROM users) SELECT id, name FROM a'];
+        yield 'using join coalescing' => ['SELECT id, name, amount FROM users JOIN orders USING (id)'];
+        yield 'using join star expansion' => ['SELECT * FROM users JOIN orders USING (id)'];
+        yield 'natural join star expansion' => ['SELECT * FROM users NATURAL JOIN orders'];
         yield 'union all with cast' => ['SELECT id, name FROM users UNION ALL SELECT id, CAST(amount AS TEXT) FROM orders'];
         yield 'window function' => ['SELECT id, COUNT(*) OVER (PARTITION BY name) AS cnt FROM users'];
         yield 'insert returning' => ["INSERT INTO users (id, name, age) VALUES (3, 'Cara', 25) RETURNING id, name"];
+        yield 'upsert without conflict target' => ["INSERT INTO users (id, name, age) VALUES (1, 'Alice', 31) ON CONFLICT DO UPDATE SET age = excluded.age WHERE excluded.id > 0 RETURNING id, age"];
+        yield 'update with shadowing cte' => ["WITH users AS (SELECT 1 AS id, 'x' AS name, 10 AS age) UPDATE users SET age = 99 WHERE id = 1 RETURNING id, age"];
         yield 'update returning' => ['UPDATE users SET age = age + 1 WHERE id = 1 RETURNING id, age'];
         yield 'delete returning' => ['DELETE FROM orders WHERE id = 10 RETURNING id'];
+        yield 'select generated column' => ['SELECT id, doubled FROM gen_items'];
     }
 
     #[DataProvider('providerValidOracleQueries')]
@@ -134,17 +145,21 @@ final class SemanticsTest extends TestCase
         $ddl1 = 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER)';
         $ddl2 = 'CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), amount REAL NOT NULL)';
         $ddl3 = 'CREATE VIEW user_totals AS SELECT u.id AS user_id, u.name, SUM(o.amount) AS total FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.id, u.name';
+        $ddl4 = 'CREATE TABLE gen_items (id INTEGER PRIMARY KEY, base INTEGER NOT NULL, doubled INTEGER GENERATED ALWAYS AS (base * 2) STORED)';
         $pdo->exec($ddl1);
         $pdo->exec($ddl2);
         $pdo->exec($ddl3);
+        $pdo->exec($ddl4);
         $pdo->exec("INSERT INTO users VALUES (1, 'Alice', 30), (2, 'Bob', NULL)");
         $pdo->exec('INSERT INTO orders VALUES (10, 1, 99.5)');
+        $pdo->exec('INSERT INTO gen_items (id, base) VALUES (1, 5)');
 
         $s = new Semantics();
         $u = $s->analyze($ddl1);
         $o = $s->analyze($ddl2, [$u]);
         $v = $s->analyze($ddl3, [$u, $o]);
-        $ctx = $s->context([$u, $o, $v]);
+        $g = $s->analyze($ddl4);
+        $ctx = $s->context([$u, $o, $v, $g]);
 
         $op = $s->analyze($sql, $ctx);
         self::assertSame($sql, $op->toString());
@@ -175,9 +190,14 @@ final class SemanticsTest extends TestCase
     public static function providerInvalidOracleQueries(): iterable
     {
         yield 'unknown table' => ['SELECT id FROM nonexistent_table'];
+        yield 'compound order by a column outside the result' => ['SELECT id FROM users UNION SELECT id FROM orders ORDER BY amount'];
+        yield 'compound order by an out-of-range column number' => ['SELECT id FROM users UNION SELECT id FROM orders ORDER BY 2'];
         yield 'unknown column' => ['SELECT nope FROM users'];
         yield 'ambiguous column' => ['SELECT id FROM users JOIN orders ON users.id = orders.user_id'];
         yield 'unknown insert column' => ['INSERT INTO users (id, nope) VALUES (9, 1)'];
+        yield 'generated column update' => ['UPDATE gen_items SET doubled = 20 WHERE id = 1'];
+        yield 'generated column insert' => ['INSERT INTO gen_items (id, base, doubled) VALUES (2, 3, 6)'];
+        yield 'non-lateral sibling derived table' => ['SELECT * FROM users u, (SELECT u.id) d'];
     }
 
     #[DataProvider('providerInvalidOracleQueries')]
@@ -187,8 +207,10 @@ final class SemanticsTest extends TestCase
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $ddl1 = 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER)';
         $ddl2 = 'CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), amount REAL NOT NULL)';
+        $ddl3 = 'CREATE TABLE gen_items (id INTEGER PRIMARY KEY, base INTEGER NOT NULL, doubled INTEGER GENERATED ALWAYS AS (base * 2) STORED)';
         $pdo->exec($ddl1);
         $pdo->exec($ddl2);
+        $pdo->exec($ddl3);
 
         $sqliteFailed = false;
         try {
@@ -201,7 +223,8 @@ final class SemanticsTest extends TestCase
         $s = new Semantics();
         $u = $s->analyze($ddl1);
         $o = $s->analyze($ddl2, [$u]);
-        $inspected = $s->inspect($badSql, $s->context([$u, $o]));
+        $g = $s->analyze($ddl3);
+        $inspected = $s->inspect($badSql, $s->context([$u, $o, $g]));
         self::assertTrue($inspected->hasErrors());
     }
 
@@ -340,14 +363,69 @@ final class SemanticsTest extends TestCase
             QueryScopeKind::DerivedTable,
             QueryScopeKind::Subquery,
         ], $kinds);
-        self::assertSame(0, $stmt->scopes()[1]->parentId);
-        self::assertSame(0, $stmt->scopes()[2]->parentId);
-        self::assertSame(0, $stmt->scopes()[3]->parentId);
+        self::assertSame(1, $stmt->scopes()[0]->id);
+        self::assertSame(1, $stmt->scopes()[1]->parentId);
+        self::assertSame('active_orgs', $stmt->scopes()[1]->label);
+        self::assertSame(1, $stmt->scopes()[2]->parentId);
+        self::assertSame('d', $stmt->scopes()[2]->label);
+        self::assertSame(1, $stmt->scopes()[3]->parentId);
         self::assertCount(1, $stmt->parameters());
         self::assertSame(1, $stmt->parameters()[0]->position);
         self::assertSame(['orgs', 'users'], array_map(
             static fn ($r): string => $r->name->name,
             $stmt->externalTableReferences(),
         ));
+    }
+
+    public function testCoalescesUsingAndNaturalJoinColumns(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE a (x INT, id INT NOT NULL, y TEXT)'),
+            $s->analyze('CREATE TABLE b (z INT, id INT NOT NULL, w TEXT)'),
+        ]);
+        $usingStar = $s->analyze('SELECT * FROM a JOIN b USING (id)', $ctx);
+        $usingCol = $s->analyze('SELECT id FROM a JOIN b USING (id)', $ctx);
+        $naturalStar = $s->analyze('SELECT * FROM a NATURAL JOIN b', $ctx);
+        $naturalCol = $s->analyze('SELECT id FROM a NATURAL JOIN b', $ctx);
+
+        self::assertFalse($usingStar->hasErrors());
+        self::assertSame(['x', 'id', 'y', 'z', 'w'], array_map(static fn ($f): ?string => $f->name, $usingStar->fields()));
+        self::assertFalse($usingCol->hasErrors());
+        self::assertFalse($naturalStar->hasErrors());
+        self::assertSame(['x', 'id', 'y', 'z', 'w'], array_map(static fn ($f): ?string => $f->name, $naturalStar->fields()));
+        self::assertFalse($naturalCol->hasErrors());
+    }
+
+    public function testDetectsGeneratedColumnWritesAndIsolatesNonLateralDerivedTables(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE users (id INT, name TEXT, full_name TEXT GENERATED ALWAYS AS (name) STORED)'),
+        ]);
+        $genUpdate = $s->inspect("UPDATE users SET full_name = 'x'", $ctx);
+        $genInsert = $s->inspect("INSERT INTO users (id, full_name) VALUES (1, 'x')", $ctx);
+        $siblingRef = $s->inspect('SELECT * FROM users u, (SELECT u.id) d', $ctx);
+
+        self::assertSame(DiagnosticCode::GeneratedColumnWrite, $genUpdate->diagnostics()[0]->code);
+        self::assertSame(DiagnosticCode::GeneratedColumnWrite, $genInsert->diagnostics()[0]->code);
+        self::assertTrue($siblingRef->hasErrors());
+    }
+
+    public function testResolvesCteWriteTargetToBaseTableAndAllowsForwardCteAndOmittedUpsertTarget(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)'),
+        ]);
+        $cteWrite = $s->analyze("WITH users AS (SELECT 1 AS id) UPDATE users SET name = 'a' WHERE id = 1", $ctx);
+        $fwdCte = $s->analyze('WITH a AS (SELECT * FROM b), b AS (SELECT 1 AS v) SELECT * FROM a', $ctx);
+        $omittedUpsert = $s->analyze("INSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT DO UPDATE SET name = excluded.name WHERE excluded.id > 0", $ctx);
+
+        self::assertFalse($cteWrite->hasErrors());
+        self::assertSame(TableResolutionKind::Declared, $cteWrite->writeTargets()[0]->table->resolution);
+        self::assertFalse($fwdCte->hasErrors());
+        self::assertSame(['v'], array_map(static fn ($f): ?string => $f->name, $fwdCte->fields()));
+        self::assertFalse($omittedUpsert->hasErrors());
     }
 }

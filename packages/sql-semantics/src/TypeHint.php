@@ -48,15 +48,16 @@ final class TypeHint
     /**
      * Classifies a declared SQL type name into a broad category and extracts structural parameters.
      *
-     * @param ?string $declaredType Raw SQL type declaration or null.
+     * @param ?string $declaredType     Raw SQL type declaration or null.
+     * @param bool    $backslashEscapes Whether backslash introduces escapes inside quoted ENUM/SET literals.
      * @return self Classified type hint.
      */
-    public static function fromDeclaredType(?string $declaredType): self
+    public static function fromDeclaredType(?string $declaredType, bool $backslashEscapes = true): self
     {
         if ($declaredType === null || trim($declaredType) === '') {
             return self::unknown();
         }
 
-        return DeclaredTypeParser::parse(trim($declaredType));
+        return DeclaredTypeParser::parse(trim($declaredType), $backslashEscapes);
     }
 }

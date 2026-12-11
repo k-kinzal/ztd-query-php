@@ -44,6 +44,11 @@ Every semantic object carries a `Span(int $start, int $end)` representing a half
 - `$span->contains(Span $other)` checks whether `$other` lies inside `$span`.
 - `$span->overlaps(Span $other)` checks whether two spans intersect.
 
+Spans follow the same boundaries in every database:
+
+- A clause span covers the clause body without its keyword. For `UPDATE users SET name = 'x' WHERE id = 1 ORDER BY id LIMIT 2`, `whereSpan` slices `id = 1`, `orderBySpan` slices `id`, and `limitSpan` slices `2`; `fromSpan` and `returningSpan` likewise omit `FROM` and `RETURNING`.
+- A query scope span covers the query without the parentheses around it. For `WITH c AS (SELECT id FROM users) SELECT * FROM (SELECT id FROM c) sub`, the `CommonTable` scope slices `SELECT id FROM users` and the `DerivedTable` scope slices `SELECT id FROM c`.
+
 ## RowShape and Field
 
 When a statement returns rows (`SELECT`, `VALUES`, `TABLE`, `INSERT/UPDATE/DELETE ... RETURNING`, `CREATE VIEW`), `$statement->shape()` is a `RowShape`:
@@ -102,7 +107,7 @@ Each `ColumnReference` anchors a column identifier in `SELECT`, `WHERE`, `JOIN O
 ## WriteTarget, QueryScope, WithClause, and ParameterReference
 
 - **`WriteTarget`**: `span`, `kind` (`WriteKind::Insert`, `Update`, `Delete`, `Replace`, `Merge`), `table: TableReference`, `targetColumns: list<string>`, `returning: ?RowShape`.
-- **`QueryScope`**: `id: int`, `parentId: ?int`, `kind: QueryScopeKind` (`Root`, `CommonTable`, `DerivedTable`, `Subquery`, `SetOperationBranch`, `ViewBody`), `span: Span`, `label: ?string`. Every `TableReference`, `ColumnReference`, `CteDefinition`, `WithClause`, and `WriteClause` carries a `?int` `scopeId` linking it to its lexical scope.
+- **`QueryScope`**: `id: int` (numbered from 1 in the order scopes open), `parentId: ?int`, `kind: QueryScopeKind` (`Root`, `CommonTable`, `DerivedTable`, `Subquery`, `SetOperationBranch`, `ViewBody`), `span: Span`, `label: ?string` (the CTE name or the derived table alias). Each query of a `UNION`, `INTERSECT`, or `EXCEPT` opens its own `SetOperationBranch` scope. Every `TableReference`, `ColumnReference`, `CteDefinition`, `WithClause`, and `WriteClause` carries a `?int` `scopeId` linking it to its lexical scope.
 - **`WithClause`**: `span`, `recursive: bool`, `ctes: list<CteDefinition>`, `scopeId: ?int`.
 - **`CteDefinition`**: `span`, `bodySpan`, `name`, `recursive: bool`, `columnAliases: list<string>`, `shape: RowShape`, `scopeId: ?int`, `writeTargets: list<WriteTarget>` (populated for data-modifying CTEs such as `WITH moved AS (DELETE ... RETURNING *)`).
 - **`ParameterReference`**: `span`, `kind` (`ParameterKind::Positional`, `Numbered`, `Named`), `raw` (`?`, `$1`, `:id`, `@name`), `position: ?int` (1-based), `name: ?string`.
@@ -123,6 +128,7 @@ DDL statements populate rich metadata on `TableDeclaration`, `ColumnDeclaration`
 
 - **`ColumnDeclaration`**: `name`, `type: TypeHint`, `nullability`, `hasDefault`, `generated`, `primaryKey`, `span`, `defaultExpression`, `defaultSpan`, `autoIncrement`, `generatedExpression`, `generatedSpan`, `generatedStorage: ?GeneratedStorage` (`Virtual` or `Stored`), `unique`.
 - **`TableDeclaration`**: `name`, `kind`, `columns`, `complete`, `span`, `implicitColumns`, `primaryKey: list<string>`, `uniqueConstraints: list<UniqueConstraint>`, `foreignKeys: list<ForeignKeyConstraint>` (with `ReferentialAction` for `onDelete` / `onUpdate`), `checkConstraints: list<CheckConstraint>`, `querySpan: ?Span` (for `CREATE VIEW` / `CREATE TABLE ... AS SELECT`).
+- `defaultExpression` and `generatedExpression` are the SQL text of the expression as written: `DEFAULT 'it''s'` gives `'it''s'`, quotes and escapes included, and `DEFAULT CURRENT_TIMESTAMP` gives `CURRENT_TIMESTAMP`. The model does not evaluate them, so telling a literal from a computed default and decoding a literal are left to the caller.
 - **`IndexDeclaration`**: `name`, `table`, `columns`, `unique`, `whereExpression`, `whereSpan`, `span` — attached to `SchemaEffect::$index` for `CREATE INDEX` statements.
 
 ## Types and Nullability
@@ -142,7 +148,7 @@ Each `Diagnostic` records:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `code` | `DiagnosticCode` | `UnknownTable`, `AmbiguousTable`, `UnknownColumn`, `AmbiguousColumn`, `DuplicateColumn`, `ColumnCountMismatch`, `InvalidOrdinal`, `DuplicateAlias`, or `UnknownSchema` |
+| `code` | `DiagnosticCode` | `UnknownTable`, `AmbiguousTable`, `UnknownColumn`, `AmbiguousColumn`, `DuplicateColumn`, `ColumnCountMismatch`, `InvalidOrdinal`, `DuplicateAlias`, `UnknownSchema`, or `GeneratedColumnWrite` (an `INSERT` or `UPDATE` assigns a value other than `DEFAULT` to a generated column) |
 | `message` | `string` | Human-readable description |
 | `span` | `?Span` | Source byte span of the offending token or clause |
 | `severity` | `DiagnosticSeverity` | `Error` or `Warning` |

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
+use function array_slice;
+use function count;
+
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
@@ -48,6 +51,7 @@ final class FromBinder
     public static function bindSelTabList(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
         $joinKind = 'INNER';
+        $natural = false;
         $prefix = NameCodec::childNode($node, 'stl_prefix');
         if ($prefix !== null) {
             $prevList = NameCodec::childNode($prefix, 'seltablist');
@@ -57,19 +61,75 @@ final class FromBinder
             $joinOp = NameCodec::childNode($prefix, 'joinop');
             if ($joinOp !== null) {
                 $joinKind = self::classifyJoin($joinOp);
+                $natural = self::isNaturalJoin($joinOp);
             }
         }
+        $prevCount = count($scope->relations);
         if ($joinKind === 'RIGHT' || $joinKind === 'FULL') {
             $scope = $scope->withAllRelationsNullable();
         }
         $rightNullable = $joinKind === 'LEFT' || $joinKind === 'FULL';
         $scope = self::bindTabItem($node, $scope, $builder, $sql, $rightNullable);
+        if ($natural && $prevCount > 0) {
+            $scope = $scope->hideColumnsFrom($prevCount, self::sharedColumns(array_slice($scope->relations, 0, $prevCount), array_slice($scope->relations, $prevCount)));
+        }
         $onUsing = NameCodec::childNode($node, 'on_using');
         if ($onUsing !== null) {
             self::bindOnUsing($onUsing, $scope, $builder, $sql);
+            $idList = NameCodec::childNode($onUsing, 'idlist');
+            if ($idList !== null && $prevCount > 0) {
+                $usingCols = [];
+                foreach (self::collectIdList($idList) as $nm) {
+                    $usingCols[] = NameCodec::extractName($nm);
+                }
+                $scope = $scope->hideColumnsFrom($prevCount, $usingCols);
+            }
         }
 
         return $scope;
+    }
+
+    /**
+     * Reports whether a SQLite `joinop` node contains the `NATURAL` keyword.
+     */
+    public static function isNaturalJoin(Node $joinOp): bool
+    {
+        foreach ($joinOp->tokens() as $token) {
+            if (strtoupper($token->text) === 'NATURAL') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Computes column names shared between left-side and right-side relations of a NATURAL JOIN.
+     *
+     * @param list<VisibleRelation> $left
+     * @param list<VisibleRelation> $right
+     * @return list<string>
+     */
+    public static function sharedColumns(array $left, array $right): array
+    {
+        $leftNames = [];
+        foreach ($left as $rel) {
+            foreach ($rel->shape->fields as $f) {
+                if ($f->name !== null && !$rel->isHiddenColumn($f->name)) {
+                    $leftNames[NameCodec::normalize($f->name)] = true;
+                }
+            }
+        }
+        $shared = [];
+        foreach ($right as $rel) {
+            foreach ($rel->shape->fields as $f) {
+                if ($f->name !== null && isset($leftNames[NameCodec::normalize($f->name)])) {
+                    $shared[] = $f->name;
+                }
+            }
+        }
+
+        return $shared;
     }
 
     /**
@@ -116,8 +176,8 @@ final class FromBinder
         $alias = NameCodec::extractAlias(NameCodec::childNode($node, 'as'));
         $subSelect = NameCodec::childNode($node, 'select');
         if ($subSelect !== null) {
-            $subScopeId = $builder->openScope($scope->id, QueryScopeKind::DerivedTable, NameCodec::spanOf($subSelect));
-            $shape = SelectBinder::bindSelect($subSelect, $scope->child($subScopeId), $builder, $sql);
+            $subScopeId = $builder->openScope($scope->id, QueryScopeKind::DerivedTable, NameCodec::spanOf($subSelect), $alias);
+            $shape = SelectBinder::bindSelect($subSelect, $scope->detached($subScopeId), $builder, $sql);
             $effectiveAlias = $alias ?? '';
             if ($effectiveAlias !== '' && $scope->hasLocalAlias($effectiveAlias)) {
                 $builder->addError(DiagnosticCode::DuplicateAlias, "Duplicate table alias '{$effectiveAlias}'.", NameCodec::spanOf($subSelect));
@@ -176,7 +236,7 @@ final class FromBinder
         bool $writeTarget = false,
     ): VisibleRelation {
         $effectiveAlias = $alias ?? $qname->name;
-        if ($qname->schema === null) {
+        if (!$writeTarget && $qname->schema === null) {
             $cte = $scope->findCte($qname->name);
             if ($cte !== null) {
                 $ref = new TableReference($span, $qname, $alias, TableResolutionKind::CommonTable, null, $cte, $writeTarget, $scope->id);

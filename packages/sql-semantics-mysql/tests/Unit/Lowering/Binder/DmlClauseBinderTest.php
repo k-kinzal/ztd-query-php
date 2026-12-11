@@ -154,7 +154,7 @@ final class DmlClauseBinderTest extends TestCase
         $span = DmlClauseBinder::extractOrderBySpan($stmt);
 
         self::assertNotNull($span);
-        self::assertSame('ORDER BY id DESC', $span->slice($sql));
+        self::assertSame('id DESC', $span->slice($sql));
     }
 
     public function testExtractLimitSpanReturnsSpanWhenPresent(): void
@@ -167,7 +167,24 @@ final class DmlClauseBinderTest extends TestCase
         $span = DmlClauseBinder::extractLimitSpan($stmt);
 
         self::assertNotNull($span);
-        self::assertSame('LIMIT 3', $span->slice($sql));
+        self::assertSame('3', $span->slice($sql));
+    }
+
+    public function testFindInsertTableIdentResolvesLegacyAndModernInsert(): void
+    {
+        $modern = DdlBinder::findDescendant(
+            Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('INSERT INTO users (id) VALUES (1)'),
+            ['insert_stmt'],
+        );
+        $legacy = DdlBinder::findDescendant(
+            Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql5651))->parse('INSERT INTO users (id) VALUES (1)'),
+            ['insert'],
+        );
+        self::assertNotNull($modern);
+        self::assertNotNull($legacy);
+
+        self::assertNotNull(DmlClauseBinder::findInsertTableIdent($modern));
+        self::assertNotNull(DmlClauseBinder::findInsertTableIdent($legacy));
     }
 
     public function testHasIgnoreDistinguishesIgnoreModifier(): void

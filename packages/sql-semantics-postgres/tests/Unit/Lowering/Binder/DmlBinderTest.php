@@ -225,4 +225,40 @@ final class DmlBinderTest extends TestCase
         self::assertNotNull($shape);
         self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $shape->fields));
     }
+
+    public function testCheckInsertGeneratedWritesFlagsNonDefaultAndAllowsDefault(): void
+    {
+        $decl = new TableDeclaration(
+            new QualifiedName('public', 't'),
+            RelationKind::BaseTable,
+            [
+                new ColumnDeclaration('id', TypeHint::unknown(), Nullability::NonNull, primaryKey: true),
+                new ColumnDeclaration('gen', TypeHint::unknown(), Nullability::Nullable, generated: true),
+            ],
+        );
+        $visible = new VisibleRelation('t', VisibleRelation::shapeOf($decl), null, false, $decl);
+
+        $badSql = 'INSERT INTO t (id, gen) VALUES (1, 2)';
+        $badSelect = (new PostgreSqlParser('pg-17.2'))->parse($badSql)->find('SelectStmt')[0];
+        $badBuilder = new StatementAnalysisBuilder(new Span(0, strlen($badSql)));
+        DmlBinder::checkInsertGeneratedWrites(['id', 'gen'], [new Span(15, 17), new Span(19, 22)], $badSelect, $visible, $badBuilder);
+        self::assertTrue($badBuilder->build()->hasErrors());
+
+        $okSql = 'INSERT INTO t (id, gen) VALUES (1, DEFAULT)';
+        $okSelect = (new PostgreSqlParser('pg-17.2'))->parse($okSql)->find('SelectStmt')[0];
+        $okBuilder = new StatementAnalysisBuilder(new Span(0, strlen($okSql)));
+        DmlBinder::checkInsertGeneratedWrites(['id', 'gen'], [new Span(15, 17), new Span(19, 22)], $okSelect, $visible, $okBuilder);
+        self::assertFalse($okBuilder->build()->hasErrors());
+    }
+
+    public function testIsDefaultNodeDetectsDefaultToken(): void
+    {
+        $tree = (new PostgreSqlParser('pg-17.2'))->parse('INSERT INTO t (a, b) VALUES (1, DEFAULT)');
+        $exprList = $tree->find('expr_list')[0];
+        $items = \SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder::collectExprList($exprList);
+
+        self::assertFalse(DmlBinder::isDefaultNode(null));
+        self::assertFalse(DmlBinder::isDefaultNode($items[0]));
+        self::assertTrue(DmlBinder::isDefaultNode($items[1]));
+    }
 }

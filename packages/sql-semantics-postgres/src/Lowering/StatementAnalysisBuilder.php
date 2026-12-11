@@ -209,10 +209,10 @@ final class StatementAnalysisBuilder
     /**
      * Opens and records a new lexical query scope and returns its unique identifier.
      */
-    public function openScope(QueryScopeKind $kind, ?int $parentId, Span $span): int
+    public function openScope(QueryScopeKind $kind, ?int $parentId, Span $span, ?string $label = null): int
     {
         $id = $this->nextScopeId++;
-        $this->scopes[] = new QueryScope($id, $parentId, $kind, $span);
+        $this->scopes[] = new QueryScope($id, $parentId, $kind, $span, $label);
 
         return $id;
     }

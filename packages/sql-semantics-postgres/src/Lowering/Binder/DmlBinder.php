@@ -173,12 +173,15 @@ final class DmlBinder
             return [];
         }
         $targetCols = [];
+        $targetSpans = [];
         $colList = NameCodec::childNode($rest, 'insert_column_list');
         if ($colList !== null) {
             foreach ($colList->find('insert_column_item') as $item) {
                 $colId = NameCodec::childNode($item, 'ColId');
                 if ($colId !== null) {
-                    $targetCols[] = self::bindTargetColumn(NameCodec::extractName($colId), NameCodec::spanOf($colId), $visible, $builder, $scope->scopeId);
+                    $colSpan = NameCodec::spanOf($colId);
+                    $targetCols[] = self::bindTargetColumn(NameCodec::extractName($colId), $colSpan, $visible, $builder, $scope->scopeId, true);
+                    $targetSpans[] = $colSpan;
                 }
             }
         }
@@ -188,9 +191,70 @@ final class DmlBinder
             if ($targetCols !== [] && $sourceShape->complete && $sourceShape->count() !== count($targetCols)) {
                 $builder->addError(DiagnosticCode::ColumnCountMismatch, 'INSERT has more or fewer expressions than target columns', NameCodec::spanOf($rest));
             }
+            self::checkInsertGeneratedWrites($targetCols, $targetSpans, $select, $visible, $builder);
         }
 
         return $targetCols;
+    }
+
+    /**
+     * Checks that generated target columns in `INSERT` only receive explicit `DEFAULT` values.
+     *
+     * @param list<string> $targetCols
+     * @param list<Span> $targetSpans
+     */
+    public static function checkInsertGeneratedWrites(array $targetCols, array $targetSpans, Node $select, VisibleRelation $visible, StatementAnalysisBuilder $builder): void
+    {
+        if ($targetCols === []) {
+            return;
+        }
+        $values = DmlClauseBinder::directValuesClause($select);
+        $valueExprRows = [];
+        if ($values !== null) {
+            $stack = [$values];
+            while ($stack !== []) {
+                $cur = array_pop($stack);
+                foreach ($cur->children as $ch) {
+                    if (!$ch instanceof Node) {
+                        continue;
+                    }
+                    if ($ch->name === 'values_clause') {
+                        $stack[] = $ch;
+                    } elseif ($ch->name === 'expr_list') {
+                        $valueExprRows[] = SelectBinder::collectExprList($ch);
+                    }
+                }
+            }
+        }
+        foreach ($targetCols as $idx => $colName) {
+            $field = Scope::findFieldInRelation($visible, $colName);
+            if ($field === null || $field->sourceColumn === null || !$field->sourceColumn->generated) {
+                continue;
+            }
+            $allDefault = $valueExprRows !== [];
+            foreach ($valueExprRows as $row) {
+                if (!isset($row[$idx]) || !self::isDefaultNode($row[$idx])) {
+                    $allDefault = false;
+                    break;
+                }
+            }
+            if (!$allDefault) {
+                $builder->addError(DiagnosticCode::GeneratedColumnWrite, 'Cannot insert a non-DEFAULT value into generated column "' . $colName . '"', $targetSpans[$idx]);
+            }
+        }
+    }
+
+    /**
+     * Reports whether a CST expression or clause node represents PostgreSQL's `DEFAULT` keyword.
+     */
+    public static function isDefaultNode(?Node $node): bool
+    {
+        if ($node === null) {
+            return false;
+        }
+        $tokens = $node->tokens();
+
+        return count($tokens) === 1 && $tokens[0]->name === 'DEFAULT';
     }
 
     /**
@@ -224,13 +288,14 @@ final class DmlBinder
         }
         $cols = [];
         foreach ($setList->find('set_clause') as $clause) {
+            $rhs = NameCodec::childNode($clause, 'a_expr') ?? NameCodec::childNode($clause, 'c_expr');
+            $isDefault = NameCodec::hasToken($clause, 'DEFAULT') || self::isDefaultNode($rhs);
             foreach ($clause->find('set_target') as $target) {
                 $colId = NameCodec::childNode($target, 'ColId');
                 if ($colId !== null) {
-                    $cols[] = self::bindTargetColumn(NameCodec::extractName($colId), NameCodec::spanOf($colId), $visible, $builder, $scope->scopeId);
+                    $cols[] = self::bindTargetColumn(NameCodec::extractName($colId), NameCodec::spanOf($colId), $visible, $builder, $scope->scopeId, $isDefault);
                 }
             }
-            $rhs = NameCodec::childNode($clause, 'a_expr') ?? NameCodec::childNode($clause, 'c_expr');
             if ($rhs !== null) {
                 ExprBinder::bind($rhs, $scope, $builder, $sql);
             }
@@ -242,11 +307,14 @@ final class DmlBinder
     /**
      * Binds a single write-target column name against the target relation and returns its normalized name.
      */
-    public static function bindTargetColumn(string $name, Span $span, VisibleRelation $visible, StatementAnalysisBuilder $builder, ?int $scopeId = null): string
+    public static function bindTargetColumn(string $name, Span $span, VisibleRelation $visible, StatementAnalysisBuilder $builder, ?int $scopeId = null, bool $allowGenerated = false): string
     {
         $field = Scope::findFieldInRelation($visible, $name);
         if ($field !== null) {
             $builder->addColumn(new ColumnReference($span, null, $name, $visible->resolutionKindFor($name), $field->sourceTable, $field->sourceColumn, $field->type, $field->nullability, $scopeId));
+            if (!$allowGenerated && $field->sourceColumn !== null && $field->sourceColumn->generated) {
+                $builder->addError(DiagnosticCode::GeneratedColumnWrite, 'Column "' . $name . '" can only be updated to DEFAULT', $span);
+            }
 
             return $name;
         }

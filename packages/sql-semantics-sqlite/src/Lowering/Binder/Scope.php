@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
 use function array_map;
+use function array_values;
 use function count;
 
 use SqlSemantics\Binding\CteDefinition;
@@ -83,6 +84,32 @@ final class Scope
     }
 
     /**
+     * Creates a detached scope for a non-LATERAL derived table in FROM (inherits catalog and CTEs only, no sibling or outer relations).
+     */
+    public function detached(?int $id = null): self
+    {
+        return new self($this->catalog, $this->ctes, [], null, $id ?? $this->id);
+    }
+
+    /**
+     * Returns a copy with coalesced columns hidden on all relations added at or after `$fromIndex`.
+     *
+     * @param list<string> $columns
+     */
+    public function hideColumnsFrom(int $fromIndex, array $columns): self
+    {
+        if ($columns === [] || $fromIndex >= count($this->relations)) {
+            return $this;
+        }
+        $relations = $this->relations;
+        for ($i = $fromIndex, $n = count($relations); $i < $n; ++$i) {
+            $relations[$i] = $relations[$i]->withHiddenColumns($columns);
+        }
+
+        return new self($this->catalog, $this->ctes, array_values($relations), $this->parent, $this->id);
+    }
+
+    /**
      * Returns a copy of this scope tagged with `$id`.
      */
     public function withId(?int $id): self
@@ -146,6 +173,9 @@ final class Scope
         $matches = [];
         $hasIncomplete = false;
         foreach ($this->relations as $rel) {
+            if ($rel->isHiddenColumn($name)) {
+                continue;
+            }
             $field = self::findFieldInRelation($rel, $name);
             if ($field !== null) {
                 $matches[] = [$rel, $field];

@@ -49,26 +49,89 @@ final class CteBinder
     }
 
     /**
-     * Binds a left-recursive `wqlist` of CTE items.
+     * Binds a left-recursive `wqlist` of CTE items (supporting SQLite forward CTE references).
      */
     public static function bindWqList(Node $wqList, bool $recursive, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
-        $prev = NameCodec::childNode($wqList, 'wqlist');
-        if ($prev !== null) {
-            $scope = self::bindWqList($prev, $recursive, $scope, $builder, $sql);
+        $items = self::collectWqItems($wqList);
+        $seedScope = $scope;
+        if (count($items) > 1) {
+            $seedScope = self::preseedForwardCtes($items, $recursive, $scope, $sql);
         }
-        $item = NameCodec::childNode($wqList, 'wqitem');
-        if ($item !== null) {
-            $scope = self::bindWqItem($item, $recursive, $scope, $builder, $sql);
+        $seen = [];
+        $currentScope = $scope;
+        foreach ($items as $item) {
+            $withNm = NameCodec::childNode($item, 'withnm');
+            $name = $withNm !== null ? NameCodec::extractName($withNm) : '';
+            $key = NameCodec::normalize($name);
+            $isDup = isset($seen[$key]);
+            $seen[$key] = true;
+            $bindScope = $currentScope;
+            foreach ($seedScope->ctes as $cteKey => $cteDef) {
+                if (!isset($bindScope->ctes[$cteKey])) {
+                    $bindScope = $bindScope->withCte($cteDef);
+                }
+            }
+            $currentScope = self::bindWqItem($item, $recursive, $bindScope, $builder, $sql, $isDup);
+            $latestCte = $currentScope->findCte($name);
+            if ($latestCte !== null) {
+                $seedScope = $seedScope->withCte($latestCte);
+            }
         }
 
-        return $scope;
+        return $currentScope;
+    }
+
+    /**
+     * Flattens a left-recursive `wqlist` into an ordered list of `wqitem` nodes.
+     *
+     * @return list<Node>
+     */
+    public static function collectWqItems(Node $wqList): array
+    {
+        $prev = NameCodec::childNode($wqList, 'wqlist');
+        $items = $prev !== null ? self::collectWqItems($prev) : [];
+        $item = NameCodec::childNode($wqList, 'wqitem');
+        if ($item !== null) {
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    /**
+     * Pre-resolves CTE shapes in reverse order on a scratch builder so forward CTE references resolve cleanly.
+     *
+     * @param list<Node> $items
+     */
+    public static function preseedForwardCtes(array $items, bool $recursive, Scope $scope, string $sql): Scope
+    {
+        $seeded = $scope;
+        foreach ($items as $item) {
+            $withNm = NameCodec::childNode($item, 'withnm');
+            $name = $withNm !== null ? NameCodec::extractName($withNm) : '';
+            $nameSpan = $withNm !== null ? NameCodec::spanOf($withNm) : NameCodec::spanOf($item);
+            $colAliases = self::extractEidListNames(NameCodec::childNode($item, 'eidlist_opt'));
+            $subSelect = NameCodec::childNode($item, 'select');
+            $bodySpan = $subSelect !== null ? NameCodec::spanOf($subSelect) : $nameSpan;
+            $fields = [];
+            foreach ($colAliases as $alias) {
+                $fields[] = new Field($alias, $nameSpan, TypeHint::unknown(), Nullability::Unknown);
+            }
+            $seeded = $seeded->withCte(new CteDefinition($nameSpan, $bodySpan, $name, $recursive, $colAliases, new RowShape($fields, $colAliases !== []), StatementKind::Select, $scope->id));
+        }
+        $scratch = new StatementAnalysisBuilder();
+        for ($i = count($items) - 1; $i >= 0; --$i) {
+            $seeded = self::bindWqItem($items[$i], $recursive, $seeded, $scratch, $sql, false);
+        }
+
+        return $seeded;
     }
 
     /**
      * Binds a single `wqitem` CTE definition.
      */
-    public static function bindWqItem(Node $item, bool $recursive, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
+    public static function bindWqItem(Node $item, bool $recursive, Scope $scope, StatementAnalysisBuilder $builder, string $sql, bool $duplicate = false): Scope
     {
         $withNm = NameCodec::childNode($item, 'withnm');
         $name = $withNm !== null ? NameCodec::extractName($withNm) : '';
@@ -77,10 +140,10 @@ final class CteBinder
         $subSelect = NameCodec::childNode($item, 'select');
         $bodySpan = $subSelect !== null ? NameCodec::spanOf($subSelect) : $nameSpan;
 
-        if ($scope->findCte($name) !== null) {
+        if ($duplicate) {
             $builder->addError(DiagnosticCode::DuplicateAlias, "Duplicate CTE name '{$name}'.", $nameSpan);
         }
-        $bodyScopeId = $builder->openScope($scope->id, QueryScopeKind::CommonTable, $bodySpan);
+        $bodyScopeId = $builder->openScope($scope->id, QueryScopeKind::CommonTable, $bodySpan, $name);
         $bodyScope = $scope->child($bodyScopeId);
         if ($recursive) {
             $seedFields = [];

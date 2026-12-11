@@ -117,6 +117,7 @@ count($stmt->parameters()); // => 5
 - `INSERT`, `UPDATE`, and `DELETE` on a view are not rejected because writability depends on `INSTEAD OF` triggers, which contexts do not store.
 - Virtual table module-specific restrictions and application-defined SQL functions are outside static analysis.
 - A `SearchPath` must start with `main`.
+- A term of the `ORDER BY` of a compound `SELECT` names a column of the compound result, so it produces no column reference. As in SQLite, the term must be a column number, the alias of a result column of any branch, or an expression equal to a result expression of a branch; otherwise the statement gets an `UnknownColumn` or `InvalidOrdinal` diagnostic.
 
 See [Guarantees](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/docs/guarantees.md) for limitations that apply to all databases.
 

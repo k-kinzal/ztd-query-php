@@ -181,10 +181,10 @@ final class StatementAnalysisBuilder
     /**
      * Opens a new hierarchical query scope and returns its assigned 1-based identifier.
      */
-    public function openScope(QueryScopeKind $kind, Span $span, ?int $parentId = null): int
+    public function openScope(QueryScopeKind $kind, Span $span, ?int $parentId = null, ?string $label = null): int
     {
         $id = count($this->scopes) + 1;
-        $this->scopes[] = new QueryScope($id, $parentId, $kind, $span);
+        $this->scopes[] = new QueryScope($id, $parentId, $kind, $span, $label);
 
         return $id;
     }

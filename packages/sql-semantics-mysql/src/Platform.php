@@ -38,6 +38,11 @@ final class Platform
     private array $parsers = [];
 
     /**
+     * @var array<string, Productions>
+     */
+    private array $productions = [];
+
+    /**
      * Shares the parser cache within this database package.
      */
     public static function shared(): self
@@ -87,11 +92,13 @@ final class Platform
     }
 
     /**
-     * Loads the shipped grammar productions for a release.
+     * Loads the shipped grammar productions for a release, cached once per release.
      */
     public function productions(LanguageProfile $profile): Productions
     {
-        return Productions::load(dirname(__DIR__) . '/resources/productions/' . $profile->grammar->value . '.php');
+        return $this->productions[$profile->grammar->value] ??= Productions::load(
+            dirname(__DIR__) . '/resources/productions/' . $profile->grammar->value . '.php',
+        );
     }
 
     /**
@@ -112,6 +119,10 @@ final class Platform
      */
     public function analyzeTree(Node $tree, AnalysisContext $context): StatementAnalysis
     {
-        return (new Analyzer($context->catalog))->analyze($tree);
+        return (new Analyzer(
+            $context->catalog,
+            !$context->profile->lexical->noBackslashEscapes,
+            $this->productions($context->profile),
+        ))->analyze($tree);
     }
 }

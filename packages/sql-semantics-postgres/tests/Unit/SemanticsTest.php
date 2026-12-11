@@ -233,4 +233,94 @@ final class SemanticsTest extends TestCase
         self::assertSame(['user_id'], $indexDecl->columns);
         self::assertSame('total > 0', $indexDecl->whereExpression);
     }
+
+    public function testUsingAndNaturalJoinCoalesceColumnsInPostgresOrder(): void
+    {
+        $semantics = new Semantics();
+        $a = $semantics->analyze('CREATE TABLE a (x INT, id INT PRIMARY KEY)');
+        $b = $semantics->analyze('CREATE TABLE b (id INT PRIMARY KEY, y INT)');
+
+        $usingStmt = $semantics->analyze('SELECT * FROM a JOIN b USING (id)', [$a, $b]);
+        self::assertSame(['id', 'x', 'y'], array_map(static fn ($f): ?string => $f->name, $usingStmt->fields()));
+
+        $naturalStmt = $semantics->analyze('SELECT id, x, y FROM a NATURAL JOIN b', [$a, $b]);
+        self::assertSame(['id', 'x', 'y'], array_map(static fn ($f): ?string => $f->name, $naturalStmt->fields()));
+
+        $usingAlias = $semantics->analyze('SELECT u.id, a.id AS aid, b.id AS bid FROM a JOIN b USING (id) AS u', [$a, $b]);
+        self::assertSame(['id', 'aid', 'bid'], array_map(static fn ($f): ?string => $f->name, $usingAlias->fields()));
+    }
+
+    public function testGeneratedColumnWriteDiagnostics(): void
+    {
+        $semantics = new Semantics();
+        $t = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT, gen TEXT GENERATED ALWAYS AS (upper(name)) STORED)');
+
+        $upd = $semantics->inspect("UPDATE users SET gen = 'x'", [$t]);
+        self::assertSame([DiagnosticCode::GeneratedColumnWrite], array_map(static fn ($d): DiagnosticCode => $d->code, $upd->diagnostics()));
+
+        $insBad = $semantics->inspect("INSERT INTO users (id, name, gen) VALUES (1, 'a', 'x')", [$t]);
+        self::assertSame([DiagnosticCode::GeneratedColumnWrite], array_map(static fn ($d): DiagnosticCode => $d->code, $insBad->diagnostics()));
+
+        $insDefault = $semantics->analyze("INSERT INTO users (id, name, gen) VALUES (1, 'a', DEFAULT)", [$t]);
+        self::assertSame([], $insDefault->diagnostics());
+    }
+
+    public function testRecursiveCteForwardReferenceAndScopeLabelsAndSpans(): void
+    {
+        $semantics = new Semantics();
+        $u = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+
+        $recSql = 'WITH RECURSIVE a AS (SELECT x FROM b), b AS (SELECT 1 AS x) SELECT x FROM a';
+        $recStmt = $semantics->analyze($recSql, [$u]);
+        self::assertSame(['x'], array_map(static fn ($f): ?string => $f->name, $recStmt->fields()));
+        $cteScopes = array_values(array_filter($recStmt->scopes(), static fn ($sc): bool => $sc->kind === QueryScopeKind::CommonTable));
+        self::assertSame(['a', 'b'], array_map(static fn ($sc): ?string => $sc->label, $cteScopes));
+        self::assertSame('SELECT x FROM b', $cteScopes[0]->span->slice($recSql));
+
+        $derivedSql = 'SELECT * FROM (SELECT id FROM users) sub';
+        $derivedStmt = $semantics->analyze($derivedSql, [$u]);
+        $derivedScopes = array_values(array_filter($derivedStmt->scopes(), static fn ($sc): bool => $sc->kind === QueryScopeKind::DerivedTable));
+        self::assertCount(1, $derivedScopes);
+        self::assertSame('sub', $derivedScopes[0]->label);
+        self::assertSame('SELECT id FROM users', $derivedScopes[0]->span->slice($derivedSql));
+    }
+
+    public function testNonLateralDerivedTableRejectsSiblingReferenceWhileLateralAllowsIt(): void
+    {
+        $semantics = new Semantics();
+        $u = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+
+        $bad = $semantics->inspect('SELECT * FROM users u, (SELECT u.id) d', [$u]);
+        self::assertNotSame([], $bad->diagnostics());
+
+        $ok = $semantics->analyze('SELECT * FROM users u, LATERAL (SELECT u.id) d', [$u]);
+        self::assertSame(['id', 'name', 'id'], array_map(static fn ($f): ?string => $f->name, $ok->fields()));
+    }
+
+    public function testIdentifierTruncationAndUnicodeEscapeIdentifiers(): void
+    {
+        $semantics = new Semantics();
+        $prefix = str_repeat('t', 63);
+        $ddl = $semantics->analyze("CREATE TABLE {$prefix}aaa (id INT PRIMARY KEY)");
+        $sel = $semantics->analyze("SELECT id FROM {$prefix}bbb", [$ddl]);
+        self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $sel->fields()));
+
+        $uniDdl = $semantics->analyze('CREATE TABLE data (id INT PRIMARY KEY)');
+        $uniSel = $semantics->analyze('SELECT id FROM U&"d\\0061t\\0061"', [$uniDdl]);
+        self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $uniSel->fields()));
+    }
+
+    public function testDropSequenceAndAlterRenameConstraintClassification(): void
+    {
+        $semantics = new Semantics();
+        $u = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+
+        $dropSeq = $semantics->analyze('DROP SEQUENCE users_id_seq', [$u]);
+        self::assertSame(StatementKind::Ddl, $dropSeq->kind());
+        self::assertSame([], $dropSeq->schemaEffects());
+
+        $renameConstraint = $semantics->analyze('ALTER TABLE users RENAME CONSTRAINT users_pkey TO pk_users', [$u]);
+        self::assertCount(1, $renameConstraint->schemaEffects());
+        self::assertSame([], $renameConstraint->schemaEffects()[0]->renamedColumns);
+    }
 }

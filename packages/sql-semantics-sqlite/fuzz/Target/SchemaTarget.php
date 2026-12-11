@@ -11,11 +11,18 @@ use Error;
 
 use function serialize;
 
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\Sqlite\Semantics;
+use SqlSemantics\StatementKind;
+
+use function str_contains;
+use function str_replace;
+use function strlen;
+
 use Throwable;
 
 /**
- * Every generated table definition must declare one table, preserve exact SQL, and declare the same table under any context.
+ * Every generated table definition must declare one table, preserve exact SQL, validate column spans, and resolve in SELECT *.
  */
 final class SchemaTarget
 {
@@ -27,17 +34,24 @@ final class SchemaTarget
     }
 
     /**
-     * Verifies schema extraction stability and context independence for generated CREATE TABLE statements.
+     * Verifies schema extraction stability, context independence, and downstream SELECT * binding for CREATE TABLE statements.
      */
     public function verify(string $sql, string $input): void
     {
         try {
             $statement = $this->semantics->inspect($sql, []);
-            if (count($statement->declarations()) !== 1) {
+            if ($statement->kind() !== StatementKind::CreateTable || count($statement->declarations()) !== 1) {
                 throw new Error('A table definition must declare exactly one table; ' . count($statement->declarations()) . ' declared.');
             }
             if ($statement->toString() !== $sql) {
                 throw new Error('Lossless CST round-trip mismatch: ' . $statement->toString());
+            }
+            $decl = $statement->declarations()[0];
+            $length = strlen($sql);
+            foreach ($decl->columns as $col) {
+                if ($col->name === '' || $col->span->start < 0 || $col->span->end > $length) {
+                    throw new Error("Invalid declared column '{$col->name}' span.");
+                }
             }
             $again = $this->semantics->inspect($statement->toString(), []);
             if (serialize($statement) !== serialize($again)) {
@@ -47,8 +61,18 @@ final class SchemaTarget
             if (count($dependent->declarations()) !== 1) {
                 throw new Error('A table definition analyzed with its own declaration in the context must still declare one table.');
             }
-            if (serialize($statement->declarations()[0]) !== serialize($dependent->declarations()[0])) {
+            if (serialize($decl) !== serialize($dependent->declarations()[0])) {
                 throw new Error('The declaration context changed the declared table.');
+            }
+            if ($decl->columns !== [] && $decl->name->schema === null && !str_contains($decl->name->name, "\0")) {
+                $quoted = '"' . str_replace('"', '""', $decl->name->name) . '"';
+                $select = $this->semantics->inspect("SELECT * FROM {$quoted}", [$statement]);
+                if ($select->tableReferences() === [] || $select->tableReferences()[0]->resolution !== TableResolutionKind::Declared) {
+                    throw new Error("SELECT * FROM {$quoted} did not resolve declared table.");
+                }
+                if ($select->shape() === null || count($select->shape()->fields) !== count($decl->columns)) {
+                    throw new Error("SELECT * FROM {$quoted} field count did not match declared columns.");
+                }
             }
         } catch (Throwable $error) {
             throw new Error("Schema property failed\nGrammar: {$this->grammarVersion}\nInput (hex): " . bin2hex($input) . "\nSQL: {$sql}\n{$error->getMessage()}", 0, $error);

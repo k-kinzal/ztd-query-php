@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
 use function count;
+use function in_array;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\TableReference;
@@ -19,6 +20,9 @@ use SqlSemantics\Clause\ValueRow;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Span;
 
+use function strtoupper;
+use function trim;
+
 /**
  * Constructs span-anchored `InsertClause`, `UpdateClause`, and `DeleteClause` descriptors from MySQL DML CST nodes.
  *
@@ -26,6 +30,29 @@ use SqlSemantics\Span;
  */
 final class DmlClauseBinder
 {
+    /**
+     * Finds the target `table_ident` node of a MySQL `INSERT` or `REPLACE` statement across 5.6–9.x grammars.
+     */
+    public static function findInsertTableIdent(Node $stmt): ?Node
+    {
+        $direct = NameCodec::firstChild($stmt, ['table_ident']);
+        if ($direct !== null) {
+            return $direct;
+        }
+        $cursor = $stmt;
+        foreach (['insert2', 'insert_table', 'table_name_with_opt_use_partition', 'table_ident'] as $step) {
+            $next = NameCodec::firstChild($cursor, [$step]);
+            if ($next !== null) {
+                if ($next->name === 'table_ident') {
+                    return $next;
+                }
+                $cursor = $next;
+            }
+        }
+
+        return NameCodec::firstChild($cursor, ['table_ident']);
+    }
+
     /**
      * Builds an `InsertClause` for a MySQL `INSERT` or `REPLACE` statement (`VALUES`, `SET`, `SELECT`, `ON DUPLICATE KEY UPDATE`).
      *
@@ -43,15 +70,22 @@ final class DmlClauseBinder
         $valueRows = [];
         $querySpan = null;
         $setAssignments = [];
-        $ctor = NameCodec::firstChild($stmt, ['insert_from_constructor']);
-        $setList = NameCodec::firstChild($stmt, ['update_list']);
-        $querySrc = NameCodec::firstChild($stmt, ['insert_query_expression', 'query_expression', 'select_init']);
+        $ctor = NameCodec::firstChild($stmt, ['insert_from_constructor', 'insert_field_spec']);
+        $setList = NameCodec::firstChild($stmt, ['update_list', 'ident_eq_list'])
+            ?? ($ctor !== null ? NameCodec::firstChild($ctor, ['ident_eq_list']) : null);
+        $querySrc = NameCodec::firstChild($stmt, ['insert_query_expression', 'query_expression', 'select_init', 'create_select']);
+        if ($querySrc === null && $ctor !== null) {
+            $values = NameCodec::firstChild($ctor, ['insert_values']);
+            if ($values !== null) {
+                $querySrc = NameCodec::firstChild($values, ['create_select', 'select_init', 'query_expression']);
+            }
+        }
         if ($setList !== null) {
             $sourceKind = InsertSourceKind::Assignments;
             $setAssignments = self::collectAssignments($setList);
         } elseif ($querySrc !== null) {
             $sourceKind = InsertSourceKind::Query;
-            $queryNode = NameCodec::firstChild($querySrc, ['query_expression_with_opt_locking_clauses', 'query_expression', 'select_init']) ?? $querySrc;
+            $queryNode = NameCodec::firstChild($querySrc, ['query_expression_with_opt_locking_clauses', 'query_expression', 'select_init', 'create_select']) ?? $querySrc;
             $querySpan = NameCodec::spanOf($queryNode);
         } elseif ($ctor !== null) {
             $valueRows = self::collectValueRows($ctor);
@@ -84,7 +118,7 @@ final class DmlClauseBinder
     {
         $setList = NameCodec::firstChild($stmt, ['update_list']);
         $assignments = $setList !== null ? self::collectAssignments($setList) : [];
-        $tableList = NameCodec::firstChild($stmt, ['table_reference_list']);
+        $tableList = NameCodec::firstChild($stmt, ['table_reference_list', 'join_table_list']);
         $fromSpan = $tableList !== null ? NameCodec::spanOf($tableList) : null;
 
         return new UpdateClause(
@@ -108,8 +142,9 @@ final class DmlClauseBinder
      */
     public static function buildDeleteClause(Node $stmt, array $targets, ?int $scopeId): DeleteClause
     {
-        $tableList = NameCodec::firstChild($stmt, ['table_reference_list']);
-        $singleTable = NameCodec::firstChild($stmt, ['table_ident']);
+        $body = NameCodec::firstChild($stmt, ['single_multi']) ?? $stmt;
+        $tableList = NameCodec::firstChild($body, ['table_reference_list', 'join_table_list']);
+        $singleTable = NameCodec::firstChild($body, ['table_ident']);
         $fromSpan = $tableList !== null
             ? NameCodec::spanOf($tableList)
             : ($singleTable !== null ? NameCodec::spanOf($singleTable) : null);
@@ -118,9 +153,9 @@ final class DmlClauseBinder
             NameCodec::spanOf($stmt),
             $targets,
             $fromSpan,
-            self::extractWhereSpan($stmt),
-            self::extractOrderBySpan($stmt),
-            self::extractLimitSpan($stmt),
+            self::extractWhereSpan($body),
+            self::extractOrderBySpan($body),
+            self::extractLimitSpan($body),
             null,
             null,
             $scopeId,
@@ -128,7 +163,7 @@ final class DmlClauseBinder
     }
 
     /**
-     * Extracts `ValueRow` entries from an `insert_from_constructor` CST node.
+     * Extracts `ValueRow` entries from an `insert_from_constructor` or `insert_field_spec` CST node.
      *
      * @return list<ValueRow>
      */
@@ -140,7 +175,7 @@ final class DmlClauseBinder
             return [];
         }
         $rows = [];
-        foreach (NameCodec::flattenList($valuesList, ['row_value', 'values_row']) as $rowNode) {
+        foreach (NameCodec::flattenList($valuesList, ['row_value', 'values_row', 'no_braces']) as $rowNode) {
             $optValues = NameCodec::firstChild($rowNode, ['opt_values', 'values']);
             $valuesNode = $optValues !== null && $optValues->name === 'opt_values'
                 ? NameCodec::firstChild($optValues, ['values'])
@@ -158,14 +193,14 @@ final class DmlClauseBinder
     }
 
     /**
-     * Collects `Assignment` descriptors from a MySQL `update_list` CST node.
+     * Collects `Assignment` descriptors from a MySQL `update_list`, `ident_eq_list`, or `insert_update_list` CST node.
      *
      * @return list<Assignment>
      */
     public static function collectAssignments(Node $updateList): array
     {
         $assignments = [];
-        foreach (NameCodec::flattenList($updateList, ['update_elem']) as $elem) {
+        foreach (NameCodec::flattenList($updateList, ['update_elem', 'ident_eq_value', 'insert_update_elem']) as $elem) {
             $lhs = NameCodec::firstChild($elem, ['simple_ident_nospvar', 'simple_ident', 'ident']);
             $rhs = NameCodec::firstChild($elem, ['expr_or_default', 'expr']);
             if ($lhs === null || $rhs === null) {
@@ -174,7 +209,7 @@ final class DmlClauseBinder
             $parts = NameCodec::identParts($lhs);
             $column = $parts !== [] ? $parts[count($parts) - 1] : NameCodec::ident($lhs);
             $qualifier = count($parts) >= 2 ? $parts[count($parts) - 2] : null;
-            $isDefault = strtoupper(trim($rhs->toString())) === 'DEFAULT';
+            $isDefault = strtoupper(NameCodec::tokenText($rhs)) === 'DEFAULT';
             $assignments[] = new Assignment(
                 $column,
                 $qualifier,
@@ -193,12 +228,12 @@ final class DmlClauseBinder
      */
     public static function extractUpsertClause(Node $stmt): ?UpsertClause
     {
-        $onDup = NameCodec::firstChild($stmt, ['opt_insert_update_list', 'insert_update_list']);
+        $onDup = NameCodec::firstChild($stmt, ['opt_insert_update_list', 'opt_insert_update', 'insert_update_list']);
         if ($onDup === null || !NameCodec::hasKeyword($onDup, 'DUPLICATE')) {
             return null;
         }
-        $updateList = $onDup->name === 'opt_insert_update_list'
-            ? NameCodec::firstChild($onDup, ['update_list'])
+        $updateList = in_array($onDup->name, ['opt_insert_update_list', 'opt_insert_update'], true)
+            ? NameCodec::firstChild($onDup, ['update_list', 'insert_update_list'])
             : $onDup;
         $assignments = $updateList !== null ? self::collectAssignments($updateList) : [];
 
@@ -231,7 +266,7 @@ final class DmlClauseBinder
     }
 
     /**
-     * Extracts the `ORDER BY` clause span when non-empty on a MySQL DML statement.
+     * Extracts the `ORDER BY` item-list span (excluding the `ORDER BY` keywords) when non-empty on a MySQL DML statement.
      */
     public static function extractOrderBySpan(Node $stmt): ?Span
     {
@@ -239,21 +274,29 @@ final class DmlClauseBinder
         $order = $optOrder !== null && $optOrder->name === 'opt_order_clause'
             ? NameCodec::firstChild($optOrder, ['order_clause'])
             : $optOrder;
+        if ($order === null || trim($order->toString()) === '') {
+            return null;
+        }
+        $list = NameCodec::firstChild($order, ['order_list']);
 
-        return $order !== null && trim($order->toString()) !== '' ? NameCodec::spanOf($order) : null;
+        return $list !== null ? NameCodec::spanOf($list) : NameCodec::spanOf($order);
     }
 
     /**
-     * Extracts the `LIMIT` clause span when non-empty on a MySQL DML statement.
+     * Extracts the `LIMIT` options span (excluding the `LIMIT` keyword) when non-empty on a MySQL DML statement.
      */
     public static function extractLimitSpan(Node $stmt): ?Span
     {
-        $optLimit = NameCodec::firstChild($stmt, ['opt_simple_limit', 'opt_limit_clause', 'limit_clause']);
+        $optLimit = NameCodec::firstChild($stmt, ['opt_simple_limit', 'opt_limit_clause', 'limit_clause', 'delete_limit_clause']);
         if ($optLimit === null || !NameCodec::hasKeyword($optLimit, 'LIMIT')) {
             return null;
         }
+        $limitClause = $optLimit->name === 'opt_limit_clause'
+            ? (NameCodec::firstChild($optLimit, ['limit_clause']) ?? $optLimit)
+            : $optLimit;
+        $options = NameCodec::firstChild($limitClause, ['limit_options', 'limit_option']);
 
-        return NameCodec::spanOf($optLimit);
+        return $options !== null ? NameCodec::spanOf($options) : NameCodec::spanOf($limitClause);
     }
 
     /**

@@ -145,13 +145,15 @@ final class DdlBinder
     }
 
     /**
-     * Binds a PostgreSQL `RenameStmt` (`ALTER TABLE ... RENAME TO ...` or `RENAME COLUMN ... TO ...`).
+     * Binds a PostgreSQL `RenameStmt` (`ALTER TABLE ... RENAME TO ...`, `RENAME COLUMN ... TO ...`, or `RENAME CONSTRAINT ...`).
      */
     public static function bindRename(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $builder->statementKind = StatementKind::AlterTable;
         $relExpr = NameCodec::childNode($stmt, 'relation_expr');
         if ($relExpr === null) {
+            $builder->statementKind = StatementKind::Ddl;
+
             return;
         }
         $qname = NameCodec::qualifiedName($relExpr);
@@ -159,7 +161,12 @@ final class DdlBinder
         self::recordObjectRef($qname, NameCodec::spanOf($relExpr), $scope, $builder);
         $names = NameCodec::childNodes($stmt, 'name');
         $conditional = NameCodec::hasToken($stmt, 'IF_P');
-        if (count($names) >= 2) {
+        if (NameCodec::hasToken($stmt, 'CONSTRAINT') || NameCodec::hasToken($stmt, 'TRIGGER') || NameCodec::hasToken($stmt, 'RULE')) {
+            $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::AlterTable, $qname, null, $conditional));
+
+            return;
+        }
+        if (NameCodec::childNode($stmt, 'opt_column') !== null && count($names) >= 2) {
             $oldCol = NameCodec::extractName($names[0]);
             $newCol = NameCodec::extractName($names[1]);
             $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::AlterTable, $qname, null, $conditional, null, [], [], [$oldCol => $newCol]));
@@ -173,13 +180,19 @@ final class DdlBinder
     }
 
     /**
-     * Binds a PostgreSQL `DropStmt` (`DROP TABLE / VIEW / MATERIALIZED VIEW / INDEX`).
+     * Binds a PostgreSQL `DropStmt` (`DROP TABLE / VIEW / MATERIALIZED VIEW / INDEX`, or generic DDL for other objects).
      */
     public static function bindDrop(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder): void
     {
         $objType = NameCodec::childNode($stmt, 'object_type_any_name');
+        $isTable = $objType !== null && NameCodec::containsToken($objType, 'TABLE');
         $isView = $objType !== null && NameCodec::containsToken($objType, 'VIEW');
         $isIndex = $objType !== null && NameCodec::containsToken($objType, 'INDEX');
+        if (!$isTable && !$isView && !$isIndex) {
+            $builder->statementKind = StatementKind::Ddl;
+
+            return;
+        }
         $builder->statementKind = $isView ? StatementKind::DropView : ($isIndex ? StatementKind::DropIndex : StatementKind::DropTable);
         $effectKind = $isView ? SchemaEffectKind::DropView : ($isIndex ? SchemaEffectKind::DropIndex : SchemaEffectKind::DropTable);
         $conditional = NameCodec::hasToken($stmt, 'IF_P');

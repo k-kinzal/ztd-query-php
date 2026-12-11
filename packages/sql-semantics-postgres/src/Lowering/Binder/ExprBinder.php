@@ -44,7 +44,8 @@ final class ExprBinder
             return [$type, $type->category === TypeCategory::Null ? Nullability::Nullable : Nullability::NonNull];
         }
         if ($expr->name === 'select_with_parens' || $expr->name === 'SelectStmt') {
-            $subScopeId = $builder->openScope(QueryScopeKind::Subquery, $scope->scopeId, NameCodec::spanOf($expr));
+            $bodySpan = NameCodec::spanOf(NameCodec::unwrapSelectBody($expr));
+            $subScopeId = $builder->openScope(QueryScopeKind::Subquery, $scope->scopeId, $bodySpan);
             $shape = SelectBinder::bindSelect($expr, $scope->child()->withScopeId($subScopeId), $builder, $sql);
             $first = $shape->fields[0] ?? null;
 

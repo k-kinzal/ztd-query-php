@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
+use function array_unique;
+use function array_values;
+use function in_array;
+
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Span;
 
@@ -20,6 +25,8 @@ final class VisibleRelation
 {
     /**
      * Creates a visible relation entry inside a lexical scope.
+     *
+     * @param list<string> $hiddenColumns Normalized column names hidden from unqualified lookup and `SELECT *` due to USING/NATURAL JOIN coalescing.
      */
     public function __construct(
         public readonly string $alias,
@@ -27,6 +34,7 @@ final class VisibleRelation
         public readonly ?TableReference $tableRef = null,
         public readonly bool $nullable = false,
         public readonly ?TableDeclaration $tableDecl = null,
+        public readonly array $hiddenColumns = [],
     ) {
     }
 
@@ -39,7 +47,33 @@ final class VisibleRelation
             return $this;
         }
 
-        return new self($this->alias, $this->shape, $this->tableRef, true, $this->tableDecl);
+        return new self($this->alias, $this->shape, $this->tableRef, true, $this->tableDecl, $this->hiddenColumns);
+    }
+
+    /**
+     * Returns a copy with additional normalized column names hidden from unqualified lookup and `SELECT *`.
+     *
+     * @param list<string> $columns
+     */
+    public function withHiddenColumns(array $columns): self
+    {
+        if ($columns === []) {
+            return $this;
+        }
+        $merged = $this->hiddenColumns;
+        foreach ($columns as $col) {
+            $merged[] = NameCodec::normalize($col);
+        }
+
+        return new self($this->alias, $this->shape, $this->tableRef, $this->nullable, $this->tableDecl, array_values(array_unique($merged)));
+    }
+
+    /**
+     * Reports whether `$columnName` is coalesced away from unqualified lookup and `SELECT *`.
+     */
+    public function isHiddenColumn(string $columnName): bool
+    {
+        return in_array(NameCodec::normalize($columnName), $this->hiddenColumns, true);
     }
 
     /**

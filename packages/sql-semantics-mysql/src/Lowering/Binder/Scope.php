@@ -92,6 +92,14 @@ final class Scope
     }
 
     /**
+     * Creates a non-LATERAL derived-table scope inheriting CTEs and outer parent scopes without sibling FROM relations.
+     */
+    public function withoutSiblings(?int $scopeId = null): self
+    {
+        return new self($this->catalog, $this->ctes, [], $this->parent, $scopeId ?? $this->scopeId);
+    }
+
+    /**
      * Looks up a CTE by name (ASCII case-insensitive in MySQL).
      */
     public function findCte(string $name): ?CteDefinition

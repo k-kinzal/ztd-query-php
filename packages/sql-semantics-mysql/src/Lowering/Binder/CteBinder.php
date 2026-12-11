@@ -85,8 +85,9 @@ final class CteBinder
         $colAliases = $this->extractDerivedColumns($cteNode);
         $bodyScope = $scope;
         $subquery = NameCodec::firstChild($cteNode, ['table_subquery', 'subquery']);
-        $bodySpan = $subquery !== null ? NameCodec::spanOf($subquery) : $span;
-        $cteScopeId = $this->builder->openScope(QueryScopeKind::CommonTable, $bodySpan, $scope->scopeId);
+        $bodyNode = $subquery !== null ? NameCodec::unwrapQueryBody($subquery) : null;
+        $bodySpan = $bodyNode !== null ? NameCodec::spanOf($bodyNode) : $span;
+        $cteScopeId = $this->builder->openScope(QueryScopeKind::CommonTable, $bodySpan, $scope->scopeId, $name);
         if ($recursive) {
             $seedFields = [];
             foreach ($colAliases as $colAlias) {

@@ -119,4 +119,17 @@ final class ScopeTest extends TestCase
 
         self::assertSame(Nullability::Nullable, Scope::widenNullability($field)->nullability);
     }
+
+    public function testWithoutSiblingsHidesSiblingRelationsWhilePreservingOuterParent(): void
+    {
+        $outerField = new Field('outer_id', new Span(0, 8), TypeHint::unknown(), Nullability::NonNull);
+        $siblingField = new Field('sib_id', new Span(0, 6), TypeHint::unknown(), Nullability::NonNull);
+        $outer = (new Scope(new Catalog([], ['(current)'], true, true, '(current)')))->withRelation(new VisibleRelation('o', new RowShape([$outerField], true)));
+        $withSibling = $outer->child()->withRelation(new VisibleRelation('s', new RowShape([$siblingField], true)));
+        $derived = $withSibling->withoutSiblings(99);
+
+        self::assertSame(99, $derived->scopeId);
+        self::assertNull($derived->findQualifier('s'));
+        self::assertNotNull($derived->findQualifier('o'));
+    }
 }

@@ -14,15 +14,16 @@ final class DeclaredTypeParser
     /**
      * Parses a raw declared SQL type string into a structured TypeHint.
      *
-     * @param string $declared Raw trimmed SQL type declaration.
+     * @param string $declared         Raw trimmed SQL type declaration.
+     * @param bool   $backslashEscapes Whether backslash introduces escapes inside quoted ENUM/SET literals.
      * @return TypeHint Parsed type hint.
      */
-    public static function parse(string $declared): TypeHint
+    public static function parse(string $declared, bool $backslashEscapes = true): TypeHint
     {
         $upper = strtoupper($declared);
         $category = TypeCategory::fromUpperType($upper);
         $unsigned = preg_match('/\bUNSIGNED\b/', $upper) === 1;
-        $enumValues = self::extractEnumValues($declared, $upper);
+        $enumValues = self::extractEnumValues($declared, $upper, $backslashEscapes);
         if ($enumValues !== [] && $category === TypeCategory::Unknown) {
             $category = TypeCategory::Text;
         }
@@ -38,7 +39,7 @@ final class DeclaredTypeParser
      *
      * @return list<string>
      */
-    public static function extractEnumValues(string $declared, string $upper): array
+    public static function extractEnumValues(string $declared, string $upper, bool $backslashEscapes = true): array
     {
         if (!str_starts_with($upper, 'ENUM') && !str_starts_with($upper, 'SET')) {
             return [];
@@ -49,20 +50,64 @@ final class DeclaredTypeParser
             return [];
         }
         $inner = substr($declared, $open + 1, $close - $open - 1);
-        $matches = [];
-        if (preg_match_all("/'((?:''|\\\\.|[^'\\\\])*)'|\"((?:\"\"|\\\\.|[^\"\\\\])*)\"/", $inner, $matches, PREG_SET_ORDER) < 1) {
-            return [];
-        }
+        $len = strlen($inner);
         $values = [];
-        foreach ($matches as $match) {
-            if (str_starts_with($match[0], "'")) {
-                $values[] = str_replace(["''", "\\'"], "'", $match[1] ?? '');
-            } else {
-                $values[] = str_replace(['""', '\\"'], '"', $match[2] ?? '');
+        $i = 0;
+        while ($i < $len) {
+            $ch = $inner[$i];
+            if ($ch !== "'" && $ch !== '"') {
+                ++$i;
+                continue;
             }
+            [$value, $next] = self::readQuotedLiteral($inner, $i, $backslashEscapes);
+            $values[] = $value;
+            $i = $next;
         }
 
         return $values;
+    }
+
+    /**
+     * Reads one single- or double-quoted SQL literal starting at `$offset`, returning `[decodedValue, nextOffset]`.
+     *
+     * @return array{string, int}
+     */
+    public static function readQuotedLiteral(string $source, int $offset, bool $backslashEscapes = true): array
+    {
+        $quote = $source[$offset];
+        $len = strlen($source);
+        $i = $offset + 1;
+        $buf = '';
+        while ($i < $len) {
+            $ch = $source[$i];
+            if ($backslashEscapes && $ch === '\\' && $i + 1 < $len) {
+                $next = $source[$i + 1];
+                $buf .= match ($next) {
+                    'n' => "\n",
+                    'r' => "\r",
+                    't' => "\t",
+                    '0' => "\0",
+                    'b' => "\x08",
+                    'Z' => "\x1A",
+                    default => $next,
+                };
+                $i += 2;
+                continue;
+            }
+            if ($ch === $quote) {
+                if ($i + 1 < $len && $source[$i + 1] === $quote) {
+                    $buf .= $quote;
+                    $i += 2;
+                    continue;
+                }
+
+                return [$buf, $i + 1];
+            }
+            $buf .= $ch;
+            ++$i;
+        }
+
+        return [$buf, $len];
     }
 
     /**

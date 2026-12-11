@@ -35,8 +35,10 @@ final class Analyzer
             return $builder->build();
         }
         self::dispatchStmt($stmt, $scope, $builder, $sql);
+        $analysis = $builder->build();
+        BindingVerifier::verify($tree, $analysis);
 
-        return $builder->build();
+        return $analysis;
     }
 
     /**

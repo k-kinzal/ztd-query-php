@@ -33,28 +33,28 @@ final class TableDefinitionBinder
      *
      * @return list<ColumnDeclaration>
      */
-    public static function extractColumns(Node $createNode): array
+    public static function extractColumns(Node $createNode, bool $backslashEscapes = true): array
     {
         $listNode = self::findElementList($createNode);
         if ($listNode === null) {
             return [];
         }
-        $elements = NameCodec::flattenList($listNode, ['table_element', 'field_spec', 'create_field']);
+        $elements = NameCodec::flattenList($listNode, ['table_element', 'field_list_item', 'field_spec', 'create_field']);
         $columns = [];
         $tablePkCols = [];
         foreach ($elements as $element) {
-            $colDef = $element->name === 'table_element'
+            $colDef = in_array($element->name, ['table_element', 'field_list_item'], true)
                 ? NameCodec::firstChild($element, ['column_def', 'field_spec'])
                 : $element;
             if ($colDef !== null && in_array($colDef->name, ['column_def', 'field_spec'], true)) {
-                $col = self::extractOneColumn($colDef);
+                $col = self::extractOneColumn($colDef, $backslashEscapes);
                 if ($col !== null) {
                     $columns[] = $col;
                 }
                 continue;
             }
-            $constraint = $element->name === 'table_element'
-                ? NameCodec::firstChild($element, ['table_constraint_def'])
+            $constraint = in_array($element->name, ['table_element', 'field_list_item'], true)
+                ? NameCodec::firstChild($element, ['table_constraint_def', 'key_def'])
                 : null;
             if ($constraint !== null && NameCodec::hasKeyword($constraint, 'PRIMARY')) {
                 array_push($tablePkCols, ...self::extractKeyColumns($constraint));
@@ -67,7 +67,7 @@ final class TableDefinitionBinder
     /**
      * Builds a complete `TableDeclaration` (columns, primary keys, unique/FK/CHECK constraints, and optional query span) from a CREATE TABLE CST node.
      */
-    public static function buildTableDeclaration(Node $createNode, QualifiedName $name, RelationKind $kind, Span $span, bool $complete = true, ?Span $querySpan = null): TableDeclaration
+    public static function buildTableDeclaration(Node $createNode, QualifiedName $name, RelationKind $kind, Span $span, bool $complete = true, ?Span $querySpan = null, bool $backslashEscapes = true): TableDeclaration
     {
         $columns = [];
         $primaryKey = [];
@@ -76,12 +76,14 @@ final class TableDefinitionBinder
         $checkConstraints = [];
         $listNode = self::findElementList($createNode);
         if ($listNode !== null) {
-            foreach (NameCodec::flattenList($listNode, ['table_element', 'field_spec', 'create_field']) as $element) {
-                $colDef = $element->name === 'table_element' ? NameCodec::firstChild($element, ['column_def', 'field_spec']) : $element;
+            foreach (NameCodec::flattenList($listNode, ['table_element', 'field_list_item', 'field_spec', 'create_field']) as $element) {
+                $colDef = in_array($element->name, ['table_element', 'field_list_item'], true)
+                    ? NameCodec::firstChild($element, ['column_def', 'field_spec'])
+                    : $element;
                 if ($colDef === null || !in_array($colDef->name, ['column_def', 'field_spec'], true)) {
                     continue;
                 }
-                $col = self::extractOneColumn($colDef);
+                $col = self::extractOneColumn($colDef, $backslashEscapes);
                 if ($col === null) {
                     continue;
                 }
@@ -116,19 +118,24 @@ final class TableDefinitionBinder
     /**
      * Extracts a single `ColumnDeclaration` from a `column_def`, `field_spec`, or `alter_list_item` ADD COLUMN node.
      */
-    public static function extractOneColumn(Node $node): ?ColumnDeclaration
+    public static function extractOneColumn(Node $node, bool $backslashEscapes = true): ?ColumnDeclaration
     {
-        $ident = NameCodec::firstChild($node, ['ident']);
+        $source = NameCodec::firstChild($node, ['field_spec']) ?? $node;
+        $ident = NameCodec::firstChild($source, ['ident']);
+        if ($ident === null) {
+            $fieldIdent = NameCodec::firstChild($source, ['field_ident']);
+            $ident = $fieldIdent !== null ? NameCodec::firstChild($fieldIdent, ['ident']) : null;
+        }
         if ($ident === null) {
             return null;
         }
         $name = NameCodec::ident($ident);
-        $fieldDef = NameCodec::firstChild($node, ['field_def', 'type']);
+        $fieldDef = NameCodec::firstChild($source, ['field_def', 'type']);
         $typeNode = $fieldDef !== null && $fieldDef->name === 'field_def'
             ? NameCodec::firstChild($fieldDef, ['type'])
             : $fieldDef;
         $rawType = $typeNode?->toString();
-        $type = TypeMapper::fromDeclaredType($rawType);
+        $type = TypeMapper::fromDeclaredType($rawType, $backslashEscapes);
         $isSerial = TypeMapper::isSerialType($rawType);
         $meta = TableConstraintBinder::extractColumnConstraints($node, $name);
         $primaryKey = $meta['isPrimaryKey'] || self::hasPrimaryKey($node);
@@ -181,7 +188,7 @@ final class TableDefinitionBinder
             if (!$child instanceof Node) {
                 continue;
             }
-            if (in_array($child->name, ['table_element_list', 'field_list', 'create_field_list'], true)) {
+            if (in_array($child->name, ['table_element_list', 'field_list'], true)) {
                 return $child;
             }
             $nested = self::findElementList($child);

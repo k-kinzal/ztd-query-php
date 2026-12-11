@@ -69,6 +69,30 @@ final class CteBinderTest extends TestCase
         self::assertSame([], CteBinder::extractEidListNames(null));
     }
 
+    public function testCollectWqItemsFlattensLeftRecursiveWqList(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $sql = 'WITH a AS (SELECT * FROM b), b AS (SELECT 1 AS v) SELECT * FROM a';
+        $wqList = $platform->parser($profile)->parse($sql)->find('wqlist')[0] ?? null;
+        self::assertNotNull($wqList);
+
+        self::assertCount(2, CteBinder::collectWqItems($wqList));
+    }
+
+    public function testPreseedForwardCtesResolvesForwardReferences(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $sql = 'WITH a AS (SELECT * FROM b), b AS (SELECT 1 AS v) SELECT * FROM a';
+        $wqList = $platform->parser($profile)->parse($sql)->find('wqlist')[0] ?? null;
+        self::assertNotNull($wqList);
+        $seeded = CteBinder::preseedForwardCtes(CteBinder::collectWqItems($wqList), false, new Scope(new Catalog([], ['main'], true, false, 'main')), $sql);
+
+        self::assertNotNull($seeded->findCte('b'));
+        self::assertSame(['v'], array_map(static fn ($f): ?string => $f->name, $seeded->findCte('b')->shape->fields));
+    }
+
     public function testApplyColumnAliasesRenamesAndChecksCount(): void
     {
         $shape = new RowShape([new Field('c1', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull)], true);

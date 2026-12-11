@@ -44,8 +44,10 @@ final class Analyzer
         if ($isExplain) {
             $builder->statementKind = StatementKind::Explain;
         }
+        $analysis = $builder->build();
+        BindingVerifier::verify($tree, $analysis);
 
-        return $builder->build();
+        return $analysis;
     }
 
     /**

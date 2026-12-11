@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Clause\DeleteClause;
@@ -12,10 +13,12 @@ use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Clause\UpsertAction;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\MySql\Mode;
 use SqlSemantics\Platform\MySql\Semantics;
 use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Schema\ReferentialAction;
+use SqlSemantics\StatementKind;
 
 #[CoversClass(Semantics::class)]
 final class SemanticsTest extends TestCase
@@ -148,7 +151,8 @@ final class SemanticsTest extends TestCase
         $updSql = "UPDATE users u JOIN orders o ON u.id = o.user_id SET u.status = 'vip' WHERE o.total > 100";
         $updClause = $semantics->analyze($updSql, $ddl)->writeClauses()[0];
         self::assertTrue($updClause instanceof UpdateClause);
-        self::assertCount(2, $updClause->targets);
+        self::assertCount(1, $updClause->targets);
+        self::assertSame('users', $updClause->targets[0]->name->name);
         self::assertSame('u', $updClause->assignments[0]->qualifier);
         self::assertSame('status', $updClause->assignments[0]->column);
         self::assertSame('o.total > 100', $updClause->whereSpan?->slice($updSql));
@@ -157,8 +161,8 @@ final class SemanticsTest extends TestCase
         $delClause = $semantics->analyze($delSql, $ddl)->writeClauses()[0];
         self::assertTrue($delClause instanceof DeleteClause);
         self::assertSame('id = 1', $delClause->whereSpan?->slice($delSql));
-        self::assertSame('ORDER BY id DESC', $delClause->orderBySpan?->slice($delSql));
-        self::assertSame('LIMIT 1', $delClause->limitSpan?->slice($delSql));
+        self::assertSame('id DESC', $delClause->orderBySpan?->slice($delSql));
+        self::assertSame('1', $delClause->limitSpan?->slice($delSql));
     }
 
     public function testAnalyzeExposesRichDdlSchemaAndIndexMetadataWithoutRawTree(): void
@@ -194,5 +198,147 @@ final class SemanticsTest extends TestCase
         self::assertSame('idx_orders_user_sku', $effect->index->name->name);
         self::assertTrue($effect->index->unique);
         self::assertSame(['user_id', 'sku'], $effect->index->columns);
+    }
+
+    #[TestWith(['5.6.51'])]
+    #[TestWith(['5.7.44'])]
+    public function testAnalyzeLegacyMySql56And57DdlAndDml(string $version): void
+    {
+        $ddlSql = 'CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(64) NOT NULL, PRIMARY KEY (id))';
+        $semantics = new Semantics($version);
+        $ddl = $semantics->analyze($ddlSql);
+        self::assertSame(StatementKind::CreateTable, $ddl->kind());
+        self::assertCount(1, $ddl->declarations());
+        self::assertCount(2, $ddl->declarations()[0]->columns);
+        self::assertSame(['id'], $ddl->declarations()[0]->primaryKey);
+
+        $ins = $semantics->analyze("INSERT INTO users (id, name) VALUES (1, 'alice')", [$ddl]);
+        self::assertSame(StatementKind::Insert, $ins->kind());
+        self::assertCount(1, $ins->writeTargets());
+        self::assertCount(1, $ins->writeClauses());
+        self::assertSame([], $ins->diagnostics());
+
+        $rep = $semantics->analyze("REPLACE INTO users (id, name) VALUES (1, 'bob')", [$ddl]);
+        self::assertSame(StatementKind::Replace, $rep->kind());
+        self::assertCount(1, $rep->writeTargets());
+        self::assertSame([], $rep->diagnostics());
+
+        $updSql = "UPDATE users SET name = 'carol' WHERE id = 1 ORDER BY id DESC LIMIT 2";
+        $upd = $semantics->analyze($updSql, [$ddl]);
+        self::assertSame(StatementKind::Update, $upd->kind());
+        self::assertCount(1, $upd->writeTargets());
+        $updClause = $upd->writeClauses()[0];
+        self::assertTrue($updClause instanceof UpdateClause);
+        self::assertSame('id DESC', $updClause->orderBySpan?->slice($updSql));
+        self::assertSame('2', $updClause->limitSpan?->slice($updSql));
+        self::assertSame([], $upd->diagnostics());
+
+        $delSql = 'DELETE FROM users WHERE id = 1 ORDER BY id LIMIT 1';
+        $del = $semantics->analyze($delSql, [$ddl]);
+        self::assertSame(StatementKind::Delete, $del->kind());
+        self::assertCount(1, $del->writeTargets());
+        $delClause = $del->writeClauses()[0];
+        self::assertTrue($delClause instanceof DeleteClause);
+        self::assertSame('1', $delClause->limitSpan?->slice($delSql));
+        self::assertSame([], $del->diagnostics());
+    }
+
+    #[TestWith(['5.6.51'])]
+    #[TestWith(['5.7.44'])]
+    #[TestWith(['8.0.44'])]
+    public function testAnalyzeBindsFromClausesViewsDerivedTablesAndUnionsAlikeAcrossReleases(string $version): void
+    {
+        $semantics = new Semantics($version);
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(64), age INT)');
+
+        $select = $semantics->analyze('SELECT u.id, name FROM users u WHERE age > 1 ORDER BY u.id', [$ddl]);
+        self::assertSame(['id', 'name'], array_map(static fn ($f) => $f->name, $select->fields()));
+        self::assertCount(1, $select->tableReferences());
+        self::assertCount(4, $select->columnReferences());
+
+        $view = $semantics->analyze('CREATE VIEW adults AS SELECT id, name FROM users WHERE age >= 18 UNION SELECT id, name FROM users', [$ddl]);
+        self::assertSame(['id', 'name'], array_map(static fn ($c) => $c->name, $view->declarations()[0]->columns));
+
+        $sql = 'SELECT d.id FROM (SELECT id FROM users WHERE age > 1 UNION SELECT 1 ORDER BY 1) AS d';
+        $derived = $semantics->analyze($sql, [$ddl]);
+        $derivedScope = array_values(array_filter($derived->scopes(), static fn ($s) => $s->kind === QueryScopeKind::DerivedTable))[0];
+        self::assertSame('d', $derivedScope->label);
+        self::assertSame('SELECT id FROM users WHERE age > 1 UNION SELECT 1 ORDER BY 1', $derivedScope->span->slice($sql));
+        self::assertCount(2, array_filter($derived->scopes(), static fn ($s) => $s->kind === QueryScopeKind::SetOperationBranch));
+
+        $joinList = $semantics->analyze('SELECT x.id FROM (users x, users y)', [$ddl]);
+        self::assertCount(2, $joinList->tableReferences());
+
+        $sibling = $semantics->inspect('SELECT * FROM users u, (SELECT u.id) d', [$ddl]);
+        self::assertSame([DiagnosticCode::UnknownTable], array_map(static fn ($d) => $d->code, $sibling->diagnostics()));
+
+        $union = $semantics->analyze('SELECT id FROM users UNION SELECT age FROM users', [$ddl]);
+        self::assertCount(2, array_filter($union->scopes(), static fn ($s) => $s->kind === QueryScopeKind::SetOperationBranch));
+    }
+
+    public function testAnalyzeStripsCommentsFromIdentifiersAndFlagsGeneratedColumnWrites(): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze("CREATE TABLE users (id INT PRIMARY KEY, first_name VARCHAR(50), full_name VARCHAR(100) GENERATED ALWAYS AS (CONCAT(first_name, '!')) STORED)");
+        $ctx = $semantics->context()->withTables(...$ddl->declarations());
+
+        $commented = $semantics->analyze('SELECT /* c1 */ first_name FROM /* c2 */ users', $ctx);
+        self::assertSame([], $commented->diagnostics());
+        self::assertSame('users', $commented->tableReferences()[0]->name->name);
+        self::assertSame('first_name', $commented->columnReferences()[0]->column?->name);
+
+        $badUpdate = $semantics->inspect("UPDATE users SET full_name = 'x' WHERE id = 1", $ctx);
+        self::assertSame([DiagnosticCode::GeneratedColumnWrite], array_map(static fn ($d) => $d->code, $badUpdate->diagnostics()));
+
+        $okDefault = $semantics->analyze('UPDATE users SET full_name = DEFAULT WHERE id = 1', $ctx);
+        self::assertSame([], $okDefault->diagnostics());
+
+        $badInsert = $semantics->inspect("INSERT INTO users (id, full_name) VALUES (1, 'x')", $ctx);
+        self::assertSame([DiagnosticCode::GeneratedColumnWrite], array_map(static fn ($d) => $d->code, $badInsert->diagnostics()));
+
+        $okInsertDefault = $semantics->analyze('INSERT INTO users (id, full_name) VALUES (1, DEFAULT)', $ctx);
+        self::assertSame([], $okInsertDefault->diagnostics());
+    }
+
+    public function testAnalyzeIsolatesNonLateralDerivedTablesExcludesCteFromUpdateTargetsAndPopulatesScopeLabels(): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(64))');
+        $ctx = $semantics->context()->withTables(...$ddl->declarations());
+
+        $nonLateral = $semantics->inspect('SELECT * FROM users u, (SELECT u.id) d', $ctx);
+        self::assertSame([DiagnosticCode::UnknownTable], array_map(static fn ($d) => $d->code, $nonLateral->diagnostics()));
+
+        $lateral = $semantics->analyze('SELECT * FROM users u, LATERAL (SELECT u.id) d', $ctx);
+        self::assertSame([], $lateral->diagnostics());
+
+        $cteUpdate = $semantics->analyze("WITH c AS (SELECT id FROM users) UPDATE users u JOIN c ON u.id = c.id SET u.name = 'z'", $ctx);
+        self::assertSame([], $cteUpdate->diagnostics());
+        self::assertCount(1, $cteUpdate->writeTargets());
+        self::assertSame('users', $cteUpdate->writeTargets()[0]->table->name->name);
+        $cteUpdateClause = $cteUpdate->writeClauses()[0];
+        self::assertTrue($cteUpdateClause instanceof UpdateClause);
+        self::assertCount(1, $cteUpdateClause->targets);
+        self::assertSame('users', $cteUpdateClause->targets[0]->name->name);
+
+        $sql = 'WITH c AS (SELECT id FROM users) SELECT * FROM (SELECT id FROM c) sub';
+        $scoped = $semantics->analyze($sql, $ctx);
+        $cteScope = array_values(array_filter($scoped->scopes(), static fn ($s) => $s->kind === QueryScopeKind::CommonTable))[0];
+        $derivedScope = array_values(array_filter($scoped->scopes(), static fn ($s) => $s->kind === QueryScopeKind::DerivedTable))[0];
+        self::assertSame('c', $cteScope->label);
+        self::assertSame('SELECT id FROM users', $cteScope->span->slice($sql));
+        self::assertSame('sub', $derivedScope->label);
+        self::assertSame('SELECT id FROM c', $derivedScope->span->slice($sql));
+    }
+
+    public function testAnalyzeRespectsNoBackslashEscapesInEnumDeclarations(): void
+    {
+        $defaultSemantics = new Semantics('8.0.44');
+        $withBackslash = $defaultSemantics->analyze("CREATE TABLE t (s ENUM('a\\\\b', 'in\\'active'))");
+        self::assertSame(['a\\b', "in'active"], $withBackslash->declarations()[0]->columns[0]->type->enumValues);
+
+        $noBsSemantics = new Semantics('8.0.44', Mode::fromString('NO_BACKSLASH_ESCAPES'));
+        $withoutBackslash = $noBsSemantics->analyze("CREATE TABLE t (s ENUM('a\\\\b', 'in''active'))");
+        self::assertSame(['a\\\\b', "in'active"], $withoutBackslash->declarations()[0]->columns[0]->type->enumValues);
     }
 }
