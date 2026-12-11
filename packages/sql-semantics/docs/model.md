@@ -13,8 +13,7 @@ A `Statement` pairs two immutable artifacts and exposes every semantic fact dire
 |-----------------|-------------|-------------|
 | `toString()` | `string` | Exact original SQL text verbatim from the CST (`$tree->toString()`) |
 | `tree()` | `SqlParser\Parser\Node` | Root node of the lossless CST (on platform `Statement`) |
-| `profile()` | `LanguageProfile` | Fixed language profile: grammar release, lexical settings, and parameter style |
-| `$statement->context` | `AnalysisContext` | The `AnalysisContext` (profile and schema `Catalog`) used during analysis. See [Contexts](contexts.md). |
+| `profile()` | `LanguageProfile` | Dialect profile (grammar release, lexical settings, parameter style) of the statement |
 | `kind()` | `StatementKind` | Statement classification (`Select`, `Insert`, `Update`, `Delete`, `Replace`, `Merge`, `CreateTable`, `CreateView`, `CreateIndex`, `AlterTable`, `DropTable`, `DropView`, `DropIndex`, `Ddl`, `Explain`, `Transaction`, `Session`, `ObjectCommand`, `Admin`) |
 | `span()` | `Span` | Byte span of the statement |
 | `shape()` | `?RowShape` | Output row shape when the statement returns rows |

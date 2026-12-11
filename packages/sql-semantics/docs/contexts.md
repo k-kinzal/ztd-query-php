@@ -23,7 +23,7 @@ $context = $semantics->context([$users]);
 $semantics->context()->catalog->complete;          // => false
 $semantics->context([])->catalog->complete;        // => true
 $semantics->context([$users], false)->catalog->complete; // => false
-$semantics->analyze('SELECT name FROM users', $context)->context === $context; // => true
+$semantics->analyze('SELECT name FROM users', $context)->tableReferences()[0]->declaration === $users->declarations()[0]; // => true
 count($context->catalog->tables);                  // => 1
 ```
 

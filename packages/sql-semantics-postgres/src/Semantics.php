@@ -175,7 +175,7 @@ final class Semantics implements Analyzer
         }
         $analysis = LoweringAnalyzer::analyze($tree, $sql, $declarations->catalog, $this->platform->productions($this->profile));
 
-        return new Statement($declarations, $tree, $analysis);
+        return new Statement($this->profile, $tree, $analysis);
     }
 
     /**

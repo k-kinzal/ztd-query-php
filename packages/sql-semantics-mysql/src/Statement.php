@@ -13,7 +13,6 @@ use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\WriteTarget;
 use SqlSemantics\Diagnostic\Diagnostic;
-use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
 use SqlSemantics\Schema\SchemaEffect;
 use SqlSemantics\Schema\TableDeclaration;
@@ -35,8 +34,8 @@ final class Statement implements StatementContract
      * Builds an immutable analyzed MySQL statement.
      */
     public function __construct(
-        public readonly AnalysisContext $context,
-        public readonly Node $tree,
+        private readonly LanguageProfile $profile,
+        private readonly Node $tree,
         private readonly StatementAnalysis $analysis,
     ) {
     }
@@ -58,11 +57,11 @@ final class Statement implements StatementContract
     }
 
     /**
-     * Returns the fixed MySQL language profile used to analyze this statement.
+     * Returns the fixed MySQL language profile describing this statement's dialect context.
      */
     public function profile(): LanguageProfile
     {
-        return $this->context->profile;
+        return $this->profile;
     }
 
     /**

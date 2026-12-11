@@ -153,7 +153,7 @@ final class Semantics implements Analyzer
             throw new AnalysisException($error->getMessage(), 0, $error);
         }
 
-        return new Statement($analysisContext, $tree, $this->platform->analyzeTree($tree, $analysisContext));
+        return new Statement($this->profile, $tree, $this->platform->analyzeTree($tree, $analysisContext));
     }
 
     /**
