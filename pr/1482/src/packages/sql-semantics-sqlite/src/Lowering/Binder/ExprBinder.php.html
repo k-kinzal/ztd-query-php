@@ -49,16 +49,16 @@
 <span class="src-line" id="L9" data-diff="added"><a class="ln" href="#L9">9</a></span>
 <span class="src-line" id="L10" data-diff="added"><a class="ln" href="#L10">10</a><span class="tok-kw">use</span> <span class="tok-id">SqlParser\Lexer\Token</span>;</span>
 <span class="src-line" id="L11" data-diff="added"><a class="ln" href="#L11">11</a><span class="tok-kw">use</span> <span class="tok-id">SqlParser\Parser\Node</span>;</span>
-<span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Binding\ColumnReference</span>;</span>
-<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Binding\ColumnResolutionKind</span>;</span>
-<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Binding\Field</span>;</span>
-<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Diagnostic\DiagnosticCode</span>;</span>
-<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Nullability</span>;</span>
-<span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Span</span>;</span>
-<span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\TypeCategory</span>;</span>
-<span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\TypeHint</span>;</span>
-<span class="src-line" id="L20" data-diff="added"><a class="ln" href="#L20">20</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Lowering\NameCodec</span>;</span>
-<span class="src-line" id="L21" data-diff="added"><a class="ln" href="#L21">21</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder</span>;</span>
+<span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Binding\ColumnReference</span>;</span>
+<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Binding\ColumnResolutionKind</span>;</span>
+<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Binding\Field</span>;</span>
+<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Diagnostic\DiagnosticCode</span>;</span>
+<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Nullability</span>;</span>
+<span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Lowering\NameCodec</span>;</span>
+<span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder</span>;</span>
+<span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Span</span>;</span>
+<span class="src-line" id="L20" data-diff="added"><a class="ln" href="#L20">20</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\TypeCategory</span>;</span>
+<span class="src-line" id="L21" data-diff="added"><a class="ln" href="#L21">21</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\TypeHint</span>;</span>
 <span class="src-line" id="L22" data-diff="added"><a class="ln" href="#L22">22</a></span>
 <span class="src-line" id="L23" data-diff="added"><a class="ln" href="#L23">23</a><span class="tok-kw">use</span> <span class="tok-kw">function</span> <span class="tok-id">strtoupper</span>;</span>
 <span class="src-line" id="L24" data-diff="added"><a class="ln" href="#L24">24</a></span>
@@ -78,7 +78,7 @@
 <span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">bindExpr</span>(</span>
 <span class="src-line" id="L39" data-diff="added"><a class="ln" href="#L39">39</a>        <span class="tok-id">Node</span> <span class="tok-var">$expr</span>,</span>
 <span class="src-line" id="L40" data-diff="added"><a class="ln" href="#L40">40</a>        <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>,</span>
-<span class="src-line" id="L41" data-diff="added"><a class="ln" href="#L41">41</a>        <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>,</span>
+<span class="src-line" id="L41" data-diff="added"><a class="ln" href="#L41">41</a>        <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>,</span>
 <span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>        <span class="tok-id">string</span> <span class="tok-var">$sql</span>,</span>
 <span class="src-line" id="L43" data-diff="added"><a class="ln" href="#L43">43</a>        <span class="tok-kw">array</span> <span class="tok-var">$extraAliases</span> = [],</span>
 <span class="src-line" id="L44" data-diff="added"><a class="ln" href="#L44">44</a>    ): <span class="tok-kw">array</span> {</span>
@@ -125,7 +125,7 @@
 <span class="src-line" id="L85" data-diff="added"><a class="ln" href="#L85">85</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">bindComplexExpr</span>(</span>
 <span class="src-line" id="L86" data-diff="added"><a class="ln" href="#L86">86</a>        <span class="tok-id">Node</span> <span class="tok-var">$expr</span>,</span>
 <span class="src-line" id="L87" data-diff="added"><a class="ln" href="#L87">87</a>        <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>,</span>
-<span class="src-line" id="L88" data-diff="added"><a class="ln" href="#L88">88</a>        <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>,</span>
+<span class="src-line" id="L88" data-diff="added"><a class="ln" href="#L88">88</a>        <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>,</span>
 <span class="src-line" id="L89" data-diff="added"><a class="ln" href="#L89">89</a>        <span class="tok-id">string</span> <span class="tok-var">$sql</span>,</span>
 <span class="src-line" id="L90" data-diff="added"><a class="ln" href="#L90">90</a>        <span class="tok-kw">array</span> <span class="tok-var">$extraAliases</span>,</span>
 <span class="src-line" id="L91" data-diff="added"><a class="ln" href="#L91">91</a>    ): <span class="tok-kw">array</span> {</span>
@@ -163,7 +163,7 @@
 <span class="src-line" id="L123" data-diff="added"><a class="ln" href="#L123">123</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">bindOperatorExpr</span>(</span>
 <span class="src-line" id="L124" data-diff="added"><a class="ln" href="#L124">124</a>        <span class="tok-id">Node</span> <span class="tok-var">$expr</span>,</span>
 <span class="src-line" id="L125" data-diff="added"><a class="ln" href="#L125">125</a>        <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>,</span>
-<span class="src-line" id="L126" data-diff="added"><a class="ln" href="#L126">126</a>        <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>,</span>
+<span class="src-line" id="L126" data-diff="added"><a class="ln" href="#L126">126</a>        <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>,</span>
 <span class="src-line" id="L127" data-diff="added"><a class="ln" href="#L127">127</a>        <span class="tok-id">string</span> <span class="tok-var">$sql</span>,</span>
 <span class="src-line" id="L128" data-diff="added"><a class="ln" href="#L128">128</a>        <span class="tok-kw">array</span> <span class="tok-var">$extraAliases</span>,</span>
 <span class="src-line" id="L129" data-diff="added"><a class="ln" href="#L129">129</a>    ): <span class="tok-kw">array</span> {</span>
@@ -265,7 +265,7 @@
 <span class="src-line" id="L225" data-diff="added"><a class="ln" href="#L225">225</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">bindUnqualifiedIdent</span>(</span>
 <span class="src-line" id="L226" data-diff="added"><a class="ln" href="#L226">226</a>        <span class="tok-id">Token</span> <span class="tok-var">$token</span>,</span>
 <span class="src-line" id="L227" data-diff="added"><a class="ln" href="#L227">227</a>        <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>,</span>
-<span class="src-line" id="L228" data-diff="added"><a class="ln" href="#L228">228</a>        <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>,</span>
+<span class="src-line" id="L228" data-diff="added"><a class="ln" href="#L228">228</a>        <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>,</span>
 <span class="src-line" id="L229" data-diff="added"><a class="ln" href="#L229">229</a>        <span class="tok-kw">array</span> <span class="tok-var">$extraAliases</span>,</span>
 <span class="src-line" id="L230" data-diff="added"><a class="ln" href="#L230">230</a>    ): <span class="tok-kw">array</span> {</span>
 <span class="src-line" id="L231" data-diff="added"><a class="ln" href="#L231">231</a>        <span class="tok-var">$name</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">unquote</span>(<span class="tok-var">$token</span>-&gt;<span class="tok-id">text</span>);</span>
@@ -312,7 +312,7 @@
 <span class="src-line" id="L272" data-diff="added"><a class="ln" href="#L272">272</a>        <span class="tok-id">Span</span> <span class="tok-var">$span</span>,</span>
 <span class="src-line" id="L273" data-diff="added"><a class="ln" href="#L273">273</a>        <span class="tok-id">string</span> <span class="tok-var">$status</span>,</span>
 <span class="src-line" id="L274" data-diff="added"><a class="ln" href="#L274">274</a>        <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>,</span>
-<span class="src-line" id="L275" data-diff="added"><a class="ln" href="#L275">275</a>        <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>,</span>
+<span class="src-line" id="L275" data-diff="added"><a class="ln" href="#L275">275</a>        <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>,</span>
 <span class="src-line" id="L276" data-diff="added"><a class="ln" href="#L276">276</a>    ): <span class="tok-kw">array</span> {</span>
 <span class="src-line" id="L277" data-diff="added"><a class="ln" href="#L277">277</a>        <span class="tok-kw">if</span> (<span class="tok-var">$status</span> === <span class="tok-str">&#039;ambiguous&#039;</span>) {</span>
 <span class="src-line" id="L278" data-diff="added"><a class="ln" href="#L278">278</a>            <span class="tok-var">$builder</span>-&gt;<span class="tok-id">addColumn</span>(<span class="tok-kw">new</span> <span class="tok-id">ColumnReference</span>(<span class="tok-var">$span</span>, <span class="tok-id">null</span>, <span class="tok-var">$name</span>, <span class="tok-id">ColumnResolutionKind</span>::<span class="tok-id">Ambiguous</span>, <span class="tok-id">null</span>, <span class="tok-id">null</span>, <span class="tok-id">TypeHint</span>::<span class="tok-id">unknown</span>(), <span class="tok-id">Nullability</span>::<span class="tok-id">Unknown</span>));</span>
@@ -336,7 +336,7 @@
 <span class="src-line" id="L296" data-diff="added"><a class="ln" href="#L296">296</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L297" data-diff="added"><a class="ln" href="#L297">297</a><span class="tok-com">     * @return array{TypeHint, Nullability}</span></span>
 <span class="src-line" id="L298" data-diff="added"><a class="ln" href="#L298">298</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L299" data-diff="added"><a class="ln" href="#L299">299</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">bindQualifiedColumn</span>(<span class="tok-id">Node</span> <span class="tok-var">$expr</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L299" data-diff="added"><a class="ln" href="#L299">299</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">bindQualifiedColumn</span>(<span class="tok-id">Node</span> <span class="tok-var">$expr</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L300" data-diff="added"><a class="ln" href="#L300">300</a>    {</span>
 <span class="src-line" id="L301" data-diff="added"><a class="ln" href="#L301">301</a>        <span class="tok-var">$nms</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">childNodes</span>(<span class="tok-var">$expr</span>, <span class="tok-str">&#039;nm&#039;</span>);</span>
 <span class="src-line" id="L302" data-diff="added"><a class="ln" href="#L302">302</a>        <span class="tok-var">$span</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">spanOf</span>(<span class="tok-var">$expr</span>);</span>
@@ -376,7 +376,7 @@
 <span class="src-line" id="L336" data-diff="added"><a class="ln" href="#L336">336</a><span class="tok-com">     * @param array&lt;string, Field&gt; $extraAliases</span></span>
 <span class="src-line" id="L337" data-diff="added"><a class="ln" href="#L337">337</a><span class="tok-com">     * @return list&lt;array{TypeHint, Nullability}&gt;</span></span>
 <span class="src-line" id="L338" data-diff="added"><a class="ln" href="#L338">338</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L339" data-diff="added"><a class="ln" href="#L339">339</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">bindExprList</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>, <span class="tok-id">string</span> <span class="tok-var">$sql</span>, <span class="tok-kw">array</span> <span class="tok-var">$extraAliases</span> = []): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L339" data-diff="added"><a class="ln" href="#L339">339</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">bindExprList</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>, <span class="tok-id">string</span> <span class="tok-var">$sql</span>, <span class="tok-kw">array</span> <span class="tok-var">$extraAliases</span> = []): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L340" data-diff="added"><a class="ln" href="#L340">340</a>    {</span>
 <span class="src-line" id="L341" data-diff="added"><a class="ln" href="#L341">341</a>        <span class="tok-var">$results</span> = [];</span>
 <span class="src-line" id="L342" data-diff="added"><a class="ln" href="#L342">342</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$node</span>-&gt;<span class="tok-id">children</span> <span class="tok-kw">as</span> <span class="tok-var">$child</span>) {</span>

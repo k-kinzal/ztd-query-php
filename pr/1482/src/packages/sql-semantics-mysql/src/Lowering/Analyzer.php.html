@@ -47,13 +47,13 @@
 <span class="src-line" id="L7" data-diff="added"><a class="ln" href="#L7">7</a><span class="tok-kw">use</span> <span class="tok-kw">function</span> <span class="tok-id">in_array</span>;</span>
 <span class="src-line" id="L8" data-diff="added"><a class="ln" href="#L8">8</a></span>
 <span class="src-line" id="L9" data-diff="added"><a class="ln" href="#L9">9</a><span class="tok-kw">use</span> <span class="tok-id">SqlParser\Parser\Node</span>;</span>
-<span class="src-line" id="L10" data-diff="added"><a class="ln" href="#L10">10</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Overlay</span>;</span>
-<span class="src-line" id="L11" data-diff="added"><a class="ln" href="#L11">11</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Schema\Catalog</span>;</span>
-<span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\StatementKind</span>;</span>
-<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder</span>;</span>
-<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder</span>;</span>
-<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\Binder\Scope</span>;</span>
-<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder</span>;</span>
+<span class="src-line" id="L10" data-diff="added"><a class="ln" href="#L10">10</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder</span>;</span>
+<span class="src-line" id="L11" data-diff="added"><a class="ln" href="#L11">11</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder</span>;</span>
+<span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\Binder\Scope</span>;</span>
+<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder</span>;</span>
+<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Schema\Catalog</span>;</span>
+<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\StatementAnalysis</span>;</span>
+<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\StatementKind</span>;</span>
 <span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a></span>
 <span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-com">/**</span></span>
 <span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-com"> * Top-level CST-anchored analyzer for MySQL 5.6–9.1 parse trees.</span></span>
@@ -75,11 +75,11 @@
 <span class="src-line" id="L35" data-diff="added"><a class="ln" href="#L35">35</a>    }</span>
 <span class="src-line" id="L36" data-diff="added"><a class="ln" href="#L36">36</a></span>
 <span class="src-line" id="L37" data-diff="added"><a class="ln" href="#L37">37</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a><span class="tok-com">     * Analyzes a parsed MySQL CST into an immutable semantic `Overlay`.</span></span>
+<span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a><span class="tok-com">     * Analyzes a parsed MySQL CST into an immutable semantic `StatementAnalysis`.</span></span>
 <span class="src-line" id="L39" data-diff="added"><a class="ln" href="#L39">39</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L40" data-diff="added"><a class="ln" href="#L40">40</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">analyze</span>(<span class="tok-id">Node</span> <span class="tok-var">$tree</span>): <span class="tok-id">Overlay</span></span>
+<span class="src-line" id="L40" data-diff="added"><a class="ln" href="#L40">40</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">analyze</span>(<span class="tok-id">Node</span> <span class="tok-var">$tree</span>): <span class="tok-id">StatementAnalysis</span></span>
 <span class="src-line" id="L41" data-diff="added"><a class="ln" href="#L41">41</a>    {</span>
-<span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>        <span class="tok-var">$builder</span> = <span class="tok-kw">new</span> <span class="tok-id">OverlayBuilder</span>(<span class="tok-id">NameCodec</span>::<span class="tok-id">spanOf</span>(<span class="tok-var">$tree</span>));</span>
+<span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>        <span class="tok-var">$builder</span> = <span class="tok-kw">new</span> <span class="tok-id">StatementAnalysisBuilder</span>(<span class="tok-id">NameCodec</span>::<span class="tok-id">spanOf</span>(<span class="tok-var">$tree</span>));</span>
 <span class="src-line" id="L43" data-diff="added"><a class="ln" href="#L43">43</a>        <span class="tok-var">$scope</span> = <span class="tok-kw">new</span> <span class="tok-id">Scope</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">catalog</span>);</span>
 <span class="src-line" id="L44" data-diff="added"><a class="ln" href="#L44">44</a>        <span class="tok-var">$stmt</span> = <span class="tok-id">self</span>::<span class="tok-id">extractStatement</span>(<span class="tok-var">$tree</span>);</span>
 <span class="src-line" id="L45" data-diff="added"><a class="ln" href="#L45">45</a>        <span class="tok-kw">if</span> (<span class="tok-var">$stmt</span> === <span class="tok-id">null</span>) {</span>
@@ -101,7 +101,7 @@
 <span class="src-line" id="L61" data-diff="added"><a class="ln" href="#L61">61</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">dispatchStatement</span>(</span>
 <span class="src-line" id="L62" data-diff="added"><a class="ln" href="#L62">62</a>        <span class="tok-id">Node</span> <span class="tok-var">$stmt</span>,</span>
 <span class="src-line" id="L63" data-diff="added"><a class="ln" href="#L63">63</a>        <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>,</span>
-<span class="src-line" id="L64" data-diff="added"><a class="ln" href="#L64">64</a>        <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>,</span>
+<span class="src-line" id="L64" data-diff="added"><a class="ln" href="#L64">64</a>        <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>,</span>
 <span class="src-line" id="L65" data-diff="added"><a class="ln" href="#L65">65</a>        <span class="tok-id">SelectBinder</span> <span class="tok-var">$selectBinder</span>,</span>
 <span class="src-line" id="L66" data-diff="added"><a class="ln" href="#L66">66</a>        <span class="tok-id">DmlBinder</span> <span class="tok-var">$dmlBinder</span>,</span>
 <span class="src-line" id="L67" data-diff="added"><a class="ln" href="#L67">67</a>        <span class="tok-id">DdlBinder</span> <span class="tok-var">$ddlBinder</span>,</span>
@@ -184,7 +184,7 @@
 <span class="src-line" id="L144" data-diff="added"><a class="ln" href="#L144">144</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindExplain</span>(</span>
 <span class="src-line" id="L145" data-diff="added"><a class="ln" href="#L145">145</a>        <span class="tok-id">Node</span> <span class="tok-var">$stmt</span>,</span>
 <span class="src-line" id="L146" data-diff="added"><a class="ln" href="#L146">146</a>        <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>,</span>
-<span class="src-line" id="L147" data-diff="added"><a class="ln" href="#L147">147</a>        <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>,</span>
+<span class="src-line" id="L147" data-diff="added"><a class="ln" href="#L147">147</a>        <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>,</span>
 <span class="src-line" id="L148" data-diff="added"><a class="ln" href="#L148">148</a>        <span class="tok-id">SelectBinder</span> <span class="tok-var">$selectBinder</span>,</span>
 <span class="src-line" id="L149" data-diff="added"><a class="ln" href="#L149">149</a>        <span class="tok-id">DmlBinder</span> <span class="tok-var">$dmlBinder</span>,</span>
 <span class="src-line" id="L150" data-diff="added"><a class="ln" href="#L150">150</a>        <span class="tok-id">DdlBinder</span> <span class="tok-var">$ddlBinder</span>,</span>

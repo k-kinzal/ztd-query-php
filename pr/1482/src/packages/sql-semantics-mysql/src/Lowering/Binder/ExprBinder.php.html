@@ -49,16 +49,16 @@
 <span class="src-line" id="L9" data-diff="added"><a class="ln" href="#L9">9</a></span>
 <span class="src-line" id="L10" data-diff="added"><a class="ln" href="#L10">10</a><span class="tok-kw">use</span> <span class="tok-id">SqlParser\Lexer\Token</span>;</span>
 <span class="src-line" id="L11" data-diff="added"><a class="ln" href="#L11">11</a><span class="tok-kw">use</span> <span class="tok-id">SqlParser\Parser\Node</span>;</span>
-<span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Binding\ColumnReference</span>;</span>
-<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Binding\ColumnResolutionKind</span>;</span>
-<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Binding\Field</span>;</span>
-<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Diagnostic\DiagnosticCode</span>;</span>
-<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Nullability</span>;</span>
-<span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\TypeCategory</span>;</span>
-<span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\TypeHint</span>;</span>
-<span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\NameCodec</span>;</span>
-<span class="src-line" id="L20" data-diff="added"><a class="ln" href="#L20">20</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\OverlayBuilder</span>;</span>
-<span class="src-line" id="L21" data-diff="added"><a class="ln" href="#L21">21</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\TypeMapper</span>;</span>
+<span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Binding\ColumnReference</span>;</span>
+<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Binding\ColumnResolutionKind</span>;</span>
+<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Binding\Field</span>;</span>
+<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Diagnostic\DiagnosticCode</span>;</span>
+<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Nullability</span>;</span>
+<span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\NameCodec</span>;</span>
+<span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder</span>;</span>
+<span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\TypeMapper</span>;</span>
+<span class="src-line" id="L20" data-diff="added"><a class="ln" href="#L20">20</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\TypeCategory</span>;</span>
+<span class="src-line" id="L21" data-diff="added"><a class="ln" href="#L21">21</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\TypeHint</span>;</span>
 <span class="src-line" id="L22" data-diff="added"><a class="ln" href="#L22">22</a></span>
 <span class="src-line" id="L23" data-diff="added"><a class="ln" href="#L23">23</a><span class="tok-kw">use</span> <span class="tok-kw">function</span> <span class="tok-id">str_contains</span>;</span>
 <span class="src-line" id="L24" data-diff="added"><a class="ln" href="#L24">24</a><span class="tok-kw">use</span> <span class="tok-kw">function</span> <span class="tok-id">strtolower</span>;</span>
@@ -73,13 +73,13 @@
 <span class="src-line" id="L33" data-diff="added"><a class="ln" href="#L33">33</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">ExprBinder</span></span>
 <span class="src-line" id="L34" data-diff="added"><a class="ln" href="#L34">34</a>{</span>
 <span class="src-line" id="L35" data-diff="added"><a class="ln" href="#L35">35</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L36" data-diff="added"><a class="ln" href="#L36">36</a><span class="tok-com">     * Creates an expression binder backed by the shared overlay builder and query binder.</span></span>
+<span class="src-line" id="L36" data-diff="added"><a class="ln" href="#L36">36</a><span class="tok-com">     * Creates an expression binder backed by the shared statement analysis builder and query binder.</span></span>
 <span class="src-line" id="L37" data-diff="added"><a class="ln" href="#L37">37</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a><span class="tok-com">     * @param OverlayBuilder $builder      Accumulator for column references, parameters, and diagnostics.</span></span>
+<span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a><span class="tok-com">     * @param StatementAnalysisBuilder $builder      Accumulator for column references, parameters, and diagnostics.</span></span>
 <span class="src-line" id="L39" data-diff="added"><a class="ln" href="#L39">39</a><span class="tok-com">     * @param SelectBinder   $selectBinder Query binder for scalar and predicate subqueries.</span></span>
 <span class="src-line" id="L40" data-diff="added"><a class="ln" href="#L40">40</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L41" data-diff="added"><a class="ln" href="#L41">41</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(</span>
-<span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>        <span class="tok-kw">private</span> <span class="tok-kw">readonly</span> <span class="tok-id">OverlayBuilder</span> <span class="tok-var">$builder</span>,</span>
+<span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>        <span class="tok-kw">private</span> <span class="tok-kw">readonly</span> <span class="tok-id">StatementAnalysisBuilder</span> <span class="tok-var">$builder</span>,</span>
 <span class="src-line" id="L43" data-diff="added"><a class="ln" href="#L43">43</a>        <span class="tok-kw">private</span> <span class="tok-kw">readonly</span> <span class="tok-id">SelectBinder</span> <span class="tok-var">$selectBinder</span>,</span>
 <span class="src-line" id="L44" data-diff="added"><a class="ln" href="#L44">44</a>    ) {</span>
 <span class="src-line" id="L45" data-diff="added"><a class="ln" href="#L45">45</a>    }</span>
@@ -88,7 +88,7 @@
 <span class="src-line" id="L48" data-diff="added"><a class="ln" href="#L48">48</a><span class="tok-com">     * Binds an expression node and returns coarse type, nullability, and direct column lineage if any.</span></span>
 <span class="src-line" id="L49" data-diff="added"><a class="ln" href="#L49">49</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L50" data-diff="added"><a class="ln" href="#L50">50</a><span class="tok-com">     * @param array&lt;string, Field&gt; $selectAliases Optional map of lowercase SELECT aliases visible in GROUP BY / HAVING / ORDER BY</span></span>
-<span class="src-line" id="L51" data-diff="added"><a class="ln" href="#L51">51</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L51" data-diff="added"><a class="ln" href="#L51">51</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L52" data-diff="added"><a class="ln" href="#L52">52</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L53" data-diff="added"><a class="ln" href="#L53">53</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bind</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-kw">array</span> <span class="tok-var">$selectAliases</span> = []): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L54" data-diff="added"><a class="ln" href="#L54">54</a>    {</span>
@@ -106,7 +106,7 @@
 <span class="src-line" id="L66" data-diff="added"><a class="ln" href="#L66">66</a><span class="tok-com">     * Binds a column reference (`col`, `t.col`, `db.t.col`).</span></span>
 <span class="src-line" id="L67" data-diff="added"><a class="ln" href="#L67">67</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L68" data-diff="added"><a class="ln" href="#L68">68</a><span class="tok-com">     * @param array&lt;string, Field&gt; $selectAliases</span></span>
-<span class="src-line" id="L69" data-diff="added"><a class="ln" href="#L69">69</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L69" data-diff="added"><a class="ln" href="#L69">69</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L70" data-diff="added"><a class="ln" href="#L70">70</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L71" data-diff="added"><a class="ln" href="#L71">71</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindColumnRef</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-kw">array</span> <span class="tok-var">$selectAliases</span> = []): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L72" data-diff="added"><a class="ln" href="#L72">72</a>    {</span>
@@ -128,9 +128,9 @@
 <span class="src-line" id="L88" data-diff="added"><a class="ln" href="#L88">88</a><span class="tok-com">     * Resolves an unqualified column reference against visible FROM relations, outer scopes, or SELECT aliases.</span></span>
 <span class="src-line" id="L89" data-diff="added"><a class="ln" href="#L89">89</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L90" data-diff="added"><a class="ln" href="#L90">90</a><span class="tok-com">     * @param array&lt;string, Field&gt; $selectAliases</span></span>
-<span class="src-line" id="L91" data-diff="added"><a class="ln" href="#L91">91</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L91" data-diff="added"><a class="ln" href="#L91">91</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L92" data-diff="added"><a class="ln" href="#L92">92</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L93" data-diff="added"><a class="ln" href="#L93">93</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindUnqualifiedColumn</span>(<span class="tok-id">string</span> <span class="tok-var">$column</span>, <span class="tok-id">\SqlSemantics\Overlay\Span</span> <span class="tok-var">$span</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-kw">array</span> <span class="tok-var">$selectAliases</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L93" data-diff="added"><a class="ln" href="#L93">93</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindUnqualifiedColumn</span>(<span class="tok-id">string</span> <span class="tok-var">$column</span>, <span class="tok-id">\SqlSemantics\Span</span> <span class="tok-var">$span</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-kw">array</span> <span class="tok-var">$selectAliases</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L94" data-diff="added"><a class="ln" href="#L94">94</a>    {</span>
 <span class="src-line" id="L95" data-diff="added"><a class="ln" href="#L95">95</a>        <span class="tok-var">$res</span> = <span class="tok-var">$scope</span>-&gt;<span class="tok-id">resolveUnqualifiedColumn</span>(<span class="tok-var">$column</span>);</span>
 <span class="src-line" id="L96" data-diff="added"><a class="ln" href="#L96">96</a>        <span class="tok-kw">if</span> (<span class="tok-var">$res</span>[<span class="tok-str">&#039;status&#039;</span>] === <span class="tok-str">&#039;unique&#039;</span> &amp;&amp; <span class="tok-var">$res</span>[<span class="tok-str">&#039;relation&#039;</span>] !== <span class="tok-id">null</span> &amp;&amp; <span class="tok-var">$res</span>[<span class="tok-str">&#039;field&#039;</span>] !== <span class="tok-id">null</span>) {</span>
@@ -175,9 +175,9 @@
 <span class="src-line" id="L135" data-diff="added"><a class="ln" href="#L135">135</a>    <span class="tok-com">/**</span></span>
 <span class="src-line" id="L136" data-diff="added"><a class="ln" href="#L136">136</a><span class="tok-com">     * Resolves a qualified column reference (`qualifier.column`).</span></span>
 <span class="src-line" id="L137" data-diff="added"><a class="ln" href="#L137">137</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L138" data-diff="added"><a class="ln" href="#L138">138</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L138" data-diff="added"><a class="ln" href="#L138">138</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L139" data-diff="added"><a class="ln" href="#L139">139</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L140" data-diff="added"><a class="ln" href="#L140">140</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindQualifiedColumn</span>(<span class="tok-id">string</span> <span class="tok-var">$qualifier</span>, <span class="tok-id">string</span> <span class="tok-var">$column</span>, <span class="tok-id">\SqlSemantics\Overlay\Span</span> <span class="tok-var">$span</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L140" data-diff="added"><a class="ln" href="#L140">140</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindQualifiedColumn</span>(<span class="tok-id">string</span> <span class="tok-var">$qualifier</span>, <span class="tok-id">string</span> <span class="tok-var">$column</span>, <span class="tok-id">\SqlSemantics\Span</span> <span class="tok-var">$span</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L141" data-diff="added"><a class="ln" href="#L141">141</a>    {</span>
 <span class="src-line" id="L142" data-diff="added"><a class="ln" href="#L142">142</a>        <span class="tok-var">$found</span> = <span class="tok-var">$scope</span>-&gt;<span class="tok-id">findQualifier</span>(<span class="tok-var">$qualifier</span>);</span>
 <span class="src-line" id="L143" data-diff="added"><a class="ln" href="#L143">143</a>        <span class="tok-kw">if</span> (<span class="tok-var">$found</span> === <span class="tok-id">null</span>) {</span>
@@ -216,7 +216,7 @@
 <span class="src-line" id="L176" data-diff="added"><a class="ln" href="#L176">176</a>    <span class="tok-com">/**</span></span>
 <span class="src-line" id="L177" data-diff="added"><a class="ln" href="#L177">177</a><span class="tok-com">     * Binds a scalar or predicate subquery in a child scope.</span></span>
 <span class="src-line" id="L178" data-diff="added"><a class="ln" href="#L178">178</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L179" data-diff="added"><a class="ln" href="#L179">179</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L179" data-diff="added"><a class="ln" href="#L179">179</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L180" data-diff="added"><a class="ln" href="#L180">180</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L181" data-diff="added"><a class="ln" href="#L181">181</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindSubquery</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L182" data-diff="added"><a class="ln" href="#L182">182</a>    {</span>
@@ -236,7 +236,7 @@
 <span class="src-line" id="L196" data-diff="added"><a class="ln" href="#L196">196</a>    <span class="tok-com">/**</span></span>
 <span class="src-line" id="L197" data-diff="added"><a class="ln" href="#L197">197</a><span class="tok-com">     * Infers type and nullability for a MySQL literal node.</span></span>
 <span class="src-line" id="L198" data-diff="added"><a class="ln" href="#L198">198</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L199" data-diff="added"><a class="ln" href="#L199">199</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L199" data-diff="added"><a class="ln" href="#L199">199</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L200" data-diff="added"><a class="ln" href="#L200">200</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L201" data-diff="added"><a class="ln" href="#L201">201</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">inferLiteral</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L202" data-diff="added"><a class="ln" href="#L202">202</a>    {</span>
@@ -271,7 +271,7 @@
 <span class="src-line" id="L231" data-diff="added"><a class="ln" href="#L231">231</a><span class="tok-com">     * Binds a MySQL function, aggregate, or window function call and infers its return type.</span></span>
 <span class="src-line" id="L232" data-diff="added"><a class="ln" href="#L232">232</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L233" data-diff="added"><a class="ln" href="#L233">233</a><span class="tok-com">     * @param array&lt;string, Field&gt; $selectAliases</span></span>
-<span class="src-line" id="L234" data-diff="added"><a class="ln" href="#L234">234</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L234" data-diff="added"><a class="ln" href="#L234">234</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L235" data-diff="added"><a class="ln" href="#L235">235</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L236" data-diff="added"><a class="ln" href="#L236">236</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindFunctionCall</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-kw">array</span> <span class="tok-var">$selectAliases</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L237" data-diff="added"><a class="ln" href="#L237">237</a>    {</span>
@@ -299,7 +299,7 @@
 <span class="src-line" id="L259" data-diff="added"><a class="ln" href="#L259">259</a>    <span class="tok-com">/**</span></span>
 <span class="src-line" id="L260" data-diff="added"><a class="ln" href="#L260">260</a><span class="tok-com">     * Records a `param_marker` CST node as a parameter reference.</span></span>
 <span class="src-line" id="L261" data-diff="added"><a class="ln" href="#L261">261</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L262" data-diff="added"><a class="ln" href="#L262">262</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L262" data-diff="added"><a class="ln" href="#L262">262</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L263" data-diff="added"><a class="ln" href="#L263">263</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L264" data-diff="added"><a class="ln" href="#L264">264</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindParamNode</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L265" data-diff="added"><a class="ln" href="#L265">265</a>    {</span>
@@ -312,7 +312,7 @@
 <span class="src-line" id="L272" data-diff="added"><a class="ln" href="#L272">272</a><span class="tok-com">     * Recursively binds child CST nodes of any wrapper or operator expression node.</span></span>
 <span class="src-line" id="L273" data-diff="added"><a class="ln" href="#L273">273</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L274" data-diff="added"><a class="ln" href="#L274">274</a><span class="tok-com">     * @param array&lt;string, Field&gt; $selectAliases</span></span>
-<span class="src-line" id="L275" data-diff="added"><a class="ln" href="#L275">275</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L275" data-diff="added"><a class="ln" href="#L275">275</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L276" data-diff="added"><a class="ln" href="#L276">276</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L277" data-diff="added"><a class="ln" href="#L277">277</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bindGeneric</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>, <span class="tok-id">Scope</span> <span class="tok-var">$scope</span>, <span class="tok-kw">array</span> <span class="tok-var">$selectAliases</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L278" data-diff="added"><a class="ln" href="#L278">278</a>    {</span>
@@ -362,7 +362,7 @@
 <span class="src-line" id="L322" data-diff="added"><a class="ln" href="#L322">322</a>    <span class="tok-com">/**</span></span>
 <span class="src-line" id="L323" data-diff="added"><a class="ln" href="#L323">323</a><span class="tok-com">     * Answers an untyped expression binding result.</span></span>
 <span class="src-line" id="L324" data-diff="added"><a class="ln" href="#L324">324</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L325" data-diff="added"><a class="ln" href="#L325">325</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Overlay\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Overlay\Schema\ColumnDeclaration}</span></span>
+<span class="src-line" id="L325" data-diff="added"><a class="ln" href="#L325">325</a><span class="tok-com">     * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}</span></span>
 <span class="src-line" id="L326" data-diff="added"><a class="ln" href="#L326">326</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L327" data-diff="added"><a class="ln" href="#L327">327</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">unknownResult</span>(): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L328" data-diff="added"><a class="ln" href="#L328">328</a>    {</span>

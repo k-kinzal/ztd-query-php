@@ -47,13 +47,13 @@
 <span class="src-line" id="L7" data-diff="added"><a class="ln" href="#L7">7</a><span class="tok-kw">use</span> <span class="tok-kw">function</span> <span class="tok-id">in_array</span>;</span>
 <span class="src-line" id="L8" data-diff="added"><a class="ln" href="#L8">8</a></span>
 <span class="src-line" id="L9" data-diff="added"><a class="ln" href="#L9">9</a><span class="tok-kw">use</span> <span class="tok-id">SqlParser\Parser\Node</span>;</span>
-<span class="src-line" id="L10" data-diff="added"><a class="ln" href="#L10">10</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Nullability</span>;</span>
-<span class="src-line" id="L11" data-diff="added"><a class="ln" href="#L11">11</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\QualifiedName</span>;</span>
-<span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\RelationKind</span>;</span>
-<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Schema\ColumnDeclaration</span>;</span>
-<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Schema\TableDeclaration</span>;</span>
-<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\NameCodec</span>;</span>
-<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\TypeMapper</span>;</span>
+<span class="src-line" id="L10" data-diff="added"><a class="ln" href="#L10">10</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Nullability</span>;</span>
+<span class="src-line" id="L11" data-diff="added"><a class="ln" href="#L11">11</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\NameCodec</span>;</span>
+<span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\MySql\Lowering\TypeMapper</span>;</span>
+<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\QualifiedName</span>;</span>
+<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\RelationKind</span>;</span>
+<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Schema\ColumnDeclaration</span>;</span>
+<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Schema\TableDeclaration</span>;</span>
 <span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a></span>
 <span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-kw">use</span> <span class="tok-kw">function</span> <span class="tok-id">strtolower</span>;</span>
 <span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a></span>
@@ -136,7 +136,7 @@
 <span class="src-line" id="L96" data-diff="added"><a class="ln" href="#L96">96</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L97" data-diff="added"><a class="ln" href="#L97">97</a><span class="tok-com">     * @param list&lt;string&gt; $columnAliases</span></span>
 <span class="src-line" id="L98" data-diff="added"><a class="ln" href="#L98">98</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L99" data-diff="added"><a class="ln" href="#L99">99</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">fromRowShape</span>(<span class="tok-id">QualifiedName</span> <span class="tok-var">$name</span>, <span class="tok-id">RelationKind</span> <span class="tok-var">$kind</span>, <span class="tok-id">\SqlSemantics\Overlay\Binding\RowShape</span> <span class="tok-var">$shape</span>, <span class="tok-kw">array</span> <span class="tok-var">$columnAliases</span>, <span class="tok-id">\SqlSemantics\Overlay\Span</span> <span class="tok-var">$span</span>): <span class="tok-id">TableDeclaration</span></span>
+<span class="src-line" id="L99" data-diff="added"><a class="ln" href="#L99">99</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">fromRowShape</span>(<span class="tok-id">QualifiedName</span> <span class="tok-var">$name</span>, <span class="tok-id">RelationKind</span> <span class="tok-var">$kind</span>, <span class="tok-id">\SqlSemantics\Binding\RowShape</span> <span class="tok-var">$shape</span>, <span class="tok-kw">array</span> <span class="tok-var">$columnAliases</span>, <span class="tok-id">\SqlSemantics\Span</span> <span class="tok-var">$span</span>): <span class="tok-id">TableDeclaration</span></span>
 <span class="src-line" id="L100" data-diff="added"><a class="ln" href="#L100">100</a>    {</span>
 <span class="src-line" id="L101" data-diff="added"><a class="ln" href="#L101">101</a>        <span class="tok-var">$cols</span> = [];</span>
 <span class="src-line" id="L102" data-diff="added"><a class="ln" href="#L102">102</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$shape</span>-&gt;<span class="tok-id">fields</span> <span class="tok-kw">as</span> <span class="tok-var">$idx</span> =&gt; <span class="tok-var">$field</span>) {</span>

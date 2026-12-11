@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>k-kinzal/sql-semantics-postgres — ZTD Query PHP</title>
 <link rel="canonical" href="https://k-kinzal.github.io/ztd-query-php/pr/1482/k-kinzal/sql-semantics-postgres/">
-<meta name="description" content="PostgreSQL CST-anchored semantic overlay and schema binding for SQL Semantics">
+<meta name="description" content="PostgreSQL CST-anchored semantic analysis and schema binding for SQL Semantics">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ZTD Query PHP">
 <meta property="og:title" content="k-kinzal/sql-semantics-postgres — ZTD Query PHP">
-<meta property="og:description" content="PostgreSQL CST-anchored semantic overlay and schema binding for SQL Semantics">
+<meta property="og:description" content="PostgreSQL CST-anchored semantic analysis and schema binding for SQL Semantics">
 <meta property="og:url" content="https://k-kinzal.github.io/ztd-query-php/pr/1482/k-kinzal/sql-semantics-postgres/">
 <meta property="og:image" content="https://k-kinzal.github.io/ztd-query-php/pr/1482/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -37,7 +37,7 @@
 <main class="content" id="content">
 <p class="diff-empty" id="diff-empty" data-changes="Nothing on this page changed between a313b30f917 and working tree." data-off="This page documents what a313b30f917 had and working tree no longer has. Switch to Diff to read it." hidden></p>
 <div class="symbol-head"><h1><span class="chip chip-kind k-package">package</span>k-kinzal/sql-semantics-postgres</h1></div>
-<p class="lede">PostgreSQL CST-anchored semantic overlay and schema binding for SQL Semantics</p>
+<p class="lede">PostgreSQL CST-anchored semantic analysis and schema binding for SQL Semantics</p>
 <div class="relation-row"><span class="relation-label">Repository</span> <a class="repo-link" href="https://github.com/k-kinzal/ztd-query-php" title="Repository: https://github.com/k-kinzal/ztd-query-php" rel="noreferrer">github.com/k-kinzal/ztd-query-php</a></div>
 <div class="relation-row"><span class="relation-label">Depends on</span> <a href="../../k-kinzal/sql-parser/index.html">k-kinzal/sql-parser</a>, <a href="../../k-kinzal/sql-semantics/index.html">k-kinzal/sql-semantics</a>, <a href="../../k-kinzal/bison-parser/index.html">k-kinzal/bison-parser</a> <span class="chip chip-sm chip-ghost">require-dev</span>, <a href="../../k-kinzal/sql-faker/index.html">k-kinzal/sql-faker</a> <span class="chip chip-sm chip-ghost">require-dev</span>, <a href="../../k-kinzal/sql-formatter/index.html">k-kinzal/sql-formatter</a> <span class="chip chip-sm chip-ghost">require-dev</span></div>
 <div class="relation-row"><span class="relation-label">Required by</span> <a href="../../k-kinzal/ztd-query-php/index.html">k-kinzal/ztd-query-php</a></div>
@@ -45,7 +45,7 @@
 <section data-diff="modified"><h2 id="documents">Documents <span class="count">1</span><a class="anchor" href="#documents">§</a></h2><div class="table-wrap"><table class="symbol-table"><tr data-diff="modified"><td><a href="../../k-kinzal/sql-semantics-postgres/doc/README.md.html">SQL Semantics for PostgreSQL</a></td><td class="item-ns">README.md</td></tr></table></div></section>
 <section class="readme prose" data-diff="same"><h2 id="readme">README<a class="anchor" href="#readme">§</a></h2><h2>SQL Semantics for PostgreSQL</h2>
 <p><a href="https://packagist.org/packages/k-kinzal/sql-semantics-postgres"><span class="md-target" title="https://img.shields.io/packagist/dt/k-kinzal/sql-semantics-postgres.svg?label=Packagist">Packagist Downloads</span></a> <a href="https://www.php.net/"><span class="md-target" title="https://img.shields.io/badge/PHP-8.1%2B-blue.svg">PHP Version</span></a> <a href="https://opensource.org/licenses/MIT"><span class="md-target" title="https://img.shields.io/badge/License-MIT-yellow.svg">License: MIT</span></a> <a href="https://k-kinzal.github.io/ztd-query-php/k-kinzal/sql-semantics-postgres/"><span class="md-target" title="https://img.shields.io/badge/docs-sql--semantics--postgres-0969da?logo=php&amp;logoColor=white">Docs</span></a> <a href="https://deepwiki.com/k-kinzal/ztd-query-php"><span class="md-target" title="https://deepwiki.com/badge.svg">Ask DeepWiki</span></a></p>
-<p>SQL Semantics for PostgreSQL adds PostgreSQL support to <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md">SQL Semantics</a>: lossless CST parsing of the official PostgreSQL grammars with 100% production coverage (3,432/3,432 productions across <code>pg-16.6</code> and <code>pg-17.2</code>, zero <code>Opaque</code> nodes), PostgreSQL identifier folding, search-path resolution, CTE/lateral/RETURNING/MERGE binding, DDL schema effects, and span-anchored semantic overlays. No database connection is required.</p>
+<p>SQL Semantics for PostgreSQL adds PostgreSQL support to <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md">SQL Semantics</a>: lossless CST parsing of the official PostgreSQL grammars with 100% production coverage (3,432/3,432 productions across <code>pg-16.6</code> and <code>pg-17.2</code>, zero <code>Opaque</code> nodes), PostgreSQL identifier folding, search-path resolution, CTE/lateral/RETURNING/MERGE binding, DDL schema effects, and span-anchored semantic analysis. No database connection is required.</p>
 <h3>Requirements</h3>
 <ul><li>PHP 8.1+</li><li>No PHP extension</li></ul>
 <h3>Support Syntax</h3>
@@ -54,20 +54,20 @@
 <h3>Installation</h3>
 <pre class="code"><code>composer require k-kinzal/sql-semantics-postgres</code></pre>
 <h3>Usage</h3>
-<pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\Nullability</span>;
-<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Overlay\TypeCategory</span>;
+<pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Nullability</span>;
 <span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\PostgreSql\Semantics</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\TypeCategory</span>;
 
 <span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>();
 <span class="tok-var">$users</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;CREATE TABLE users (id integer NOT NULL PRIMARY KEY, name text)&#039;</span>);
-<span class="tok-var">$query</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;select ID, upper(name) as label from Users where id &gt; $1&#039;</span>, [<span class="tok-var">$users</span>]);
+<span class="tok-var">$stmt</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;select ID, upper(name) as label from Users where id &gt; $1&#039;</span>, [<span class="tok-var">$users</span>]);
 
-<span class="tok-var">$query</span>-&gt;<span class="tok-id">toString</span>();                  <span class="tok-com">// =&gt; &#039;select ID, upper(name) as label from Users where id &gt; $1&#039;</span>
-<span class="tok-var">$query</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;id&#039;</span>)?-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>; <span class="tok-com">// =&gt; TypeCategory::Integer</span>
-<span class="tok-var">$query</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;id&#039;</span>)?-&gt;<span class="tok-id">nullability</span>;    <span class="tok-com">// =&gt; Nullability::NonNull</span>
-<span class="tok-var">$query</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;label&#039;</span>)?-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>; <span class="tok-com">// =&gt; TypeCategory::Text</span>
+<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">toString</span>();                       <span class="tok-com">// =&gt; &#039;select ID, upper(name) as label from Users where id &gt; $1&#039;</span>
+<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;id&#039;</span>)?-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>;     <span class="tok-com">// =&gt; TypeCategory::Integer</span>
+<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;id&#039;</span>)?-&gt;<span class="tok-id">nullability</span>;        <span class="tok-com">// =&gt; Nullability::NonNull</span>
+<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;label&#039;</span>)?-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>;  <span class="tok-com">// =&gt; TypeCategory::Text</span>
 <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT &quot;ID&quot; FROM users&#039;</span>, [<span class="tok-var">$users</span>]); <span class="tok-com">// throws SemanticException</span></code></pre>
-<p>See the <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md">SQL Semantics documentation</a> for the shared <code>Overlay</code> model, <code>AnalysisContext</code>, lossless CST preservation, and guarantees.</p>
+<p>See the <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md">SQL Semantics documentation</a> for the shared <code>Statement</code> model, <code>AnalysisContext</code>, lossless CST preservation, and guarantees.</p>
 <h4>Releases</h4>
 <p><code>pg-16.6</code> and <code>pg-17.2</code> are parsed with their own pinned grammar artifacts. PostgreSQL has no lexical session mode flag, so passing a non-null <code>Mode</code> is refused with <code>InvalidArgumentException</code>.</p>
 <pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\PostgreSql\Semantics</span>;
@@ -91,15 +91,15 @@
 <span class="tok-var">$query</span> = <span class="tok-var">$app</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT id FROM app.users&#039;</span>, [<span class="tok-var">$users</span>]);
 <span class="tok-var">$query</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;id&#039;</span>)?-&gt;<span class="tok-id">sourceTable</span>?-&gt;<span class="tok-id">name</span>-&gt;<span class="tok-id">schema</span>; <span class="tok-com">// =&gt; &#039;app&#039;</span></code></pre>
 <h4>Parameters</h4>
-<p><code>ParameterStyle::Native</code> reads <code>$1</code>, <code>$2</code>, ... placeholders. <code>ParameterStyle::Named</code> also accepts <code>:name</code> markers (as used by PDO). Every placeholder is recorded in <code>$overlay-&gt;parameters</code> with its exact source <code>Span</code>.</p>
+<p><code>ParameterStyle::Native</code> reads <code>$1</code>, <code>$2</code>, ... placeholders. <code>ParameterStyle::Named</code> also accepts <code>:name</code> markers (as used by PDO). Every placeholder is recorded in <code>$statement-&gt;parameters()</code> with its exact source <code>Span</code>.</p>
 <pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle</span>;
 <span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\PostgreSql\Semantics</span>;
 
 <span class="tok-var">$named</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>(<span class="tok-id">null</span>, <span class="tok-id">null</span>, <span class="tok-id">ParameterStyle</span>::<span class="tok-id">Named</span>);
-<span class="tok-var">$named</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT :id&#039;</span>)-&gt;<span class="tok-id">overlay</span>()-&gt;<span class="tok-id">parameters</span>[<span class="tok-num">0</span>]-&gt;<span class="tok-id">name</span>; <span class="tok-com">// =&gt; &#039;id&#039;</span>
+<span class="tok-var">$named</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT :id&#039;</span>)-&gt;<span class="tok-id">parameters</span>()[<span class="tok-num">0</span>]-&gt;<span class="tok-id">name</span>; <span class="tok-com">// =&gt; &#039;id&#039;</span>
 (<span class="tok-kw">new</span> <span class="tok-id">Semantics</span>())-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT :id&#039;</span>); <span class="tok-com">// throws AnalysisException</span></code></pre>
 <h4>Views, Materialized Views, and Generated Columns</h4>
-<ul><li><code>CREATE VIEW</code> declares <code>RelationKind::View</code> and <code>CREATE MATERIALIZED VIEW</code> declares <code>RelationKind::MaterializedView</code>, deriving output columns from their defining queries.</li><li>Columns with <code>GENERATED ALWAYS AS (...) STORED</code> are marked <code>ColumnDeclaration::$generated === true</code>.</li><li><code>Semantics::apply($ddlOp, $context)</code> applies DDL <code>SchemaEffect</code>s immutably to advance an <code>AnalysisContext</code>.</li></ul>
+<ul><li><code>CREATE VIEW</code> declares <code>RelationKind::View</code> and <code>CREATE MATERIALIZED VIEW</code> declares <code>RelationKind::MaterializedView</code>, deriving output columns from their defining queries.</li><li>Columns with <code>GENERATED ALWAYS AS (...) STORED</code> are marked <code>ColumnDeclaration::$generated === true</code>.</li><li><code>Semantics::apply($ddlStatement, $context)</code> applies DDL <code>SchemaEffect</code>s immutably to advance an <code>AnalysisContext</code>.</li></ul>
 <h3>Limitations</h3>
 <ul><li>Standard conforming strings (<code>standard_conforming_strings = on</code>) and UTF-8 encoding are assumed.</li><li>Built-in system schemas (<code>pg_catalog</code>, <code>information_schema</code>) and user-defined functions/types are not preloaded unless declared in the context.</li><li>Partitioned table constraints, triggers, foreign-data wrapper writability, and row-lock pushdown checks are outside static analysis.</li><li>Version tags must be written in full (<code>pg-16.6</code>, <code>pg-17.2</code>).</li></ul>
 <p>See <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/docs/guarantees.md">Guarantees</a> for limitations that apply to all databases.</p>
