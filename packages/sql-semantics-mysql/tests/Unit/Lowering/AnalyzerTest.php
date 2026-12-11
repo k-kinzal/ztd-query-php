@@ -11,11 +11,11 @@ use SqlSemantics\Overlay\StatementKind;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
 use SqlSemantics\Platform\MySql\Lowering\Analyzer;
-use SqlSemantics\Platform\MySql\Lowering\DdlBinder;
-use SqlSemantics\Platform\MySql\Lowering\DmlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
+use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
-use SqlSemantics\Platform\MySql\Lowering\Scope;
-use SqlSemantics\Platform\MySql\Lowering\SelectBinder;
 use SqlSemantics\Platform\MySql\Platform;
 
 #[CoversClass(Analyzer::class)]

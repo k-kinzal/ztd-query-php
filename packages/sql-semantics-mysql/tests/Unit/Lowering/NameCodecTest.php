@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
-use SqlSemantics\Platform\MySql\Lowering\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Platform;
 

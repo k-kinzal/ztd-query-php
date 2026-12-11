@@ -47,7 +47,7 @@ Every semantic object carries a `Span(int $start, int $end)` representing a half
 | `shape` | `?RowShape` | Output row shape when the statement returns rows |
 | `diagnostics` | `list<Diagnostic>` | Static semantic diagnostics in derivation order |
 
-Helper methods on `Overlay`:
+Query methods on `Overlay`:
 
 - `hasErrors(): bool` — true when any diagnostic has `DiagnosticSeverity::Error`.
 - `tableReferencesIn(Span $span): list<TableReference>` — table references contained in `$span`.

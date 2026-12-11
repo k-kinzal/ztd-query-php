@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Control;
+
+use SqlSemantics\Contract\ProductionRole;
+
+/**
+ * PostgreSQL grammar production roles for transactions, savepoints, locks, cursors, and LISTEN/NOTIFY.
+ *
+ * @visibility SqlSemantics\Platform\PostgreSql\Lowering
+ */
+final class TransactionAndCursorProductions
+{
+    /**
+     * @var array<string, ProductionRole>
+     */
+    public const ROLES = [
+        'iso_level: READ UNCOMMITTED' => ProductionRole::PassThrough,
+        'iso_level: READ COMMITTED' => ProductionRole::PassThrough,
+        'iso_level: REPEATABLE READ' => ProductionRole::PassThrough,
+        'iso_level: SERIALIZABLE' => ProductionRole::PassThrough,
+        'ClosePortalStmt: CLOSE cursor_name' => ProductionRole::Control,
+        'ClosePortalStmt: CLOSE ALL' => ProductionRole::Control,
+        'TransitionOldOrNew: NEW' => ProductionRole::PassThrough,
+        'TransitionOldOrNew: OLD' => ProductionRole::PassThrough,
+        'TransitionRowOrTable: TABLE' => ProductionRole::PassThrough,
+        'TransitionRowOrTable: ROW' => ProductionRole::PassThrough,
+        'TransitionRelName: ColId' => ProductionRole::PassThrough,
+        'FetchStmt: FETCH fetch_args' => ProductionRole::Control,
+        'FetchStmt: MOVE fetch_args' => ProductionRole::Control,
+        'fetch_args: cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: NEXT opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: PRIOR opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: FIRST_P opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: LAST_P opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: ABSOLUTE_P SignedIconst opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: RELATIVE_P SignedIconst opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: SignedIconst opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: ALL opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: FORWARD opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: FORWARD SignedIconst opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: FORWARD ALL opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: BACKWARD opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: BACKWARD SignedIconst opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'fetch_args: BACKWARD ALL opt_from_in cursor_name' => ProductionRole::PassThrough,
+        'RemoveOperStmt: DROP OPERATOR operator_with_argtypes_list opt_drop_behavior' => ProductionRole::ObjectRef,
+        'RemoveOperStmt: DROP OPERATOR IF_P EXISTS operator_with_argtypes_list opt_drop_behavior' => ProductionRole::ObjectRef,
+        'NotifyStmt: NOTIFY ColId notify_payload' => ProductionRole::Control,
+        'notify_payload: , Sconst' => ProductionRole::PassThrough,
+        'notify_payload:' => ProductionRole::PassThrough,
+        'ListenStmt: LISTEN ColId' => ProductionRole::Control,
+        'UnlistenStmt: UNLISTEN ColId' => ProductionRole::Control,
+        'UnlistenStmt: UNLISTEN *' => ProductionRole::Control,
+        'TransactionStmt: ABORT_P opt_transaction opt_transaction_chain' => ProductionRole::Control,
+        'TransactionStmt: START TRANSACTION transaction_mode_list_or_empty' => ProductionRole::Control,
+        'TransactionStmt: COMMIT opt_transaction opt_transaction_chain' => ProductionRole::Control,
+        'TransactionStmt: ROLLBACK opt_transaction opt_transaction_chain' => ProductionRole::Control,
+        'TransactionStmt: SAVEPOINT ColId' => ProductionRole::Control,
+        'TransactionStmt: RELEASE SAVEPOINT ColId' => ProductionRole::Control,
+        'TransactionStmt: RELEASE ColId' => ProductionRole::Control,
+        'TransactionStmt: ROLLBACK opt_transaction TO SAVEPOINT ColId' => ProductionRole::Control,
+        'TransactionStmt: ROLLBACK opt_transaction TO ColId' => ProductionRole::Control,
+        'TransactionStmt: PREPARE TRANSACTION Sconst' => ProductionRole::Control,
+        'TransactionStmt: COMMIT PREPARED Sconst' => ProductionRole::Control,
+        'TransactionStmt: ROLLBACK PREPARED Sconst' => ProductionRole::Control,
+        'TransactionStmtLegacy: BEGIN_P opt_transaction transaction_mode_list_or_empty' => ProductionRole::Control,
+        'TransactionStmtLegacy: END_P opt_transaction opt_transaction_chain' => ProductionRole::Control,
+        'opt_transaction: WORK' => ProductionRole::PassThrough,
+        'opt_transaction: TRANSACTION' => ProductionRole::PassThrough,
+        'opt_transaction:' => ProductionRole::PassThrough,
+        'transaction_mode_item: ISOLATION LEVEL iso_level' => ProductionRole::PassThrough,
+        'transaction_mode_item: READ ONLY' => ProductionRole::PassThrough,
+        'transaction_mode_item: READ WRITE' => ProductionRole::PassThrough,
+        'transaction_mode_item: DEFERRABLE' => ProductionRole::PassThrough,
+        'transaction_mode_item: NOT DEFERRABLE' => ProductionRole::PassThrough,
+        'transaction_mode_list: transaction_mode_item' => ProductionRole::PassThrough,
+        'transaction_mode_list: transaction_mode_list , transaction_mode_item' => ProductionRole::PassThrough,
+        'transaction_mode_list: transaction_mode_list transaction_mode_item' => ProductionRole::PassThrough,
+        'transaction_mode_list_or_empty: transaction_mode_list' => ProductionRole::PassThrough,
+        'transaction_mode_list_or_empty:' => ProductionRole::PassThrough,
+        'opt_transaction_chain: AND CHAIN' => ProductionRole::PassThrough,
+        'opt_transaction_chain: AND NO CHAIN' => ProductionRole::PassThrough,
+        'opt_transaction_chain:' => ProductionRole::PassThrough,
+        'LockStmt: LOCK_P opt_table relation_expr_list opt_lock opt_nowait' => ProductionRole::Control,
+        'opt_lock: IN_P lock_type MODE' => ProductionRole::PassThrough,
+        'opt_lock:' => ProductionRole::PassThrough,
+        'lock_type: ACCESS SHARE' => ProductionRole::PassThrough,
+        'lock_type: ROW SHARE' => ProductionRole::PassThrough,
+        'lock_type: ROW EXCLUSIVE' => ProductionRole::PassThrough,
+        'lock_type: SHARE UPDATE EXCLUSIVE' => ProductionRole::PassThrough,
+        'lock_type: SHARE' => ProductionRole::PassThrough,
+        'lock_type: SHARE ROW EXCLUSIVE' => ProductionRole::PassThrough,
+        'lock_type: EXCLUSIVE' => ProductionRole::PassThrough,
+        'lock_type: ACCESS EXCLUSIVE' => ProductionRole::PassThrough,
+        'DeclareCursorStmt: DECLARE cursor_name cursor_options CURSOR opt_hold FOR SelectStmt' => ProductionRole::Control,
+        'cursor_options:' => ProductionRole::PassThrough,
+        'cursor_options: cursor_options NO SCROLL' => ProductionRole::PassThrough,
+        'cursor_options: cursor_options SCROLL' => ProductionRole::PassThrough,
+        'cursor_options: cursor_options BINARY' => ProductionRole::PassThrough,
+        'cursor_options: cursor_options ASENSITIVE' => ProductionRole::PassThrough,
+        'cursor_options: cursor_options INSENSITIVE' => ProductionRole::PassThrough,
+        'locked_rels_list: OF qualified_name_list' => ProductionRole::PassThrough,
+        'locked_rels_list:' => ProductionRole::PassThrough,
+        'opt_indirection:' => ProductionRole::Bind,
+        'opt_indirection: opt_indirection indirection_el' => ProductionRole::Bind,
+    ];
+}

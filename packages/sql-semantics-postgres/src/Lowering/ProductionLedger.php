@@ -7,18 +7,23 @@ namespace SqlSemantics\Platform\PostgreSql\Lowering;
 use RuntimeException;
 use SqlParser\Parser\Node;
 use SqlSemantics\Contract\ProductionRole;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart01;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart02;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart03;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart04;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart05;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart06;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart07;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart08;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart09;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart10;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart11;
-use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\LedgerPart12;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Control\DatabaseAndReplicationProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Control\PrivilegeAndRoleProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Control\SessionAndMaintenanceProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Control\StatementDispatchAndExplainProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Control\TransactionAndCursorProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Ddl\RoutineAndMetadataDdlProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Ddl\SchemaObjectDdlProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Ddl\TableDdlProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Dml\DmlAndCopyProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Lexical\IdentifierAndKeywordProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Lexical\RestrictedBareLabelProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Lexical\TypeAndLiteralProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Lexical\UnreservedBareLabelProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Lexical\UnreservedKeywordProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Query\ExpressionProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Query\FunctionAndXmlJsonProductions;
+use SqlSemantics\Platform\PostgreSql\Lowering\Ledger\Query\SelectAndFromProductions;
 
 /**
  * Explicit 100% production coverage ledger for all shipped PostgreSQL grammar releases.
@@ -40,18 +45,23 @@ final class ProductionLedger
     public static function roles(): array
     {
         return self::$cache ??= [
-            ...LedgerPart01::ROLES,
-            ...LedgerPart02::ROLES,
-            ...LedgerPart03::ROLES,
-            ...LedgerPart04::ROLES,
-            ...LedgerPart05::ROLES,
-            ...LedgerPart06::ROLES,
-            ...LedgerPart07::ROLES,
-            ...LedgerPart08::ROLES,
-            ...LedgerPart09::ROLES,
-            ...LedgerPart10::ROLES,
-            ...LedgerPart11::ROLES,
-            ...LedgerPart12::ROLES,
+            ...DatabaseAndReplicationProductions::ROLES,
+            ...PrivilegeAndRoleProductions::ROLES,
+            ...SessionAndMaintenanceProductions::ROLES,
+            ...StatementDispatchAndExplainProductions::ROLES,
+            ...TransactionAndCursorProductions::ROLES,
+            ...RoutineAndMetadataDdlProductions::ROLES,
+            ...SchemaObjectDdlProductions::ROLES,
+            ...TableDdlProductions::ROLES,
+            ...DmlAndCopyProductions::ROLES,
+            ...IdentifierAndKeywordProductions::ROLES,
+            ...RestrictedBareLabelProductions::ROLES,
+            ...TypeAndLiteralProductions::ROLES,
+            ...UnreservedBareLabelProductions::ROLES,
+            ...UnreservedKeywordProductions::ROLES,
+            ...ExpressionProductions::ROLES,
+            ...FunctionAndXmlJsonProductions::ROLES,
+            ...SelectAndFromProductions::ROLES,
         ];
     }
 

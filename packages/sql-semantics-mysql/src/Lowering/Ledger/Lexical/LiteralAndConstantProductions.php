@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SqlSemantics\Platform\MySql\Lowering\Ledger\Lexical;
+
+/**
+ * MySQL grammar productions for string, numeric, hex, bit, and temporal literals.
+ *
+ * @visibility SqlSemantics\Platform\MySql\Lowering
+ */
+final class LiteralAndConstantProductions
+{
+    /**
+     * @var list<string>
+     */
+    public const RULES = [
+        'NUM_literal: DECIMAL_NUM',
+        'NUM_literal: FLOAT_NUM',
+        'NUM_literal: LONG_NUM',
+        'NUM_literal: NUM',
+        'NUM_literal: ULONGLONG_NUM',
+        'NUM_literal: int64_literal',
+        'TEXT_STRING_filesystem: TEXT_STRING',
+        'TEXT_STRING_hash: HEX_NUM',
+        'TEXT_STRING_hash: TEXT_STRING_sys',
+        'TEXT_STRING_literal: TEXT_STRING',
+        'TEXT_STRING_password: TEXT_STRING',
+        'TEXT_STRING_sys: TEXT_STRING',
+        'TEXT_STRING_sys_list: TEXT_STRING_sys',
+        'TEXT_STRING_sys_list: TEXT_STRING_sys_list , TEXT_STRING_sys',
+        'TEXT_STRING_sys_nonewline: TEXT_STRING_sys',
+        'TEXT_STRING_validated: TEXT_STRING',
+        'filter_string_list: filter_string',
+        'filter_string_list: filter_string_list , filter_string',
+        'int64_literal: LONG_NUM',
+        'int64_literal: NUM',
+        'int64_literal: ULONGLONG_NUM',
+        'literal: BIN_NUM',
+        'literal: FALSE_SYM',
+        'literal: HEX_NUM',
+        'literal: NULL_SYM',
+        'literal: NUM_literal',
+        'literal: TRUE_SYM',
+        'literal: UNDERSCORE_CHARSET BIN_NUM',
+        'literal: UNDERSCORE_CHARSET HEX_NUM',
+        'literal: temporal_literal',
+        'literal: text_literal',
+        'literal_or_null: literal',
+        'literal_or_null: null_as_literal',
+        'now_or_signed_literal: now',
+        'now_or_signed_literal: signed_literal',
+        'now_or_signed_literal: signed_literal_or_null',
+        'null_as_literal: NULL_SYM',
+        'opt_component:',
+        'opt_component: . ident',
+        'opt_filter_string_list: ( )',
+        'opt_filter_string_list: ( filter_string_list )',
+        'real_ulong_num: HEX_NUM',
+        'real_ulong_num: LONG_NUM',
+        'real_ulong_num: NUM',
+        'real_ulong_num: ULONGLONG_NUM',
+        'real_ulong_num: dec_num_error',
+        'real_ulonglong_num: HEX_NUM',
+        'real_ulonglong_num: LONG_NUM',
+        'real_ulonglong_num: NUM',
+        'real_ulonglong_num: ULONGLONG_NUM',
+        'real_ulonglong_num: dec_num_error',
+        'signed_literal: + NUM_literal',
+        'signed_literal: - NUM_literal',
+        'signed_literal: literal',
+        'signed_literal_or_null: null_as_literal',
+        'signed_literal_or_null: signed_literal',
+        'size_number: IDENT_sys',
+        'size_number: real_ulonglong_num',
+        'string_list: string_list , text_string',
+        'string_list: text_string',
+        'temporal_literal: DATE_SYM TEXT_STRING',
+        'temporal_literal: TIMESTAMP TEXT_STRING',
+        'temporal_literal: TIMESTAMP_SYM TEXT_STRING',
+        'temporal_literal: TIME_SYM TEXT_STRING',
+        'text_literal: NCHAR_STRING',
+        'text_literal: TEXT_STRING',
+        'text_literal: UNDERSCORE_CHARSET TEXT_STRING',
+        'text_literal: text_literal TEXT_STRING_literal',
+        'text_string: BIN_NUM',
+        'text_string: HEX_NUM',
+        'text_string: TEXT_STRING_literal',
+        'ulong_num: DECIMAL_NUM',
+        'ulong_num: FLOAT_NUM',
+        'ulong_num: HEX_NUM',
+        'ulong_num: LONG_NUM',
+        'ulong_num: NUM',
+        'ulong_num: ULONGLONG_NUM',
+        'ulonglong_num: DECIMAL_NUM',
+        'ulonglong_num: FLOAT_NUM',
+        'ulonglong_num: LONG_NUM',
+        'ulonglong_num: NUM',
+        'ulonglong_num: ULONGLONG_NUM',
+    ];
+}

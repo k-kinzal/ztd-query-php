@@ -8,6 +8,11 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Overlay\Overlay;
 use SqlSemantics\Overlay\Schema\Catalog;
 use SqlSemantics\Overlay\StatementKind;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\DmlBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\SelectBinder;
 
 /**
  * Orchestrates CST verification against the 4-role production ledger and builds the SQLite semantic `Overlay`.

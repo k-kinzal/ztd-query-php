@@ -11,8 +11,8 @@ use SqlSemantics\Overlay\Schema\Catalog;
 use SqlSemantics\Overlay\StatementKind;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Analyzer;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
-use SqlSemantics\Platform\Sqlite\Lowering\Scope;
 use SqlSemantics\Platform\Sqlite\Platform;
 
 #[CoversClass(Analyzer::class)]

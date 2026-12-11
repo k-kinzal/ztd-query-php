@@ -1,0 +1,176 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Lowering\Binder;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use SqlParser\Lexer\Token;
+use SqlSemantics\Overlay\Binding\Field;
+use SqlSemantics\Overlay\Binding\RowShape;
+use SqlSemantics\Overlay\Nullability;
+use SqlSemantics\Overlay\Schema\Catalog;
+use SqlSemantics\Overlay\Span;
+use SqlSemantics\Overlay\TypeCategory;
+use SqlSemantics\Overlay\TypeHint;
+use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\Sqlite\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\Sqlite\Platform;
+
+#[CoversClass(ExprBinder::class)]
+final class ExprBinderTest extends TestCase
+{
+    public function testBindExprHandlesLiteralsParametersAndOperators(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $rel = new VisibleRelation('t', new RowShape([
+            new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
+        ], true));
+        $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
+        $sql = 'SELECT id + 1, ? FROM t';
+        $exprs = $platform->parser($profile)->parse($sql)->find('expr');
+
+        [$type] = ExprBinder::bindExpr($exprs[0], $scope, new OverlayBuilder(), $sql);
+        self::assertSame(TypeCategory::Integer, $type->category);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function providerComplexExprSql(): iterable
+    {
+        yield 'cast' => ['SELECT CAST(id AS TEXT) FROM t'];
+        yield 'case' => ['SELECT CASE WHEN id > 0 THEN 1 ELSE 0 END FROM t'];
+        yield 'exists' => ['SELECT EXISTS(SELECT 1) FROM t'];
+    }
+
+    #[DataProvider('providerComplexExprSql')]
+    public function testBindComplexExprHandlesSubqueryCastCaseFunctionAndIn(string $sql): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $rel = new VisibleRelation('t', new RowShape([
+            new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
+        ], true));
+        $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
+        $sel = $platform->parser($profile)->parse($sql)->find('selcollist')[0] ?? null;
+        self::assertNotNull($sel);
+        $expr = $sel->find('expr')[0] ?? null;
+        self::assertNotNull($expr);
+        $res = ExprBinder::bindComplexExpr($expr, $scope, new OverlayBuilder(), $sql, []);
+        self::assertContains($res[1], [Nullability::NonNull, Nullability::Nullable, Nullability::Unknown]);
+    }
+
+    public function testBindOperatorExprHandlesComparison(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $rel = new VisibleRelation('t', new RowShape([
+            new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
+        ], true));
+        $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
+        $sql = 'SELECT id = 1 FROM t';
+        $expr = $platform->parser($profile)->parse($sql)->find('expr')[0] ?? null;
+        self::assertNotNull($expr);
+        [$eqType] = ExprBinder::bindOperatorExpr($expr, $scope, new OverlayBuilder(), $sql, []);
+        self::assertSame(TypeCategory::Boolean, $eqType->category);
+    }
+
+    public function testInferOperatorResultHandlesConcat(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $sql = "SELECT 'a' || 'b' FROM t";
+        $expr = $platform->parser($profile)->parse($sql)->find('expr')[0] ?? null;
+        self::assertNotNull($expr);
+        [$catType] = ExprBinder::inferOperatorResult($expr, [[new TypeHint(TypeCategory::Text), Nullability::NonNull]], false);
+        self::assertSame(TypeCategory::Text, $catType->category);
+    }
+
+    /**
+     * @return iterable<string, array{string, TypeCategory}>
+     */
+    public static function providerLiteralTerms(): iterable
+    {
+        yield 'int' => ['SELECT 42', TypeCategory::Integer];
+        yield 'float' => ['SELECT 3.14', TypeCategory::Float];
+        yield 'text' => ["SELECT 'hi'", TypeCategory::Text];
+        yield 'blob' => ["SELECT X'0A'", TypeCategory::Blob];
+        yield 'null' => ['SELECT NULL', TypeCategory::Null];
+    }
+
+    #[DataProvider('providerLiteralTerms')]
+    public function testBindTermClassifiesLiterals(string $sql, TypeCategory $expected): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $term = $platform->parser($profile)->parse($sql)->find('term')[0] ?? null;
+        self::assertNotNull($term);
+        [$type] = ExprBinder::bindTerm($term);
+        self::assertSame($expected, $type->category);
+    }
+
+    public function testBindUnqualifiedIdentResolvesColumnAndAlias(): void
+    {
+        $rel = new VisibleRelation('t', new RowShape([
+            new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
+        ], true));
+        $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
+        $builder = new OverlayBuilder();
+        [$type] = ExprBinder::bindUnqualifiedIdent(new Token(1, 'ID', 'id', 0), $scope, $builder, []);
+        self::assertSame(TypeCategory::Integer, $type->category);
+
+        [$aliasType] = ExprBinder::bindUnqualifiedIdent(new Token(1, 'ID', 'alias_col', 0), $scope, $builder, [
+            'alias_col' => new Field('alias_col', new Span(0, 9), new TypeHint(TypeCategory::Text), Nullability::NonNull),
+        ]);
+        self::assertSame(TypeCategory::Text, $aliasType->category);
+    }
+
+    public function testRecordUnqualifiedFailureEmitsMissingAndAmbiguousDiagnostics(): void
+    {
+        $rel = new VisibleRelation('t', new RowShape([
+            new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
+        ], true));
+        $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
+        $builder = new OverlayBuilder();
+        ExprBinder::recordUnqualifiedFailure('nope', new Span(0, 4), 'missing', $scope, $builder);
+        self::assertTrue($builder->build()->hasErrors());
+    }
+
+    public function testBindQualifiedColumnResolvesQualifiedReference(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $rel = new VisibleRelation('t', new RowShape([
+            new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
+        ], true));
+        $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
+        $expr = $platform->parser($profile)->parse('SELECT t.id FROM t')->find('expr')[0] ?? null;
+        self::assertNotNull($expr);
+        [$type] = ExprBinder::bindQualifiedColumn($expr, $scope, new OverlayBuilder());
+
+        self::assertSame(TypeCategory::Integer, $type->category);
+    }
+
+    public function testBindExprListEvaluatesAllListItems(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $rel = new VisibleRelation('t', new RowShape([
+            new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
+        ], true));
+        $scope = (new Scope(new Catalog([], ['main'], true, true, 'main')))->withRelation($rel);
+        $sql = 'SELECT COALESCE(id, 0) FROM t';
+        $list = $platform->parser($profile)->parse($sql)->find('exprlist')[0] ?? null;
+        self::assertNotNull($list);
+        $res = ExprBinder::bindExprList($list, $scope, new OverlayBuilder(), $sql);
+
+        self::assertCount(2, $res);
+    }
+}

@@ -7,8 +7,9 @@ namespace SqlSemantics\Platform\Sqlite\Lowering;
 use RuntimeException;
 use SqlParser\Parser\Node;
 use SqlSemantics\Contract\ProductionRole;
-use SqlSemantics\Platform\Sqlite\Lowering\Ledger\LedgerPart01;
-use SqlSemantics\Platform\Sqlite\Lowering\Ledger\LedgerPart02;
+use SqlSemantics\Platform\Sqlite\Lowering\Ledger\ExpressionAndIdentifierProductions;
+use SqlSemantics\Platform\Sqlite\Lowering\Ledger\QueryAndDmlProductions;
+use SqlSemantics\Platform\Sqlite\Lowering\Ledger\SchemaAndControlProductions;
 
 /**
  * Closed 4-role ledger claiming 100% of shipped SQLite grammar productions.
@@ -23,13 +24,15 @@ final class ProductionLedger
     private static ?array $roles = null;
 
     /**
-     * Returns the complete signature-to-role map across all ledger partitions.
+     * Returns the complete signature-to-role map across all grammar domains.
      *
      * @return array<string, ProductionRole>
      */
     public static function all(): array
     {
-        return self::$roles ??= LedgerPart01::ROLES + LedgerPart02::ROLES;
+        return self::$roles ??= QueryAndDmlProductions::ROLES
+            + ExpressionAndIdentifierProductions::ROLES
+            + SchemaAndControlProductions::ROLES;
     }
 
     /**

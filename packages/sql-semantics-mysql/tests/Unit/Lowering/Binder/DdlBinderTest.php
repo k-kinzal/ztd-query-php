@@ -1,0 +1,194 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Lowering\Binder;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use SqlSemantics\Overlay\Binding\TableResolutionKind;
+use SqlSemantics\Overlay\QualifiedName;
+use SqlSemantics\Overlay\Schema\SchemaEffectKind;
+use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
+use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
+use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\MySql\Lowering\OverlayBuilder;
+use SqlSemantics\Platform\MySql\Platform;
+
+#[CoversClass(DdlBinder::class)]
+final class DdlBinderTest extends TestCase
+{
+    public function testBindCreateDispatchesCreateTable(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $tree = $platform->parser($profile)->parse('CREATE TABLE products (id INT PRIMARY KEY, price DECIMAL(10, 2))');
+        $stmt = DdlBinder::findDescendant($tree, ['create_table_stmt']);
+        self::assertNotNull($stmt);
+
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->bindCreate($stmt, new Scope($platform->context($profile, null, [], true)->catalog));
+
+        self::assertCount(1, $builder->build()->declarations);
+    }
+
+    public function testBindCreateTableExtractsDeclaration(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $tree = $platform->parser($profile)->parse('CREATE TABLE items (id INT PRIMARY KEY, label VARCHAR(32) NOT NULL)');
+        $stmt = DdlBinder::findDescendant($tree, ['create_table_stmt']);
+        self::assertNotNull($stmt);
+
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->bindCreateTable($stmt, new Scope($platform->context($profile, null, [], true)->catalog));
+        $overlay = $builder->build();
+
+        self::assertSame(SchemaEffectKind::CreateTable, $overlay->schemaEffects[0]->kind);
+        self::assertCount(2, $overlay->declarations[0]->columns);
+    }
+
+    public function testBindCreateViewDerivesColumnsFromQuery(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $tree = $platform->parser($profile)->parse('CREATE VIEW v (a) AS SELECT 1');
+        $stmt = DdlBinder::findDescendant($tree, ['create']);
+        $tail = DdlBinder::findDescendant($tree, ['view_tail']);
+        self::assertNotNull($stmt);
+        self::assertNotNull($tail);
+
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->bindCreateView($tail, $stmt, new Scope($platform->context($profile, null, [], true)->catalog));
+        $overlay = $builder->build();
+
+        self::assertSame(SchemaEffectKind::CreateView, $overlay->schemaEffects[0]->kind);
+        self::assertSame('a', $overlay->declarations[0]->columns[0]->name);
+    }
+
+    public function testBindCreateIndexRecordsIndexEffect(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE items (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $ctx = $platform->context($profile, null, $seed->declarations, true);
+
+        $tree = $parser->parse('CREATE INDEX idx_id ON items (id)');
+        $stmt = DdlBinder::findDescendant($tree, ['create_index_stmt']);
+        self::assertNotNull($stmt);
+
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->bindCreateIndex($stmt, new Scope($ctx->catalog));
+
+        self::assertSame(SchemaEffectKind::CreateIndex, $builder->build()->schemaEffects[0]->kind);
+    }
+
+    public function testBindAlterTableCollectsAddAndDropColumns(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY, total INT)'), $platform->context($profile, null, [], true));
+        $ctx = $platform->context($profile, null, $seed->declarations, true);
+
+        $tree = $parser->parse('ALTER TABLE orders ADD COLUMN note VARCHAR(50), DROP COLUMN total');
+        $stmt = DdlBinder::findDescendant($tree, ['alter_table_stmt']);
+        self::assertNotNull($stmt);
+
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->bindAlterTable($stmt, new Scope($ctx->catalog));
+        $effect = $builder->build()->schemaEffects[0];
+
+        self::assertSame(SchemaEffectKind::AlterTable, $effect->kind);
+        self::assertCount(1, $effect->addedColumns);
+        self::assertSame(['total'], $effect->droppedColumns);
+    }
+
+    public function testCollectAlterItemHandlesDropColumn(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $tree = $platform->parser($profile)->parse('ALTER TABLE orders DROP COLUMN total');
+        $item = DdlBinder::findDescendant($tree, ['alter_list_item']);
+        self::assertNotNull($item);
+
+        $added = [];
+        $dropped = [];
+        $renamed = [];
+        $renamedTo = null;
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->collectAlterItem($item, $added, $dropped, $renamed, $renamedTo);
+
+        self::assertSame(['total'], $dropped);
+    }
+
+    public function testBindDropRecordsDropTableEffect(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $tree = $platform->parser($profile)->parse('DROP TABLE IF EXISTS orders');
+        $stmt = DdlBinder::findDescendant($tree, ['drop_table_stmt']);
+        self::assertNotNull($stmt);
+
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->bindDrop($stmt, new Scope($platform->context($profile, null, [], true)->catalog));
+
+        self::assertSame(SchemaEffectKind::DropTable, $builder->build()->schemaEffects[0]->kind);
+    }
+
+    public function testBindRenameOrTruncateRecordsTruncateEffect(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $ctx = $platform->context($profile, null, $seed->declarations, true);
+
+        $tree = $parser->parse('TRUNCATE TABLE orders');
+        $stmt = DdlBinder::findDescendant($tree, ['truncate_stmt']);
+        self::assertNotNull($stmt);
+
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->bindRenameOrTruncate($stmt, new Scope($ctx->catalog));
+
+        self::assertSame(TableResolutionKind::Declared, $builder->build()->tableReferences[0]->resolution);
+    }
+
+    public function testRecordTableLookupRecordsDeclaredReference(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $seed = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $ctx = $platform->context($profile, null, $seed->declarations, true);
+
+        $tree = $parser->parse('TRUNCATE TABLE orders');
+        $identNode = DdlBinder::findDescendant($tree, ['table_ident']);
+        self::assertNotNull($identNode);
+
+        $builder = new OverlayBuilder();
+        (new DdlBinder($builder, new SelectBinder($builder)))->recordTableLookup($identNode, new QualifiedName(null, 'orders'), new Scope($ctx->catalog));
+
+        self::assertSame(TableResolutionKind::Declared, $builder->build()->tableReferences[0]->resolution);
+    }
+
+    public function testFindDescendantReturnsFirstMatchingNode(): void
+    {
+        $platform = Platform::shared();
+        $tree = $platform->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('SELECT 1');
+
+        self::assertNull(DdlBinder::findDescendant($tree, ['nonexistent_rule']));
+        self::assertNotNull(DdlBinder::findDescendant($tree, ['query_specification']));
+    }
+
+    public function testFindAllDescendantsFindsMultipleOccurrences(): void
+    {
+        $platform = Platform::shared();
+        $tree = $platform->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('SELECT 1, 2');
+
+        self::assertCount(2, DdlBinder::findAllDescendants($tree, ['select_item']));
+    }
+}

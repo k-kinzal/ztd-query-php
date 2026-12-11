@@ -12,8 +12,8 @@ use SqlSemantics\Overlay\Span;
 use SqlSemantics\Overlay\StatementKind;
 use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
 use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\OverlayBuilder;
-use SqlSemantics\Platform\PostgreSql\Lowering\Scope;
 use SqlSemantics\Platform\PostgreSql\Platform;
 
 #[CoversClass(Analyzer::class)]

@@ -10,6 +10,10 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Overlay\Overlay;
 use SqlSemantics\Overlay\Schema\Catalog;
 use SqlSemantics\Overlay\StatementKind;
+use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
+use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 
 /**
  * Top-level CST-anchored analyzer for MySQL 5.6–9.1 parse trees.
