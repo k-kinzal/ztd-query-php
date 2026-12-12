@@ -71,4 +71,38 @@ final class NodeTest extends TestCase
         self::assertSame($sql, $tree->toString());
         self::assertSame('', (new Node('opt', 0, []))->toString());
     }
+
+    public function testFirstTokenSkipsNodesThatMatchedNothing(): void
+    {
+        $one = new Token(7, 'NUM', '1', 7);
+        $tree = new Node('statement', 0, [new Node('opt', 0, []), new Node('expr', 2, [$one, new Token(7, 'NUM', '2', 9)])]);
+
+        self::assertSame($one, $tree->firstToken());
+        self::assertNull((new Node('opt', 0, []))->firstToken());
+    }
+
+    public function testLastTokenSkipsNodesThatMatchedNothing(): void
+    {
+        $two = new Token(7, 'NUM', '2', 9);
+        $tree = new Node('statement', 0, [new Node('expr', 2, [new Token(7, 'NUM', '1', 7), $two]), new Node('opt', 0, [])]);
+
+        self::assertSame($two, $tree->lastToken());
+        self::assertNull((new Node('opt', 0, []))->lastToken());
+    }
+
+    public function testReadsATreeDeeperThanTheCallStackAllows(): void
+    {
+        $depth = 20000;
+        $tree = array_reduce(
+            range(1, $depth),
+            static fn (Node $list, int $i): Node => new Node('list', 1, [$list, new Token(2, 'NUM', '1', 2 * $i, ',')]),
+            new Node('list', 0, [new Token(2, 'NUM', '1', 0), new Node('opt', 0, [])]),
+        );
+        $wrapped = new Node('statement', 0, [new Node('opt', 0, []), $tree, new Node('opt', 0, [])], ' ');
+
+        self::assertCount($depth + 1, $wrapped->tokens());
+        self::assertCount($depth + 1, $wrapped->find('list'));
+        self::assertSame([0, 2 * $depth + 1], $wrapped->span());
+        self::assertSame('1' . str_repeat(',1', $depth) . ' ', $wrapped->toString());
+    }
 }
