@@ -657,6 +657,10 @@ final class PostgreSqlCteShadowingTest extends TestCase
         }
     }
 
+    /**
+     * PDO reads every `?` as a positional placeholder, and `??` as the `?` the server sees, so the JSON
+     * existence operators are written `??`, `??|` and `??&`, as they are without ZTD.
+     */
     public function testJsonExistenceOperatorsRemainDistinctFromPlaceholders(): void
     {
         $endpoint = \Testcontainers\Testcontainers::run(PostgreSqlRelease::fromEnvironment())->getData(Endpoint::class);
@@ -680,22 +684,26 @@ final class PostgreSqlCteShadowingTest extends TestCase
             $ztdPdo->exec(sprintf("INSERT INTO %s VALUES (1, 'Doc A', '{\"author\":\"Alice\",\"reviewed\":true}'::jsonb)", $table));
             $ztdPdo->exec(sprintf("INSERT INTO %s VALUES (2, 'Doc B', '{\"author\":\"Bob\"}'::jsonb)", $table));
 
-            $exists = $ztdPdo->query(sprintf("SELECT name FROM %s WHERE meta ? 'reviewed'", $table));
+            $exists = $ztdPdo->query(sprintf("SELECT name FROM %s WHERE meta ?? 'reviewed'", $table));
             self::assertNotFalse($exists);
             self::assertSame(['Doc A'], $exists->fetchAll(PDO::FETCH_COLUMN));
 
-            $existsAny = $ztdPdo->query(sprintf("SELECT name FROM %s WHERE meta ?| array['reviewed', 'missing']", $table));
+            $existsAny = $ztdPdo->query(sprintf("SELECT name FROM %s WHERE meta ??| array['reviewed', 'missing']", $table));
             self::assertNotFalse($existsAny);
             self::assertSame(['Doc A'], $existsAny->fetchAll(PDO::FETCH_COLUMN));
 
-            $existsAll = $ztdPdo->query(sprintf("SELECT name FROM %s WHERE meta ?& array['author', 'reviewed']", $table));
+            $existsAll = $ztdPdo->query(sprintf("SELECT name FROM %s WHERE meta ??& array['author', 'reviewed']", $table));
             self::assertNotFalse($existsAll);
             self::assertSame(['Doc A'], $existsAll->fetchAll(PDO::FETCH_COLUMN));
 
-            $preparedOperator = $ztdPdo->prepare(sprintf('SELECT name FROM %s WHERE meta ? ? ORDER BY name', $table));
+            $preparedOperator = $ztdPdo->prepare(sprintf('SELECT name FROM %s WHERE meta ?? ? ORDER BY name', $table));
             self::assertNotFalse($preparedOperator);
             self::assertTrue($preparedOperator->execute(['author']));
             self::assertSame(['Doc A', 'Doc B'], $preparedOperator->fetchAll(PDO::FETCH_COLUMN));
+
+            $nativeMeta = $rawPdo->query("SELECT '{\"reviewed\":true}'::jsonb ?? 'reviewed' AS present");
+            self::assertNotFalse($nativeMeta);
+            self::assertSame([true], $nativeMeta->fetchAll(PDO::FETCH_COLUMN));
 
             $preparedValue = $ztdPdo->prepare(sprintf('SELECT name FROM %s WHERE id = ?', $table));
             self::assertNotFalse($preparedValue);

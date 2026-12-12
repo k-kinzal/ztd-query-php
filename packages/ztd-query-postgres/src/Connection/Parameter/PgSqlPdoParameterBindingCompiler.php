@@ -4,67 +4,70 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Postgres\Connection\Parameter;
 
+use SqlParser\Lexer\SourceException;
+use SqlParser\PostgreSql\PostgreSqlParser;
 use ZtdQuery\Platform\ParameterBindingCompiler;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile;
-use ZtdQuery\Sql\SqlTokenStream;
 
 /**
- * Pdo parameter binding compiler for PostgreSQL queries.
+ * Binds the parameters of a rewritten PostgreSQL statement through PDO.
+ *
+ * The rewriter numbers PDO's positional `?` placeholders as `$1`, `$2`, ... before it reads a statement,
+ * so every `?` left in the rewritten SQL belongs to an operator. Read with the PostgreSQL lexer, each
+ * `$n` becomes the named placeholder `:__ztd_pdo_n` bound to the n-th positional value, and each `?` of
+ * an operator is written `??`, which PDO sends to the server as `?`. Strings, quoted identifiers,
+ * dollar-quoted bodies and comments are left as they are.
+ *
+ * @visibility ZtdQuery\Platform\Postgres
  */
 final class PgSqlPdoParameterBindingCompiler implements ParameterBindingCompiler
 {
-    /**
-     * Initializes the collaborators and state used by this pdo parameter binding compiler.
-     */
-    public function __construct(
-        private readonly PgSqlPdoPlaceholderEscaper $placeholderEscaper = new PgSqlPdoPlaceholderEscaper(),
-    ) {
-    }
+    private static ?PostgreSqlParser $lexer = null;
 
     /**
      * Binds PDO placeholders using the PostgreSQL lexical rules.
+     *
+     * @param array<int|string, mixed>|null $params
+     *
+     * @return array{sql: string, params: array<int|string, mixed>|null}
      */
     public function compile(string $sql, ?array $params): array
     {
-        $replacements = [];
-        $nativePositions = [];
-        foreach (SqlTokenStream::tokenize($sql, PgSqlLexerProfile::create())->tokens() as $token) {
-            if (!str_starts_with($token->text, '$')) {
-                continue;
-            }
-            $position = filter_var(
-                substr($token->text, 1),
-                FILTER_VALIDATE_INT,
-                ['options' => ['min_range' => 1]],
-            );
-            if (!is_int($position)) {
-                continue;
-            }
-            $nativePositions[$position] = $position;
-            $replacements[$token->offset] = [
-                'length' => strlen($token->text),
-                'sql' => ':__ztd_pdo_' . $position,
-            ];
-        }
-
-        if ($replacements !== []) {
-            krsort($replacements);
-            foreach ($replacements as $offset => $replacement) {
-                $sql = substr_replace($sql, $replacement['sql'], $offset, $replacement['length']);
-            }
-        }
-        $sql = $this->placeholderEscaper->escape($sql);
-        if ($nativePositions === [] || $params === null) {
+        try {
+            $tokens = (self::$lexer ??= new PostgreSqlParser())->tokenize($sql);
+        } catch (SourceException) {
             return ['sql' => $sql, 'params' => $params];
         }
-
+        $compiled = '';
+        $offset = 0;
+        $positions = [];
+        foreach ($tokens as $token) {
+            $replacement = null;
+            if ($token->name === 'PARAM') {
+                $position = (int) substr($token->text, 1);
+                if ($position >= 1) {
+                    $positions[$position] = $position;
+                    $replacement = ':__ztd_pdo_' . $position;
+                }
+            } elseif ($token->name === 'Op' && str_contains($token->text, '?')) {
+                $replacement = str_replace('?', '??', $token->text);
+            }
+            if ($replacement === null) {
+                continue;
+            }
+            $compiled .= substr($sql, $offset, $token->offset - $offset) . $replacement;
+            $offset = $token->offset + strlen($token->text);
+        }
+        $compiled .= substr($sql, $offset);
+        if ($positions === [] || $params === null) {
+            return ['sql' => $compiled, 'params' => $params];
+        }
         $mapped = [];
-        foreach ($nativePositions as $position) {
+        foreach ($positions as $position) {
             if (array_key_exists($position - 1, $params)) {
                 $mapped['__ztd_pdo_' . $position] = $params[$position - 1];
             }
         }
 
-        return ['sql' => $sql, 'params' => $mapped];
+        return ['sql' => $compiled, 'params' => $mapped];
     }
 }

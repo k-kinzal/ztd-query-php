@@ -75,7 +75,7 @@ final class NativeParityTest extends TestCase
             $raw->exec(self::TABLE);
             $ztd = ZtdPdo::fromPdo($raw);
             $ztd->exec(self::ROWS);
-            $actual = $this->outcome($ztd, $sql);
+            $actual = $this->outcome($ztd, $sql, $expected[0] === 'changed');
             $actualRows = $this->rows($ztd, 'SELECT * FROM items ORDER BY id');
             $physical = $this->rows($raw, 'SELECT * FROM items');
         } finally {
@@ -103,16 +103,18 @@ final class NativeParityTest extends TestCase
     /**
      * Returns the sorted rows of a result, the number of rows changed, or that the statement failed.
      *
-     * Only the failure is compared, because ZTD reports in its own words what it refuses.
+     * Only the failure is compared, because ZTD reports in its own words what it refuses. A write is told
+     * apart by PostgreSQL's own result, which has no columns: ZTD answers a write with the select that
+     * computed it, so its column count does not tell.
      *
      * @return array{string, mixed}
      */
-    private function outcome(PDO $pdo, string $sql): array
+    private function outcome(PDO $pdo, string $sql, ?bool $changes = null): array
     {
         try {
             $statement = $pdo->query($sql);
             self::assertNotFalse($statement);
-            if ($statement->columnCount() === 0) {
+            if ($changes ?? $statement->columnCount() === 0) {
                 return ['changed', $statement->rowCount()];
             }
 
