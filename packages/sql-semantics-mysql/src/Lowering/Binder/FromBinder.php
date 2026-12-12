@@ -71,7 +71,7 @@ final class FromBinder
             'single_table', 'table_ref' => $this->bindSingleTable($node, $scope, $writeTargets),
             'derived_table' => $this->bindDerivedTable($node, $scope),
             'joined_table', 'join_table' => $this->bindJoinedTable($node, $scope, $writeTargets),
-            'table_reference', 'table_factor', 'joined_table_parens', 'join_table_list', 'derived_table_list', 'esc_table_ref', 'table_reference_list_parens' => $this->bindWrapper($node, $scope, $writeTargets),
+            'table_reference', 'table_factor', 'joined_table_parens', 'single_table_parens', 'join_table_list', 'derived_table_list', 'esc_table_ref', 'esc_table_reference', 'table_reference_list_parens' => $this->bindWrapper($node, $scope, $writeTargets),
             'table_ident' => $this->bindBareTableIdent($node, $scope, null, $writeTargets),
             default => $this->bindWrapper($node, $scope, $writeTargets),
         };
@@ -99,7 +99,7 @@ final class FromBinder
             if (!$child instanceof Node) {
                 continue;
             }
-            if (in_array($child->name, ['table_reference_list', 'table_reference', 'table_factor', 'single_table', 'derived_table', 'joined_table', 'joined_table_parens', 'table_reference_list_parens', 'join_table_list', 'derived_table_list', 'esc_table_ref', 'join_table', 'table_ref', 'table_ident'], true)) {
+            if (in_array($child->name, ['table_reference_list', 'table_reference', 'table_factor', 'single_table', 'single_table_parens', 'derived_table', 'joined_table', 'joined_table_parens', 'table_reference_list_parens', 'join_table_list', 'derived_table_list', 'esc_table_ref', 'esc_table_reference', 'join_table', 'table_ref', 'table_ident'], true)) {
                 $current = $this->bindFromClause($child, $current, $writeTargets);
             }
         }
