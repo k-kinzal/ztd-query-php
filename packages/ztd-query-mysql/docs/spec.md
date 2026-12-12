@@ -580,11 +580,22 @@ With `IGNORE`, MySQL writes the column's implicit default in place of the NULL a
 
 #### CHECK Constraint (MySQL 8.0.16+)
 
-| Status | Behavior |
-|--------|----------|
-| Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception) |
+| Scenario | Detection | Behavior |
+|----------|-----------|----------|
+| INSERT, REPLACE, UPDATE or ON DUPLICATE KEY UPDATE writing a row that breaks a constraint | Database | Refused: `Check constraint '<name>' is violated.` (SQLSTATE `HY000`, error 3819) |
+| ALTER TABLE adding a constraint, or a column with one, that a row of the table breaks | Database | Refused with the same error |
+| A constraint whose condition is NULL for the row | Database | The row is kept, as MySQL keeps it |
+| A constraint declared `NOT ENFORCED` | - | Not evaluated, as MySQL does not evaluate it |
+| INSERT IGNORE or UPDATE IGNORE writing a row that breaks a constraint | ZTD | Refused as unsupported: MySQL leaves the row out with a warning, which ZTD does not simulate |
 
-**Design Decision:** CHECK constraint evaluation requires SQL expression interpretation, which is out of scope.
+**Design Decision:** ZTD does not interpret the condition itself. After a statement is simulated, ZTD asks the database whether the rows the table now holds keep its enforced constraints, with one query over the shadowed table. MySQL evaluates the constraints in the order of their names, ignoring case, and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
+
+The constraints are read from `CREATE TABLE`, `ALTER TABLE` and, for a table the session did not create, from the physical table. An unnamed constraint gets the name MySQL gives it: `<table>_chk_<n>`, numbered from 1 in declaration order by `CREATE TABLE`, and after the highest number the table holds by `ALTER TABLE`. As in MySQL:
+
+- `CREATE TABLE ... LIKE` copies the constraints and renames each `<new table>_chk_<n>`, in the order of their names.
+- A statement giving two constraints of a table the same name is refused: `Duplicate check constraint name '<name>'.` (error 3822).
+- Dropping a column drops a constraint that names only that column. Dropping or renaming a column any other constraint names is refused: `Check constraint '<name>' uses column '<column>', hence column cannot be dropped or renamed.` (error 3959).
+- `ALTER TABLE ... RENAME TO` renames each constraint whose name begins with `<old table>_chk_`, in the same case, to begin with `<new table>_chk_`.
 
 ### Data Type Errors
 

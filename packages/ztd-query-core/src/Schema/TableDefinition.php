@@ -69,6 +69,11 @@ final class TableDefinition
     public readonly array $partialUniqueIndexes;
 
     /**
+     * @var list<CheckConstraint> The CHECK constraints, in the order the table declares them
+     */
+    public readonly array $checkConstraints;
+
+    /**
      * @param list<string> $columns Column names in declaration order.
      * @param array<string, string> $columnTypes Column name => MySQL type string.
      * @param list<string> $primaryKeys Primary key column names.
@@ -83,6 +88,7 @@ final class TableDefinition
      * @param TablePartitionKey|null $partitionKey Declarative partition key metadata.
      * @param TablePartitionRelation|null $partitionRelation Parent partition relationship.
      * @param array<string, PartialUniqueIndex> $partialUniqueIndexes Partial unique indexes keyed by name.
+     * @param list<CheckConstraint> $checkConstraints CHECK constraints in declaration order.
      */
     public function __construct(
         public readonly array $columns,
@@ -99,6 +105,7 @@ final class TableDefinition
         ?TablePartitionKey $partitionKey = null,
         ?TablePartitionRelation $partitionRelation = null,
         array $partialUniqueIndexes = [],
+        array $checkConstraints = [],
     ) {
         $this->typedColumns = $typedColumns;
         $this->columnDefaults = $columnDefaults;
@@ -109,6 +116,7 @@ final class TableDefinition
         $this->partitionKey = $partitionKey;
         $this->partitionRelation = $partitionRelation;
         $this->partialUniqueIndexes = $partialUniqueIndexes;
+        $this->checkConstraints = $checkConstraints;
     }
 
     /**
@@ -144,6 +152,7 @@ final class TableDefinition
             $this->partitionKey,
             $this->partitionRelation,
             $this->partialUniqueIndexes,
+            $this->checkConstraints,
         );
     }
 
@@ -170,6 +179,7 @@ final class TableDefinition
             $partitionKey,
             $this->partitionRelation,
             $this->partialUniqueIndexes,
+            $this->checkConstraints,
         );
     }
 
@@ -196,6 +206,7 @@ final class TableDefinition
             $this->partitionKey,
             $partitionRelation,
             $this->partialUniqueIndexes,
+            $this->checkConstraints,
         );
     }
 
@@ -225,6 +236,33 @@ final class TableDefinition
             $this->partitionKey,
             $this->partitionRelation,
             $indexes,
+            $this->checkConstraints,
+        );
+    }
+    /**
+     * With check constraints.
+     *
+     * @param list<CheckConstraint> $checkConstraints The CHECK constraints, in declaration order
+     * @return self
+     */
+    public function withCheckConstraints(array $checkConstraints): self
+    {
+        return new self(
+            $this->columns,
+            $this->columnTypes,
+            $this->primaryKeys,
+            $this->notNullColumns,
+            $this->uniqueConstraints,
+            $this->typedColumns,
+            $this->columnDefaults,
+            $this->identityStrategies,
+            $this->generatedExpressions,
+            $this->foreignKeys,
+            $this->partitioning,
+            $this->partitionKey,
+            $this->partitionRelation,
+            $this->partialUniqueIndexes,
+            $checkConstraints,
         );
     }
 }

@@ -51,6 +51,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(MySqlViewDefinitionParser::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\StatementRewriter::class)]
+#[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 final class MySqlRewriterTest extends TestCase
 {
     public function testPartitionSelectionUsesRegisteredPartitionMetadata(): void
@@ -2786,5 +2789,51 @@ SQL);
         $plan = $rewriter->rewrite("INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'alice@example.com')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
         self::assertMatchesRegularExpression('/^(?:WITH\b|SELECT\b)/i', $plan->sql(), 'INSERT rewrite must produce a result-select query starting with SELECT or WITH...SELECT');
+    }
+
+    public function testCheckQueryAsksAboutTheConstraintsInTheOrderOfTheirNamesIgnoringCase(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new \ZtdQuery\Schema\TableDefinition(['qty'], ['qty' => 'INT'], [], [], []));
+        $store = new ShadowStore();
+        $store->set('t', [['qty' => 20]]);
+        $rewriter = new MySqlRewriter($store, $registry);
+
+        $query = $rewriter->checkQuery('t', [3 => new \ZtdQuery\Schema\CheckConstraint('b', 'qty > 0'), 7 => new \ZtdQuery\Schema\CheckConstraint('A', 'qty < 9')]);
+
+        self::assertStringContainsString('CASE MIN(CASE WHEN NOT (qty < 9) THEN 0 WHEN NOT (qty > 0) THEN 1 END) WHEN 0 THEN 7 WHEN 1 THEN 3 END', $query);
+        self::assertStringContainsString('20', $query);
+    }
+
+    public function testCheckViolationRefusesTheWriteWithError3819(): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+
+        $refusal = $rewriter->checkViolation('INSERT INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0'), false);
+
+        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $refusal);
+        self::assertSame("Check constraint 't_chk_1' is violated.", $refusal->getMessage());
+        self::assertSame('HY000', $refusal->getSqlState());
+        self::assertSame(3819, $refusal->getDriverErrorCode());
+    }
+
+    public function testCheckViolationRefusesIgnoreAsUnsupportedButNotAnAlteredTable(): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+        $check = new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0');
+
+        self::assertInstanceOf(UnsupportedSqlException::class, $rewriter->checkViolation('INSERT IGNORE INTO t VALUES (-1)', 't', $check, false));
+        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $rewriter->checkViolation('ALTER IGNORE TABLE t ADD CHECK (qty > 0)', 't', $check, true));
+    }
+
+    #[TestWith(['INSERT IGNORE INTO t VALUES (1)', true])]
+    #[TestWith(['UPDATE IGNORE t SET a = 1', true])]
+    #[TestWith(['INSERT INTO t VALUES (1)', false])]
+    #[TestWith(['NOT SQL', false])]
+    public function testIgnoresRowsAnswersWhetherTheWriteSaysIgnore(string $sql, bool $expected): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+
+        self::assertSame($expected, $rewriter->ignoresRows($sql));
     }
 }

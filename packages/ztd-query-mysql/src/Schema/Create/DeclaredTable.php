@@ -73,6 +73,7 @@ final class DeclaredTable
             $generated,
             $this->foreignKeys($declaration->name->name, $declaration->foreignKeys),
             $partitioning,
+            checkConstraints: (new CheckConstraints())->of($declaration),
         );
     }
 
