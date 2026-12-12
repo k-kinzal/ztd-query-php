@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use Fuzz\Target\RoundTripTarget;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
@@ -455,5 +457,86 @@ final class SemanticsTest extends TestCase
         $view = (new Semantics())->analyze('CREATE MATERIALIZED VIEW v (x, y) AS SELECT 1, 2');
 
         self::assertSame(['x', 'y'], array_map(static fn ($c): string => $c->name, $view->declarations()[0]->columns));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerRoundTrips(): array
+    {
+        return [
+            '#631' => ['CREATE UNLOGGED MATERIALIZED VIEW VALUES ( VALUES ) USING VALUES WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( 2147483648 ) ) AS TABLE _sqlfaker_identifier'],
+            '#660' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier ( "a" ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sf ( 2147483648 ) ) AS TABLE _sqlfaker_identifier'],
+            '#674' => ['CREATE UNLOGGED MATERIALIZED VIEW _sqlfaker_identifier ( _sqlfaker_identifier ) WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#704' => ["CREATE UNLOGGED MATERIALIZED VIEW ABORT USING _sqlfaker_identifier WITH ( XMLATTRIBUTES = 'text' , _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier ) AS TABLE _sqlfaker_identifier"],
+            '#721' => ['CREATE TEMPORARY TABLE BETWEEN ( _sqlfaker_identifier ) WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier ) ) AS TABLE _sqlfaker_identifier'],
+            '#736' => ['CREATE UNLOGGED RECURSIVE VIEW ATTACH ( ABORT ) WITH ( _sqlfaker_identifier = DECIMAL ( _sqlfaker_identifier SIMILAR TO .5 ESCAPE DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#754' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier ) [ ] [ ] ) AS TABLE _sqlfaker_identifier'],
+            '#769' => ["CREATE TEMP TABLE IF NOT EXISTS _sqlfaker_identifier ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( ROW . ROW = BIT VARYING ( _sqlfaker_identifier :: INT ARRAY ) ) AS EXECUTE \"aZaaaaa'Z00000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaa\""],
+            '#786' => ['CREATE TEMPORARY TABLE IF NOT EXISTS CHECKPOINT ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = BIT ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#795' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier ( _sfaaaaaaaaaaaEEEaaCaaaaaaaaaaa6666daaaaaaaa ) USING BETWEEN WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( $1 BETWEEN ASYMMETRIC XMLPI AND ( ( DEFAULT IS NOT NULL ) IN ( DEFAULT ) ) , DEFAULT , DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#805' => ['CREATE TEMPORARY TABLE BIGINT ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( ( ( ( ( ( ( ( ( 2147483648 BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) BETWEEN SYMMETRIC 2147483648 AND DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#816' => ['CREATE UNLOGGED MATERIALIZED VIEW _sqlfaker_identifier ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( LOCK = _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#829' => ['CREATE TEMP TABLE IF NOT EXISTS JSON_SERIALIZE . _sqlfaker_identifier . _sqlfaker_identifier USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier ) ) AS EXECUTE "猫猫猫猫`a猫aZZaZZéa`Zaaaaaaaaaa"'],
+            '#840' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( ( ( ROW ( ) ) NOT ILIKE ( DEFAULT IS NOT NULL ) ESCAPE DEFAULT ) NOT ILIKE DEFAULT ESCAPE DEFAULT ) , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , "            aaaaaaaaaaa00aaaZaa" , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier ) AS TABLE _sqlfaker_identifier'],
+            '#851' => ['CREATE TEMPORARY VIEW _sqlfaker_identifier ( _sf ) WITH ( _sqlfaker_identifier = SETOF _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#862' => ['CREATE TEMPORARY TABLE SET ( "a" ) USING _sqlfaker_identifier WITH ( FILTER = _sqlfaker_identifier ( _sqlfaker_identifier ) ) AS TABLE _sqlfaker_identifier'],
+            '#876' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( ( 2147483648 <> DEFAULT ) <> DEFAULT ) , _sqlfaker_identifier ) AS TABLE _sqlfaker_identifier'],
+            '#889' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier WITH ( _sqlfaker_identifier , _sqlfaker_identifier = _sqlfaker_identifier ( ( ( ( ( ( ( ( DEFAULT NOT BETWEEN 2147483648 AND DEFAULT ) NOT BETWEEN 2147483648 AND DEFAULT ) NOT BETWEEN 2147483648 AND DEFAULT ) NOT BETWEEN 2147483648 AND DEFAULT ) NOT BETWEEN 2147483648 AND DEFAULT ) NOT BETWEEN 2147483648 AND DEFAULT ) NOT BETWEEN 77076000106000003099999999000000000000000 AND DEFAULT ) NOT BETWEEN 1e2 AND DEFAULT ) , _sqlfaker_identifier , _sqlfaker_identifier ) AS TABLE _sqlfaker_identifier'],
+            '#903' => ['EXPLAIN ANALYZE VERBOSE CREATE TEMPORARY TABLE _sqlfaker_identifier ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( SEARCH = _sqlfaker_identifier ( _sqlfaker_identifier ) ) AS TABLE _sqlfaker_identifier'],
+            '#910' => ['CREATE TEMPORARY TABLE BIGINT USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#921' => ['CREATE TEMPORARY TABLE BETWEEN ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#929' => ['CREATE OR REPLACE LOCAL TEMP RECURSIVE VIEW TEMPLATE . _sqlfaker_identifier ( ABORT ) WITH ( _sqlfaker_identifier = 1 , _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier ) AS TABLE "aaaaaaaaaa Zaa   a0a      aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'],
+            '#940' => ['CREATE UNLOGGED MATERIALIZED VIEW IF NOT EXISTS BETWEEN USING _sqlfaker_identifier WITH ( _sf = SETOF _sqlfaker_identifier ( ( ( ( ( ( SELECT ALL ) ) ) ) / DEFAULT ) / DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#951' => ['CREATE UNLOGGED MATERIALIZED VIEW _sf ( _sf ) WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#964' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier WITH ( _sf = _sqlfaker_identifier ( _sqlfaker_identifier ) ) AS TABLE _sqlfaker_identifier'],
+            '#975' => ['CREATE OR REPLACE TEMPORARY RECURSIVE VIEW INOUT ( _sqlfaker_identifier ) WITH ( ILIKE = - 2147483648 , _sqlfaker_identifier . _sqlfaker_identifier , RIGHT = " a0  ""  \\Za  aZa""aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ( DEFAULT ) , _sqlfaker_identifier , _sf ) AS TABLE " "'],
+            '#988' => ['CREATE TEMPORARY TABLE BIGINT ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier ) [ ] [ ] ) AS TABLE _sqlfaker_identifier'],
+            '#1002' => ['CREATE UNLOGGED MATERIALIZED VIEW IF NOT EXISTS VALUES ( VALUES ) USING VALUES WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier . _sqlfaker_identifier ) [ ] ) AS TABLE _sqlfaker_identifier'],
+            '#1012' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( AUTHORIZATION . AUTHORIZATION = BIT VARYING ( ( ( ( ( ( ( ( _sqlfaker_identifier COLLATE _sqlfaker_identifier ) COLLATE _sqlfaker_identifier ) COLLATE _sqlfaker_identifier ) COLLATE _sqlfaker_identifier ) NOT BETWEEN SYMMETRIC .5 AND DEFAULT ) COLLATE _sqlfaker_identifier ) COLLATE _sqlfaker_identifier ) NOT SIMILAR TO DEFAULT ) ) AS TABLE _sf'],
+            '#1022' => ['CREATE LOCAL TEMP TABLE IF NOT EXISTS BIGINT ( _sqlfaker_identifier ) USING RANGE WITH ( _sqlfaker_identifier = ABORT ( 2147483648 ) ) AS TABLE _sqlfaker_identifier'],
+            '#1036' => ['CREATE TEMPORARY TABLE OPTION ( _sqlfaker_identifier ) USING MAPPING WITH ( AUTHORIZATION . AUTHORIZATION = BIT VARYING ( ( _sqlfaker_identifier COLLATE _sfUakkN9kkkkkkkkkkkkkkkkkkJkk9kkkkaaaaaaaa ) COLLATE _sqlfaker_identifier , DEFAULT , DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#1046' => ['CREATE OR REPLACE TEMPORARY RECURSIVE VIEW _sqlfaker_identifier . _sqlfaker_identifier ( _sqlfaker_identifier ) WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( ( ( ( ( _sqlfaker_identifier . BETWEEN . * ) NOT IN ( DEFAULT ) ) NOT IN ( DEFAULT ) ) NOT IN ( DEFAULT ) ) NOT IN ( DEFAULT ) ) ) AS TABLE _sf'],
+            '#1059' => ['CREATE LOCAL TEMP TABLE IF NOT EXISTS "a" ( JSON_SERIALIZE ) WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier :: INT ARRAY ) ) AS TABLE _sqlfaker_identifier'],
+            '#1070' => ['CREATE OR REPLACE TEMPORARY RECURSIVE VIEW _sqlfaker_identifier . _sqlfaker_identifier ( "a" ) WITH ( _sqlfaker_identifier = SETOF INT ARRAY [ 7362 ] , ILIKE . AUTHORIZATION , _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT COLLATE _sfqQaaeafaVVaaaa7a ) ) AS TABLE _sf'],
+            '#1082' => ['CREATE OR REPLACE TEMPORARY RECURSIVE VIEW _sqlfaker_identifier . _sqlfaker_identifier ( _sqlfaker_identifier ) WITH ( ILIKE = NATIONAL CHARACTER ARRAY [ 1 ] , BETWEEN = SETOF _sqlfaker_identifier ( DEFAULT ) , _sqlfaker_identifier ) AS TABLE " `a猫aaaaaaa aaa  a  a     a00aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'],
+            '#1095' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier WITH ( "aa" = "aa" ( _sf ) [ ] [ ] [ ] [ 1 ] [ ] [ ] [ ] [ ] [ ] [ 1 ] [ ] [ ] [ ] [ ] ) AS EXECUTE _sqlfaker_identifier'],
+            '#1108' => ['CREATE UNLOGGED MATERIALIZED VIEW VALUES USING VALUES WITH ( SET = _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#1120' => ['CREATE OR REPLACE RULE _sqlfaker_identifier AS ON SELECT TO _sf WHERE TIMESTAMP DO ( TABLE _sqlfaker_identifier ; ; ; ; ; ; ; ; ; ; ; ; ; ; )'],
+            '#1133' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier ( _sqlfaker_identifier , _sqlfaker_identifier ) USING _sfay WITH ( SEARCH = """" ( ( _sqlfaker_identifier ^ DEFAULT ) ^ DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#1144' => ['CREATE OR REPLACE TEMPORARY RECURSIVE VIEW _sqlfaker_identifier . _sqlfaker_identifier ( _sqlfaker_identifier ) WITH ( _sqlfaker_identifier = ABORT ( ROW ( ) ) [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] ) AS TABLE _sf'],
+            '#1158' => ["CREATE TEMP TABLE IF NOT EXISTS OVERLAY . _sqlfaker_identifier ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = SETOF _sqlfaker_identifier ( _sf ) ARRAY ) ON COMMIT DROP TABLESPACE _sf AS EXECUTE \"猫aaaaaa'Za aaa aaaé'Zaaaaa'\""],
+            '#1170' => ['CREATE TEMPORARY TABLE FLOAT ( FLOAT ) USING FLOAT WITH ( BINARY . ABORT = _sqlfaker_identifier ( DEFAULT ) , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier ) AS TABLE _sqlfaker_identifier'],
+            '#1183' => ['CREATE OR REPLACE RULE BETWEEN AS ON SELECT TO _sqlfaker_identifier DO ALSO ( ; TABLE _sqlfaker_identifier )'],
+            '#1202' => ['CREATE UNLOGGED MATERIALIZED VIEW LEAST ( BETWEEN ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier . XMLFOREST ( ( DEFAULT IS UNKNOWN ) IS UNKNOWN ) ) AS TABLE _sqlfaker_identifier'],
+            '#1225' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier USING BETWEEN WITH ( AUTHORIZATION = _sqlfaker_identifier ( 1 NOT LIKE _sqlfaker_identifier ESCAPE DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#1238' => ['CREATE TEMPORARY TABLE BIGINT USING _sqlfaker_identifier WITH ( OUTER = MATCHED ( _sqlfaker_identifier . * ) ) AS TABLE _sqlfaker_identifier'],
+            '#1250' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#1266' => ['CREATE UNLOGGED MATERIALIZED VIEW TARGET ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier ) [ ] [ ] [ ] [ ] [ ] [ ] [ ] ) AS TABLE _sqlfaker_identifier'],
+            '#1280' => ['CREATE UNLOGGED MATERIALIZED VIEW VALUES ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( TABLESPACE = SETOF _sqlfaker_identifier ( DEFAULT ) ARRAY [ 1 ] ) AS TABLE _sqlfaker_identifier'],
+            '#1295' => ['CREATE UNLOGGED MATERIALIZED VIEW VALUES ( VALUES ) USING VALUES WITH ( BIGINT = BIT ( DEFAULT ) ) AS TABLE _sqlfaker_identifier'],
+            '#1312' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier ( _sf ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = 1 , _sqlfaker_identifier = AUTHORIZATION ( 2147483648 ) ) AS TABLE _sqlfaker_identifier'],
+            '#1326' => ['CREATE UNLOGGED MATERIALIZED VIEW VALUES ( VALUES ) USING XMLFOREST WITH ( GLOBAL = _sqlfaker_identifier ( _sqlfaker_identifier ) [ ] [ ] [ ] [ ] [ ] [ ] ) AS TABLE _sqlfaker_identifier'],
+            '#1342' => ['CREATE SCHEMA _sqlfaker_identifier AUTHORIZATION _sqlfaker_identifier CREATE OR REPLACE RECURSIVE VIEW DECIMAL . _sqlfaker_identifier ( _sqlfaker_identifier ) WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) ) AS TABLE _sqlfaker_identifier CREATE SEQUENCE _sqlfaker_identifier CREATE SEQUENCE _sqlfaker_identifier CREATE SEQUENCE _sqlfaker_identifier CREATE SEQUENCE _sqlfaker_identifier CREATE SEQUENCE _sqlfaker_identifier CREATE SEQUENCE _sqlfaker_identifier CREATE SEQUENCE _sqlfaker_identifier'],
+            '#1356' => ['CREATE OR REPLACE TEMPORARY RECURSIVE VIEW BETWEEN ( _sqlfaker_identifier ) WITH ( "a" = _sqlfaker_identifier ( _sqlfaker_identifier , DEFAULT , DEFAULT ) , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier ) AS TABLE "a"'],
+            '#1372' => ['CREATE RULE BIGINT AS ON SELECT TO FIRST WHERE _sqlfaker_identifier DO INSTEAD ( SELECT ALL _sqlfaker_identifier AS ABORT ; )'],
+            '#1388' => ['CREATE TEMPORARY TABLE SYSTEM ( SYSTEM ) USING SYSTEM WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) , _sqlfaker_identifier ) AS TABLE _sqlfaker_identifier'],
+            '#1404' => ['CREATE OR REPLACE RECURSIVE VIEW _sqlfaker_identifier ( _sqlfaker_identifier ) WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( DEFAULT ) , " a猫aZaaZaZZZaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" , _sqlfaker_identifier , _sqlfaker_identifier , _sqlfaker_identifier ) AS TABLE "`"'],
+            '#1435' => ['CREATE TEMPORARY TABLE "a" ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier ) ) AS TABLE _sf'],
+            '#1451' => ['CREATE TEMPORARY TABLE SAVEPOINT ( _sqlfaker_identifier ) WITH ( SAVEPOINT . _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier ) ) AS TABLE _sqlfaker_identifier'],
+            '#1465' => ['CREATE TEMPORARY TABLE _sqlfaker_identifier ( _sqlfaker_identifier ) USING _sqlfaker_identifier WITH ( _sqlfaker_identifier = _sqlfaker_identifier ( _sqlfaker_identifier ) [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] ) AS TABLE _sf'],
+            '#1481' => ['CREATE RULE CHARACTER AS ON INSERT TO BETWEEN WHERE $1 DO ( SELECT ALL 2147483648 AS _sqlfaker_identifier FROM _sqlfaker_identifier ; ; ; ; ; )'],
+            '#1497' => ['CREATE OR REPLACE RULE _sqlfaker_identifier AS ON SELECT TO _sqlfaker_identifier WHERE XMLPI DO ( TABLE _sqlfaker_identifier FOR READ ONLY ; ; ; ; ; ; ; ; ; ; ; ; ; ; )'],
+        ];
+    }
+
+    #[DataProvider('providerRoundTrips')]
+    public function testRoundTripHoldsForStatementsTheFuzzerReported(string $sql): void
+    {
+        $semantics = new Semantics(grammarVersion: 'pg-17.2');
+
+        (new RoundTripTarget($semantics, 'pg-17.2'))->verify($sql, '');
+
+        self::assertSame($sql, $semantics->inspect($sql)->toString());
     }
 }

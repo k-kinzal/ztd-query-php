@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use Fuzz\Target\RoundTripTarget;
+use Fuzz\Target\SchemaTarget;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -743,5 +745,72 @@ final class SemanticsTest extends TestCase
         $columns = (new Semantics())->inspect('CREATE TABLE t (x, id GENERATED ALWAYS AS (1), y INTEGER GENERATED AS (2))')->declarations()[0]->columns;
 
         self::assertSame([null, null, 'INTEGER GENERATED'], array_map(static fn ($column): ?string => $column->type->declaredType, $columns));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerRoundTrips(): array
+    {
+        return [
+            '#645' => ['ATTACH DATABASE "a" AS $value'],
+            '#659' => ['ATTACH ( ( name ( * ) ) ) AS "Z"'],
+            '#690 #930 #1466' => ['ATTACH "a" AS ?1'],
+            '#703' => ['DETACH """aaZ猫aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'],
+            '#720' => ['ATTACH DATABASE NULL IS NULL AS """"""""""""""""" aaa0aaaaaaaaaaaaaaaaaaaaa" KEY [Za] ( * )'],
+            '#753' => ['ATTACH "Z" AS - ( ( name ) ) KEY NULL'],
+            '#815' => ["ATTACH DATABASE \"a\" AS X'00'"],
+            '#850' => ['ATTACH DATABASE NULL AS "a" KEY 1.5'],
+            '#864' => ['ATTACH "a" AS 1.5'],
+            '#875' => ["ATTACH DATABASE \"\"\"\\\" AS X'' * NULL"],
+            '#901' => ["ATTACH DATABASE \"a\" AS 'a''b'"],
+            '#909' => ['ATTACH "\\\\\\\\\\aaaaaaaaaaa" AS 1'],
+            '#920' => ['ATTACH DATABASE NULL AS ( ?1 ) KEY """"'],
+            '#952' => ['ATTACH "a" AS ?'],
+            '#974' => ['ATTACH "猫" AS "a" ( DISTINCT ) FILTER ( WHERE NULL || NULL ) OVER ( )'],
+            '#1035' => ['ATTACH " " AS NULL KEY ( CAST ( ( NULL LIKE ( RIGHT ( * ) ) ESCAPE NULL ) AS ) ) LIKE ?1 ESCAPE ?'],
+            '#1083' => ['ATTACH "a" AS INDEXED'],
+            '#1094' => ['ATTACH DATABASE ( "aaaaaaaaaaa" ) AS CAST ( :value AS )'],
+            '#1131 #1156 #1201' => ['DETACH DATABASE "a"'],
+            '#1169' => ['ATTACH ( ( ( ( ( "a" ) ) ) ) ) AS ?'],
+            '#1226' => ['ATTACH "aaaaaaaa""""""""""""""""""""""""aaaaaaa" AS ?1'],
+            '#1237' => ['ATTACH NULL AS "a"'],
+            '#1267' => ['ATTACH DATABASE ( "a" ) AS ?1'],
+            '#1355' => ['ATTACH INDEXED ( ORDER BY NULL ASC ) AS "\\\\\\  aaaaa\\\\\\\\\\a""\\\\ aaaaaaaa"'],
+            '#1433' => ['DETACH DATABASE ( "a" )'],
+            '#1480' => ["ATTACH DATABASE X'00' AS \"a\" KEY ( ( ( ( ( ( CAST ( NULL AS ) ) + ?1 ) + ? ) + ? ) + \$value ) + ?1 ) + ?1"],
+            '#1499' => ['DETACH DATABASE "猫                   猫猫猫猫猫aaaaaaaaaaaaaaaa"'],
+        ];
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerSchemas(): array
+    {
+        return [
+            '#552' => ["CREATE TABLE '''c>>iK''\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01' ( 'a''b' REFERENCES 'a''b' )"],
+            '#566' => ["CREATE TABLE IF NOT EXISTS 'text' ( `Zéa猫\"aéaZaaaa` REFERENCES 'a''b' )"],
+        ];
+    }
+
+    #[DataProvider('providerRoundTrips')]
+    public function testRoundTripHoldsForStatementsTheFuzzerReported(string $sql): void
+    {
+        $semantics = new Semantics('sqlite-3.47.2');
+
+        (new RoundTripTarget($semantics, 'sqlite-3.47.2'))->verify($sql, '');
+
+        self::assertSame($sql, $semantics->inspect($sql)->toString());
+    }
+
+    #[DataProvider('providerSchemas')]
+    public function testSchemaHoldsForTablesTheFuzzerReported(string $sql): void
+    {
+        $semantics = new Semantics('sqlite-3.47.2');
+
+        (new SchemaTarget($semantics, 'sqlite-3.47.2'))->verify($sql, '');
+
+        self::assertSame($sql, $semantics->inspect($sql)->toString());
     }
 }
