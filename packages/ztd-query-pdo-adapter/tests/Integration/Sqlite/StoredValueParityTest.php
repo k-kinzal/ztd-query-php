@@ -102,12 +102,8 @@ final class StoredValueParityTest extends TestCase
         yield 'WITHOUT ROWID key given null' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v) WITHOUT ROWID', "INSERT INTO t VALUES (NULL, 'a')", 'NOT NULL constraint failed: t.k', "Column 'k' in table 't' cannot be NULL"];
         yield 'STRICT key given null' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v ANY) STRICT', "INSERT INTO t VALUES (NULL, 'a')", 'NOT NULL constraint failed: t.k', "Column 'k' in table 't' cannot be NULL"];
         yield 'rowid alias updated to null' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, v)', "INSERT INTO t VALUES (1, 'a'); UPDATE t SET id = NULL", 'datatype mismatch', 'datatype mismatch'];
-        yield 'generated value a strict column refuses' => ['CREATE TABLE t (a TEXT, g INT AS (a || \'x\')) STRICT', "INSERT INTO t (a) VALUES ('1')", 'cannot store TEXT value in INT column t.g', 'cannot store TEXT value in INT column t.g'];
-        yield 'update leaving a generated value a strict column refuses' => ['CREATE TABLE t (a TEXT, g INT AS (a || \'0\')) STRICT', "INSERT INTO t (a) VALUES ('1'); UPDATE t SET a = 'x'", 'cannot store TEXT value in INT column t.g', 'cannot store TEXT value in INT column t.g'];
-        yield 'upsert leaving a generated value a strict column refuses' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, g INT AS (a || \'0\')) STRICT', "INSERT INTO t (id, a) VALUES (1, '1'); INSERT INTO t (id, a) VALUES (1, '2') ON CONFLICT (id) DO UPDATE SET a = 'y'", 'cannot store TEXT value in INT column t.g', 'cannot store TEXT value in INT column t.g'];
         yield 'column added to a strict table given text' => ['CREATE TABLE t (a INT) STRICT', "ALTER TABLE t ADD COLUMN b INT; INSERT INTO t VALUES (1, 'x')", 'cannot store TEXT value in INT column t.b', 'cannot store TEXT value in INT column t.b'];
         yield 'default a populated strict table refuses' => ['CREATE TABLE t (a INT) STRICT', "INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT DEFAULT 'x'", 'type mismatch on DEFAULT', 'type mismatch on DEFAULT'];
-        yield 'generated value a populated strict table refuses' => ['CREATE TABLE t (a INT) STRICT', "INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT AS (a || 'x')", 'constraint failed', 'constraint failed'];
         yield 'NOT NULL column without default added to a populated strict table' => ['CREATE TABLE t (a INT) STRICT', 'INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT NOT NULL', 'Cannot add a NOT NULL column with default value NULL', 'Cannot add a NOT NULL column with default value NULL'];
         yield 'STORED column added to a populated strict table' => ['CREATE TABLE t (a INT) STRICT', 'INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT AS (a * 2) STORED', 'cannot add a STORED column', 'cannot add a STORED column'];
         yield 'UNIQUE column added to a strict table' => ['CREATE TABLE t (a INT) STRICT', 'ALTER TABLE t ADD COLUMN b INT UNIQUE', 'Cannot add a UNIQUE column', 'Cannot add a UNIQUE column'];
@@ -137,5 +133,47 @@ final class StoredValueParityTest extends TestCase
 
         self::assertStringContainsString($nativeMessage, $nativeError);
         self::assertStringContainsString($ztdMessage, $ztdError);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function providerWritesSqliteRefusesByRelease(): iterable
+    {
+        yield 'generated value a strict column refuses' => ['CREATE TABLE t (a TEXT, g INT AS (a || \'x\')) STRICT', "INSERT INTO t (a) VALUES ('1')", 'SELECT a, g, typeof(g) FROM t'];
+        yield 'update leaving a generated value a strict column refuses' => ['CREATE TABLE t (a TEXT, g INT AS (a || \'0\')) STRICT', "INSERT INTO t (a) VALUES ('1'); UPDATE t SET a = 'x'", 'SELECT a, g, typeof(g) FROM t'];
+        yield 'upsert leaving a generated value a strict column refuses' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, g INT AS (a || \'0\')) STRICT', "INSERT INTO t (id, a) VALUES (1, '1'); INSERT INTO t (id, a) VALUES (1, '2') ON CONFLICT (id) DO UPDATE SET a = 'y'", 'SELECT id, a, g, typeof(g) FROM t'];
+        yield 'generated value a populated strict table refuses' => ['CREATE TABLE t (a INT) STRICT', "INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT AS (a || 'x')", 'SELECT * FROM t'];
+    }
+
+    #[DataProvider('providerWritesSqliteRefusesByRelease')]
+    public function testWritesSqliteRefusesByReleaseAreRefusedWhenTheLinkedSqliteRefusesThem(string $schema, string $writes, string $read): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_STRINGIFY_FETCHES => false]);
+        $native->exec($schema);
+        $raw = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_STRINGIFY_FETCHES => false]);
+        $raw->exec($schema);
+        $ztd = ZtdPdo::fromPdo($raw);
+        $nativeError = 'stored';
+        $ztdError = 'stored';
+        try {
+            $native->exec($writes);
+        } catch (PDOException $exception) {
+            $nativeError = $exception->errorInfo[2] ?? null;
+        }
+        try {
+            $ztd->exec($writes);
+        } catch (PDOException $exception) {
+            $ztdError = $exception->getMessage();
+        }
+        $expected = $native->query($read);
+        $actual = $ztd->query($read);
+        self::assertNotFalse($expected);
+        self::assertNotFalse($actual);
+
+        self::assertIsString($nativeError);
+        self::assertStringContainsString($nativeError, $ztdError);
+        self::assertSame($nativeError === 'stored', $ztdError === 'stored');
+        self::assertSame(var_export($expected->fetchAll(PDO::FETCH_NUM), true), var_export($actual->fetchAll(PDO::FETCH_NUM), true));
     }
 }

@@ -535,6 +535,17 @@ values the row stores, and refused in the same way when the column cannot store 
 INSERT writes, the row an UPDATE leaves, and the row the `DO UPDATE` of an upsert leaves. A column added to a
 `STRICT` table with `ALTER TABLE ... ADD COLUMN` is strict too.
 
+SQLite releases differ here: SQLite 3.51.0 started to check generated columns this way ("Enforce STRICT typing on
+computed columns", https://sqlite.org/changes.html), and an earlier SQLite stores what the expression computes,
+converted by the column's affinity. The version a build reports does not settle it, so ZTD asks the SQLite linked
+into the process: once per process, it runs the statements on a private in-memory database (never on the connection
+it wraps) and writes the check only where they are refused. Without the PDO SQLite driver it assumes they are.
+
+When the table holds rows, a column added to a `STRICT` table is checked against each of them, as SQLite checks it.
+A default the column cannot store fails the statement with `type mismatch on DEFAULT`. A generated value it cannot
+store fails it with the message the linked SQLite gives, found in the same way: `constraint failed` on SQLite 3.54,
+`type mismatch on DEFAULT` on SQLite 3.46.
+
 ### Primary Keys and NULL
 
 Following SQLite, a primary key column is `NOT NULL` only when it is declared so, or the table is `STRICT` or

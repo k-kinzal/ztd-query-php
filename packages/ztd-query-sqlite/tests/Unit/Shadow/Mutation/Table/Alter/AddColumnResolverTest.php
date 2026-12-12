@@ -13,6 +13,7 @@ use Tests\Fake\AnalyzedSql;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AddColumnResolver;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\AlterTableMutation;
+use ZtdQuery\Platform\Sqlite\Sql\Value\LinkedSqlite;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\ShadowStore;
@@ -62,20 +63,20 @@ final class AddColumnResolverTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string}>
      */
     public static function providerAddedColumns(): iterable
     {
-        yield 'default the column stores' => ["ALTER TABLE t ADD COLUMN b INT DEFAULT '7'", 'stored'];
-        yield 'default the column refuses' => ["ALTER TABLE t ADD COLUMN b INT DEFAULT 'x'", 'type mismatch on DEFAULT'];
-        yield 'NULL default' => ['ALTER TABLE t ADD COLUMN b TEXT', 'stored'];
-        yield 'default of an ANY column' => ["ALTER TABLE t ADD COLUMN b ANY DEFAULT 'x'", 'stored'];
-        yield 'generated value the column stores' => ['ALTER TABLE t ADD COLUMN b INT AS (a * 2)', 'stored'];
-        yield 'generated value the column refuses' => ["ALTER TABLE t ADD COLUMN b INT AS (a || 'x')", 'constraint failed'];
+        yield 'default the column stores' => ["ALTER TABLE t ADD COLUMN b INT DEFAULT '7'"];
+        yield 'default the column refuses' => ["ALTER TABLE t ADD COLUMN b INT DEFAULT 'x'"];
+        yield 'NULL default' => ['ALTER TABLE t ADD COLUMN b TEXT'];
+        yield 'default of an ANY column' => ["ALTER TABLE t ADD COLUMN b ANY DEFAULT 'x'"];
+        yield 'generated value the column stores' => ['ALTER TABLE t ADD COLUMN b INT AS (a * 2)'];
+        yield 'generated value the column refuses' => ["ALTER TABLE t ADD COLUMN b INT AS (a || 'x')"];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('providerAddedColumns')]
-    public function testAddedValueChecksAColumnAddedToAStrictTableAgainstItsRowsAsSqliteDoes(string $sql, string $outcome): void
+    public function testAddedValueChecksAColumnAddedToAStrictTableAgainstItsRowsAsSqliteDoes(string $sql): void
     {
         $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $pdo->exec('CREATE TABLE t (a INT) STRICT; INSERT INTO t VALUES (1)');
@@ -88,16 +89,33 @@ final class AddColumnResolverTest extends TestCase
         try {
             $pdo->exec($sql);
         } catch (PDOException $exception) {
-            $native = $exception->getMessage();
+            $native = $exception->errorInfo[2] ?? null;
         }
         try {
             $pdo->query('SELECT ' . $resolver->addedValue($existing, $added, 'b') . ' FROM (SELECT 1 AS "a")');
         } catch (PDOException $exception) {
-            $shadow = $exception->getMessage();
+            $shadow = $exception->errorInfo[2] ?? null;
         }
 
-        self::assertStringContainsString($outcome, $native);
-        self::assertStringContainsString($outcome, $shadow);
+        self::assertIsString($native);
+        self::assertIsString($shadow);
+        self::assertStringContainsString($native, $shadow);
+        self::assertSame($native === 'stored', $shadow === 'stored');
+    }
+
+    public function testAddedValueRefusesAGeneratedValueWithTheMessageTheLinkedSqliteGives(): void
+    {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $existing = new TableDefinition(['a'], ['a' => 'INT'], [], [], [], ['a' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'INT', true)]);
+        $added = (new AddColumnResolver(new TableDefinitionRegistry(), new SqliteSchemaParser()))->addedColumn(AnalyzedSql::statement("ALTER TABLE t ADD COLUMN b INT AS (a || 'x')"), $existing, 'b');
+        self::assertNotNull($added);
+        $resolver = new AddColumnResolver(new TableDefinitionRegistry(), new SqliteSchemaParser(), new LinkedSqlite(false, 'refused by this release'));
+        $accepts = new AddColumnResolver(new TableDefinitionRegistry(), new SqliteSchemaParser(), new LinkedSqlite(true, null));
+
+        self::assertSame('NULL', $accepts->addedValue($existing, $added, 'b'));
+        $this->expectExceptionMessage('refused by this release');
+
+        $pdo->query('SELECT ' . $resolver->addedValue($existing, $added, 'b') . ' FROM (SELECT 1 AS "a")');
     }
 
     public function testAddedValueIsTheDefaultOfAColumnOfATableThatIsNotStrict(): void

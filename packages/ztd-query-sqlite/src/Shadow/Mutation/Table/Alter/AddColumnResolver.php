@@ -13,6 +13,8 @@ use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
 use ZtdQuery\Platform\Sqlite\Sql\Value\Affinity;
 use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\Sqlite\Sql\Value\LinkedSqlite;
+use ZtdQuery\Platform\Sqlite\Sql\Value\ValueLiteralRenderer;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
@@ -29,7 +31,8 @@ final class AddColumnResolver
      */
     public function __construct(
         private TableDefinitionRegistry $registry,
-        private SchemaParser $schemaParser
+        private SchemaParser $schemaParser,
+        private ?LinkedSqlite $sqlite = null,
     ) {
     }
 
@@ -90,8 +93,9 @@ final class AddColumnResolver
      * Renders the value each existing row takes in the added column: its default, or NULL.
      *
      * A column added to a STRICT table is checked against the rows the table holds, as SQLite checks it: a default
-     * the column cannot store fails with `type mismatch on DEFAULT`, and a generated value it cannot store with
-     * `constraint failed`. The check is read off each row, so a table without rows takes any column.
+     * the column cannot store fails with `type mismatch on DEFAULT`, and a generated value it cannot store with the
+     * message the linked SQLite gives for it ({@see LinkedSqlite}), which differs between releases. The check is read
+     * off each row, so a table without rows takes any column.
      */
     public function addedValue(TableDefinition $existing, TableDefinition $added, string $columnName): string
     {
@@ -105,13 +109,14 @@ final class AddColumnResolver
         $generated = $added->generatedExpressions[$columnName] ?? null;
         $value = $storage->converted('+(' . ($generated ?? $default) . ')', Affinity::of($type));
         $conforms = $storage->conforms($value, $type->nativeType);
-        if ($conforms === null) {
+        $refusal = $generated === null ? 'type mismatch on DEFAULT' : ($this->sqlite ?? LinkedSqlite::linked())->addedGeneratedRefusal;
+        if ($conforms === null || $refusal === null) {
             return $default;
         }
         $row = ' || substr(typeof(' . (new AlteredTableProjection($this->registry))->quote($first) . '), 1, 0)';
 
         return "CASE WHEN $conforms THEN " . ($generated === null ? $value : 'NULL') . ' ELSE '
-            . $storage->raise(($generated === null ? "'type mismatch on DEFAULT'" : "'constraint failed'") . $row) . ' END';
+            . $storage->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row) . ' END';
     }
 
     /**

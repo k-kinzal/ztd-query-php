@@ -8,6 +8,7 @@ use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Platform\Sqlite\Sql\Value\Affinity;
 use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\Sqlite\Sql\Value\LinkedSqlite;
 
 /**
  * Fails an upsert whose DO UPDATE leaves a generated column of a STRICT table with a value the column cannot store.
@@ -16,7 +17,8 @@ use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
  * not of the declared type. The row is the existing row with the assigned columns replaced, which the SELECT of an
  * upsert does not hold: it holds the incoming row and the assigned values. So, for an incoming row that conflicts
  * with an existing one (and passes the DO UPDATE's WHERE), the row is put together from the two and the generated
- * columns computed over it; the check is read in the first assigned value, which it leaves as it is.
+ * columns computed over it; the check is read in the first assigned value, which it leaves as it is. The check is
+ * left out where the linked SQLite does not check generated columns ({@see LinkedSqlite}).
  *
  * @visibility ZtdQuery\Platform\Sqlite
  */
@@ -35,9 +37,10 @@ final class UpsertGeneratedCheck
     private SqliteIdentifierQuoter $quoter;
 
     /**
-     * Binds the shadowed relations, which declare the generated columns.
+     * Binds the shadowed relations, which declare the generated columns, and what the linked SQLite does
+     * ({@see LinkedSqlite::linked()} when not given).
      */
-    public function __construct(private ShadowRelations $relations)
+    public function __construct(private ShadowRelations $relations, private ?LinkedSqlite $sqlite = null)
     {
         $this->quoter = new SqliteIdentifierQuoter();
     }
@@ -45,7 +48,8 @@ final class UpsertGeneratedCheck
     /**
      * Wraps the SELECT of an upsert so that the row its DO UPDATE leaves has its STRICT generated columns checked.
      *
-     * Returns the SELECT as it is when the table has no generated column of a STRICT table.
+     * Returns the SELECT as it is when the table has no generated column of a STRICT table, or the linked SQLite
+     * does not check them.
      *
      * @param list<string> $results The names of the SELECT's result columns, in order
      * @param array<string, string> $written Each assigned value's result column => the table column it writes
@@ -57,7 +61,7 @@ final class UpsertGeneratedCheck
     {
         $relation = $this->relations->get($table);
         $first = array_key_first($written);
-        if ($relation === null || isset($relation['viewSql']) || $first === null) {
+        if ($relation === null || isset($relation['viewSql']) || $first === null || !($this->sqlite ?? LinkedSqlite::linked())->checksGenerated) {
             return $upsert;
         }
         $held = $this->relations->name($table) ?? $table;

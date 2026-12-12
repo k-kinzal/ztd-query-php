@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite\Projection;
 
 use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -14,6 +15,7 @@ use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Platform\Sqlite\Sql\Value\Affinity;
 use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\Sqlite\Sql\Value\LinkedSqlite;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
@@ -87,7 +89,7 @@ final class StoredRowTest extends TestCase
         self::assertSame([[1, 10, 'integer']], $shadow->fetchAll(PDO::FETCH_NUM));
     }
 
-    public function testGeneratedFailsAWriteWhoseGeneratedValueAStrictColumnRefuses(): void
+    public function testGeneratedFailsAWriteWhoseGeneratedValueAStrictColumnRefusesWhenSqliteDoes(): void
     {
         $relations = new ShadowRelations(['t' => [
             'rows' => [],
@@ -96,11 +98,38 @@ final class StoredRowTest extends TestCase
             'generatedExpressions' => ['g' => "(a || 'x')"],
         ]]);
         $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec("CREATE TABLE t (a TEXT, g INT AS (a || 'x')) STRICT");
         $select = (new StoredRow($relations))->of(new WriteSelect('SELECT \'1\' AS "a", NULL AS "g"'), 't', ['a', 'g'], ['a' => 'a', 'g' => 'g']);
+        $native = 'stored';
+        $shadow = 'stored';
+        try {
+            $pdo->exec("INSERT INTO t (a) VALUES ('1')");
+        } catch (PDOException $exception) {
+            $native = $exception->errorInfo[2] ?? null;
+        }
+        try {
+            $pdo->query($select->select);
+        } catch (PDOException $exception) {
+            $shadow = $exception->errorInfo[2] ?? null;
+        }
 
-        $this->expectExceptionMessage('cannot store TEXT value in INT column t.g');
+        self::assertIsString($native);
+        self::assertIsString($shadow);
+        self::assertStringContainsString($native, $shadow);
+        self::assertSame($native === 'stored', $shadow === 'stored');
+    }
 
-        $pdo->query($select->select);
+    public function testGeneratedLeavesTheGeneratedColumnsOfAStrictTableToBeComputedWhenReadWhereSqliteDoesNotCheckThem(): void
+    {
+        $relations = new ShadowRelations(['t' => [
+            'rows' => [],
+            'columns' => ['a', 'g'],
+            'columnTypes' => ['a' => new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT', true), 'g' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT', true)],
+            'generatedExpressions' => ['g' => "(a || 'x')"],
+        ]]);
+        $select = new WriteSelect('SELECT \'1\' AS "a", NULL AS "g"');
+
+        self::assertSame($select, (new StoredRow($relations, new LinkedSqlite(false, null)))->generated($select, 't', ['a', 'g']));
     }
 
     public function testGeneratedLeavesTheGeneratedColumnsOfOtherTablesToBeComputedWhenRead(): void

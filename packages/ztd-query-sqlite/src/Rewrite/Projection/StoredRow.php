@@ -7,6 +7,7 @@ namespace ZtdQuery\Platform\Sqlite\Rewrite\Projection;
 use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\Sqlite\Sql\Value\LinkedSqlite;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 
 /**
@@ -28,9 +29,10 @@ final class StoredRow
     private SqliteIdentifierQuoter $quoter;
 
     /**
-     * Binds the shadowed relations, which declare the columns written to.
+     * Binds the shadowed relations, which declare the columns written to, and what the linked SQLite does
+     * ({@see LinkedSqlite::linked()} when not given).
      */
-    public function __construct(private ShadowRelations $relations)
+    public function __construct(private ShadowRelations $relations, private ?LinkedSqlite $sqlite = null)
     {
         $this->quoter = new SqliteIdentifierQuoter();
     }
@@ -76,9 +78,11 @@ final class StoredRow
 
     /**
      * Computes the generated columns of a STRICT table over the stored values, so that a generated value the column
-     * cannot store fails the write, as it does in SQLite whether the column is STORED or VIRTUAL.
+     * cannot store fails the write, as it does in SQLite whether the column is STORED or VIRTUAL, where the linked
+     * SQLite checks generated columns ({@see LinkedSqlite}).
      *
-     * Other generated columns are computed when they are read, so the SELECT is returned as it is for them.
+     * Other generated columns, and all of them where SQLite does not check them, are computed when they are read, so
+     * the SELECT is returned as it is for them.
      *
      * @param list<string> $columns The names of the SELECT's result columns, in order
      */
@@ -92,13 +96,14 @@ final class StoredRow
         $expressions = $relation['generatedExpressions'] ?? [];
         $types = $relation['columnTypes'];
         $source = $this->quoter->quote(self::GENERATED);
+        $checksGenerated = ($this->sqlite ?? LinkedSqlite::linked())->checksGenerated;
         $selects = [];
         $checks = false;
         foreach ($columns as $column) {
             $quoted = $this->quoter->quote($column);
             $type = $types[$column] ?? null;
             $expression = $expressions[$column] ?? null;
-            $checked = $expression !== null && $type !== null && $type->strict;
+            $checked = $expression !== null && $type !== null && $type->strict && $checksGenerated;
             $checks = $checks || $checked;
             $selects[] = ($checked ? (new ColumnStorage())->of('+(' . $expression . ')', $type, $held, $column) : $source . '.' . $quoted) . ' AS ' . $quoted;
         }
