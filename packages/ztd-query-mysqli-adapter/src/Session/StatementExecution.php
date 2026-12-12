@@ -20,7 +20,6 @@ final class StatementExecution
 {
     private ?ExecuteResult $result = null;
 
-    private mysqli_result|false|null $cachedMysqliResult = null;
 
     /**
      * Retain the native statement and its shadow execution plan.
@@ -83,8 +82,11 @@ final class StatementExecution
         if (!$this->delegate->execute($params)) {
             return false;
         }
-        $this->cachedMysqliResult = $this->delegate->get_result();
-        $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $this->cachedMysqliResult, $this->delegate->affected_rows);
+        $native = $this->delegate->get_result();
+        $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $native, $this->delegate->affected_rows);
+        if ($native instanceof mysqli_result) {
+            $native->free();
+        }
         return $this->result->isSuccess();
     }
 
@@ -93,13 +95,6 @@ final class StatementExecution
      */
     public function getResult(): mysqli_result|false
     {
-        if ($this->cachedMysqliResult !== null) {
-            $result = $this->cachedMysqliResult;
-            $this->cachedMysqliResult = null;
-
-            return $result;
-        }
-
         if ($this->result !== null && !$this->result->isPassthrough()) {
             if (!$this->result->hasResultSet()) {
                 return false;

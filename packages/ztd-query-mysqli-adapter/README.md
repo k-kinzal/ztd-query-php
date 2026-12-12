@@ -46,6 +46,8 @@ final class UserQueryTest extends TestCase
 
 `ZtdMysqli::fromMysqli($mysqli)` wraps an existing connection instead of opening a new one, and `disableZtd()` and `enableZtd()` switch between the physical database and the session. Read the number of affected rows with `lastAffectedRows()`; the `affected_rows` property is not available on a `ZtdMysqli`.
 
+`query()` and `real_query()` send the rewritten SQL over the text protocol, as mysqli does, so a statement the prepared-statement protocol refuses, such as `SHOW WARNINGS`, runs as it would natively, and the values of a result have the same types. A simulated write answers `true`, and after `real_query()` a read's result is taken with `store_result()` or `use_result()`. A query sent with `MYSQLI_ASYNC` is reaped with `reap_async_query()`, and a simulated write is applied to the session then. Poll a `ZtdMysqli` with `ZtdMysqli::poll()`: `mysqli_poll()` and `mysqli::poll()` do not reach the connection it wraps.
+
 ## Configuration
 
 ```php

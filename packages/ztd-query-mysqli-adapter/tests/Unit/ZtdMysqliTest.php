@@ -19,6 +19,7 @@ use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
+use ZtdQuery\Adapter\Mysqli\Native\MysqliPoll;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliPropertyReader;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliStatementBindingBridge;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
@@ -42,6 +43,7 @@ use ZtdQuery\Sql\TransactionStatement;
 #[Large]
 #[UsesClass(MysqliConnection::class)]
 #[UsesClass(MysqliPropertyReader::class)]
+#[UsesClass(MysqliPoll::class)]
 #[UsesClass(ZtdMysqliStatement::class)]
 #[UsesClass(\ZtdQuery\Adapter\Mysqli\Session\StatementExecution::class)]
 #[UsesClass(ZtdMysqliException::class)]
@@ -49,6 +51,7 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(MysqliResultProcessor::class)]
 #[UsesClass(MysqliResultStatement::class)]
 #[UsesClass(MysqliResultColumnExtractor::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 final class ZtdMysqliTest extends TestCase
 {
     public function testQueryUsesTheInjectedPlatform(): void
@@ -69,7 +72,7 @@ final class ZtdMysqliTest extends TestCase
             self::assertSame(mysqli_get_client_info(), $ztd->client_info);
             $result = $ztd->query('SELECT 42 AS id');
             self::assertInstanceOf(mysqli_result::class, $result);
-            self::assertSame([['id' => 42]], $result->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '42']], $result->fetch_all(MYSQLI_ASSOC));
             $ztd->close();
         } finally {
             $container->stop();
@@ -330,6 +333,203 @@ final class ZtdMysqliTest extends TestCase
             $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
             $rewriter->method('rewrite')->willReturn(new RewritePlan('DO 1', QueryKind::READ));
             self::assertTrue($ztd->query('DO 1'));
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testQueryAnswersWhatNativeMysqliAnswersForWritesAndReads(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            $native = [
+                $connection->query('INSERT INTO items VALUES (1, 1.50, 0.1)'),
+                $connection->query('UPDATE items SET price = 2.50 WHERE id = 1'),
+                $connection->query('DELETE FROM items WHERE id = 2'),
+            ];
+            $nativeRead = $connection->query('SELECT id, price, ratio FROM items');
+            $simulated = [
+                $ztd->query('INSERT INTO items VALUES (1, 1.50, 0.1)'),
+                $ztd->query('UPDATE items SET price = 2.50 WHERE id = 1'),
+                $ztd->query('DELETE FROM items WHERE id = 2'),
+            ];
+            $simulatedRead = $ztd->query('SELECT id, price, ratio FROM items');
+            self::assertSame([true, true, true], $native);
+            self::assertInstanceOf(mysqli_result::class, $nativeRead);
+            self::assertInstanceOf(mysqli_result::class, $simulatedRead);
+            self::assertSame([['id' => '1', 'price' => '2.50', 'ratio' => '0.1']], $nativeRead->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '1', 'price' => '2.50', 'ratio' => '0.1']], $simulatedRead->fetch_all(MYSQLI_ASSOC));
+            self::assertSame($native, $simulated);
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testQueryRunsStatementsThePreparedProtocolRefuses(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            $native = $connection->query('SHOW WARNINGS');
+            $simulated = $ztd->query('SHOW WARNINGS');
+            self::assertInstanceOf(mysqli_result::class, $native);
+            self::assertInstanceOf(mysqli_result::class, $simulated);
+            self::assertSame($native->fetch_all(MYSQLI_ASSOC), $simulated->fetch_all(MYSQLI_ASSOC));
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testReal_queryLeavesASimulatedReadForStore_resultAndUse_result(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            self::assertTrue($ztd->query('INSERT INTO items (id) VALUES (1), (2)'));
+            self::assertTrue($ztd->real_query('SELECT id FROM items ORDER BY id'));
+            $stored = $ztd->store_result();
+            self::assertInstanceOf(mysqli_result::class, $stored);
+            self::assertSame([['id' => '1'], ['id' => '2']], $stored->fetch_all(MYSQLI_ASSOC));
+            self::assertTrue($ztd->real_query('SELECT id FROM items ORDER BY id'));
+            $used = $ztd->use_result();
+            self::assertInstanceOf(mysqli_result::class, $used);
+            self::assertSame([['id' => '1'], ['id' => '2']], $used->fetch_all(MYSQLI_ASSOC));
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testReal_queryLeavesNoResultAfterASimulatedWrite(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            self::assertTrue($connection->real_query('INSERT INTO items (id) VALUES (1)'));
+            $native = $connection->store_result();
+            self::assertTrue($ztd->real_query('INSERT INTO items (id) VALUES (2)'));
+            self::assertSame($native, $ztd->store_result());
+            self::assertFalse($native);
+            self::assertSame(1, $ztd->lastAffectedRows());
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testPollAnswersTheProxyWhoseAsynchronousQueryIsReady(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            self::assertTrue($ztd->query('INSERT INTO items (id) VALUES (1)'));
+            self::assertTrue($ztd->query('SELECT id FROM items', MYSQLI_ASYNC));
+            $read = [$ztd];
+            $error = [$ztd];
+            $reject = [];
+            self::assertSame(1, ZtdMysqli::poll($read, $error, $reject, 5));
+            self::assertSame([$ztd], $read);
+            self::assertSame([], $error);
+            self::assertSame([], $reject);
+            $result = $ztd->reap_async_query();
+            self::assertInstanceOf(mysqli_result::class, $result);
+            self::assertSame([['id' => '1']], $result->fetch_all(MYSQLI_ASSOC));
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testReap_async_queryAppliesAnAsynchronousSimulatedWrite(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            self::assertTrue($ztd->query('INSERT INTO items (id) VALUES (1), (2)', MYSQLI_ASYNC));
+            $read = [$ztd];
+            $error = [];
+            $reject = [];
+            self::assertSame(1, ZtdMysqli::poll($read, $error, $reject, 5));
+            self::assertTrue($ztd->reap_async_query());
+            self::assertSame(2, $ztd->lastAffectedRows());
+            $result = $ztd->query('SELECT COUNT(*) AS c FROM items');
+            self::assertInstanceOf(mysqli_result::class, $result);
+            self::assertSame([['c' => '2']], $result->fetch_all(MYSQLI_ASSOC));
+            $physical = $connection->query('SELECT COUNT(*) AS c FROM items');
+            self::assertInstanceOf(mysqli_result::class, $physical);
+            self::assertSame([['c' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testExecute_queryAnswersTrueForAWriteAsNativeDoes(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE items (id INT PRIMARY KEY)');
+            $connection->query('CREATE TABLE native_items (id INT PRIMARY KEY)');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            $statement = $connection->prepare('INSERT INTO native_items VALUES (?)');
+            self::assertInstanceOf(mysqli_stmt::class, $statement);
+            self::assertTrue($statement->execute([1]));
+            self::assertFalse($statement->get_result());
+            self::assertTrue($ztd->execute_query('INSERT INTO items VALUES (?)', [1]));
+            self::assertSame(1, $ztd->lastAffectedRows());
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testQueryAndPreparedWritesReachTheSameSessionRows(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(10))');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            self::assertTrue($ztd->query("INSERT INTO items VALUES (1, 'original'), (2, 'other')"));
+            self::assertTrue($ztd->execute_query("REPLACE INTO items VALUES (1, 'replaced')"));
+            self::assertTrue($ztd->query("UPDATE items SET name = 'changed' WHERE id = 2"));
+            self::assertTrue($ztd->execute_query('DELETE FROM items WHERE id = ?', [2]));
+            $result = $ztd->query('SELECT id, name FROM items ORDER BY id');
+            self::assertInstanceOf(mysqli_result::class, $result);
+            self::assertSame([['id' => '1', 'name' => 'replaced']], $result->fetch_all(MYSQLI_ASSOC));
             $connection->close();
         } finally {
             $container->stop();

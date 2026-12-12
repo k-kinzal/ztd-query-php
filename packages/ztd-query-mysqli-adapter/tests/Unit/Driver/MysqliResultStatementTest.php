@@ -8,6 +8,7 @@ use Container\Endpoint;
 use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
+use mysqli_stmt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -22,6 +23,7 @@ use ZtdQuery\Schema\ColumnTypeFamily;
 #[CoversClass(MysqliResultStatement::class)]
 #[Large]
 #[UsesClass(MysqliResultColumnExtractor::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 final class MysqliResultStatementTest extends TestCase
 {
     public function testExecuteRepresentsAWriteWithoutAResultSet(): void
@@ -52,6 +54,31 @@ final class MysqliResultStatementTest extends TestCase
             $statement = new MysqliResultStatement($result, 2);
             self::assertSame([['id' => '1', 'name' => 'Alice'], ['id' => '2', 'name' => 'Bob']], $statement->fetchAll());
             self::assertSame(2, $statement->rowCount());
+            $connection->close();
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testFetchAllTypesTextRowsAsThePreparedProtocolDoesWhenAsked(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $connection->set_charset('utf8mb4');
+            $connection->query('CREATE TABLE typed (id INT, ratio DOUBLE, price DECIMAL(5, 2), name VARCHAR(5))');
+            $connection->query("INSERT INTO typed VALUES (1, 0.5, 1.50, '7')");
+            $text = $connection->query('SELECT id, ratio, price, name FROM typed');
+            $statement = $connection->prepare('SELECT id, ratio, price, name FROM typed');
+            self::assertInstanceOf(mysqli_stmt::class, $statement);
+            self::assertTrue($statement->execute());
+            $prepared = $statement->get_result();
+            self::assertInstanceOf(mysqli_result::class, $text);
+            self::assertInstanceOf(mysqli_result::class, $prepared);
+            $expected = $prepared->fetch_all(MYSQLI_ASSOC);
+            self::assertSame([['id' => 1, 'ratio' => 0.5, 'price' => '1.50', 'name' => '7']], $expected);
+            self::assertSame($expected, (new MysqliResultStatement($text, 1, true))->fetchAll());
             $connection->close();
         } finally {
             $container->stop();

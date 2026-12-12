@@ -44,7 +44,7 @@ use ZtdQuery\Rewrite\RewritePlan;
  *     $ztd = \ZtdQuery\Adapter\Mysqli\ZtdMysqli::fromMysqli($native);
  *     $ztd->query('INSERT INTO accounts VALUES (2, 20)');
  *     $ztd->lastAffectedRows() // => 1
- *     $ztd->query('SELECT id FROM accounts')->fetch_all(MYSQLI_ASSOC) // => [['id' => 2]]
+ *     $ztd->query('SELECT id FROM accounts')->fetch_all(MYSQLI_ASSOC) // => [['id' => '2']]
  *     $native->query('SELECT id FROM accounts')->fetch_all(MYSQLI_ASSOC) // => [['id' => '1']]
  *     $native->query('DROP TABLE accounts');
  *     $container->stop();
@@ -178,7 +178,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function query(string $query, int $resultMode = MYSQLI_STORE_RESULT): mysqli_result|bool
     {
-        return $this->execution->query($query, $resultMode, fn (string $sql): mysqli_result|bool => $this->execute_query($sql));
+        return $this->execution->query($query, $resultMode);
     }
 
     /**
@@ -190,7 +190,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function real_query(string $query): bool
     {
-        return $this->execution->realQuery($query, fn (string $sql): mysqli_stmt|false => $this->prepare($sql));
+        return $this->execution->realQuery($query);
     }
 
     /**
@@ -471,7 +471,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function reap_async_query(): mysqli_result|bool
     {
-        return $this->execution->native()->reap_async_query();
+        return $this->execution->reapAsyncQuery();
     }
 
     /**
@@ -575,6 +575,10 @@ class ZtdMysqli extends mysqli
     /**
      * {@inheritDoc}
      *
+     * A ZtdMysqli in the arrays is polled through the native connection it wraps, and
+     * is answered in place of that connection. Only a call that reaches this method
+     * does so: mysqli_poll() and mysqli::poll() poll the proxies themselves.
+     *
      * @param array<mixed, mixed>|null $read
      * @param array<mixed, mixed>|null $error
      * @param array<mixed, mixed> $reject
@@ -585,10 +589,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public static function poll(?array &$read, ?array &$error, array &$reject, int $seconds, int $microseconds = 0): int|false
     {
-        /**
-         * @var int|false
-         */
-        return mysqli::poll($read, $error, $reject, $seconds, $microseconds);
+        return (new Native\MysqliPoll(static fn (mysqli $link): mysqli => $link instanceof self ? $link->execution->native() : $link))->poll($read, $error, $reject, $seconds, $microseconds);
     }
 
     /**

@@ -40,6 +40,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(MysqliStatementPropertyReader::class)]
 #[UsesClass(MysqliResultProcessor::class)]
 #[UsesClass(MysqliResultStatement::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 #[UsesClass(MysqliResultColumnExtractor::class)]
 #[UsesClass(ZtdMysqliException::class)]
 final class ZtdMysqliStatementTest extends TestCase
@@ -124,7 +125,7 @@ final class ZtdMysqliStatementTest extends TestCase
         }
     }
 
-    public function testGet_resultConsumesTheCachedNativeResultOnce(): void
+    public function testGet_resultAnswersFalseAfterASimulatedWriteAsNativeDoesForAWrite(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
@@ -137,8 +138,8 @@ final class ZtdMysqliStatementTest extends TestCase
             self::assertInstanceOf(mysqli_stmt::class, $native);
             $statement = new ZtdMysqliStatement($native, $executor, new RewritePlan('SELECT 7 AS id', QueryKind::WRITE_SIMULATED, new InsertMutation('items')));
             self::assertTrue($statement->execute());
-            self::assertInstanceOf(mysqli_result::class, $statement->get_result());
             self::assertFalse($statement->get_result());
+            self::assertSame([['id' => 7]], $store->get('items'));
             $connection->close();
         } finally {
             $container->stop();
