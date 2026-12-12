@@ -14,9 +14,11 @@ use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CopyTarget;
+use ZtdQuery\Rewrite\CheckConstraintDialect;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\SqlRewriter;
+use ZtdQuery\Shadow\CheckConstraintEnforcer;
 use ZtdQuery\Shadow\Mutation\MutationImpact;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ReferentialIntegrityEnforcer;
@@ -63,6 +65,9 @@ final class QueryExecutor
             new ReferentialIntegrityEnforcer($this->session->registry()),
             $this->session->registry(),
             $this->rewriter,
+            $this->rewriter instanceof CheckConstraintDialect
+                ? new CheckConstraintEnforcer($this->session->store(), $this->session->registry(), $this->rewriter, $connection)
+                : null,
         );
         $this->refusals = new RewriteRefusal($config);
     }

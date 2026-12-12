@@ -143,7 +143,7 @@ final class ConstraintAlteration
                 continue;
             }
             $column = CatalogReducer::renamedColumn($check->column, $effect->renamedColumns, $caseInsensitive) ?? $check->column;
-            $result[] = new CheckConstraint($check->name, $check->expression, $check->expressionSpan, $check->span, $column);
+            $result[] = new CheckConstraint($check->name, $check->expression, $check->expressionSpan, $check->span, $column, $check->enforced);
         }
 
         return $result;

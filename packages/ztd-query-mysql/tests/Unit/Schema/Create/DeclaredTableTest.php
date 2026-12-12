@@ -26,6 +26,8 @@ use ZtdQuery\Schema\Partition\TablePartitioning;
 #[CoversClass(DeclaredTable::class)]
 #[UsesClass(MySqlStatementAnalyzer::class)]
 #[UsesClass(MySqlColumnTypeMapper::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Create\CheckConstraints::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 final class DeclaredTableTest extends TestCase
 {
     public function testDefinitionOfADeclaredTable(): void
@@ -126,5 +128,17 @@ final class DeclaredTableTest extends TestCase
     public function testAction(?DeclaredAction $action, ReferentialAction $expected): void
     {
         self::assertSame($expected, DeclaredTable::action($action));
+    }
+
+    public function testDefinitionReadsTheCheckConstraints(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('CREATE TABLE stock (qty INT CHECK (qty >= 0))');
+        self::assertNotNull($statement);
+
+        $definition = (new DeclaredTable())->definition($statement->declarations()[0], null);
+
+        self::assertNotNull($definition);
+        self::assertSame('stock_chk_1', $definition->checkConstraints[0]->name ?? null);
+        self::assertSame('qty >= 0', $definition->checkConstraints[0]->expression ?? null);
     }
 }

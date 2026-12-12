@@ -10,6 +10,7 @@ use SqlSemantics\Schema\ForeignKeyConstraint;
 use SqlSemantics\Schema\ReferentialAction as DeclaredAction;
 use SqlSemantics\Schema\TableDeclaration;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteColumnTypeMapper;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
@@ -78,6 +79,7 @@ final class DeclaredTable
             $this->identityStrategies($declaration, $types),
             $generated,
             $this->foreignKeys($declaration->foreignKeys),
+            checkConstraints: (new CheckExpressions())->of($declaration, $statement),
         );
     }
 
