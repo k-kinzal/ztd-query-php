@@ -5,15 +5,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Schema\View;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Platform\MySql\Schema\View\MySqlViewDefinitionParser;
-use ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile;
-use ZtdQuery\Platform\MySql\Sql\Relation\MySqlSelectRelationParser;
 
 #[CoversClass(MySqlViewDefinitionParser::class)]
-#[UsesClass(MySqlLexerProfile::class)]
-#[UsesClass(MySqlSelectRelationParser::class)]
 final class MySqlViewDefinitionParserTest extends TestCase
 {
     public function testFromQueryParsesAQueryUsingMySqlRelationRules(): void

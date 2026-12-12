@@ -1,0 +1,451 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Shadow\Resolution;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\UnknownSchemaException;
+use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
+use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
+use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlterActions;
+use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlteredTable;
+use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
+use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\DropTablesMutation;
+use ZtdQuery\Platform\MySql\Shadow\Resolution\MutationTableLookup;
+use ZtdQuery\Platform\MySql\Shadow\Resolution\TableMutationResolver;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
+use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
+use ZtdQuery\Schema\ColumnDeclaration;
+use ZtdQuery\Schema\ColumnTypeFamily;
+use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Schema\ViewDefinitionSet;
+use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
+use ZtdQuery\Shadow\Mutation\Table\CreateTableLikeMutation;
+use ZtdQuery\Shadow\Mutation\Table\CreateTableMutation;
+use ZtdQuery\Shadow\Mutation\Table\DropTableMutation;
+use ZtdQuery\Shadow\Mutation\Table\TruncateMutation;
+use ZtdQuery\Shadow\ShadowStore;
+
+#[CoversClass(TableMutationResolver::class)]
+#[UsesClass(MutationTableLookup::class)]
+#[UsesClass(AlterActions::class)]
+#[UsesClass(AlteredTable::class)]
+#[UsesClass(AlterTableMutation::class)]
+#[UsesClass(DropTablesMutation::class)]
+#[UsesClass(MySqlSchemaParser::class)]
+#[UsesClass(SessionCatalog::class)]
+#[UsesClass(MySqlCastRenderer::class)]
+#[UsesClass(MySqlIdentifierQuoter::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
+final class TableMutationResolverTest extends TestCase
+{
+    public function testResolveCreateTableDeclaresTheTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'CREATE TABLE orders (id INT PRIMARY KEY, total DECIMAL(10,2))';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::assertEquals(
+            new CreateTableMutation('orders', (new MySqlSchemaParser())->parse($sql), $registry, $sql),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql),
+        );
+    }
+
+    public function testResolveCreateTableIfNotExistsAcceptsATableThatExists(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'CREATE TABLE IF NOT EXISTS users (id INT, name TEXT)';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::assertEquals(
+            new CreateTableMutation('users', (new MySqlSchemaParser())->parse($sql), $registry, $sql, true),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql),
+        );
+    }
+
+    public function testResolveCreateTableRejectsATableThatExists(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $sql = 'CREATE TABLE users (id INT)';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('Table already exists');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
+    }
+
+    public function testResolveCreateTableLikeCopiesTheSourceTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'CREATE TABLE users_copy LIKE users';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::assertEquals(
+            new CreateTableLikeMutation('users_copy', 'users', $registry),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql),
+        );
+    }
+
+    public function testResolveCreateTableLikeRejectsAnUnknownSource(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $sql = 'CREATE TABLE users_copy LIKE missing';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(UnknownSchemaException::class);
+        self::expectExceptionMessage('missing');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
+    }
+
+    public function testResolveCreateTableAsSelectDeclaresTheColumnsTheQueryReturns(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'CREATE TABLE names AS SELECT id, name AS label FROM users';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::assertEquals(
+            new CreateTableAsSelectMutation('names', ['id', 'label'], $registry, new ColumnDeclaration(ColumnTypeFamily::STRING, 'VARCHAR')),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql),
+        );
+    }
+
+    public function testResolveCreateTableAsSelectRefusesColumnDefinitions(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'CREATE TABLE ids (extra INT) AS SELECT id FROM users';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('CREATE TABLE ... AS SELECT with column definitions');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
+    }
+
+    public function testResolveCreateTableRejectsATableWithoutAColumn(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $sql = 'CREATE TABLE t (CHECK (1 > 0))';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(InvalidStatementException::class);
+        self::expectExceptionMessage('A table must have at least one visible column.');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
+    }
+
+    public function testResolveDropTableOfOneTableDropsIt(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $sql = 'DROP TABLE users';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertEquals(
+            new DropTableMutation('users', $registry, $sql),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement->schemaEffects(), $sql),
+        );
+    }
+
+    public function testResolveDropTableOfSeveralTablesDropsEachInOrder(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $registry->register('orders', $definition);
+        $sql = 'DROP TABLE IF EXISTS orders, missing, users';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertEquals(
+            new DropTablesMutation([
+                new DropTableMutation('orders', $registry, $sql, true),
+                new DropTableMutation('missing', $registry, $sql, true),
+                new DropTableMutation('users', $registry, $sql, true),
+            ]),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement->schemaEffects(), $sql),
+        );
+    }
+
+    public function testResolveDropTableRejectsAnUnknownTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $sql = 'DROP TABLE users, missing';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::expectException(UnknownSchemaException::class);
+        self::expectExceptionMessage('missing');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement->schemaEffects(), $sql);
+    }
+
+    public function testResolveDropTableRejectsATableDroppedEarlier(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $registry->markRemoved('users');
+        $sql = 'DROP TABLE users';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('Table was removed from the virtual schema');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement->schemaEffects(), $sql);
+    }
+
+    public function testResolveTruncateEmptiesTheTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'TRUNCATE users';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        self::assertEquals(
+            new TruncateMutation('users'),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveTruncate($statement, $sql),
+        );
+    }
+
+    public function testResolveTruncateRejectsATableDroppedEarlier(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $registry->markRemoved('users');
+        $sql = 'TRUNCATE TABLE users';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('Table was removed from the virtual schema');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveTruncate($statement, $sql);
+    }
+
+    public function testResolveTruncateRejectsAStatementWithoutATable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $statement = $analyzer->analyze('SELECT 1');
+        self::assertNotNull($statement);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('Cannot resolve table name');
+
+        (new TableMutationResolver(new TableDefinitionRegistry(), $analyzer, new MySqlCastRenderer()))->resolveTruncate($statement, 'SELECT 1');
+    }
+
+    public function testResolveAlterTableReadsTheRowsTheChangedTableHolds(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE users ADD COLUMN age INT NOT NULL, RENAME COLUMN name TO full_name';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        $mutation = (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+
+        self::assertSame('users', $mutation->tableName());
+        self::assertSame(
+            'SELECT `id` AS `id`, `name` AS `full_name`, CAST((0) AS SIGNED) AS `age` FROM `users`',
+            $mutation->resultSelect(),
+        );
+    }
+
+    public function testResolveAlterTableRenamesTheTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $store = new ShadowStore();
+        $context = (new SessionCatalog($analyzer, $registry, $store, new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE users RENAME TO members';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        $mutation = (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+        $mutation->apply($store, [['id' => 1]]);
+
+        self::assertSame('SELECT `id` AS `id` FROM `users`', $mutation->resultSelect());
+        self::assertSame(['members'], array_keys($registry->getAll()));
+        self::assertSame(['members' => [['id' => 1]]], $store->getAll());
+    }
+
+    public function testResolveAlterTableRejectsAnUnknownTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE missing ADD COLUMN age INT';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(UnknownSchemaException::class);
+        self::expectExceptionMessage('missing');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+    }
+
+    public function testResolveAlterTableRejectsATableDroppedEarlier(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $registry->register('teams', $definition);
+        $registry->markRemoved('users');
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE users ADD COLUMN age INT';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('Table was removed from the virtual schema');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+    }
+
+    public function testResolveAlterTableRefusesAnActionZtdDoesNotSimulate(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE users ADD INDEX idx_id (id)';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('Unsupported ALTER TABLE operation');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+    }
+
+    public function testResolveAlterTableRejectsDroppingEveryColumn(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE solo (id INT)');
+        self::assertNotNull($definition);
+        $registry->register('solo', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE solo DROP COLUMN id';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('ALTER TABLE would remove every column');
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+    }
+}

@@ -6,15 +6,12 @@ namespace Tests\Unit\Sql\Transaction;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile;
 use ZtdQuery\Platform\MySql\Sql\Transaction\MySqlTransactionStatementParser;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTransactions;
 
 #[CoversClass(MySqlTransactionStatementParser::class)]
-#[UsesClass(MySqlLexerProfile::class)]
 final class MySqlTransactionStatementParserTest extends TestCase
 {
     #[DataProvider('providerMySqlTransactionForms')]

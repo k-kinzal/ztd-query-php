@@ -8,13 +8,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
-use ZtdQuery\Platform\MySql\Schema\Partition\MySqlPartitioningParser;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 
 #[CoversClass(MySqlSchemaParser::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
-#[UsesClass(MySqlPartitioningParser::class)]
 final class MySqlSchemaParserTest extends TestCase
 {
     public function testParsesStoredAndVirtualGeneratedExpressions(): void
@@ -783,5 +781,47 @@ final class MySqlSchemaParserTest extends TestCase
     SQL);
         self::assertNotNull($definition);
         self::assertSame([], array_diff(array_keys($definition->typedColumns), $definition->columns));
+    }
+
+    public function testFromStatementReadsTheDefinitionOfAnAnalyzedCreateTable(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer();
+        $statement = $analyzer->analyze('CREATE TABLE users (id INT PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE)');
+        self::assertNotNull($statement);
+
+        $definition = (new MySqlSchemaParser($analyzer))->fromStatement($statement);
+
+        self::assertNotNull($definition);
+        self::assertSame(['id', 'email'], $definition->columns);
+        self::assertSame(['id'], $definition->primaryKeys);
+        self::assertSame(['id', 'email'], $definition->notNullColumns);
+        self::assertSame(['email' => ['email']], $definition->uniqueConstraints);
+        self::assertNull($definition->partitioning);
+    }
+
+    public function testFromStatementReadsPartitionNamesWithTheAnalyzerMode(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, \SqlSemantics\Platform\MySql\Mode::fromString('ANSI_QUOTES'));
+        $statement = $analyzer->analyze('CREATE TABLE "events" ("id" INT) PARTITION BY LIST ("id") (PARTITION "P""1" VALUES IN (1))');
+        self::assertNotNull($statement);
+
+        $definition = (new MySqlSchemaParser($analyzer))->fromStatement($statement);
+
+        self::assertNotNull($definition);
+        self::assertSame(['id'], $definition->columns);
+        self::assertSame(['("id") IN (1)'], $definition->partitioning?->predicatesFor(['P"1']));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['SELECT 1'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['CREATE VIEW v AS SELECT 1 AS one'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ALTER TABLE users ADD COLUMN age INT'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['CREATE TABLE copy LIKE users'])]
+    public function testFromStatementReturnsNullWithoutADeclaredDefinition(string $sql): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer();
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertNull((new MySqlSchemaParser($analyzer))->fromStatement($statement));
     }
 }

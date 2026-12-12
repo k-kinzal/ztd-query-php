@@ -1915,4 +1915,36 @@ final class AlterTableMutationTest extends TestCase
         self::assertContains('new_name', $def->columns);
         self::assertNotContains('old_name', $def->columns);
     }
+
+    public function testResultSelectReadsTheRowsTheChangedTableHolds(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20), email VARCHAR(50))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+
+        $mutation = (new MySqlRewriter(new ShadowStore(), $registry))->rewrite(
+            "ALTER TABLE users DROP COLUMN email, CHANGE name full_name VARCHAR(40) NOT NULL, ADD COLUMN status ENUM('active', 'closed') NOT NULL",
+        )->mutation();
+
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+        self::assertSame(
+            "SELECT `id` AS `id`, CAST(`name` AS CHAR) AS `full_name`, CAST((X'616374697665') AS CHAR) AS `status` FROM `users`",
+            $mutation->resultSelect(),
+        );
+    }
+
+    public function testResultSelectReturnsTheSelectItWasGiven(): void
+    {
+        $mutation = new AlterTableMutation(
+            'ALTER TABLE users RENAME TO members',
+            'users',
+            'members',
+            new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []),
+            new TableDefinitionRegistry(),
+            'SELECT `id` AS `id` FROM `users`',
+        );
+
+        self::assertSame('SELECT `id` AS `id` FROM `users`', $mutation->resultSelect());
+    }
 }

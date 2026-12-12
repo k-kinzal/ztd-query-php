@@ -10,9 +10,12 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\MySql\Rewrite\LoadData\LoadDataStatement;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
+use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
+use ZtdQuery\Platform\MySql\Sql\Analysis\TokenDecoder;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\CastTypeResolver::class)]
@@ -27,6 +30,8 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFile::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFormat::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\RecordParser::class)]
+#[UsesClass(LoadDataStatement::class)]
+#[UsesClass(SourceText::class)]
 final class MySqlLoadDataProjectorTest extends TestCase
 {
     public function testProjectsDefaultTabSeparatedInputAndNullMarker(): void
@@ -512,5 +517,153 @@ final class MySqlLoadDataProjectorTest extends TestCase
         self::expectExceptionMessage($message);
 
         (new MySqlLoadDataProjector($registry))->project($statement, $sql);
+    }
+
+    public function testTargetsDefaultToEveryColumnThatIsNotGenerated(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, doubled INT AS (id * 2), name VARCHAR(50))');
+        self::assertNotNull($definition);
+
+        self::assertSame(['id', 'name'], (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->targets(null, $definition, 'LOAD DATA'));
+    }
+
+    public function testTargetsSpellListedColumnsAsTheTableDeclaresThemAndKeepUserVariables(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (Id INT PRIMARY KEY, name VARCHAR(50))');
+        self::assertNotNull($definition);
+
+        self::assertSame(
+            ['@skip', 'Id', 'name'],
+            (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->targets(['@skip', 'ID', 'NAME'], $definition, 'LOAD DATA'),
+        );
+    }
+
+    public function testTargetsRejectATargetListedTwice(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50))');
+        self::assertNotNull($definition);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('Duplicate LOAD DATA input target');
+
+        (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->targets(['@v', 'id', '@V'], $definition, 'LOAD DATA');
+    }
+
+    public function testAssignmentsAreKeyedByTheDeclaredColumn(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, Name VARCHAR(50))');
+        self::assertNotNull($definition);
+        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (id, @raw) SET name = UPPER(@raw)";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        $assignments = (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->assignments(new LoadDataStatement($statement, new TokenDecoder(), $sql), $definition, $sql);
+
+        self::assertSame(['Name'], array_keys($assignments));
+        self::assertSame('UPPER(@raw)', $assignments['Name'][0]->slice($sql));
+        self::assertSame('@raw', $assignments['Name'][1][0][0]->slice($sql));
+        self::assertSame('raw', $assignments['Name'][1][0][1]);
+    }
+
+    public function testAssignmentsRejectAColumnSetTwice(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50))');
+        self::assertNotNull($definition);
+        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (id) SET name = 'a', NAME = 'b'";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $load = new LoadDataStatement($statement, new TokenDecoder(), $sql);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('Duplicate LOAD DATA SET target');
+
+        (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->assignments($load, $definition, $sql);
+    }
+
+    public function testColumnReturnsTheDeclaredSpelling(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, DisplayName VARCHAR(50))');
+        self::assertNotNull($definition);
+
+        self::assertSame('DisplayName', (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->column('displayname', $definition, 'LOAD DATA'));
+    }
+
+    #[TestWith(['doubled', 'LOAD DATA cannot assign a generated column'])]
+    #[TestWith(['missing', 'Unknown LOAD DATA target column'])]
+    public function testColumnRejectsAGeneratedOrUnknownColumn(string $column, string $message): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, doubled INT AS (id * 2))');
+        self::assertNotNull($definition);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage($message);
+
+        (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->column($column, $definition, 'LOAD DATA');
+    }
+
+    public function testColumnsAreTheWrittenColumnsInTableOrder(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50), note TEXT, score INT)');
+        self::assertNotNull($definition);
+        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (score, @raw, id) SET name = @raw";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $projector = new MySqlLoadDataProjector(new TableDefinitionRegistry());
+        $assignments = $projector->assignments(new LoadDataStatement($statement, new TokenDecoder(), $sql), $definition, $sql);
+
+        self::assertSame(['id', 'name', 'score'], $projector->columns(['score', '@raw', 'id'], $assignments, $definition));
+        self::assertSame([], $projector->columns(['@only'], [], $definition));
+    }
+
+    public function testRowGivesFieldsToColumnsAndUserVariablesToSetExpressions(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50), note TEXT, tag TEXT)');
+        self::assertNotNull($definition);
+        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (id, @raw, note, @missing) SET name = CONCAT(@RAW, '!'), tag = COALESCE(@missing, @unset)";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $projector = new MySqlLoadDataProjector(new TableDefinitionRegistry());
+        $assignments = $projector->assignments(new LoadDataStatement($statement, new TokenDecoder(), $sql), $definition, $sql);
+
+        self::assertSame(
+            [
+                'id' => "CAST('1' AS CHAR)",
+                'note' => 'NULL',
+                'name' => "(CONCAT(CAST('it''s' AS CHAR), '!'))",
+                'tag' => '(COALESCE(NULL, @unset))',
+            ],
+            $projector->row(['id', '@raw', 'note', '@missing'], $assignments, ['1', "it's", null], SourceText::of($statement)),
+        );
+    }
+
+    public function testRowGivesAColumnWithoutAFieldItsDefault(): void
+    {
+        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (id, name)";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame(
+            ['id' => "CAST('7' AS CHAR)", 'name' => 'DEFAULT'],
+            (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->row(['id', 'name'], [], ['7'], SourceText::of($statement)),
+        );
+    }
+
+    #[TestWith([null, 'INSERT INTO '])]
+    #[TestWith(['REPLACE', 'REPLACE INTO '])]
+    #[TestWith(['IGNORE', 'INSERT IGNORE INTO '])]
+    public function testInsertWritesEveryRowWithDefaultForAMissingColumn(?string $duplicates, string $prefix): void
+    {
+        self::assertSame(
+            $prefix . "`my``items` (`id`, `name`) VALUES (1, 'a'), (2, DEFAULT)",
+            (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->insert($duplicates, 'my`items', ['id', 'name'], [['id' => '1', 'name' => "'a'"], ['id' => '2']]),
+        );
+    }
+
+    public function testInsertOfNoRowsSelectsNothing(): void
+    {
+        self::assertSame(
+            'INSERT IGNORE INTO `items` (`id`, `name`) SELECT NULL AS `id`, NULL AS `name` FROM DUAL WHERE FALSE',
+            (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->insert('IGNORE', 'items', ['id', 'name'], []),
+        );
     }
 }

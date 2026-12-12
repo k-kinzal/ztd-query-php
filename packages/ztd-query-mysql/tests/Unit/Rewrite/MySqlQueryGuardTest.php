@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use SqlParser\Parser\Node;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Rewrite\QueryKind;
@@ -569,5 +571,83 @@ class MySqlQueryGuardTest extends TestCase
     public function testClassifyReturnsNullForGarbageInput(): void
     {
         self::assertNull((new MySqlQueryGuard())->classify('NOT VALID SQL %%% @@@'));
+    }
+
+    #[TestWith(['EXPLAIN SELECT * FROM users', true])]
+    #[TestWith(['DESCRIBE users', true])]
+    #[TestWith(['SHOW TABLES', true])]
+    #[TestWith(['SELECT * FROM users', false])]
+    #[TestWith(['INSERT INTO users (id) VALUES (1)', false])]
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users", false])]
+    public function testRunsAsWrittenOnlyStatementsThatReadThePhysicalSchema(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->runsAsWritten($statement));
+    }
+
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users", true])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/users.tsv' REPLACE INTO TABLE users", true])]
+    #[TestWith(['INSERT INTO users (id) VALUES (1)', false])]
+    #[TestWith(['TRUNCATE TABLE users', false])]
+    public function testLoadsDataAnswersWhetherTheStatementIsLoadData(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->loadsData($statement));
+    }
+
+    #[TestWith(['EXPLAIN ANALYZE UPDATE users SET active = FALSE', true])]
+    #[TestWith(['EXPLAIN ANALYZE FORMAT=TREE DELETE FROM users', true])]
+    #[TestWith(['EXPLAIN ANALYZE INSERT INTO users (id) VALUES (1)', true])]
+    #[TestWith(['EXPLAIN UPDATE users SET active = FALSE', false])]
+    #[TestWith(['EXPLAIN FORMAT=TREE DELETE FROM users', false])]
+    #[TestWith(['SELECT 1', false])]
+    public function testExplainsWriteOnlyWhenExplainAnalyzeRunsAWrite(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->explainsWrite($statement));
+    }
+
+    #[TestWith(['EXPLAIN ANALYZE SELECT * FROM users'])]
+    #[TestWith(['EXPLAIN ANALYZE TABLE users'])]
+    public function testExplainsWriteIsFalseWhenExplainAnalyzeRunsAQuery(string $sql): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertFalse((new MySqlQueryGuard())->explainsWrite($statement));
+        self::assertSame(QueryKind::READ, (new MySqlQueryGuard())->kindOf($statement));
+    }
+
+    #[TestWith(['EXPLAIN ANALYZE SELECT 1', true])]
+    #[TestWith(['EXPLAIN ANALYZE FORMAT=TREE SELECT 1', true])]
+    #[TestWith(['EXPLAIN FORMAT=JSON SELECT 1', false])]
+    #[TestWith(['EXPLAIN SELECT 1', false])]
+    public function testAnalyzesAnswersWhetherTheExplainNamesAnalyze(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $explain = $statement->tree()->find('explain_stmt')[0] ?? null;
+        self::assertInstanceOf(Node::class, $explain);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->analyzes($explain));
+    }
+
+    #[TestWith(['SELECT 1', 'select_stmt'])]
+    #[TestWith(['BEGIN', 'begin_stmt'])]
+    #[TestWith(['SHOW TABLES', 'show_tables_stmt'])]
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users", 'load_stmt'])]
+    #[TestWith(['TRUNCATE users', 'truncate_stmt'])]
+    public function testRootReturnsTheStatementsOwnProduction(string $sql, string $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, MySqlQueryGuard::root($statement)?->name);
     }
 }

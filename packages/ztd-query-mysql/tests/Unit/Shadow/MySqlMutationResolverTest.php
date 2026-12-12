@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Shadow;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
+use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\DropTablesMutation;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
@@ -24,6 +26,7 @@ use ZtdQuery\Shadow\Mutation\Row\MultiDeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiUpdateMutation;
 use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
+use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableLikeMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableMutation;
@@ -38,14 +41,7 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
 #[CoversClass(MySqlMutationResolver::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
-#[UsesClass(MySqlParser::class)]
 #[UsesClass(MySqlSchemaParser::class)]
-#[UsesClass(MySqlUpsertAssignmentExtractor::class)]
-#[UsesClass(SelectTransformer::class)]
-#[UsesClass(UpdateTransformer::class)]
-#[UsesClass(DeleteTransformer::class)]
-#[UsesClass(DmlWhereClauseExtractor::class)]
-#[UsesClass(UpdateSourceExtractor::class)]
 #[UsesClass(MySqlCastRenderer::class)]
 #[UsesClass(MySqlIdentifierQuoter::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer::class)]
@@ -1626,5 +1622,92 @@ final class MySqlMutationResolverTest extends TestCase
 
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolveStatement($statement, $sql, $context);
+    }
+
+    /**
+     * @param class-string<ShadowMutation> $expected
+     */
+    #[TestWith(["INSERT INTO users (id, name) VALUES (3, 'c')", InsertMutation::class])]
+    #[TestWith(["REPLACE INTO users (id, name) VALUES (1, 'c')", ReplaceMutation::class])]
+    #[TestWith(["INSERT INTO users (id, name) VALUES (1, 'c') ON DUPLICATE KEY UPDATE name = VALUES(name)", UpsertMutation::class])]
+    #[TestWith(["UPDATE users SET name = 'c' WHERE id = 1", UpdateMutation::class])]
+    #[TestWith(['UPDATE users u JOIN orders o ON o.user_id = u.id SET u.name = o.id, o.user_id = 0', MultiUpdateMutation::class])]
+    #[TestWith(['DELETE FROM users WHERE id = 1', DeleteMutation::class])]
+    #[TestWith(['DELETE u, o FROM users u JOIN orders o ON o.user_id = u.id', MultiDeleteMutation::class])]
+    #[TestWith(['TRUNCATE TABLE users', TruncateMutation::class])]
+    #[TestWith(['CREATE TABLE logs (id INT)', CreateTableMutation::class])]
+    #[TestWith(['CREATE TABLE users_copy LIKE users', CreateTableLikeMutation::class])]
+    #[TestWith(['CREATE TABLE names AS SELECT name FROM users', CreateTableAsSelectMutation::class])]
+    #[TestWith(['DROP TABLE orders', DropTableMutation::class])]
+    #[TestWith(['DROP TABLE orders, users', DropTablesMutation::class])]
+    #[TestWith(['ALTER TABLE users ADD COLUMN age INT', AlterTableMutation::class])]
+    public function testResolveStatementResolvesTheMutationOfEachWriteAndSchemaChange(string $sql, string $expected): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        $orders = (new MySqlSchemaParser())->parse('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)');
+        self::assertNotNull($users);
+        self::assertNotNull($orders);
+        $registry->register('users', $users);
+        $registry->register('orders', $orders);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        self::assertInstanceOf($expected, (new MySqlMutationResolver($shadowStore, $registry, $analyzer))->resolveStatement($statement, $sql, $context));
+    }
+
+    #[TestWith(['SELECT * FROM users'])]
+    #[TestWith(['CREATE INDEX idx_name ON users (name)'])]
+    #[TestWith(['DROP INDEX idx_name ON users'])]
+    #[TestWith(['CREATE VIEW v AS SELECT id FROM users'])]
+    public function testResolveStatementReturnsNullForAStatementThatChangesNoTable(string $sql): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($users);
+        $registry->register('users', $users);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        self::assertNull((new MySqlMutationResolver($shadowStore, $registry, $analyzer))->resolveStatement($statement, $sql, $context));
+    }
+
+    public function testResolveStatementOfAnAlterTableReadsTheRowsWithTheGivenCastRenderer(): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($users);
+        $registry->register('users', $users);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
+        $sql = 'ALTER TABLE users MODIFY name INT';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        $mutation = (new MySqlMutationResolver($shadowStore, $registry, $analyzer, new MySqlCastRenderer()))->resolveStatement($statement, $sql, $context);
+
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+        self::assertSame('SELECT `id` AS `id`, CAST(`name` AS SIGNED) AS `name` FROM `users`', $mutation->resultSelect());
+    }
+
+    public function testResolveStatementRejectsAWriteToAnUnknownTable(): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $analyzer = new MySqlStatementAnalyzer();
+        $sql = 'DELETE FROM missing WHERE id = 1';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::expectException(UnknownSchemaException::class);
+
+        (new MySqlMutationResolver($shadowStore, $registry, $analyzer))->resolveStatement($statement, $sql);
     }
 }

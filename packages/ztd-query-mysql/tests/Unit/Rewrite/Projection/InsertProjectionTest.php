@@ -1,0 +1,325 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Rewrite\Projection;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\ValueRow;
+use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\MySql\Rewrite\Context\TableContextBuilder;
+use ZtdQuery\Platform\MySql\Rewrite\Projection\InsertProjection;
+use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
+use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
+use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
+use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+
+#[CoversClass(InsertProjection::class)]
+final class InsertProjectionTest extends TestCase
+{
+    public function testOf(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20), age INT DEFAULT 7)');
+        self::assertNotNull($definition);
+        $sql = "INSERT INTO users (NAME, age) VALUES ('a', DEFAULT), (?, 5)";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [['id' => 3, 'name' => 'c', 'age' => 1]])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        $select = $projection->of($insert, SourceText::of($statement), $sql);
+
+        self::assertSame(
+            "SELECT CAST(4 AS SIGNED) AS `id`, CAST('a' AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`"
+            . ' UNION ALL SELECT CAST(5 AS SIGNED) AS `id`, CAST(:__ztd_p1 AS CHAR) AS `name`, CAST(5 AS SIGNED) AS `age`',
+            $select->select,
+        );
+        self::assertSame([], $select->ctes);
+    }
+
+    public function testOfReadsAQuerySourceFromACte(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20), age INT DEFAULT 7)');
+        self::assertNotNull($definition);
+        $sql = 'INSERT INTO users (name) SELECT title FROM posts WHERE id = ?';
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        $select = $projection->of($insert, SourceText::of($statement), $sql);
+
+        self::assertSame(
+            'SELECT CAST(1 + ROW_NUMBER() OVER () - 1 AS SIGNED) AS `id`, CAST(`__ztd_insert_source`.`__ztd_insert_0` AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`'
+            . ' FROM `__ztd_insert_source`',
+            $select->select,
+        );
+        self::assertSame(['`__ztd_insert_source` (`__ztd_insert_0`) AS (SELECT title FROM posts WHERE id = :__ztd_p1)'], $select->ctes);
+    }
+
+    public function testOfReadsAssignments(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20), age INT DEFAULT 7)');
+        self::assertNotNull($definition);
+        $sql = "INSERT INTO users SET id = 1, name = 'x', age = 3, age = DEFAULT, name = 'y'";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        self::assertSame(
+            "SELECT CAST(1 AS SIGNED) AS `id`, CAST('y' AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`",
+            $projection->of($insert, SourceText::of($statement), $sql)->select,
+        );
+    }
+
+    public function testOfWritesDefaultsForAnEmptyRow(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20), age INT DEFAULT 7)');
+        self::assertNotNull($definition);
+        $sql = 'INSERT INTO users () VALUES ()';
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        self::assertSame(
+            'SELECT CAST(1 AS SIGNED) AS `id`, CAST(NULL AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`',
+            $projection->of($insert, SourceText::of($statement), $sql)->select,
+        );
+    }
+
+    public function testOfRejectsColumnCountMismatch(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $sql = "INSERT INTO users (name) VALUES ('a', 'b')";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('2 values for 1 columns of users.');
+        $projection->of($insert, SourceText::of($statement), $sql);
+    }
+
+    public function testOfRejectsATableOfUnknownColumns(): void
+    {
+        $sql = 'INSERT INTO other VALUES (1)';
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('Cannot determine columns');
+        $projection->of($insert, SourceText::of($statement), $sql);
+    }
+
+    public function testProvided(): void
+    {
+        $sql = "INSERT INTO users (id, name, age) VALUES (?, DEFAULT, 'x'), ()";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $first = $insert->valueRows[0] ?? null;
+        self::assertInstanceOf(ValueRow::class, $first);
+        $empty = $insert->valueRows[1] ?? null;
+        self::assertInstanceOf(ValueRow::class, $empty);
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        self::assertSame(['id' => ':__ztd_p1', 'age' => "'x'"], $projection->provided($first->valueSpans, ['id', 'name', 'age'], SourceText::of($statement), 'users', $sql));
+        self::assertSame([], $projection->provided($empty->valueSpans, ['id', 'name', 'age'], SourceText::of($statement), 'users', $sql));
+    }
+
+    public function testProvidedRejectsColumnCountMismatch(): void
+    {
+        $sql = 'INSERT INTO users VALUES (1, 2)';
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $row = $insert->valueRows[0] ?? null;
+        self::assertInstanceOf(ValueRow::class, $row);
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('2 values for 3 columns of users.');
+        $projection->provided($row->valueSpans, ['id', 'name', 'age'], SourceText::of($statement), 'users', $sql);
+    }
+
+    public function testAssigned(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze("INSERT INTO users SET NAME = 'x', age = 3, age = DEFAULT, Name = ?");
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        self::assertSame(['name' => ':__ztd_p1'], $projection->assigned($insert, SourceText::of($statement), ['id', 'name', 'age']));
+    }
+
+    public function testIsDefault(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO users VALUES (DEFAULT, default, DEFAULT(id), 1)');
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $row = $insert->valueRows[0] ?? null;
+        self::assertInstanceOf(ValueRow::class, $row);
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        self::assertSame([true, true, false, false], array_map($projection->isDefault(...), $row->valueSpans));
+    }
+
+    public function testRow(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse("CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20) DEFAULT 'n', age INT)");
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO users VALUES ()');
+        self::assertNotNull($statement);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [['id' => 9, 'name' => 'a', 'age' => 1]])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        self::assertSame(
+            "SELECT CAST(10 AS SIGNED) AS `id`, CAST('n' AS CHAR) AS `name`, CAST(2 AS SIGNED) AS `age`",
+            $projection->row(['age' => '2'], 'users', ['id', 'name', 'age']),
+        );
+    }
+
+    public function testRowOfARelationTheShadowDoesNotTypeCastsNothing(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO active VALUES ()');
+        self::assertNotNull($statement);
+        $projection = new InsertProjection(
+            new ShadowRelations(['active' => ['viewSql' => 'SELECT 1 AS id, 2 AS age']]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        self::assertSame('SELECT NULL AS `id`, 2 AS `age`', $projection->row(['age' => '2'], 'active', ['id', 'age']));
+    }
+
+    public function testFromQuery(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20), age INT DEFAULT 7)');
+        self::assertNotNull($definition);
+        $sql = 'INSERT INTO users (age, id) VALUES ROW(1, 2), ROW(3, 4)';
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        $select = $projection->fromQuery($insert, SourceText::of($statement), 'users', ['id', 'name', 'age'], ['age', 'id'], $sql);
+
+        self::assertSame(
+            'SELECT CAST(`__ztd_insert_source`.`__ztd_insert_1` AS SIGNED) AS `id`, CAST(NULL AS CHAR) AS `name`, CAST(`__ztd_insert_source`.`__ztd_insert_0` AS SIGNED) AS `age`'
+            . ' FROM `__ztd_insert_source`',
+            $select->select,
+        );
+        self::assertSame(['`__ztd_insert_source` (`__ztd_insert_0`, `__ztd_insert_1`) AS (VALUES ROW(1, 2), ROW(3, 4))'], $select->ctes);
+    }
+
+    public function testFromQueryReadsAQueryWithRollupThroughADerivedTable(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE totals (name VARCHAR(20), total INT)');
+        self::assertNotNull($definition);
+        $sql = 'INSERT INTO totals SELECT name, SUM(amount) FROM orders GROUP BY name WITH ROLLUP';
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['totals' => TableContextBuilder::contextFromDefinition($definition, [])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        $select = $projection->fromQuery($insert, SourceText::of($statement), 'totals', ['name', 'total'], ['name', 'total'], $sql);
+
+        self::assertSame(
+            'SELECT CAST(`__ztd_insert_source`.`__ztd_insert_0` AS CHAR) AS `name`, CAST(`__ztd_insert_source`.`__ztd_insert_1` AS SIGNED) AS `total`'
+            . ' FROM `__ztd_insert_source`',
+            $select->select,
+        );
+        self::assertSame(
+            ['`__ztd_insert_source` (`__ztd_insert_0`, `__ztd_insert_1`) AS (SELECT * FROM (SELECT name, SUM(amount) FROM orders GROUP BY name WITH ROLLUP) AS `__ztd_insert_query`)'],
+            $select->ctes,
+        );
+    }
+
+    public function testFromQueryRejectsAStatementWithoutAQuery(): void
+    {
+        $sql = 'INSERT INTO users VALUES (1)';
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('Failed to extract SELECT from INSERT ... SELECT');
+        $projection->fromQuery($insert, SourceText::of($statement), 'users', ['id'], ['id'], $sql);
+    }
+
+    public function testDeclaredNames(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO users VALUES ()');
+        self::assertNotNull($statement);
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        self::assertSame(['Name', 'other', 'id'], $projection->declaredNames(['NAME', 'other', 'ID'], ['id', 'Name']));
+        self::assertSame(['NAME'], $projection->declaredNames(['NAME'], []));
+    }
+}

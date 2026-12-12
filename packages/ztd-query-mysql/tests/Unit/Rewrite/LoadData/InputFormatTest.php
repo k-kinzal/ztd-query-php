@@ -11,7 +11,7 @@ use ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFormat;
 #[CoversClass(InputFormat::class)]
 final class InputFormatTest extends TestCase
 {
-    public function testConstruct(): void
+    public function testKeepsTheFieldAndLineOptions(): void
     {
         $format = new InputFormat(',', '"', '!', '#', ';');
 

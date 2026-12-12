@@ -13,7 +13,6 @@ use ZtdQuery\Platform\MySql\Rewrite\Shadow\CteRows;
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Set\ValueNormalizer::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\CastTypeResolver::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
@@ -52,6 +51,20 @@ final class CteRowsTest extends TestCase
     {
         $rows = new CteRows(new \ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer(), new \ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector(), new \ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter(), new \ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer());
         self::assertSame('SELECT CAST(NULL AS CHAR) AS `name` FROM DUAL WHERE 0', $rows->emptySelect(['name'], []));
+    }
+
+    public function testSetValue(): void
+    {
+        self::assertSame('Red,blue', CteRows::setValue('BLUE,red,blue', " set('Red','green','blue')"));
+        self::assertSame('green', CteRows::setValue('green', "SET('Red','green','blue')"));
+    }
+
+    public function testSetValueLeavesValuesThatAreNotSetMembers(): void
+    {
+        self::assertNull(CteRows::setValue('red,purple', "SET('red','blue')"));
+        self::assertNull(CteRows::setValue('', "SET('red','blue')"));
+        self::assertNull(CteRows::setValue('red', "ENUM('red','blue')"));
+        self::assertNull(CteRows::setValue('red', 'VARCHAR(10)'));
     }
 
 }

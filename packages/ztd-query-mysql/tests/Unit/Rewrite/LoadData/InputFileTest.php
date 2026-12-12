@@ -14,15 +14,13 @@ final class InputFileTest extends TestCase
 {
     public function testRead(): void
     {
-        $path = tempnam(sys_get_temp_dir(), 'mysql-load-');
-        self::assertNotFalse($path);
-        try {
-            file_put_contents($path, "1,hello\n2,world\n");
+        $stream = tmpfile();
+        self::assertIsResource($stream);
+        self::assertSame(16, fwrite($stream, "1,hello\n2,world\n"));
+        $path = stream_get_meta_data($stream)['uri'] ?? null;
+        self::assertIsString($path);
 
-            self::assertSame("1,hello\n2,world\n", (new InputFile())->read($path, 'LOAD DATA'));
-        } finally {
-            unlink($path);
-        }
+        self::assertSame("1,hello\n2,world\n", (new InputFile())->read($path, 'LOAD DATA'));
     }
 
     public function testReadRejectsMissingFile(): void
