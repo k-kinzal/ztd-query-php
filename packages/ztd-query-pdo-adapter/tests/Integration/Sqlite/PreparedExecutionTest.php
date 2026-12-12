@@ -55,4 +55,43 @@ final class PreparedExecutionTest extends TestCase
         self::assertTrue($select->execute([0.0, 25.0]));
         self::assertSame(['Widget', 'Gadget'], $select->fetchAll(PDO::FETCH_COLUMN));
     }
+
+    public function testPositionalParametersFollowAReorderedInsertColumnList(): void
+    {
+        $rows = [];
+        foreach ([false, true] as $ztd) {
+            $raw = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+            $raw->exec('CREATE TABLE items (id INT PRIMARY KEY, name TEXT, price REAL, category TEXT)');
+            $pdo = $ztd ? ZtdPdo::fromPdo($raw) : $raw;
+
+            $insert = $pdo->prepare('INSERT INTO items (price, id, name) VALUES (?, ?, ?)');
+            self::assertInstanceOf(PDOStatement::class, $insert);
+            self::assertTrue($insert->execute([19.99, 10, 'PrepItem']));
+
+            $all = $pdo->query('SELECT * FROM items');
+            self::assertInstanceOf(PDOStatement::class, $all);
+            $filtered = $pdo->query('SELECT * FROM items WHERE id = 10');
+            self::assertInstanceOf(PDOStatement::class, $filtered);
+            $rows[] = [$all->fetchAll(PDO::FETCH_ASSOC), $filtered->fetchAll(PDO::FETCH_ASSOC)];
+        }
+
+        $expected = [['id' => 10, 'name' => 'PrepItem', 'price' => 19.99, 'category' => null]];
+        self::assertSame([$expected, $expected], $rows[0]);
+        self::assertSame($rows[0], $rows[1]);
+    }
+
+    public function testNumberedParametersKeepTheirPositionsWhenColumnsAreReordered(): void
+    {
+        $raw = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $raw->exec('CREATE TABLE items (id INT PRIMARY KEY, name TEXT, price REAL)');
+        $ztdPdo = ZtdPdo::fromPdo($raw);
+
+        $insert = $ztdPdo->prepare('INSERT INTO items (name, price, id) VALUES (?2, ?3, ?1)');
+        self::assertInstanceOf(PDOStatement::class, $insert);
+        self::assertTrue($insert->execute([7, 'Numbered', 1.5]));
+
+        $select = $ztdPdo->query('SELECT id, name, price FROM items');
+        self::assertInstanceOf(PDOStatement::class, $select);
+        self::assertSame([['id' => 7, 'name' => 'Numbered', 'price' => 1.5]], $select->fetchAll(PDO::FETCH_ASSOC));
+    }
 }
