@@ -47,6 +47,10 @@ final class NativeParityTest extends TestCase
         yield 'INSERT of an unknown column' => ['INSERT INTO items (nosuch) VALUES (1)'];
         yield 'UPDATE of an unknown column' => ['UPDATE items SET nosuch = 1'];
         yield 'UPDATE to DEFAULT' => ['UPDATE items SET label = DEFAULT WHERE id = 1'];
+        yield 'UPDATE rounds a decimal assigned to an INTEGER column' => ['UPDATE items SET value = 1.6 WHERE id = 1'];
+        yield 'UPDATE of a value that converts to the value a row holds changes no row' => ['UPDATE items SET value = -2.4 WHERE id = 1'];
+        yield 'UPDATE reads a value converted before it' => ['UPDATE items SET value = 2.5, label = value WHERE id = 3'];
+        yield 'multi-table UPDATE rounds a decimal assigned to an INTEGER column' => ['UPDATE items AS i JOIN items AS j ON j.id = i.id + 1 SET i.value = 1.6'];
         yield 'DELETE with USING and an alias' => ['DELETE FROM i USING items AS i WHERE i.id = 3'];
         yield 'WITH before INSERT, which MySQL does not accept' => ['WITH x AS (SELECT 30 AS a) INSERT INTO items (id) SELECT a FROM x'];
         yield 'TRUNCATE affects no row' => ['TRUNCATE TABLE items'];

@@ -15,6 +15,7 @@ use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Rewrite\InsertRowProjectionPlanner;
 use ZtdQuery\Rewrite\InsertSelectProjectionPlanner;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
@@ -148,7 +149,7 @@ final class InsertProjection
                 ?? $projection->defaultExpressionValue()
                 ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : 'NULL');
             $type = $types[$column] ?? null;
-            $selects[] = ($type === null ? $expression : $this->castRenderer->renderCast($expression, $type)) . ' AS ' . $this->quoter->quote($column);
+            $selects[] = ($type === null ? $expression : (new ColumnStorage($this->castRenderer))->render($expression, $type)) . ' AS ' . $this->quoter->quote($column);
         }
         return 'SELECT ' . implode(', ', $selects);
     }
@@ -185,7 +186,7 @@ final class InsertProjection
                 default => $projection->defaultExpressionValue() ?? 'NULL',
             };
             $type = $types[$projection->targetColumn()] ?? null;
-            $selects[] = ($type === null ? $expression : $this->castRenderer->renderCast($expression, $type)) . ' AS ' . $this->quoter->quote($projection->targetColumn());
+            $selects[] = ($type === null ? $expression : (new ColumnStorage($this->castRenderer))->render($expression, $type)) . ' AS ' . $this->quoter->quote($projection->targetColumn());
         }
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
         $query = $source->slice($insert->querySpan);

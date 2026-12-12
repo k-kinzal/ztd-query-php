@@ -16,7 +16,7 @@ use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
  * MySQL assigns the columns of a single-table UPDATE, and of ON DUPLICATE KEY UPDATE, from left to right: an
  * assignment that reads a column assigned before it reads the new value. A multi-table UPDATE reads the values the
  * rows had. Each value is read as its expression, with every column assigned before it, when the assignments are
- * sequential, read as the expression that column was assigned.
+ * sequential, read as the value the expression that column was assigned gives the column.
  *
  * @visibility ZtdQuery\Platform\MySql
  */
@@ -24,11 +24,14 @@ final class AssignedExpressions
 {
     /**
      * @param Closure(ColumnReference): bool $readsRow Whether a column reference reads the row being assigned
+     * @param Closure(string, string): string|null $converted The value an expression gives a column, given the column
+     *     and the expression; an assignment that reads a column assigned before it reads this value
      */
     public function __construct(
         private Statement $statement,
         private SourceText $source,
         private Closure $readsRow,
+        private ?Closure $converted = null,
     ) {
     }
 
@@ -66,7 +69,7 @@ final class AssignedExpressions
             }
             foreach ($assigned as $name => $expression) {
                 if (strcasecmp($name, $column->column->name ?? $column->name) === 0) {
-                    $edits[] = [$column->span, '(' . $expression . ')'];
+                    $edits[] = [$column->span, '(' . ($this->converted === null ? $expression : ($this->converted)($name, $expression)) . ')'];
                 }
             }
         }
