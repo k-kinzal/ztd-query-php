@@ -4,27 +4,29 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite;
 
+use function array_shift;
+use function dirname;
+use function hash_file;
+use function in_array;
+
 use InvalidArgumentException;
-use SqlParser\Parser\Node;
 use SqlParser\Parser\SqlParser;
 use SqlParser\Resource\VersionRegistry;
 use SqlParser\Sqlite\SqliteParser;
 use SqlSemantics\Contract\Mode;
-use SqlSemantics\Platform\Sqlite\Lowering\Lowering;
-use SqlSemantics\Platform\Sqlite\Model\Contract\AnalysisContext;
-use SqlSemantics\Platform\Sqlite\Model\Contract\GrammarRelease;
-use SqlSemantics\Platform\Sqlite\Model\Contract\LanguageProfile;
-use SqlSemantics\Platform\Sqlite\Model\Contract\LexicalSettings;
-use SqlSemantics\Platform\Sqlite\Model\Contract\ParameterStyle;
-use SqlSemantics\Platform\Sqlite\Model\Lowering\Leaves;
-use SqlSemantics\Platform\Sqlite\Model\Lowering\Productions;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Identifier\Comparison;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Identifier\Name;
-use SqlSemantics\Platform\Sqlite\Rendering\Codec;
-use SqlSemantics\Platform\Sqlite\Rules\LeafKeys;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisContext;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
+use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
+use SqlSemantics\Platform\Sqlite\Lowering\Productions;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\TableDeclaration;
+
+use function str_starts_with;
+use function strcasecmp;
 
 /**
- * Wires the SQLite grammar releases, lowering rules and spelling rules into the analysis.
+ * Wires the SQLite grammar releases, parser instances, and production tables into semantic analysis.
  *
  * @visibility SqlSemantics
  */
@@ -33,7 +35,17 @@ final class Platform
     private static ?self $shared = null;
 
     /**
-     * Shares the parser cache within this database package.
+     * @var array<string, SqlParser>
+     */
+    private array $parsers = [];
+
+    /**
+     * @var array<string, Productions>
+     */
+    private array $productionsCache = [];
+
+    /**
+     * Shares the parser and production-table cache within this database package.
      */
     public static function shared(): self
     {
@@ -41,34 +53,31 @@ final class Platform
     }
 
     /**
-     * @var array<string, SqlParser>
-     */
-    private array $parsers = [];
-
-    /**
      * Fixes the profile of a shipped SQLite release; SQLite reads SQL under no session mode.
      *
-     * @throws InvalidArgumentException When the release is not shipped, a mode is given, or the installed grammar artifacts differ from the pinned ones
+     * @throws InvalidArgumentException When the release is not shipped, a mode is given, or grammar artifacts differ
      */
     public function profile(?string $version, ?Mode $mode, ParameterStyle $parameters): LanguageProfile
     {
         if ($mode !== null) {
             throw new InvalidArgumentException('SQLite reads SQL under no session mode; ' . $mode::class . ' given.');
         }
-        $release = GrammarRelease::tryFrom((new SqliteParser($version))->version());
-        if ($release === null) {
+        $registry = new VersionRegistry();
+        $name = $version ?? $registry->resolve('sqlite')->name;
+        $release = GrammarRelease::tryFrom(str_starts_with($name, 'sqlite-') ? $name : 'sqlite-' . $name);
+        if ($release === null || !in_array($release->value, $registry->names('sqlite'), true)) {
             throw new InvalidArgumentException('No semantic profile exists for the selected grammar release.');
         }
-        $artifact = (new VersionRegistry())->resolve('sqlite', $release->value);
+        $artifact = $registry->resolve('sqlite', $release->value);
         if (hash_file('sha256', $artifact->tablePath) !== $release->grammarDigest() || hash_file('sha256', $artifact->keywordPath) !== $release->keywordDigest()) {
             throw new InvalidArgumentException('The installed grammar artifacts do not match the fixed semantic profile.');
         }
 
-        return new LanguageProfile($release, new LexicalSettings(), $parameters);
+        return new LanguageProfile($release, $parameters);
     }
 
     /**
-     * Answers the parser of a profile, created once per profile.
+     * Returns the parser for a profile, created once per grammar release.
      */
     public function parser(LanguageProfile $profile): SqlParser
     {
@@ -78,45 +87,21 @@ final class Platform
     }
 
     /**
-     * Answers the productions of the release.
+     * Returns the production lookup table for the grammar release, cached per release.
      */
     public function productions(LanguageProfile $profile): Productions
     {
-        return Productions::load(dirname(__DIR__) . '/resources/productions/' . $profile->grammar->value . '.php');
+        $key = $profile->grammar->value;
+
+        return $this->productionsCache[$key] ??= Productions::load(dirname(__DIR__) . '/resources/productions/' . $key . '.php');
     }
 
     /**
-     * Lowers a parse tree into its statements.
-     *
-     * @return list<Model\Statement\Statement>
-     */
-    public function lower(Node $tree, LanguageProfile $profile, Leaves $leaves): array
-    {
-        return (new Lowering($this->productions($profile), $leaves))->statements($tree);
-    }
-
-    /**
-     * Answers the name codec.
-     */
-    public function codec(LanguageProfile $profile): Codec
-    {
-        return new Codec();
-    }
-
-    /**
-     * Answers the token comparison keys.
-     */
-    public function leafKeys(LanguageProfile $profile): LeafKeys
-    {
-        return new LeafKeys();
-    }
-
-    /**
-     * Creates a context: SQLite searches temp, then main, then the attached schemas, and compares names without regard to ASCII case.
+     * Creates an analysis context: SQLite searches `temp`, then `main`, then any attached schemas, case-insensitively.
      *
      * @param list<string>|null $searchPath
-     * @param list<Model\Statement\Declaration\Table> $tables
-     * @throws InvalidArgumentException When the path does not start with main
+     * @param list<TableDeclaration> $tables
+     * @throws InvalidArgumentException When the search path does not start with `main`
      */
     public function context(LanguageProfile $profile, ?array $searchPath, array $tables, bool $complete): AnalysisContext
     {
@@ -127,19 +112,9 @@ final class Platform
         if ($schemas === [] || strcasecmp($schemas[0], 'main') !== 0) {
             throw new InvalidArgumentException('SQLite searches temp, main, then the attached schemas.');
         }
-        $path = [new Name('temp')];
-        foreach ($schemas as $schema) {
-            $path[] = new Name($schema);
-        }
+        $path = ['temp', ...$schemas];
+        $catalog = new Catalog($tables, $path, true, $complete, $schemas[0]);
 
-        return new AnalysisContext($profile, $path, $tables, $complete, Comparison::AsciiInsensitive, Comparison::AsciiInsensitive, $path[1]);
-    }
-
-    /**
-     * Answers the namespace of the SQLite statement values.
-     */
-    public function statementNamespace(): string
-    {
-        return 'SqlSemantics\\Platform\\Sqlite\\Statement\\';
+        return new AnalysisContext($profile, $catalog);
     }
 }

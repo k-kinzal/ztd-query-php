@@ -4,211 +4,465 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Medium;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\AnalysisContext as Context;
-use SqlSemantics\AnalysisException;
-use SqlSemantics\Analyzer;
-use SqlSemantics\Platform\Sqlite\Model\Contract\AnalysisContext;
-use SqlSemantics\Platform\Sqlite\Model\Contract\GrammarRelease;
-use SqlSemantics\Platform\Sqlite\Model\Contract\LanguageProfile;
-use SqlSemantics\Platform\Sqlite\Model\Contract\LexicalSettings;
-use SqlSemantics\Platform\Sqlite\Model\Contract\ParameterStyle;
-use SqlSemantics\Platform\Sqlite\Model\Diagnostic\AnalysisException as SyntaxError;
-use SqlSemantics\Platform\Sqlite\Model\Diagnostic\SemanticException;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Identifier\Name;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Operation;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Reference\Table\DeclaredTable;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Reference\Table\UndeclaredTable;
-use SqlSemantics\Platform\Sqlite\Model\Statement\Type\Dependent;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\InsertSourceKind;
+use SqlSemantics\Clause\UpdateClause;
+use SqlSemantics\Clause\UpsertAction;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Diagnostic\DiagnosticSeverity;
+use SqlSemantics\Platform\Sqlite\Contract\SemanticException;
 use SqlSemantics\Platform\Sqlite\Semantics;
-use SqlSemantics\Query;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\Schema\GeneratedStorage;
+use SqlSemantics\Schema\ReferentialAction;
+use SqlSemantics\StatementKind;
+use SqlSemantics\TypeCategory;
 
 #[CoversClass(Semantics::class)]
-#[Medium]
 final class SemanticsTest extends TestCase
 {
-    /**
-     * @throws AnalysisException
-     */
-    public function testAnalyzeReturnsTheDatabaseOperationThroughTheCommonInterface(): void
+    public function testProfileReturnsDefaultSqliteRelease(): void
     {
-        $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (id INTEGER)');
-        $context = $semantics->context([$table]);
-        $analyze = static fn (Analyzer $analyzer): Query => $analyzer->analyze('select id from t', $context);
-        $query = $analyze($semantics);
-
-        self::assertInstanceOf(Operation::class, $query);
-        self::assertSame('SELECT id FROM t', $query->toString());
-        self::assertSame($table->declarations()[0]->columns[0], $query->field('id')->column());
-        self::assertSame($context, $query->context);
+        $s = new Semantics();
+        self::assertSame('sqlite', $s->profile()->grammar->database());
     }
 
-    public function testLeavesMissingInputsInAnOpenContextAsFacts(): void
+    public function testContextBuildsCatalogFromDdlStatements(): void
     {
-        $query = (new Semantics())->analyze('SELECT id FROM t');
+        $s = new Semantics();
+        $users = $s->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, score REAL)');
+        $view = $s->analyze('CREATE VIEW active_users AS SELECT id, name FROM users', [$users]);
+        $ctx = $s->context([$users, $view]);
 
-        $type = $query->field(0)->type;
-        self::assertInstanceOf(Dependent::class, $type);
-        self::assertSame('the declaration of relation t', $type->missing[0]->describe());
-        self::assertSame([], $query->facts->diagnostics);
+        self::assertSame(TableResolutionKind::Declared, $ctx->catalog->resolve(new QualifiedName(null, 'users'))->kind);
+        self::assertSame(TableResolutionKind::Declared, $ctx->catalog->resolve(new QualifiedName(null, 'active_users'))->kind);
     }
 
-    public function testThrowsAnAnalysisExceptionForSqlOutsideTheGrammar(): void
+    public function testApplyEvolvesContextThroughCreateAlterDrop(): void
     {
-        $this->expectException(AnalysisException::class);
+        $s = new Semantics();
+        $ctx = $s->context([]);
+        $ctx = $s->apply($s->analyze('CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT)', $ctx), $ctx);
+        $ctx = $s->apply($s->analyze('ALTER TABLE t ADD COLUMN b REAL', $ctx), $ctx);
 
-        (new Semantics())->analyze('SELECT FROM WHERE');
+        $op = $s->analyze('SELECT id, a, b FROM t', $ctx);
+        self::assertCount(3, $op->fields());
+        self::assertSame(TypeCategory::Float, $op->field('b')?->type->category);
+
+        $ctx = $s->apply($s->analyze('DROP TABLE t', $ctx), $ctx);
+        $inspected = $s->inspect('SELECT id FROM t', $ctx);
+        self::assertTrue($inspected->hasErrors());
+        self::assertSame(DiagnosticCode::UnknownTable, $inspected->diagnostics()[0]->code);
     }
 
-    public function testThrowsAnExceptionWithTheSemanticDiagnostics(): void
+    public function testAnalyzeThrowsOnSemanticErrorAndResolvesValidQueries(): void
     {
-        $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (id INTEGER)');
+        $s = new Semantics();
+        $ctx = $s->context([$s->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')]);
 
-        try {
-            $semantics->analyze('SELECT missing FROM t', [$table]);
-            self::fail('Expected a semantic error.');
-        } catch (AnalysisException $error) {
-            self::assertInstanceOf(SemanticException::class, $error);
-            self::assertStringContainsString('missing', $error->getMessage());
-            self::assertStringContainsString('missing', $error->diagnostics[0]->message());
-        }
-    }
+        $op = $s->analyze('SELECT u.id, u.name, rowid FROM users AS u WHERE u.id = ?', $ctx);
+        self::assertSame(StatementKind::Select, $op->kind());
+        self::assertCount(3, $op->fields());
+        self::assertCount(1, $op->parameters());
+        self::assertSame(TableResolutionKind::Declared, $op->tableReferences()[0]->resolution);
 
-    public function testRejectsAContextOfAnotherImplementation(): void
-    {
-        $this->expectExceptionMessage('The context must belong to the selected database.');
-
-        (new Semantics())->analyze('SELECT 1', new class () implements Context {
-        });
-    }
-
-    public function testAnalyzeAllThrowsWhenAnyStatementHasASemanticError(): void
-    {
         $this->expectException(SemanticException::class);
-
-        (new Semantics())->analyzeAll('CREATE TABLE t (id INTEGER); SELECT id FROM t', []);
+        $s->analyze('SELECT nope FROM users', $ctx);
     }
 
-    public function testProfileIsFixedByTheDialectAndTheParameterStyle(): void
+    public function testInspectReturnsDiagnosticsWithoutThrowing(): void
     {
-        $semantics = new Semantics('sqlite-3.47.2', null, ParameterStyle::Named);
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE a (id INTEGER, x TEXT)'),
+            $s->analyze('CREATE TABLE b (id INTEGER, y TEXT)'),
+        ]);
 
-        self::assertSame(GrammarRelease::Sqlite3472, $semantics->profile()->grammar);
-        self::assertSame(ParameterStyle::Named, $semantics->profile()->parameters);
-        self::assertSame($semantics->profile(), $semantics->profile());
+        $op = $s->inspect('SELECT id FROM a JOIN b ON a.id = b.id', $ctx);
+        self::assertTrue($op->hasErrors());
+        self::assertSame(DiagnosticCode::AmbiguousColumn, $op->diagnostics()[0]->code);
     }
 
-    public function testContextIsOpenWithoutDeclarationsAndCompleteWithAList(): void
+    public function testAnalyzeAllProcessesScriptAgainstContext(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([$s->analyze('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)')]);
+        $ops = $s->analyzeAll("INSERT INTO t (id, v) VALUES (1, 'hi'); SELECT * FROM t;", $ctx);
+
+        self::assertCount(2, $ops);
+        self::assertSame(StatementKind::Insert, $ops[0]->kind());
+        self::assertSame(StatementKind::Select, $ops[1]->kind());
+        self::assertSame(['id', 'v'], array_map(static fn (Field $f): ?string => $f->name, $ops[1]->fields()));
+    }
+
+    public function testSplitBreaksScriptIntoIndividualStatements(): void
+    {
+        $s = new Semantics();
+        self::assertSame(['SELECT 1;', ' SELECT 2;'], $s->split('SELECT 1; SELECT 2;'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function providerValidOracleQueries(): iterable
+    {
+        yield 'simple select' => ['SELECT id, name, age FROM users'];
+        yield 'qualified order by and limit' => ['SELECT u.id FROM users u WHERE u.age > 1 ORDER BY u.age DESC, u.id LIMIT 1'];
+        yield 'derived table with union' => ['SELECT d.id FROM (SELECT id FROM users UNION SELECT user_id FROM orders ORDER BY 1) AS d'];
+        yield 'compound order by resolved through the first branch' => ['SELECT u.id FROM users u UNION SELECT id FROM orders ORDER BY u.id'];
+        yield 'compound order by alias and collation' => ['SELECT name AS label FROM users UNION SELECT CAST(amount AS TEXT) FROM orders ORDER BY label COLLATE NOCASE DESC'];
+        yield 'inner join with alias' => ['SELECT u.id, o.amount AS amt FROM users u INNER JOIN orders o ON u.id = o.user_id'];
+        yield 'view star expansion' => ['SELECT * FROM user_totals ORDER BY user_id'];
+        yield 'cte with column aliases' => ['WITH top_users(uid, uname) AS (SELECT id, name FROM users WHERE age > 10) SELECT uid, uname FROM top_users'];
+        yield 'cte forward reference' => ['WITH a AS (SELECT id, name FROM b), b AS (SELECT id, name FROM users) SELECT id, name FROM a'];
+        yield 'using join coalescing' => ['SELECT id, name, amount FROM users JOIN orders USING (id)'];
+        yield 'using join star expansion' => ['SELECT * FROM users JOIN orders USING (id)'];
+        yield 'natural join star expansion' => ['SELECT * FROM users NATURAL JOIN orders'];
+        yield 'union all with cast' => ['SELECT id, name FROM users UNION ALL SELECT id, CAST(amount AS TEXT) FROM orders'];
+        yield 'window function' => ['SELECT id, COUNT(*) OVER (PARTITION BY name) AS cnt FROM users'];
+        yield 'insert returning' => ["INSERT INTO users (id, name, age) VALUES (3, 'Cara', 25) RETURNING id, name"];
+        yield 'upsert without conflict target' => ["INSERT INTO users (id, name, age) VALUES (1, 'Alice', 31) ON CONFLICT DO UPDATE SET age = excluded.age WHERE excluded.id > 0 RETURNING id, age"];
+        yield 'update with shadowing cte' => ["WITH users AS (SELECT 1 AS id, 'x' AS name, 10 AS age) UPDATE users SET age = 99 WHERE id = 1 RETURNING id, age"];
+        yield 'update returning' => ['UPDATE users SET age = age + 1 WHERE id = 1 RETURNING id, age'];
+        yield 'delete returning' => ['DELETE FROM orders WHERE id = 10 RETURNING id'];
+        yield 'select generated column' => ['SELECT id, doubled FROM gen_items'];
+        yield 'schema-qualified columns of a table and its alias' => ['SELECT main.users.id, MAIN.u.age FROM users, users u'];
+        yield 'boolean literals' => ['SELECT TRUE, FALSE FROM users'];
+    }
+
+    #[DataProvider('providerValidOracleQueries')]
+    public function testAnalyzeMatchesRealSqliteEngine(string $sql): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $ddl1 = 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER)';
+        $ddl2 = 'CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), amount REAL NOT NULL)';
+        $ddl3 = 'CREATE VIEW user_totals AS SELECT u.id AS user_id, u.name, SUM(o.amount) AS total FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.id, u.name';
+        $ddl4 = 'CREATE TABLE gen_items (id INTEGER PRIMARY KEY, base INTEGER NOT NULL, doubled INTEGER GENERATED ALWAYS AS (base * 2) STORED)';
+        $pdo->exec($ddl1);
+        $pdo->exec($ddl2);
+        $pdo->exec($ddl3);
+        $pdo->exec($ddl4);
+        $pdo->exec("INSERT INTO users VALUES (1, 'Alice', 30), (2, 'Bob', NULL)");
+        $pdo->exec('INSERT INTO orders VALUES (10, 1, 99.5)');
+        $pdo->exec('INSERT INTO gen_items (id, base) VALUES (1, 5)');
+
+        $s = new Semantics();
+        $u = $s->analyze($ddl1);
+        $o = $s->analyze($ddl2, [$u]);
+        $v = $s->analyze($ddl3, [$u, $o]);
+        $g = $s->analyze($ddl4);
+        $ctx = $s->context([$u, $o, $v, $g]);
+
+        $op = $s->analyze($sql, $ctx);
+        self::assertSame($sql, $op->toString());
+        self::assertFalse($op->hasErrors());
+        self::assertSame([], array_filter($op->tableReferences(), static fn ($r): bool => $r->resolution === TableResolutionKind::Missing));
+        self::assertSame([], array_filter($op->columnReferences(), static fn ($c): bool => $c->resolution === ColumnResolutionKind::Missing));
+
+        $stmt = $pdo->query($sql);
+        self::assertNotFalse($stmt);
+        $realNames = array_map(
+            static function (int $i) use ($stmt): string {
+                $meta = $stmt->getColumnMeta($i);
+                self::assertIsArray($meta);
+
+                return $meta['name'];
+            },
+            range(0, $stmt->columnCount() - 1),
+        );
+        $stmt->closeCursor();
+
+        $modelNames = array_map(static fn (Field $f): ?string => $f->name, $op->fields());
+        self::assertSame($realNames, $modelNames);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function providerInvalidOracleQueries(): iterable
+    {
+        yield 'unknown table' => ['SELECT id FROM nonexistent_table'];
+        yield 'compound order by a column outside the result' => ['SELECT id FROM users UNION SELECT id FROM orders ORDER BY amount'];
+        yield 'compound order by an out-of-range column number' => ['SELECT id FROM users UNION SELECT id FROM orders ORDER BY 2'];
+        yield 'unknown column' => ['SELECT nope FROM users'];
+        yield 'ambiguous column' => ['SELECT id FROM users JOIN orders ON users.id = orders.user_id'];
+        yield 'unknown insert column' => ['INSERT INTO users (id, nope) VALUES (9, 1)'];
+        yield 'generated column update' => ['UPDATE gen_items SET doubled = 20 WHERE id = 1'];
+        yield 'generated column insert' => ['INSERT INTO gen_items (id, base, doubled) VALUES (2, 3, 6)'];
+        yield 'non-lateral sibling derived table' => ['SELECT * FROM users u, (SELECT u.id) d'];
+        yield 'column of a table in another schema' => ['SELECT temp.users.id FROM users'];
+        yield 'schema-qualified cte column' => ['WITH c AS (SELECT 1 AS a) SELECT main.c.a FROM c'];
+        yield 'duplicate column in create table' => ['CREATE TABLE bad (id INT, ID INT)'];
+    }
+
+    #[DataProvider('providerInvalidOracleQueries')]
+    public function testInspectRejectsInvalidQueriesLikeSqlite(string $badSql): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $ddl1 = 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER)';
+        $ddl2 = 'CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), amount REAL NOT NULL)';
+        $ddl3 = 'CREATE TABLE gen_items (id INTEGER PRIMARY KEY, base INTEGER NOT NULL, doubled INTEGER GENERATED ALWAYS AS (base * 2) STORED)';
+        $pdo->exec($ddl1);
+        $pdo->exec($ddl2);
+        $pdo->exec($ddl3);
+
+        $sqliteFailed = false;
+        try {
+            $pdo->prepare($badSql);
+        } catch (PDOException) {
+            $sqliteFailed = true;
+        }
+        self::assertTrue($sqliteFailed);
+
+        $s = new Semantics();
+        $u = $s->analyze($ddl1);
+        $o = $s->analyze($ddl2, [$u]);
+        $g = $s->analyze($ddl3);
+        $inspected = $s->inspect($badSql, $s->context([$u, $o, $g]));
+        self::assertTrue($inspected->hasErrors());
+    }
+
+    public function testRewritesCteShadowingAndDmlWithoutTouchingCst(): void
+    {
+        $s = new Semantics();
+        $ddl = 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER DEFAULT 0)';
+        $ctx = $s->context([$s->analyze($ddl)]);
+        $shadowCte = "users(id, name, age) AS (SELECT 1, 'Alice', 30 UNION ALL SELECT 2, 'Bob', 40)";
+
+        $selectSql = 'WITH seniors AS (SELECT id, name FROM users WHERE age >= 35) SELECT id, name FROM seniors';
+        $selectStmt = $s->analyze($selectSql, $ctx);
+        $withClause = $selectStmt->withClauses()[0];
+        $mergedSelect = substr_replace($selectStmt->toString(), $shadowCte . ', ', $withClause->ctes[0]->span->start, 0);
+
+        $updateSql = "UPDATE users SET age = age + 5, name = 'Alice M.' WHERE id = 1 RETURNING id, name, age";
+        $updateStmt = $s->analyze($updateSql, $ctx);
+        $updateClause = $updateStmt->writeClauses()[0];
+        self::assertInstanceOf(UpdateClause::class, $updateClause);
+        self::assertNotNull($updateClause->whereSpan);
+        self::assertNotNull($updateClause->returningSpan);
+        $assignMap = array_combine(
+            array_map(static fn ($a): string => $a->column, $updateClause->assignments),
+            array_map(static fn ($a): string => trim($a->valueSpan->slice($updateSql)), $updateClause->assignments),
+        );
+        $rewrittenUpdate = 'WITH ' . $shadowCte
+            . ' SELECT id, ' . $assignMap['name'] . ' AS name, ' . $assignMap['age'] . ' AS age'
+            . ' FROM ' . $updateClause->targets[0]->name->name
+            . ' WHERE ' . trim($updateClause->whereSpan->slice($updateSql));
+
+        $insertSql = "INSERT INTO users (id, name, age) VALUES (3, 'Cara', 25) ON CONFLICT (id) DO UPDATE SET age = excluded.age RETURNING id, name, age";
+        $insertStmt = $s->analyze($insertSql, $ctx);
+        $insertClause = $insertStmt->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insertClause);
+        self::assertSame(InsertSourceKind::Values, $insertClause->sourceKind);
+        self::assertSame(UpsertAction::DoUpdate, $insertClause->upsert?->action);
+        self::assertSame(['id'], $insertClause->upsert->conflictColumns);
+        $rowValues = array_map(
+            static fn ($sp): string => trim($sp->slice($insertSql)),
+            $insertClause->valueRows[0]->valueSpans,
+        );
+        $rewrittenInsert = 'SELECT ' . implode(', ', array_map(
+            static fn (string $v, string $c): string => $v . ' AS ' . $c,
+            $rowValues,
+            $insertClause->targetColumns,
+        ));
+
+        $deleteSql = 'DELETE FROM users WHERE id = 2 RETURNING id';
+        $deleteStmt = $s->analyze($deleteSql, $ctx);
+        $deleteClause = $deleteStmt->writeClauses()[0];
+        self::assertInstanceOf(DeleteClause::class, $deleteClause);
+        self::assertNotNull($deleteClause->whereSpan);
+        self::assertNotNull($deleteClause->returningSpan);
+        $rewrittenDelete = 'WITH ' . $shadowCte
+            . ' SELECT ' . trim($deleteClause->returningSpan->slice($deleteSql))
+            . ' FROM ' . $deleteClause->targets[0]->name->name
+            . ' WHERE ' . trim($deleteClause->whereSpan->slice($deleteSql));
+
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $q1 = $pdo->query($mergedSelect);
+        self::assertNotFalse($q1);
+        self::assertSame([['id' => 2, 'name' => 'Bob']], $q1->fetchAll(PDO::FETCH_ASSOC));
+        $q2 = $pdo->query($rewrittenUpdate);
+        self::assertNotFalse($q2);
+        self::assertSame([['id' => 1, 'name' => 'Alice M.', 'age' => 35]], $q2->fetchAll(PDO::FETCH_ASSOC));
+        $q3 = $pdo->query($rewrittenInsert);
+        self::assertNotFalse($q3);
+        self::assertSame([['id' => 3, 'name' => 'Cara', 'age' => 25]], $q3->fetchAll(PDO::FETCH_ASSOC));
+        $q4 = $pdo->query($rewrittenDelete);
+        self::assertNotFalse($q4);
+        self::assertSame([['id' => 2]], $q4->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function testExposesRichSchemaConstraintsAndTypesWithoutTouchingCst(): void
+    {
+        $s = new Semantics();
+        $parent = $s->analyze('CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, email VARCHAR(120) NOT NULL UNIQUE)');
+        $childSql = 'CREATE TABLE invoices ('
+            . 'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+            . 'account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE ON UPDATE RESTRICT, '
+            . 'amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00, '
+            . 'tax DECIMAL(10, 2) GENERATED ALWAYS AS (amount * 0.1) STORED, '
+            . 'CONSTRAINT chk_amount CHECK (amount >= 0)'
+            . ')';
+        $child = $s->analyze($childSql, [$parent]);
+        $ctx = $s->context([$parent, $child]);
+        $idxStmt = $s->analyze('CREATE UNIQUE INDEX uq_inv_acc ON invoices (account_id, amount) WHERE amount > 0', $ctx);
+        $viewStmt = $s->analyze('CREATE VIEW open_invoices AS SELECT id, amount FROM invoices WHERE amount > 0', $ctx);
+
+        $table = $child->declarations()[0];
+        self::assertSame(['id'], $table->primaryKey);
+        self::assertTrue($table->findColumns('id')[0]->autoIncrement);
+        self::assertSame(10, $table->findColumns('amount')[0]->type->precision);
+        self::assertSame(2, $table->findColumns('amount')[0]->type->scale);
+        self::assertSame('0.00', $table->findColumns('amount')[0]->defaultExpression);
+        self::assertTrue($table->findColumns('tax')[0]->generated);
+        self::assertSame('amount * 0.1', $table->findColumns('tax')[0]->generatedExpression);
+        self::assertSame(GeneratedStorage::Stored, $table->findColumns('tax')[0]->generatedStorage);
+        self::assertCount(1, $table->foreignKeys);
+        self::assertSame('accounts', $table->foreignKeys[0]->referencedTable->name);
+        self::assertSame(ReferentialAction::Cascade, $table->foreignKeys[0]->onDelete);
+        self::assertSame(ReferentialAction::Restrict, $table->foreignKeys[0]->onUpdate);
+        self::assertCount(1, $table->checkConstraints);
+        self::assertSame('chk_amount', $table->checkConstraints[0]->name);
+        self::assertSame('amount >= 0', $table->checkConstraints[0]->expression);
+
+        $index = $idxStmt->schemaEffects()[0]->index;
+        self::assertNotNull($index);
+        self::assertTrue($index->unique);
+        self::assertSame(['account_id', 'amount'], $index->columns);
+        self::assertNotNull($index->whereSpan);
+        self::assertSame('amount > 0', trim($index->whereSpan->slice($idxStmt->toString())));
+
+        $view = $viewStmt->declarations()[0];
+        self::assertNotNull($view->querySpan);
+        self::assertSame('SELECT id, amount FROM invoices WHERE amount > 0', trim($view->querySpan->slice($viewStmt->toString())));
+    }
+
+    public function testExposesScopeHierarchyAndParametersWithoutTouchingCst(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, org_id INTEGER)'),
+            $s->analyze('CREATE TABLE orgs (id INTEGER PRIMARY KEY, active INTEGER)'),
+        ]);
+        $sql = 'WITH active_orgs AS (SELECT id FROM orgs WHERE active = ?) '
+            . 'SELECT d.id FROM (SELECT id, org_id FROM users) AS d '
+            . 'WHERE EXISTS (SELECT 1 FROM active_orgs WHERE active_orgs.id = d.org_id)';
+        $stmt = $s->analyze($sql, $ctx);
+
+        $kinds = array_map(static fn ($sc): QueryScopeKind => $sc->kind, $stmt->scopes());
+        self::assertSame([
+            QueryScopeKind::Root,
+            QueryScopeKind::CommonTable,
+            QueryScopeKind::DerivedTable,
+            QueryScopeKind::Subquery,
+        ], $kinds);
+        self::assertSame(1, $stmt->scopes()[0]->id);
+        self::assertSame(1, $stmt->scopes()[1]->parentId);
+        self::assertSame('active_orgs', $stmt->scopes()[1]->label);
+        self::assertSame(1, $stmt->scopes()[2]->parentId);
+        self::assertSame('d', $stmt->scopes()[2]->label);
+        self::assertSame(1, $stmt->scopes()[3]->parentId);
+        self::assertCount(1, $stmt->parameters());
+        self::assertSame(1, $stmt->parameters()[0]->position);
+        self::assertSame(['orgs', 'users'], array_map(
+            static fn ($r): string => $r->name->name,
+            $stmt->externalTableReferences(),
+        ));
+    }
+
+    public function testCoalescesUsingAndNaturalJoinColumns(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE a (x INT, id INT NOT NULL, y TEXT)'),
+            $s->analyze('CREATE TABLE b (z INT, id INT NOT NULL, w TEXT)'),
+        ]);
+        $usingStar = $s->analyze('SELECT * FROM a JOIN b USING (id)', $ctx);
+        $usingCol = $s->analyze('SELECT id FROM a JOIN b USING (id)', $ctx);
+        $naturalStar = $s->analyze('SELECT * FROM a NATURAL JOIN b', $ctx);
+        $naturalCol = $s->analyze('SELECT id FROM a NATURAL JOIN b', $ctx);
+
+        self::assertFalse($usingStar->hasErrors());
+        self::assertSame(['x', 'id', 'y', 'z', 'w'], array_map(static fn ($f): ?string => $f->name, $usingStar->fields()));
+        self::assertFalse($usingCol->hasErrors());
+        self::assertFalse($naturalStar->hasErrors());
+        self::assertSame(['x', 'id', 'y', 'z', 'w'], array_map(static fn ($f): ?string => $f->name, $naturalStar->fields()));
+        self::assertFalse($naturalCol->hasErrors());
+    }
+
+    public function testDetectsGeneratedColumnWritesAndIsolatesNonLateralDerivedTables(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE users (id INT, name TEXT, full_name TEXT GENERATED ALWAYS AS (name) STORED)'),
+        ]);
+        $genUpdate = $s->inspect("UPDATE users SET full_name = 'x'", $ctx);
+        $genInsert = $s->inspect("INSERT INTO users (id, full_name) VALUES (1, 'x')", $ctx);
+        $siblingRef = $s->inspect('SELECT * FROM users u, (SELECT u.id) d', $ctx);
+
+        self::assertSame(DiagnosticCode::GeneratedColumnWrite, $genUpdate->diagnostics()[0]->code);
+        self::assertSame(DiagnosticCode::GeneratedColumnWrite, $genInsert->diagnostics()[0]->code);
+        self::assertTrue($siblingRef->hasErrors());
+    }
+
+    public function testResolvesCteWriteTargetToBaseTableAndAllowsForwardCteAndOmittedUpsertTarget(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([
+            $s->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)'),
+        ]);
+        $cteWrite = $s->analyze("WITH users AS (SELECT 1 AS id) UPDATE users SET name = 'a' WHERE id = 1", $ctx);
+        $fwdCte = $s->analyze('WITH a AS (SELECT * FROM b), b AS (SELECT 1 AS v) SELECT * FROM a', $ctx);
+        $omittedUpsert = $s->analyze("INSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT DO UPDATE SET name = excluded.name WHERE excluded.id > 0", $ctx);
+
+        self::assertFalse($cteWrite->hasErrors());
+        self::assertSame(TableResolutionKind::Declared, $cteWrite->writeTargets()[0]->table->resolution);
+        self::assertFalse($fwdCte->hasErrors());
+        self::assertSame(['v'], array_map(static fn ($f): ?string => $f->name, $fwdCte->fields()));
+        self::assertFalse($omittedUpsert->hasErrors());
+    }
+
+    public function testProfileAcceptsVersionWithOrWithoutTagPrefix(): void
+    {
+        self::assertSame('sqlite-3.47.2', (new Semantics('3.47.2'))->profile()->grammar->value);
+        self::assertSame('sqlite-3.47.2', (new Semantics('sqlite-3.47.2'))->profile()->grammar->value);
+    }
+
+    public function testReadsBareTrueAndFalseAsLiteralsWhenNoDeclaredColumnHasTheirName(): void
     {
         $semantics = new Semantics();
 
-        self::assertFalse($semantics->context()->complete);
-        self::assertTrue($semantics->context([])->complete);
-        self::assertFalse($semantics->context([], false)->complete);
-        self::assertSame([], $semantics->context()->tables);
+        $open = $semantics->analyze('SELECT TRUE, FALSE, "true" FROM unknown_tbl');
+        $declared = $semantics->analyze('CREATE TABLE flags ("true" INT)');
+        $column = $semantics->analyze('SELECT TRUE FROM flags', [$declared]);
+
+        self::assertSame(['true'], array_map(static fn ($c): string => $c->name, $open->columnReferences()));
+        self::assertSame([ColumnResolutionKind::Declared], array_map(static fn ($c): ColumnResolutionKind => $c->resolution, $column->columnReferences()));
     }
 
-    public function testContextCollectsTheDeclarationsOfOperationsAndTables(): void
+    public function testDowngradesDiagnosticsOfCtesTheStatementNeverReads(): void
     {
         $semantics = new Semantics();
-        $operation = $semantics->analyze('CREATE TABLE t (a INTEGER)');
-        $table = $semantics->analyze('CREATE TABLE u (b TEXT)')->declarations()[0];
+        $sql = 'WITH a AS (SELECT nosuch FROM nosuch), b AS (SELECT * FROM a) SELECT 1';
 
-        $context = $semantics->context([$operation, $table, $semantics->analyze('DELETE FROM t')]);
+        $unread = $semantics->analyze($sql, $semantics->context([]));
+        $read = $semantics->inspect('WITH a AS (SELECT nosuch FROM nosuch), b AS (SELECT * FROM a) SELECT * FROM b', $semantics->context([]));
 
-        self::assertSame([$operation->declarations()[0], $table], $context->tables);
-    }
-
-    public function testContextRefusesAnOperationOfAnotherProfile(): void
-    {
-        $native = new Semantics();
-        $named = new Semantics(null, null, ParameterStyle::Named);
-        $operation = $named->analyze('CREATE TABLE t (a INTEGER)');
-
-        $this->expectExceptionMessage('A declaring operation must belong to the selected language profile.');
-
-        $native->context([$operation]);
-    }
-
-    public function testAnalyzeReturnsAnOperationBoundToTheGivenDeclarations(): void
-    {
-        $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (a INTEGER)');
-
-        $declared = $semantics->analyze('SELECT a FROM t', [$table]);
-        $prepared = $semantics->analyze('SELECT a FROM t', $semantics->context([$table]));
-        $open = $semantics->analyze('SELECT a FROM t');
-
-        self::assertInstanceOf(DeclaredTable::class, $declared->facts->relation($declared->singleNamedInput())->table);
-        self::assertInstanceOf(DeclaredTable::class, $prepared->facts->relation($prepared->singleNamedInput())->table);
-        self::assertInstanceOf(UndeclaredTable::class, $open->facts->relation($open->singleNamedInput())->table);
-        self::assertSame('SELECT a FROM t', $declared->toString());
-    }
-
-    public function testAnalyzeRendersFromTheStructureAndChecksTheTokens(): void
-    {
-        $semantics = new Semantics();
-
-        $operation = $semantics->analyze("select   t.a as \"x\", 'it''s' from t as T /* note */ where a is not null");
-
-        self::assertSame("SELECT t.a AS x, 'it''s' FROM t AS T WHERE a IS NOT NULL", $operation->toString());
-        self::assertSame('x', $operation->field(0)->name?->value);
-    }
-
-    public function testAnalyzeRefusesAContextOfAnotherProfile(): void
-    {
-        $semantics = new Semantics();
-        $foreign = new AnalysisContext(new LanguageProfile(GrammarRelease::Sqlite3472, new LexicalSettings(), ParameterStyle::Named), [new Name('main')]);
-
-        $this->expectExceptionMessage('The context must match the selected language profile.');
-
-        $semantics->analyze('SELECT 1', $foreign);
-    }
-
-    public function testAnalyzeRejectsSqlOutsideTheGrammar(): void
-    {
-        $this->expectException(SyntaxError::class);
-
-        (new Semantics())->analyze('SELECT FROM WHERE');
-    }
-
-    public function testAnalyzeAllDerivesEveryStatementAgainstTheSameContext(): void
-    {
-        $semantics = new Semantics();
-
-        $operations = $semantics->analyzeAll('CREATE TABLE t (a INTEGER); SELECT a FROM t; DELETE FROM t');
-
-        self::assertCount(3, $operations);
-        self::assertContainsOnlyInstancesOf(Operation::class, $operations);
-        self::assertSame(['CREATE TABLE t (a INTEGER)', 'SELECT a FROM t', 'DELETE FROM t'], array_map(static fn (Operation $operation): string => $operation->toString(), $operations));
-        self::assertInstanceOf(UndeclaredTable::class, $operations[1]->facts->relation($operations[1]->singleNamedInput())->table);
-        self::assertSame([], $semantics->analyzeAll(''));
-    }
-
-    public function testSplitFindsTheStatementBoundariesAsTheDatabaseDoes(): void
-    {
-        $semantics = new Semantics();
-
-        self::assertSame(['SELECT 1;', " SELECT ';'"], $semantics->split("SELECT 1; SELECT ';'"));
-        self::assertSame(['SELECT 1;', ' SELECT 2; '], $semantics->split('SELECT 1; SELECT 2; '));
-    }
-
-    public function testSplitRejectsATailOutsideTheGrammar(): void
-    {
-        $this->expectException(SyntaxError::class);
-
-        (new Semantics())->split('SELECT 1; SELECT');
-    }
-
-    public function testInspectRetainsDiagnosticsForStatementValidation(): void
-    {
-        $operation = (new Semantics())->inspect('SELECT * FROM t', []);
-
-        self::assertSame('SELECT * FROM t', $operation->toString());
-        self::assertNotEmpty($operation->facts->diagnostics);
+        self::assertSame([DiagnosticSeverity::Warning], array_map(static fn ($d): DiagnosticSeverity => $d->severity, $unread->diagnostics()));
+        self::assertSame([DiagnosticSeverity::Error], array_map(static fn ($d): DiagnosticSeverity => $d->severity, $read->diagnostics()));
+        self::assertSame(['a AS (SELECT nosuch FROM nosuch)', 'b AS (SELECT * FROM a)'], array_map(static fn ($c): string => $c->span->slice($sql), $unread->ctes()));
     }
 }

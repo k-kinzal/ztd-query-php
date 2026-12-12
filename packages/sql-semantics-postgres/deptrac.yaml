@@ -6,23 +6,15 @@ deptrac:
     - name: Core
       collectors:
         - type: classLike
-          value: '^SqlSemantics\\(AnalysisContext|AnalysisException|Analyzer|Query|Contract\\(Dialect|Mode))$'
-    - name: DatabaseModel
-      collectors:
-        - type: classLike
-          value: '^SqlSemantics\\Platform\\PostgreSql\\Model\\.*'
+          value: '^SqlSemantics\\(AnalysisContext|AnalysisException|Analyzer|Nullability|QualifiedName|RelationKind|Span|Statement|StatementAnalysis|StatementKind|TypeCategory|TypeHint|Binding\\.*|Clause\\.*|Contract\\.*|Diagnostic\\.*|Schema\\.*)$'
     - name: Parser
       collectors:
         - type: classLike
           value: '^SqlParser\\.*'
-    - name: Model
+    - name: Contract
       collectors:
         - type: classLike
-          value: '^SqlSemantics\\Platform\\PostgreSql\\Statement\\.*'
-    - name: Rules
-      collectors:
-        - type: classLike
-          value: '^SqlSemantics\\Platform\\PostgreSql\\(Rules|Rendering|Profile)\\.*'
+          value: '^SqlSemantics\\Platform\\PostgreSql\\Contract\\.*'
     - name: PlatformLowering
       collectors:
         - type: classLike
@@ -33,9 +25,7 @@ deptrac:
           value: '^SqlSemantics\\Platform\\PostgreSql\\[A-Za-z]+$'
   ruleset:
     Core: []
-    DatabaseModel: [Core, Parser, Wiring]
     Parser: []
-    Model: [Core, DatabaseModel, Rules]
-    Rules: [Core, DatabaseModel, Model, Parser]
-    PlatformLowering: [Core, DatabaseModel, Model, Rules, Parser]
-    Wiring: [Core, DatabaseModel, Model, Rules, PlatformLowering, Parser]
+    Contract: [Core, Parser]
+    PlatformLowering: [Core, Contract, Parser]
+    Wiring: [Core, Contract, PlatformLowering, Parser]

@@ -6,24 +6,16 @@ deptrac:
     - name: Core
       collectors:
         - type: classLike
-          value: '^SqlSemantics\\(AnalysisContext|AnalysisException|Analyzer|Query|Contract\\(Dialect|Mode))$'
-    - name: DatabaseModel
-      collectors:
-        - type: classLike
-          value: '^SqlSemantics\\Platform\\Sqlite\\Model\\.*'
+          value: '^SqlSemantics\\(AnalysisContext|AnalysisException|Analyzer|Nullability|QualifiedName|RelationKind|Span|Statement|StatementAnalysis|StatementKind|TypeCategory|TypeHint|Binding\\.*|Clause\\.*|Contract\\.*|Diagnostic\\.*|Schema\\.*)$'
     - name: Parser
       collectors:
         - type: classLike
           value: '^SqlParser\\.*'
-    - name: Model
+    - name: Contract
       collectors:
         - type: classLike
-          value: '^SqlSemantics\\Platform\\Sqlite\\Statement\\.*'
-    - name: Rules
-      collectors:
-        - type: classLike
-          value: '^SqlSemantics\\Platform\\Sqlite\\(Rules|Rendering|Profile)\\.*'
-    - name: PlatformLowering
+          value: '^SqlSemantics\\Platform\\Sqlite\\Contract\\.*'
+    - name: Lowering
       collectors:
         - type: classLike
           value: '^SqlSemantics\\Platform\\Sqlite\\Lowering\\.*'
@@ -33,9 +25,7 @@ deptrac:
           value: '^SqlSemantics\\Platform\\Sqlite\\[A-Za-z]+$'
   ruleset:
     Core: []
-    DatabaseModel: [Core, Parser, Wiring]
     Parser: []
-    Model: [Core, DatabaseModel, Rules]
-    Rules: [Core, DatabaseModel, Model, Parser]
-    PlatformLowering: [Core, DatabaseModel, Model, Rules, Parser]
-    Wiring: [Core, DatabaseModel, Model, Rules, PlatformLowering, Parser]
+    Contract: [Core, Parser]
+    Lowering: [Core, Contract, Parser]
+    Wiring: [Core, Contract, Lowering, Parser]

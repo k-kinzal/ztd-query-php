@@ -5,121 +5,387 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Medium;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
-use SqlSemantics\AnalysisContext;
-use SqlSemantics\AnalysisException;
-use SqlSemantics\Analyzer;
-use SqlSemantics\Platform\PostgreSql\Model\Diagnostic\SemanticException;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Operation;
-use SqlSemantics\Platform\PostgreSql\Model\Statement\Type\Dependent;
+use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\QueryScopeKind;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Binding\WriteKind;
+use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\InsertSourceKind;
+use SqlSemantics\Clause\MergeActionKind;
+use SqlSemantics\Clause\MergeClause;
+use SqlSemantics\Clause\UpdateClause;
+use SqlSemantics\Clause\UpsertAction;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Platform\PostgreSql\Contract\SemanticException;
 use SqlSemantics\Platform\PostgreSql\Semantics;
-use SqlSemantics\Query;
+use SqlSemantics\Schema\GeneratedStorage;
+use SqlSemantics\Schema\ReferentialAction;
+use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\StatementKind;
 
 #[CoversClass(Semantics::class)]
-#[Medium]
 final class SemanticsTest extends TestCase
 {
-    /**
-     * @throws AnalysisException
-     */
-    public function testAnalyzeReturnsTheDatabaseOperationThroughTheCommonInterface(): void
+    public function testProfileReturnsLanguageProfile(): void
+    {
+        $semantics = new Semantics('pg-16.6');
+
+        self::assertSame('pg-16.6', $semantics->profile()->grammar->value);
+    }
+
+    public function testContextReturnsEmptyContext(): void
+    {
+        $context = (new Semantics())->context();
+
+        self::assertSame([], $context->catalog->tables);
+        self::assertSame('public', $context->catalog->defaultSchema);
+    }
+
+    public function testApplyUpdatesContextFromDdl(): void
     {
         $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (id INTEGER)');
-        $context = $semantics->context([$table]);
-        $analyze = static fn (Analyzer $analyzer): Query => $analyzer->analyze('select id from t', $context);
-        $query = $analyze($semantics);
+        $op = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL)');
+        $ctx = $semantics->apply($op, $semantics->context());
 
-        self::assertInstanceOf(Operation::class, $query);
-        self::assertSame('SELECT id FROM t', $query->toString());
-        self::assertSame($table->declarations()[0]->columns[0], $query->field('id')->column());
-        self::assertSame($context, $query->context);
+        self::assertCount(1, $ctx->catalog->tables);
+        self::assertSame('users', $ctx->catalog->tables[0]->name->name);
     }
 
-    public function testLeavesMissingInputsInAnOpenContextAsFacts(): void
-    {
-        $query = (new Semantics())->analyze('SELECT id FROM t');
-
-        $type = $query->field(0)->type;
-        self::assertInstanceOf(Dependent::class, $type);
-        self::assertSame('the declaration of relation t', $type->missing[0]->describe());
-        self::assertSame([], $query->facts->diagnostics);
-    }
-
-    public function testThrowsAnAnalysisExceptionForSqlOutsideTheGrammar(): void
-    {
-        $this->expectException(AnalysisException::class);
-
-        (new Semantics())->analyze('SELECT FROM WHERE');
-    }
-
-    public function testThrowsAnExceptionWithTheSemanticDiagnostics(): void
+    public function testAnalyzeBindsSelectJoinCteAndSystemColumns(): void
     {
         $semantics = new Semantics();
-        $table = $semantics->analyze('CREATE TABLE t (id INTEGER)');
+        $ctx = $semantics->context();
+        $ctx = $semantics->apply($semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL)'), $ctx);
+        $ctx = $semantics->apply($semantics->analyze('CREATE TABLE posts (id INT PRIMARY KEY, user_id INT, title TEXT)'), $ctx);
 
-        try {
-            $semantics->analyze('SELECT missing FROM t', [$table]);
-            self::fail('Expected a semantic error.');
-        } catch (AnalysisException $error) {
-            self::assertInstanceOf(SemanticException::class, $error);
-            self::assertStringContainsString('missing', $error->getMessage());
-            self::assertStringContainsString('missing', $error->diagnostics[0]->message());
-        }
+        $sql = 'WITH active AS (SELECT id, name FROM users) SELECT a.id, a.name, p.title, p.ctid FROM active a LEFT JOIN posts p ON a.id = p.user_id';
+        $stmt = $semantics->analyze($sql, $ctx);
+
+        self::assertSame($sql, $stmt->toString());
+        self::assertSame(StatementKind::Select, $stmt->kind());
+        self::assertFalse($stmt->hasErrors());
+        self::assertCount(1, $stmt->ctes());
+        self::assertCount(3, $stmt->tableReferences());
+        self::assertSame(TableResolutionKind::Declared, $stmt->tableReferences()[0]->resolution);
+        self::assertSame(TableResolutionKind::CommonTable, $stmt->tableReferences()[1]->resolution);
+        self::assertSame(TableResolutionKind::Declared, $stmt->tableReferences()[2]->resolution);
+        self::assertNotNull($stmt->shape());
+        self::assertSame(['id', 'name', 'title', 'ctid'], array_map(static fn ($f): ?string => $f->name, $stmt->fields()));
+        self::assertSame(ColumnResolutionKind::Implicit, $stmt->columnReferences()[7]->resolution);
     }
 
-    public function testKeepsWarningsOnTheQuery(): void
+    public function testAnalyzeThrowsSemanticExceptionOnUnknownTable(): void
     {
-        $query = (new Semantics())->analyze('CREATE OPERATOR === (rightarg = int4, function = int4eq, colour = red)');
+        $semantics = new Semantics();
 
-        self::assertSame('operator attribute "colour" not recognized', $query->facts->diagnostics[0]->message());
-    }
-
-    public function testRejectsAContextOfAnotherImplementation(): void
-    {
-        $this->expectExceptionMessage('The context must belong to the selected database.');
-
-        (new Semantics())->analyze('SELECT 1', new class () implements AnalysisContext {
-        });
-    }
-
-    public function testAnalyzeAllThrowsWhenAnyStatementHasASemanticError(): void
-    {
         $this->expectException(SemanticException::class);
-
-        (new Semantics())->analyzeAll('CREATE TABLE t (id INTEGER); SELECT id FROM t', []);
+        $semantics->analyze('SELECT id FROM ghost', []);
     }
 
-    public function testProfileIsFixedForAnAnalyzer(): void
+    public function testInspectReturnsDiagnosticsWithoutThrowing(): void
     {
         $semantics = new Semantics();
+        $op = $semantics->inspect('SELECT id FROM ghost', []);
 
-        self::assertSame($semantics->profile(), $semantics->profile());
+        self::assertTrue($op->hasErrors());
+        self::assertSame(DiagnosticCode::UnknownTable, $op->diagnostics()[0]->code);
     }
 
-    public function testContextPreparesDeclarationsAndChecksPreparedContexts(): void
+    public function testAnalyzeAllEvolvesSchemaAcrossStatements(): void
     {
         $semantics = new Semantics();
-        $declaration = $semantics->analyze('CREATE TABLE t (id INTEGER)');
-        $context = $semantics->context([$declaration]);
+        $ops = $semantics->analyzeAll(
+            "CREATE TABLE items (id INT PRIMARY KEY, label TEXT); INSERT INTO items (id, label) VALUES (1, 'a') RETURNING id; SELECT id, label FROM items;",
+        );
 
-        self::assertSame($declaration->declarations(), $context->tables);
-        self::assertSame($context, $semantics->context($context));
+        self::assertCount(3, $ops);
+        self::assertSame(SchemaEffectKind::CreateTable, $ops[0]->schemaEffects()[0]->kind);
+        self::assertSame(WriteKind::Insert, $ops[1]->writeTargets()[0]->kind);
+        $shape1 = $ops[1]->shape();
+        self::assertNotNull($shape1);
+        self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $shape1->fields));
+        $shape2 = $ops[2]->shape();
+        self::assertNotNull($shape2);
+        self::assertSame(['id', 'label'], array_map(static fn ($f): ?string => $f->name, $shape2->fields));
     }
 
-    public function testSplitFindsTheStatementBoundaries(): void
+    public function testSplitSeparatesMultipleStatements(): void
+    {
+        $parts = (new Semantics())->split('SELECT 1; SELECT 2;');
+
+        self::assertSame(['SELECT 1;', ' SELECT 2;'], $parts);
+    }
+
+    public function testScopedShadowingAndDataModifyingCtesWithoutTree(): void
     {
         $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL)');
+        $orders = $semantics->analyze('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT, status TEXT)');
+        $sql = "WITH moved AS (DELETE FROM orders WHERE status = 'old' RETURNING id, user_id) SELECT u.name, m.id FROM users u JOIN moved m ON u.id = m.user_id WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)";
+        $stmt = $semantics->analyze($sql, [$users, $orders]);
 
-        self::assertSame(['SELECT 1;', ' SELECT 2;'], $semantics->split('SELECT 1; SELECT 2;'));
+        self::assertSame(StatementKind::Select, $stmt->kind());
+        self::assertCount(1, $stmt->withClauses());
+        self::assertStringStartsWith('WITH moved AS', $stmt->withClauses()[0]->span->slice($sql));
+        self::assertCount(1, $stmt->ctes());
+        self::assertSame(StatementKind::Delete, $stmt->ctes()[0]->bodyKind);
+        self::assertCount(1, $stmt->writeClauses());
+        self::assertInstanceOf(DeleteClause::class, $stmt->writeClauses()[0]);
+        self::assertSame("status = 'old'", $stmt->writeClauses()[0]->whereSpan?->slice($sql));
+        self::assertSame('id, user_id', $stmt->writeClauses()[0]->returningSpan?->slice($sql));
+
+        $scopeKinds = array_map(static fn ($s): QueryScopeKind => $s->kind, $stmt->scopes());
+        self::assertContains(QueryScopeKind::Root, $scopeKinds);
+        self::assertContains(QueryScopeKind::CommonTable, $scopeKinds);
+        self::assertContains(QueryScopeKind::Subquery, $scopeKinds);
+
+        $declaredRefs = array_values(array_filter(
+            $stmt->tableReferences(),
+            static fn ($r): bool => $r->resolution === TableResolutionKind::Declared,
+        ));
+        self::assertCount(3, $declaredRefs);
+        self::assertNotNull($declaredRefs[0]->scopeId);
+        self::assertNotNull($declaredRefs[1]->scopeId);
+        self::assertNotNull($declaredRefs[2]->scopeId);
+        self::assertNotSame($declaredRefs[0]->scopeId, $declaredRefs[1]->scopeId);
+        self::assertNotSame($declaredRefs[1]->scopeId, $declaredRefs[2]->scopeId);
     }
 
-    public function testInspectRetainsDiagnosticsForStatementValidation(): void
+    public function testDmlClausesSupportRewriteWithoutTree(): void
     {
-        $operation = (new Semantics())->inspect('SELECT * FROM t', []);
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT, score INT)');
+        $staging = $semantics->analyze('CREATE TABLE staging (id INT PRIMARY KEY, name TEXT, score INT, deleted BOOLEAN)');
 
-        self::assertSame('SELECT * FROM t', $operation->toString());
-        self::assertNotEmpty($operation->facts->diagnostics);
+        $insertSql = "INSERT INTO users (id, name, score) VALUES (1, 'a', 10) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name RETURNING id, name";
+        $insertStmt = $semantics->analyze($insertSql, [$users, $staging]);
+        self::assertCount(1, $insertStmt->writeClauses());
+        self::assertInstanceOf(InsertClause::class, $insertStmt->writeClauses()[0]);
+        self::assertSame(InsertSourceKind::Values, $insertStmt->writeClauses()[0]->sourceKind);
+        self::assertSame('10', $insertStmt->writeClauses()[0]->valueRows[0]->valueSpans[2]->slice($insertSql));
+        self::assertSame(UpsertAction::DoUpdate, $insertStmt->writeClauses()[0]->upsert?->action);
+        self::assertSame('EXCLUDED.name', $insertStmt->writeClauses()[0]->upsert->assignments[0]->valueSpan->slice($insertSql));
+        self::assertSame('id, name', $insertStmt->writeClauses()[0]->returningSpan?->slice($insertSql));
+
+        $updateSql = 'UPDATE users u SET (name, score) = (s.name, s.score) FROM staging s WHERE u.id = s.id RETURNING u.id';
+        $updateStmt = $semantics->analyze($updateSql, [$users, $staging]);
+        self::assertInstanceOf(UpdateClause::class, $updateStmt->writeClauses()[0]);
+        self::assertCount(2, $updateStmt->writeClauses()[0]->assignments);
+        self::assertSame('staging s', $updateStmt->writeClauses()[0]->fromSpan?->slice($updateSql));
+        self::assertSame('u.id = s.id', $updateStmt->writeClauses()[0]->whereSpan?->slice($updateSql));
+
+        $deleteSql = 'DELETE FROM users u USING staging s WHERE u.id = s.id AND s.deleted RETURNING u.id';
+        $deleteStmt = $semantics->analyze($deleteSql, [$users, $staging]);
+        self::assertInstanceOf(DeleteClause::class, $deleteStmt->writeClauses()[0]);
+        self::assertSame('staging s', $deleteStmt->writeClauses()[0]->fromSpan?->slice($deleteSql));
+        self::assertSame('u.id = s.id AND s.deleted', $deleteStmt->writeClauses()[0]->whereSpan?->slice($deleteSql));
+
+        $mergeSql = 'MERGE INTO users u USING staging s ON u.id = s.id WHEN MATCHED AND s.deleted THEN DELETE WHEN MATCHED THEN UPDATE SET name = s.name WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.id, s.name, s.score) RETURNING u.id';
+        $mergeStmt = $semantics->analyze($mergeSql, [$users, $staging]);
+        self::assertInstanceOf(MergeClause::class, $mergeStmt->writeClauses()[0]);
+        self::assertSame('u.id = s.id', $mergeStmt->writeClauses()[0]->onSpan->slice($mergeSql));
+        self::assertCount(3, $mergeStmt->writeClauses()[0]->whenClauses);
+        self::assertSame(MergeActionKind::Delete, $mergeStmt->writeClauses()[0]->whenClauses[0]->action);
+        self::assertSame(MergeActionKind::Update, $mergeStmt->writeClauses()[0]->whenClauses[1]->action);
+        self::assertSame(MergeActionKind::Insert, $mergeStmt->writeClauses()[0]->whenClauses[2]->action);
+        self::assertSame('u.id', $mergeStmt->writeClauses()[0]->returningSpan?->slice($mergeSql));
+    }
+
+    public function testRichDdlSchemaAndIndexMetadataWithoutTree(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id BIGSERIAL PRIMARY KEY, email VARCHAR(120) NOT NULL UNIQUE)');
+        $orders = $semantics->analyze(
+            'CREATE TABLE orders (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id INT NOT NULL REFERENCES users (id) ON DELETE CASCADE, total NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (total >= 0), tax NUMERIC(10, 2) GENERATED ALWAYS AS (total * 0.1) STORED)',
+            [$users],
+        );
+        $index = $semantics->analyze(
+            'CREATE UNIQUE INDEX idx_orders_user_active ON orders (user_id) WHERE total > 0',
+            [$users, $orders],
+        );
+
+        $usersTable = $users->schemaEffects()[0]->declaration;
+        self::assertNotNull($usersTable);
+        self::assertTrue($usersTable->columns[0]->autoIncrement);
+        self::assertSame(120, $usersTable->columns[1]->type->length);
+        self::assertCount(1, $usersTable->uniqueConstraints);
+
+        $ordersTable = $orders->schemaEffects()[0]->declaration;
+        self::assertNotNull($ordersTable);
+        self::assertSame(['id'], $ordersTable->primaryKey);
+        self::assertTrue($ordersTable->columns[0]->autoIncrement);
+        self::assertCount(1, $ordersTable->foreignKeys);
+        self::assertSame(ReferentialAction::Cascade, $ordersTable->foreignKeys[0]->onDelete);
+        self::assertSame(10, $ordersTable->columns[2]->type->precision);
+        self::assertSame(2, $ordersTable->columns[2]->type->scale);
+        self::assertSame('0.00', $ordersTable->columns[2]->defaultExpression);
+        self::assertCount(1, $ordersTable->checkConstraints);
+        self::assertSame('total >= 0', $ordersTable->checkConstraints[0]->expression);
+        self::assertTrue($ordersTable->columns[3]->generated);
+        self::assertSame('total * 0.1', $ordersTable->columns[3]->generatedExpression);
+        self::assertSame(GeneratedStorage::Stored, $ordersTable->columns[3]->generatedStorage);
+
+        $indexDecl = $index->schemaEffects()[0]->index;
+        self::assertNotNull($indexDecl);
+        self::assertTrue($indexDecl->unique);
+        self::assertSame(['user_id'], $indexDecl->columns);
+        self::assertSame('total > 0', $indexDecl->whereExpression);
+    }
+
+    public function testUsingAndNaturalJoinCoalesceColumnsInPostgresOrder(): void
+    {
+        $semantics = new Semantics();
+        $a = $semantics->analyze('CREATE TABLE a (x INT, id INT PRIMARY KEY)');
+        $b = $semantics->analyze('CREATE TABLE b (id INT PRIMARY KEY, y INT)');
+
+        $usingStmt = $semantics->analyze('SELECT * FROM a JOIN b USING (id)', [$a, $b]);
+        self::assertSame(['id', 'x', 'y'], array_map(static fn ($f): ?string => $f->name, $usingStmt->fields()));
+
+        $naturalStmt = $semantics->analyze('SELECT id, x, y FROM a NATURAL JOIN b', [$a, $b]);
+        self::assertSame(['id', 'x', 'y'], array_map(static fn ($f): ?string => $f->name, $naturalStmt->fields()));
+
+        $usingAlias = $semantics->analyze('SELECT u.id, a.id AS aid, b.id AS bid FROM a JOIN b USING (id) AS u', [$a, $b]);
+        self::assertSame(['id', 'aid', 'bid'], array_map(static fn ($f): ?string => $f->name, $usingAlias->fields()));
+    }
+
+    public function testGeneratedColumnWriteDiagnostics(): void
+    {
+        $semantics = new Semantics();
+        $t = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT, gen TEXT GENERATED ALWAYS AS (upper(name)) STORED)');
+
+        $upd = $semantics->inspect("UPDATE users SET gen = 'x'", [$t]);
+        self::assertSame([DiagnosticCode::GeneratedColumnWrite], array_map(static fn ($d): DiagnosticCode => $d->code, $upd->diagnostics()));
+
+        $insBad = $semantics->inspect("INSERT INTO users (id, name, gen) VALUES (1, 'a', 'x')", [$t]);
+        self::assertSame([DiagnosticCode::GeneratedColumnWrite], array_map(static fn ($d): DiagnosticCode => $d->code, $insBad->diagnostics()));
+
+        $insDefault = $semantics->analyze("INSERT INTO users (id, name, gen) VALUES (1, 'a', DEFAULT)", [$t]);
+        self::assertSame([], $insDefault->diagnostics());
+    }
+
+    public function testRecursiveCteForwardReferenceAndScopeLabelsAndSpans(): void
+    {
+        $semantics = new Semantics();
+        $u = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+
+        $recSql = 'WITH RECURSIVE a AS (SELECT x FROM b), b AS (SELECT 1 AS x) SELECT x FROM a';
+        $recStmt = $semantics->analyze($recSql, [$u]);
+        self::assertSame(['x'], array_map(static fn ($f): ?string => $f->name, $recStmt->fields()));
+        $cteScopes = array_values(array_filter($recStmt->scopes(), static fn ($sc): bool => $sc->kind === QueryScopeKind::CommonTable));
+        self::assertSame(['a', 'b'], array_map(static fn ($sc): ?string => $sc->label, $cteScopes));
+        self::assertSame('SELECT x FROM b', $cteScopes[0]->span->slice($recSql));
+
+        $derivedSql = 'SELECT * FROM (SELECT id FROM users) sub';
+        $derivedStmt = $semantics->analyze($derivedSql, [$u]);
+        $derivedScopes = array_values(array_filter($derivedStmt->scopes(), static fn ($sc): bool => $sc->kind === QueryScopeKind::DerivedTable));
+        self::assertCount(1, $derivedScopes);
+        self::assertSame('sub', $derivedScopes[0]->label);
+        self::assertSame('SELECT id FROM users', $derivedScopes[0]->span->slice($derivedSql));
+    }
+
+    public function testNonLateralDerivedTableRejectsSiblingReferenceWhileLateralAllowsIt(): void
+    {
+        $semantics = new Semantics();
+        $u = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+
+        $bad = $semantics->inspect('SELECT * FROM users u, (SELECT u.id) d', [$u]);
+        self::assertNotSame([], $bad->diagnostics());
+
+        $ok = $semantics->analyze('SELECT * FROM users u, LATERAL (SELECT u.id) d', [$u]);
+        self::assertSame(['id', 'name', 'id'], array_map(static fn ($f): ?string => $f->name, $ok->fields()));
+    }
+
+    public function testIdentifierTruncationAndUnicodeEscapeIdentifiers(): void
+    {
+        $semantics = new Semantics();
+        $prefix = str_repeat('t', 63);
+        $ddl = $semantics->analyze("CREATE TABLE {$prefix}aaa (id INT PRIMARY KEY)");
+        $sel = $semantics->analyze("SELECT id FROM {$prefix}bbb", [$ddl]);
+        self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $sel->fields()));
+
+        $uniDdl = $semantics->analyze('CREATE TABLE data (id INT PRIMARY KEY)');
+        $uniSel = $semantics->analyze('SELECT id FROM U&"d\\0061t\\0061"', [$uniDdl]);
+        self::assertSame(['id'], array_map(static fn ($f): ?string => $f->name, $uniSel->fields()));
+    }
+
+    public function testDropSequenceAndAlterRenameConstraintClassification(): void
+    {
+        $semantics = new Semantics();
+        $u = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+
+        $dropSeq = $semantics->analyze('DROP SEQUENCE users_id_seq', [$u]);
+        self::assertSame(StatementKind::Ddl, $dropSeq->kind());
+        self::assertSame([], $dropSeq->schemaEffects());
+
+        $renameConstraint = $semantics->analyze('ALTER TABLE users RENAME CONSTRAINT users_pkey TO pk_users', [$u]);
+        self::assertCount(1, $renameConstraint->schemaEffects());
+        self::assertSame([], $renameConstraint->schemaEffects()[0]->renamedColumns);
+    }
+
+    #[TestWith(['17.2', 'pg-17.2'])]
+    #[TestWith(['pg-16.6', 'pg-16.6'])]
+    #[TestWith(['16.6', 'pg-16.6'])]
+    public function testProfileAcceptsVersionWithOrWithoutTagPrefix(string $version, string $grammar): void
+    {
+        self::assertSame($grammar, (new Semantics($version))->profile()->grammar->value);
+    }
+
+    public function testSchemaQualifiedColumnReferencesNameOnlyUnaliasedTablesOfThatSchema(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY)');
+
+        self::assertSame([], $semantics->analyze('SELECT public.users.id FROM users', [$users])->diagnostics());
+        self::assertSame([], $semantics->analyze('SELECT public.users.id FROM public.users', [$users])->diagnostics());
+        $other = $semantics->inspect('SELECT other.users.id FROM users', [$users]);
+        self::assertSame(['Unknown table qualifier "other.users"'], array_map(static fn ($d): string => $d->message, $other->diagnostics()));
+        $aliased = $semantics->inspect('SELECT public.u.id FROM users u', [$users]);
+        self::assertSame([DiagnosticCode::UnknownTable], array_map(static fn ($d): DiagnosticCode => $d->code, $aliased->diagnostics()));
+        $cte = $semantics->inspect('WITH c AS (SELECT 1 AS a) SELECT public.c.a FROM c', [$users]);
+        self::assertSame([DiagnosticCode::UnknownTable], array_map(static fn ($d): DiagnosticCode => $d->code, $cte->diagnostics()));
+    }
+
+    #[TestWith(['CREATE TABLE bad (id INT, ID INT)', 'Column "id" specified more than once'])]
+    #[TestWith(['CREATE TABLE bad AS SELECT 1 AS a, 2 AS a', 'Column "a" specified more than once'])]
+    #[TestWith(['CREATE VIEW v AS SELECT 1, 2', 'Column "?column?" specified more than once'])]
+    #[TestWith(['CREATE MATERIALIZED VIEW v (a, a) AS SELECT 1, 2', 'Column "a" specified more than once'])]
+    #[TestWith(['INSERT INTO users (id, "id") VALUES (1, 2)', 'Column "id" specified more than once'])]
+    #[TestWith(["UPDATE users SET name = 'a', name = 'b'", 'Multiple assignments to same column "name"'])]
+    #[TestWith(['UPDATE users SET (id, id) = (1, 2)', 'Multiple assignments to same column "id"'])]
+    #[TestWith(["INSERT INTO users (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET name = 'a', name = 'b'", 'Multiple assignments to same column "name"'])]
+    public function testDuplicateColumnDiagnostics(string $sql, string $message): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+
+        $stmt = $semantics->inspect($sql, [$users]);
+
+        self::assertSame([$message], array_map(static fn ($d): string => $d->message, $stmt->diagnostics()));
+        self::assertSame(DiagnosticCode::DuplicateColumn, $stmt->diagnostics()[0]->code);
+        self::assertSame([], $semantics->analyze('CREATE TABLE ok ("A" INT, a INT)')->diagnostics());
+        self::assertSame([], $semantics->analyze('SELECT * FROM (SELECT 1 AS a, 2 AS a) d')->diagnostics());
+    }
+
+    public function testCreateTableBindsReferencesChecksAndGeneratedColumns(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY)');
+
+        $child = $semantics->analyze('CREATE TABLE child (id INT, uid INT REFERENCES users (id), g INT GENERATED ALWAYS AS (id * 2) STORED, CHECK (id > 0))', [$users]);
+        $missing = $semantics->inspect('CREATE TABLE child (uid INT REFERENCES nosuch (id), CHECK (other > 0))', [$users]);
+
+        self::assertSame(['users'], array_map(static fn ($t): string => $t->name->name, $child->tableReferences()));
+        self::assertSame(['id', 'id'], array_map(static fn ($c): string => $c->name, $child->columnReferences()));
+        self::assertSame([DiagnosticCode::UnknownTable, DiagnosticCode::UnknownColumn], array_map(static fn ($d): DiagnosticCode => $d->code, $missing->diagnostics()));
+    }
+
+    public function testMaterializedViewTakesItsColumnList(): void
+    {
+        $view = (new Semantics())->analyze('CREATE MATERIALIZED VIEW v (x, y) AS SELECT 1, 2');
+
+        self::assertSame(['x', 'y'], array_map(static fn ($c): string => $c->name, $view->declarations()[0]->columns));
     }
 }

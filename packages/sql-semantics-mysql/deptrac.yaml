@@ -6,23 +6,15 @@ deptrac:
     - name: Core
       collectors:
         - type: classLike
-          value: '^SqlSemantics\\(AnalysisContext|AnalysisException|Analyzer|Query|Contract\\(Dialect|Mode))$'
-    - name: DatabaseModel
-      collectors:
-        - type: classLike
-          value: '^SqlSemantics\\Platform\\MySql\\Model\\.*'
+          value: '^SqlSemantics\\(AnalysisContext|AnalysisException|Analyzer|Nullability|QualifiedName|RelationKind|Span|Statement|StatementAnalysis|StatementKind|TypeCategory|TypeHint|Binding\\.*|Clause\\.*|Contract\\.*|Diagnostic\\.*|Schema\\.*)$'
     - name: Parser
       collectors:
         - type: classLike
           value: '^SqlParser\\.*'
-    - name: Model
+    - name: Contract
       collectors:
         - type: classLike
-          value: '^SqlSemantics\\Platform\\MySql\\Statement\\.*'
-    - name: Rules
-      collectors:
-        - type: classLike
-          value: '^SqlSemantics\\Platform\\MySql\\(Rules|Rendering|Profile)\\.*'
+          value: '^SqlSemantics\\Platform\\MySql\\Contract\\.*'
     - name: PlatformLowering
       collectors:
         - type: classLike
@@ -33,9 +25,7 @@ deptrac:
           value: '^SqlSemantics\\Platform\\MySql\\[A-Za-z]+$'
   ruleset:
     Core: []
-    DatabaseModel: [Core, Parser, Wiring]
     Parser: []
-    Model: [Core, DatabaseModel, Rules]
-    Rules: [Core, DatabaseModel, Model, Parser]
-    PlatformLowering: [Core, DatabaseModel, Model, Rules, Parser]
-    Wiring: [Core, DatabaseModel, Model, Rules, PlatformLowering, Parser]
+    Contract: [Core, Parser]
+    PlatformLowering: [Core, Contract, Parser]
+    Wiring: [Core, Contract, PlatformLowering, Parser]

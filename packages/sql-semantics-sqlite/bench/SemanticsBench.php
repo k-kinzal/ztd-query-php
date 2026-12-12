@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Bench;
 
 use PhpBench\Attributes as Benchmark;
-use SqlSemantics\Platform\Sqlite\Model\Contract\AnalysisContext;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisContext;
 use SqlSemantics\Platform\Sqlite\Semantics;
 
 /**
