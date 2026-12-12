@@ -9,6 +9,7 @@ use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Connection\StatementInterface;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CopyTarget;
@@ -163,13 +164,17 @@ final class QueryExecutor
      * Rewrite SQL using the configured rewriter.
      *
      * Applies the configured refusal policy to unsupported SQL and unknown schemas.
+     * A statement the database would reject against the session schema is rejected
+     * whatever the policy, as the database itself would reject it.
      *
-     * @throws DatabaseException When config is Exception mode and rewrite fails.
+     * @throws DatabaseException When config is Exception mode and rewrite fails, or the statement is invalid.
      */
     public function rewrite(string $sql): RewritePlan
     {
         try {
             return $this->rewriter->rewrite($sql);
+        } catch (InvalidStatementException $e) {
+            throw new DatabaseException($e->getMessage(), null, 0, $e);
         } catch (UnsupportedSqlException $e) {
             return $this->refusals->forUnsupported($e, $sql);
         } catch (UnknownSchemaException $e) {

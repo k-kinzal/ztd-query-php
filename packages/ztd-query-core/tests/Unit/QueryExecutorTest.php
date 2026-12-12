@@ -10,10 +10,13 @@ use PHPUnit\Framework\TestCase;
 use Tests\Fake\FakeConnection;
 use Tests\Fake\FakeSqlRewriter;
 use Tests\Fake\FakeStatement;
+use ZtdQuery\Config\UnknownSchemaBehavior;
+use ZtdQuery\Config\UnsupportedSqlBehavior;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Exception\ForeignKeyViolationException;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\MissingPrimaryKeyException;
 use ZtdQuery\Platform\CopySupport;
 use ZtdQuery\Platform\CopyTarget;
@@ -39,6 +42,7 @@ use ZtdQuery\Shadow\ShadowTransactions;
 use ZtdQuery\Sql\TransactionStatement;
 
 #[CoversClass(QueryExecutor::class)]
+#[UsesClass(InvalidStatementException::class)]
 #[UsesClass(\ZtdQuery\Schema\ColumnDeclaration::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(ZtdConfig::class)]
@@ -500,6 +504,26 @@ final class QueryExecutorTest extends TestCase
         $plan = $executor->rewrite('SELECT 1');
 
         self::assertSame(QueryKind::READ, $plan->kind());
+    }
+
+    public function testRewriteRejectsAnInvalidStatementWhateverTheRefusalPolicy(): void
+    {
+        $rejection = new InvalidStatementException('UPDATE items SET name = 1', 'unknown_column', "Target column 'name' does not exist on 'items'.");
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\ExceptionThrowingRewriter($rejection),
+            new ShadowStore(),
+            new ResultSelectRunner(),
+            new ZtdConfig(UnsupportedSqlBehavior::Ignore, UnknownSchemaBehavior::Passthrough),
+            new FakeConnection(),
+        );
+
+        try {
+            $executor->rewrite('UPDATE items SET name = 1');
+            self::fail('The invalid statement was accepted.');
+        } catch (DatabaseException $exception) {
+            self::assertSame($rejection, $exception->getPrevious());
+            self::assertSame($rejection->getMessage(), $exception->getMessage());
+        }
     }
 
     public function testProcessExecutedStatementReadsAReadStatementStraightBack(): void
