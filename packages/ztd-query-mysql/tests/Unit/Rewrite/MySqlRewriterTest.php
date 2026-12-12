@@ -5,22 +5,16 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter;
-use ZtdQuery\Platform\MySql\Rewrite\Partition\MySqlPartitionSelectionRewriter;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
-use ZtdQuery\Platform\MySql\Schema\Partition\MySqlPartitioningParser;
 use ZtdQuery\Platform\MySql\Schema\View\MySqlViewDefinitionParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
-use ZtdQuery\Platform\MySql\Sql\Dml\DmlWhereClauseExtractor;
-use ZtdQuery\Platform\MySql\Sql\Dml\InsertSelectSourceExtractor;
-use ZtdQuery\Platform\MySql\Sql\Dml\UpdateAssignmentExtractor;
-use ZtdQuery\Platform\MySql\Sql\Dml\UpdateSourceExtractor;
-use ZtdQuery\Platform\MySql\Sql\Upsert\MySqlUpsertAssignmentExtractor;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
@@ -46,25 +40,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
 #[CoversClass(MySqlRewriter::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
-#[UsesClass(MySqlParser::class)]
-#[UsesClass(MySqlMutationResolver::class)]
 #[UsesClass(MySqlLoadDataProjector::class)]
 #[UsesClass(MySqlSchemaParser::class)]
-#[UsesClass(MySqlPartitioningParser::class)]
-#[UsesClass(MySqlPartitionSelectionRewriter::class)]
-#[UsesClass(MySqlUpsertAssignmentExtractor::class)]
-#[UsesClass(MySqlQueryGuard::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Transaction\MySqlTransactionStatementParser::class)]
-#[UsesClass(MySqlTransformer::class)]
-#[UsesClass(SelectTransformer::class)]
-#[UsesClass(InsertTransformer::class)]
-#[UsesClass(InsertSelectSourceExtractor::class)]
-#[UsesClass(UpdateTransformer::class)]
-#[UsesClass(UpdateAssignmentExtractor::class)]
-#[UsesClass(UpdateSourceExtractor::class)]
-#[UsesClass(DeleteTransformer::class)]
-#[UsesClass(DmlWhereClauseExtractor::class)]
-#[UsesClass(ReplaceTransformer::class)]
 #[UsesClass(AlterTableMutation::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter::class)]
@@ -143,6 +121,26 @@ final class MySqlRewriterTest extends TestCase
         $sql = $rewriter->rewrite('SELECT total FROM orders')->sql();
 
         self::assertStringContainsString('(qty * 2) AS `total`', $sql);
+    }
+
+    #[TestWith(['INSERT INTO events PARTITION (p0) VALUES (20)'])]
+    #[TestWith(['REPLACE INTO events PARTITION (p0) VALUES (20)'])]
+    #[TestWith(['DELETE FROM events PARTITION (p0)'])]
+    #[TestWith(['DELETE FROM events PARTITION (p0) WHERE id > 0'])]
+    public function testRewriteRefusesAWriteIntoSelectedPartitions(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse(
+            'CREATE TABLE events (id INT) PARTITION BY RANGE (id) ('
+            . 'PARTITION p0 VALUES LESS THAN (10), PARTITION pmax VALUES LESS THAN MAXVALUE)',
+        );
+        self::assertNotNull($definition);
+        $registry->register('events', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        self::expectException(UnsupportedSqlException::class);
+
+        $rewriter->rewrite($sql);
     }
 
     public function testRegisteredViewIsKnownAndMaterialized(): void

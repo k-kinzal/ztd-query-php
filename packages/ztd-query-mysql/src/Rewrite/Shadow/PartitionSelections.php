@@ -35,10 +35,20 @@ final class PartitionSelections
      * Returns the edits that read each partition selection on a shadowed table from its rows.
      *
      * @return list<array{Span, string}>
-     * @throws UnsupportedSqlException When the table's definition does not say which rows a selected partition holds.
+     * @throws UnsupportedSqlException When an INSERT, REPLACE or DELETE selects the partitions it writes, or the table's
+     *     definition does not say which rows a selected partition holds.
      */
     public function edits(StatementTokens $tokens, SourceText $source, string $sql): array
     {
+        foreach (['insert_stmt', 'replace_stmt', 'delete_stmt'] as $write) {
+            foreach ($tokens->nodes($write) as $statement) {
+                foreach (StatementTokens::children($statement) as $child) {
+                    if ($child instanceof Node && in_array($child->name, ['opt_use_partition', 'use_partition'], true) && $child->firstToken() !== null) {
+                        throw new UnsupportedSqlException($sql, 'Writing into selected partitions');
+                    }
+                }
+            }
+        }
         $edits = [];
         foreach ($tokens->nodes('single_table') as $table) {
             $edit = $this->edit($table, $source, $sql);
