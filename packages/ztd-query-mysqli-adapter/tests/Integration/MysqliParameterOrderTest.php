@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 
 #[CoversNothing]
@@ -18,11 +20,10 @@ final class MysqliParameterOrderTest extends TestCase
 {
     public function testPreparedInsertWithReorderedColumnsBindsEachValueToItsColumn(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
+        $raw = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $raw->query('CREATE TABLE accounts (id INT PRIMARY KEY, name VARCHAR(20), score INT)');
         try {
-            $raw = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $raw->query('CREATE TABLE accounts (id INT PRIMARY KEY, name VARCHAR(20), score INT)');
             $ztd = ZtdMysqli::fromMysqli($raw);
 
             $statement = $ztd->prepare('INSERT INTO accounts (name, score, id) VALUES (?, ?, ?)');
@@ -37,7 +38,8 @@ final class MysqliParameterOrderTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['row_value' => '3:carol:30']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $raw->query('DROP TABLE accounts');
+            $raw->close();
         }
     }
 }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Driver;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use mysqli_stmt;
@@ -11,7 +13,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliStatement;
 use ZtdQuery\Connection\Exception\DatabaseException;
@@ -26,28 +28,27 @@ final class MysqliStatementTest extends TestCase
 {
     public function testExecutesExplicitParameters(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $native = $connection->prepare('SELECT ? AS value');
             self::assertInstanceOf(mysqli_stmt::class, $native);
             $statement = new MysqliStatement($native, $connection);
             self::assertTrue($statement->execute(['Alice']));
             self::assertSame([['value' => 'Alice']], $statement->fetchAll());
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 
     public function testPreservesBindingsWithAnEmptyParameterArray(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $native = $connection->prepare('SELECT ? AS value');
             self::assertInstanceOf(mysqli_stmt::class, $native);
@@ -57,18 +58,17 @@ final class MysqliStatementTest extends TestCase
             $value = 42;
             self::assertTrue($statement->execute([]));
             self::assertSame([['value' => 42]], $statement->fetchAll());
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 
     public function testResultColumnsKeepsTheResultAvailableAfterReadingMetadata(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $native = $connection->prepare('SELECT 7 AS id UNION ALL SELECT 9 AS id');
             self::assertInstanceOf(mysqli_stmt::class, $native);
@@ -83,18 +83,17 @@ final class MysqliStatementTest extends TestCase
             $status = $connection->query("SHOW SESSION STATUS LIKE 'Com_stmt_close'");
             self::assertInstanceOf(mysqli_result::class, $status);
             self::assertSame([['Variable_name' => 'Com_stmt_close', 'Value' => '1']], $status->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 
     public function testFetchAllReturnsNoRowsOrMetadataForAWrite(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $connection->query('CREATE TEMPORARY TABLE counts (id INT)');
             $native = $connection->prepare('INSERT INTO counts VALUES (1), (2)');
@@ -107,68 +106,59 @@ final class MysqliStatementTest extends TestCase
             $status = $connection->query("SHOW SESSION STATUS LIKE 'Com_stmt_close'");
             self::assertInstanceOf(mysqli_result::class, $status);
             self::assertSame([['Variable_name' => 'Com_stmt_close', 'Value' => '1']], $status->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 
     public function testReportsNativeExecutionErrorsWithoutParameters(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TEMPORARY TABLE duplicate_keys (id INT PRIMARY KEY)');
+        $connection->query('INSERT INTO duplicate_keys VALUES (1)');
+        $native = $connection->prepare('INSERT INTO duplicate_keys VALUES (1)');
+        self::assertInstanceOf(mysqli_stmt::class, $native);
+        mysqli_report(MYSQLI_REPORT_OFF);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TEMPORARY TABLE duplicate_keys (id INT PRIMARY KEY)');
-            $connection->query('INSERT INTO duplicate_keys VALUES (1)');
-            $native = $connection->prepare('INSERT INTO duplicate_keys VALUES (1)');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            mysqli_report(MYSQLI_REPORT_OFF);
-            try {
-                $this->expectException(DatabaseException::class);
-                $this->expectExceptionCode(1062);
-                (new MysqliStatement($native, $connection))->execute();
-            } finally {
-                mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-                $connection->close();
-            }
+            $this->expectException(DatabaseException::class);
+            $this->expectExceptionCode(1062);
+            (new MysqliStatement($native, $connection))->execute();
         } finally {
-            $database->drop();
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+            $connection->close();
         }
     }
 
     public function testReportsNativeExecutionErrorsWithParameters(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TEMPORARY TABLE duplicate_keys (id INT PRIMARY KEY)');
+        $connection->query('INSERT INTO duplicate_keys VALUES (1)');
+        $native = $connection->prepare('INSERT INTO duplicate_keys VALUES (?)');
+        self::assertInstanceOf(mysqli_stmt::class, $native);
+        mysqli_report(MYSQLI_REPORT_OFF);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TEMPORARY TABLE duplicate_keys (id INT PRIMARY KEY)');
-            $connection->query('INSERT INTO duplicate_keys VALUES (1)');
-            $native = $connection->prepare('INSERT INTO duplicate_keys VALUES (?)');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            mysqli_report(MYSQLI_REPORT_OFF);
-            try {
-                $this->expectException(DatabaseException::class);
-                $this->expectExceptionCode(1062);
-                (new MysqliStatement($native, $connection))->execute([1]);
-            } finally {
-                mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-                $connection->close();
-            }
+            $this->expectException(DatabaseException::class);
+            $this->expectExceptionCode(1062);
+            (new MysqliStatement($native, $connection))->execute([1]);
         } finally {
-            $database->drop();
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+            $connection->close();
         }
     }
 
     public function testRowCountReportsNativeAffectedRows(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $connection->query('CREATE TEMPORARY TABLE row_counts (id INT)');
             $native = $connection->prepare('INSERT INTO row_counts VALUES (1), (2)');
@@ -176,9 +166,8 @@ final class MysqliStatementTest extends TestCase
             $statement = new MysqliStatement($native, $connection);
             self::assertTrue($statement->execute());
             self::assertSame(2, $statement->rowCount());
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 }

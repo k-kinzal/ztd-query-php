@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Driver;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
 use ZtdQuery\Schema\ColumnType;
@@ -21,10 +23,10 @@ final class MysqliResultColumnExtractorTest extends TestCase
 {
     public function testExtractPassesNativeFieldMetadataToTheTypeResolver(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $result = $connection->query('SELECT CAST(7 AS SIGNED) AS value');
             self::assertInstanceOf(mysqli_result::class, $result);
@@ -36,18 +38,17 @@ final class MysqliResultColumnExtractorTest extends TestCase
             $columns = MysqliResultColumnExtractor::extract($result, $resolver);
             self::assertSame('value', $columns[0]->name);
             self::assertSame(ColumnTypeFamily::INTEGER, $columns[0]->type->family);
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 
     public function testExtractPreservesEveryColumnAndItsOrder(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $result = $connection->query("SELECT 1 AS id, 'Alice' AS name");
             self::assertInstanceOf(mysqli_result::class, $result);
@@ -55,9 +56,8 @@ final class MysqliResultColumnExtractorTest extends TestCase
             $resolver->method('resolve')->willReturn(new ColumnType(ColumnTypeFamily::STRING, 'TEXT'));
             $columns = MysqliResultColumnExtractor::extract($result, $resolver);
             self::assertSame(['id', 'name'], array_column($columns, 'name'));
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 

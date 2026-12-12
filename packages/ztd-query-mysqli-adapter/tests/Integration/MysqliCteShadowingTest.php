@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(ZtdMysqli::class)]
@@ -27,14 +29,14 @@ final class MysqliCteShadowingTest extends TestCase
 {
     public function testUpdatesAndDeletesEveryListedTable(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $users = 'users_' . bin2hex(random_bytes(8));
+        $orders = 'orders_' . bin2hex(random_bytes(8));
+        $rawMysqli->query("CREATE TABLE `{$users}` (id INT PRIMARY KEY, name VARCHAR(50))");
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $users = 'users_' . bin2hex(random_bytes(8));
-            $orders = 'orders_' . bin2hex(random_bytes(8));
-            $rawMysqli->query("CREATE TABLE `{$users}` (id INT PRIMARY KEY, name VARCHAR(50))");
             $rawMysqli->query("CREATE TABLE `{$orders}` (order_id INT PRIMARY KEY, user_id INT, status VARCHAR(50))");
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
@@ -76,19 +78,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([], $physicalUsers->fetch_all(MYSQLI_ASSOC));
             self::assertSame([], $physicalOrders->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE IF EXISTS `{$orders}`, `{$users}`");
+            $rawMysqli->close();
         }
     }
 
     public function testExecuteQueryReplaceRemovesExistingPrimaryKey(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(50))', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(50))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $ztdMysqli->query(sprintf("INSERT INTO `%s` VALUES (1, 'original')", $table));
@@ -101,19 +104,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $rows);
             self::assertSame([['id' => 1, 'name' => 'replaced']], $rows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testExecuteQueryOnDuplicateKeyUpdateReplacesExistingValues(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(50))', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(50))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $ztdMysqli->query(sprintf("INSERT INTO `%s` VALUES (1, 'original')", $table));
@@ -126,19 +130,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $rows);
             self::assertSame([['id' => 1, 'name' => 'updated']], $rows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testUpdateReplacesExistingTextWithEmptyString(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(100), notes TEXT)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(100), notes TEXT)', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             self::assertNotFalse($ztdMysqli->query(sprintf("INSERT INTO `%s` VALUES (1, 'Alice', 'some notes')", $table)));
@@ -148,19 +153,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['notes' => '']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testUpdatePreservesIntroducedHexLiteral(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, payload VARBINARY(255))', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, payload VARBINARY(255))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             self::assertNotFalse($ztdMysqli->query(sprintf("INSERT INTO `%s` VALUES (1, X'48656C6C6F')", $table)));
@@ -174,19 +180,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testUpdatePreservesIntervalUnit(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, created_at DATETIME NOT NULL, due_at DATETIME)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, created_at DATETIME NOT NULL, due_at DATETIME)', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             self::assertNotFalse($ztdMysqli->query(sprintf("INSERT INTO `%s` VALUES (1, '2025-01-01 10:00:00', NULL)", $table)));
@@ -200,20 +207,21 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testUpdateAndDeleteRestrictRowsWithCaseExpression(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $updates = 'prefix_' . bin2hex(random_bytes(8));
+        $deletes = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, score INT)', $updates));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $updates = 'prefix_' . bin2hex(random_bytes(8));
-            $deletes = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, score INT)', $updates));
             $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, score INT)', $deletes));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
@@ -247,20 +255,21 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([], $physicalUpdates->fetch_all(MYSQLI_ASSOC));
             self::assertSame([], $physicalDeletes->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE IF EXISTS `{$deletes}`, `{$updates}`");
+            $rawMysqli->close();
         }
     }
 
     public function testInsertWithoutColumnListIgnoresNamedForeignKeyConstraint(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $parent = 'prefix_' . bin2hex(random_bytes(8));
+        $child = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(50)) ENGINE=InnoDB', $parent));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $parent = 'prefix_' . bin2hex(random_bytes(8));
-            $child = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(50)) ENGINE=InnoDB', $parent));
             $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, parent_id INT NOT NULL, label VARCHAR(50) NOT NULL, CONSTRAINT `fk_parent` FOREIGN KEY (parent_id) REFERENCES `%s`(id)) ENGINE=InnoDB', $child, $parent));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
@@ -275,20 +284,22 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE IF EXISTS `{$child}`");
+            $rawMysqli->query("DROP TABLE `{$parent}`");
+            $rawMysqli->close();
         }
     }
 
     public function testSelfReferencingUpsertMatchesNativeMySql(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $nativeTable = 'prefix_' . bin2hex(random_bytes(8));
+        $shadowTable = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, quantity INT NOT NULL)', $nativeTable));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $nativeTable = 'prefix_' . bin2hex(random_bytes(8));
-            $shadowTable = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, quantity INT NOT NULL)', $nativeTable));
             $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, quantity INT NOT NULL)', $shadowTable));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
@@ -306,19 +317,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertEquals($rawRows->fetch_all(MYSQLI_ASSOC), $ztdRows->fetch_all(MYSQLI_ASSOC));
             self::assertSame([], $physicalShadowRows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE IF EXISTS `{$shadowTable}`, `{$nativeTable}`");
+            $rawMysqli->close();
         }
     }
 
     public function testAffectedRowsCountsOnlyChangedMySqlRows(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, score INT)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, score INT)', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $ztdMysqli->query(sprintf('INSERT INTO `%s` VALUES (1, 10)', $table));
@@ -327,19 +339,20 @@ final class MysqliCteShadowingTest extends TestCase
             $ztdMysqli->query(sprintf('UPDATE `%s` SET score = 11 WHERE id = 1', $table));
             self::assertSame(1, $ztdMysqli->lastAffectedRows());
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testTransactionsAndSavepointsRestoreShadowRows(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(20))', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(20))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $ztdMysqli->query(sprintf("INSERT INTO `%s` VALUES (1, 'one')", $table));
@@ -367,19 +380,20 @@ final class MysqliCteShadowingTest extends TestCase
                 ['id' => 2, 'name' => 'two'],
             ], $rolledBack->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testRecursiveAndUserOwnedCteNamespacesRemainValid(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, parent_id INT)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, parent_id INT)', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $ztdMysqli->query(sprintf('INSERT INTO `%s` VALUES (1, NULL), (2, 1), (3, 2)', $table));
@@ -394,19 +408,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $owned);
             self::assertSame([['id' => 9]], $owned->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testCteDefinitionsRemainVisibleToSimulatedDml(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, value VARCHAR(20))', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, value VARCHAR(20))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             self::assertNotFalse($ztdMysqli->query(sprintf("INSERT INTO `%s` WITH source AS (SELECT 1 AS id, 'one' AS value UNION ALL SELECT 2, 'two') SELECT * FROM source", $table)));
@@ -417,19 +432,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => 2, 'value' => 'changed']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testOrderedLimitedUpdateKeepsOriginalIdentityAndAssignsLeftToRight(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, left_value VARCHAR(20), right_value VARCHAR(20))', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, left_value VARCHAR(20), right_value VARCHAR(20))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $ztdMysqli->query(sprintf("INSERT INTO `%s` VALUES (1, 'a1', 'b1'), (2, 'a2', 'b2'), (3, 'a3', 'b3')", $table));
@@ -443,23 +459,24 @@ final class MysqliCteShadowingTest extends TestCase
                 ['id' => 30, 'left_value' => 'b3', 'right_value' => 'b3'],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testInsertSelectPreservesStarJoinsAggregatesDistinctAndRollup(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $source = 'prefix_' . bin2hex(random_bytes(8));
+        $target = 'prefix_' . bin2hex(random_bytes(8));
+        $orders = 'prefix_' . bin2hex(random_bytes(8));
+        $summary = 'prefix_' . bin2hex(random_bytes(8));
+        $regions = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, region VARCHAR(20), amount INT)', $source));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $source = 'prefix_' . bin2hex(random_bytes(8));
-            $target = 'prefix_' . bin2hex(random_bytes(8));
-            $orders = 'prefix_' . bin2hex(random_bytes(8));
-            $summary = 'prefix_' . bin2hex(random_bytes(8));
-            $regions = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, region VARCHAR(20), amount INT)', $source));
             $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, region VARCHAR(20), amount INT)', $target));
             $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, source_id INT)', $orders));
             $rawMysqli->query(sprintf('CREATE TABLE `%s` (region VARCHAR(20), order_count INT, total_amount INT)', $summary));
@@ -495,20 +512,21 @@ final class MysqliCteShadowingTest extends TestCase
             ], $summaryRows->fetch_all(MYSQLI_ASSOC));
             self::assertEquals([['id' => 1, 'name' => 'east'], ['id' => 2, 'name' => 'west']], $regionRows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE IF EXISTS `{$regions}`, `{$summary}`, `{$orders}`, `{$target}`, `{$source}`");
+            $rawMysqli->close();
         }
     }
 
     public function testGroupedSelfReferencingSubqueryRestrictsUpdate(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $definition = '(id INT PRIMARY KEY, name VARCHAR(50), dept_id INT, salary DECIMAL(10,2), active TINYINT DEFAULT 1)';
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` %s', $table, $definition));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $definition = '(id INT PRIMARY KEY, name VARCHAR(50), dept_id INT, salary DECIMAL(10,2), active TINYINT DEFAULT 1)';
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` %s', $table, $definition));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $rows = "VALUES (1, 'Alice', 1, 120000, 1), (2, 'Bob', 1, 110000, 1), (3, 'Charlie', 2, 90000, 1), (4, 'Diana', 3, 95000, 1), (5, 'Eve', 1, 130000, 1)";
@@ -526,20 +544,21 @@ final class MysqliCteShadowingTest extends TestCase
                 ['id' => 5, 'active' => 0],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testGroupedSelfReferencingSubqueryRestrictsDelete(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $definition = '(id INT PRIMARY KEY, customer_id INT, amount DECIMAL(10,2), status VARCHAR(20))';
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` %s', $table, $definition));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $definition = '(id INT PRIMARY KEY, customer_id INT, amount DECIMAL(10,2), status VARCHAR(20))';
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` %s', $table, $definition));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $rows = "VALUES (1, 1, 50, 'completed'), (2, 1, 75, 'completed'), (3, 1, 30, 'cancelled'), (4, 2, 200, 'completed'), (5, 3, 10, 'completed'), (6, 3, 15, 'completed')";
@@ -555,19 +574,20 @@ final class MysqliCteShadowingTest extends TestCase
                 ['id' => 6, 'customer_id' => 3, 'amount' => '15.00', 'status' => 'completed'],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testAutoIncrementUsesShadowCounterWithoutModifyingPhysicalTable(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20) NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20) NOT NULL)', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $ztdMysqli->query(sprintf("INSERT INTO `%s` (name) VALUES ('Alice'), ('Bob')", $table));
@@ -579,22 +599,23 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertEquals([['id' => 1, 'name' => 'Alice'], ['id' => 2, 'name' => 'Bob']], $ztdRows->fetch_all(MYSQLI_ASSOC));
             self::assertSame([], $rawRows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testOmittedExplicitAndDefaultOnlyValuesMatchMySql(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf(
+            "CREATE TABLE `%s` (id INT DEFAULT 7, status ENUM('new','active') DEFAULT 'active', note VARCHAR(20) DEFAULT NULL)",
+            $table,
+        ));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf(
-                "CREATE TABLE `%s` (id INT DEFAULT 7, status ENUM('new','active') DEFAULT 'active', note VARCHAR(20) DEFAULT NULL)",
-                $table,
-            ));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $rawMysqli->query(sprintf('INSERT INTO `%s` (id, status) VALUES (1, DEFAULT)', $table));
@@ -610,19 +631,20 @@ final class MysqliCteShadowingTest extends TestCase
             $ztdRows = $ztd->fetch_all(MYSQLI_ASSOC);
             self::assertEquals($rawRows, $ztdRows);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testEnumOrdersByDeclarationRankAndComparesWithStringsAsStrings(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf("CREATE TABLE `%s` (id INT PRIMARY KEY, size ENUM('small','medium','large'))", $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf("CREATE TABLE `%s` (id INT PRIMARY KEY, size ENUM('small','medium','large'))", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $ztdMysqli->query(sprintf("INSERT INTO `%s` VALUES (1, 'large'), (2, 'small'), (3, 'medium')", $table));
@@ -634,20 +656,21 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame(['small', 'medium', 'large'], array_column($ordered->fetch_all(MYSQLI_ASSOC), 'size'));
             self::assertSame([], array_column($compared->fetch_all(MYSQLI_ASSOC), 'size'));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testSetExpressionsRemainSingleStatements(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $users = 'prefix_' . bin2hex(random_bytes(8));
+        $vip = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (name VARCHAR(255) PRIMARY KEY)', $users));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $users = 'prefix_' . bin2hex(random_bytes(8));
-            $vip = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (name VARCHAR(255) PRIMARY KEY)', $users));
             $rawMysqli->query(sprintf('CREATE TABLE `%s` (name VARCHAR(255) PRIMARY KEY)', $vip));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
@@ -669,19 +692,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([['name' => 'Bob']], $except->fetch_all(MYSQLI_ASSOC));
             self::assertSame([['name' => 'Alice']], $intersect->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE IF EXISTS `{$vip}`, `{$users}`");
+            $rawMysqli->close();
         }
     }
 
     public function testSelectOnCleanShadowReturnsEmpty(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $result = $ztdMysqli->query(sprintf('SELECT * FROM `%s` ORDER BY id', $table));
@@ -691,19 +715,20 @@ final class MysqliCteShadowingTest extends TestCase
             $rows = $result->fetch_all(MYSQLI_ASSOC);
             self::assertCount(0, $rows);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testInsertDoesNotModifyPhysicalDatabase(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -718,19 +743,20 @@ final class MysqliCteShadowingTest extends TestCase
             $rows = $result->fetch_all(MYSQLI_ASSOC);
             self::assertCount(2, $rows);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testInsertIsVisibleViaZtdSelect(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -751,19 +777,20 @@ final class MysqliCteShadowingTest extends TestCase
             $age = $rows[0]['age'];
             self::assertSame('35', (string) $age);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testMultipleInsertsAccumulate(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -786,19 +813,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertContains('Charlie', $names);
             self::assertContains('Diana', $names);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testSelectWithWhereOnShadowData(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -818,19 +846,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertCount(1, $rows);
             self::assertSame('Charlie', $rows[0]['name']);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testPhysicalDatabaseRemainsUnchangedAfterMutations(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -851,19 +880,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame('Alice', $rows[0]['name']);
             self::assertSame('Bob', $rows[1]['name']);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testEnableDisableToggle(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             self::assertTrue($ztdMysqli->isZtdEnabled());
@@ -874,19 +904,20 @@ final class MysqliCteShadowingTest extends TestCase
             $ztdMysqli->enableZtd();
             self::assertTrue($ztdMysqli->isZtdEnabled());
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testDisableZtdBypassesRewriting(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->disableZtd();
@@ -905,19 +936,20 @@ final class MysqliCteShadowingTest extends TestCase
 
             $rawMysqli->query(sprintf("DELETE FROM `%s` WHERE name = 'Direct'", $table));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testPreparedStatementSelectWithZtd(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -938,19 +970,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertCount(1, $rows);
             self::assertSame('Charlie', $rows[0]['name']);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testPreparedStatementSelectNonExistent(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -970,19 +1003,20 @@ final class MysqliCteShadowingTest extends TestCase
             $rows = $result->fetch_all(MYSQLI_ASSOC);
             self::assertCount(0, $rows);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testAffectedRowsAfterInsert(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -992,19 +1026,20 @@ final class MysqliCteShadowingTest extends TestCase
 
             self::assertSame(1, $ztdMysqli->lastAffectedRows());
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testAffectedRowsAfterMultipleInserts(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -1019,19 +1054,20 @@ final class MysqliCteShadowingTest extends TestCase
             ));
             self::assertSame(1, $ztdMysqli->lastAffectedRows());
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testExecuteQuerySelect(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $ztdMysqli->query(sprintf(
@@ -1050,19 +1086,20 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertCount(1, $rows);
             self::assertSame('Charlie', $rows[0]['name']);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testRealQueryInsert(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'prefix_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'prefix_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, age INT NOT NULL)', $table));
             $rawMysqli->query(sprintf("INSERT INTO `%s` (name, age) VALUES ('Alice', 30), ('Bob', 25)", $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
             $result = $ztdMysqli->real_query(sprintf(
@@ -1078,19 +1115,20 @@ final class MysqliCteShadowingTest extends TestCase
             $rows = $selectResult->fetch_all(MYSQLI_ASSOC);
             self::assertCount(1, $rows);
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testPreparedBackslashesRoundTripWithoutMysqlEscapeCorruption(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'typed_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, value VARCHAR(255))', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'typed_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, value VARCHAR(255))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             $insert = $ztdMysqli->prepare(sprintf('INSERT INTO `%s` (id, value) VALUES (?, ?)', $table));
@@ -1105,22 +1143,23 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['value' => $value]], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 
     public function testRangePartitionSelectionMatchesShadowRows(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $rawMysqli->query('CREATE TABLE events (id INT NOT NULL, event_date DATE NOT NULL, '
+            . 'PRIMARY KEY (id, event_date)) PARTITION BY RANGE (YEAR(event_date)) ('
+            . 'PARTITION p2023 VALUES LESS THAN (2024), '
+            . 'PARTITION p2024 VALUES LESS THAN (2025), '
+            . 'PARTITION pmax VALUES LESS THAN MAXVALUE)');
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $rawMysqli->query('CREATE TABLE events (id INT NOT NULL, event_date DATE NOT NULL, '
-                . 'PRIMARY KEY (id, event_date)) PARTITION BY RANGE (YEAR(event_date)) ('
-                . 'PARTITION p2023 VALUES LESS THAN (2024), '
-                . 'PARTITION p2024 VALUES LESS THAN (2025), '
-                . 'PARTITION pmax VALUES LESS THAN MAXVALUE)');
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
             self::assertNotFalse($ztdMysqli->query('INSERT INTO events VALUES '
@@ -1138,17 +1177,18 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['total' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query('DROP TABLE events');
+            $rawMysqli->close();
         }
     }
     public function testYearShorthandMatchesNativeCoercionWithoutPhysicalWrites(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE years (id INT PRIMARY KEY, value YEAR)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE years (id INT PRIMARY KEY, value YEAR)');
             $ztd = ZtdMysqli::fromMysqli($native);
             self::assertNotFalse($ztd->query("INSERT INTO years VALUES (1, 78), (2, 69), (3, 0), (4, '0')"));
             self::assertNotFalse($ztd->query('INSERT INTO years (id, value) SELECT 5, 93'));
@@ -1159,18 +1199,19 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $native->query('DROP TABLE years');
+            $native->close();
         }
     }
 
     public function testNativeConstructorCreatesAnIsolatedDefaultSession(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE users (id INT)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE users (id INT)');
             $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             self::assertTrue($ztd->isZtdEnabled());
             self::assertNotFalse($ztd->query('INSERT INTO users VALUES (42)'));
@@ -1182,7 +1223,8 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
             self::assertTrue($ztd->close());
         } finally {
-            $database->drop();
+            $native->query('DROP TABLE users');
+            $native->close();
         }
     }
 

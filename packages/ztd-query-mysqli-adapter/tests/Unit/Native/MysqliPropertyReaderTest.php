@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Native;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliPropertyReader;
 
 #[CoversClass(MysqliPropertyReader::class)]
@@ -17,10 +19,10 @@ final class MysqliPropertyReaderTest extends TestCase
 {
     public function testReadReturnsNativePropertiesAndNullForUnknownNames(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $reader = new MysqliPropertyReader();
             self::assertSame($connection->affected_rows, $reader->read($connection, 'affected_rows'));
@@ -42,41 +44,36 @@ final class MysqliPropertyReaderTest extends TestCase
             self::assertSame($connection->thread_id, $reader->read($connection, 'thread_id'));
             self::assertSame($connection->warning_count, $reader->read($connection, 'warning_count'));
             self::assertNull($reader->read($connection, 'unsupported'));
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 
     public function testReadPreservesFailedConnectionDetails(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        mysqli_report(MYSQLI_REPORT_OFF);
         try {
-            mysqli_report(MYSQLI_REPORT_OFF);
-            try {
-                $connection = new mysqli($endpoint->host, 'missing_' . bin2hex(random_bytes(8)), 'invalid', $endpoint->database, $endpoint->port);
-                $reader = new MysqliPropertyReader();
-                $error = $connection->connect_error;
-                self::assertIsString($error);
-                self::assertNotSame('', $error);
-                self::assertGreaterThan(0, $connection->connect_errno);
-                self::assertSame($connection->connect_errno, $reader->read($connection, 'connect_errno'));
-                self::assertSame($error, $reader->read($connection, 'connect_error'));
-            } finally {
-                mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-            }
+            $connection = new mysqli($endpoint->host, 'missing_' . bin2hex(random_bytes(8)), 'invalid', $endpoint->database, $endpoint->port);
+            $reader = new MysqliPropertyReader();
+            $error = $connection->connect_error;
+            self::assertIsString($error);
+            self::assertNotSame('', $error);
+            self::assertGreaterThan(0, $connection->connect_errno);
+            self::assertSame($connection->connect_errno, $reader->read($connection, 'connect_errno'));
+            self::assertSame($error, $reader->read($connection, 'connect_error'));
         } finally {
-            $database->drop();
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         }
     }
 
     public function testReadPreservesInformationFromMultipleWrites(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $connection->query('CREATE TEMPORARY TABLE info_rows (id INT PRIMARY KEY)');
             $connection->query('INSERT INTO info_rows VALUES (1), (2)');
@@ -86,9 +83,8 @@ final class MysqliPropertyReaderTest extends TestCase
             self::assertNotSame('', $info);
             self::assertSame($info, $reader->read($connection, 'info'));
             self::assertSame(2, $reader->read($connection, 'affected_rows'));
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 

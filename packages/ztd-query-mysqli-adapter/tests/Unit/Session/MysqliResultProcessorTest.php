@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Session;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
@@ -47,10 +49,10 @@ final class MysqliResultProcessorTest extends TestCase
 
     public function testProcessUsesNativeRowsForTheShadowMutation(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
@@ -61,39 +63,34 @@ final class MysqliResultProcessorTest extends TestCase
             self::assertTrue($processed->isSuccess());
             self::assertSame(1, $processed->rowCount());
             self::assertSame([['id' => '7']], $store->get('items'));
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 
     public function testProcessPreservesTheOriginalDatabaseException(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $store = new ShadowStore();
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
+        $result = $connection->query('SELECT 7 AS id');
+        self::assertInstanceOf(mysqli_result::class, $result);
+        $mutation = self::createStub(ShadowMutation::class);
+        $failure = new DatabaseException('result processing failed', 123, 123);
+        $mutation->method('apply')->willThrowException($failure);
+        $plan = new RewritePlan('SELECT 7 AS id', QueryKind::WRITE_SIMULATED, $mutation);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $result = $connection->query('SELECT 7 AS id');
-            self::assertInstanceOf(mysqli_result::class, $result);
-            $mutation = self::createStub(ShadowMutation::class);
-            $failure = new DatabaseException('result processing failed', 123, 123);
-            $mutation->method('apply')->willThrowException($failure);
-            $plan = new RewritePlan('SELECT 7 AS id', QueryKind::WRITE_SIMULATED, $mutation);
-            try {
-                (new MysqliResultProcessor())->process($executor, $plan, $result, 1);
-                self::fail('Expected the MySQLi exception.');
-            } catch (ZtdMysqliException $exception) {
-                self::assertSame($failure, $exception->getPrevious());
-                self::assertSame('result processing failed', $exception->getMessage());
-                self::assertSame(0, $exception->getCode());
-            } finally {
-                $connection->close();
-            }
+            (new MysqliResultProcessor())->process($executor, $plan, $result, 1);
+            self::fail('Expected the MySQLi exception.');
+        } catch (ZtdMysqliException $exception) {
+            self::assertSame($failure, $exception->getPrevious());
+            self::assertSame('result processing failed', $exception->getMessage());
+            self::assertSame(0, $exception->getCode());
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 

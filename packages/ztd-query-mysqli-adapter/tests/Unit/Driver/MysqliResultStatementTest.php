@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Driver;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
@@ -40,28 +42,27 @@ final class MysqliResultStatementTest extends TestCase
 
     public function testFetchAllReadsNativeRowsWithoutLosingColumnNames(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $result = $connection->query("SELECT 1 AS id, 'Alice' AS name UNION ALL SELECT 2, 'Bob'");
             self::assertInstanceOf(mysqli_result::class, $result);
             $statement = new MysqliResultStatement($result, 2);
             self::assertSame([['id' => '1', 'name' => 'Alice'], ['id' => '2', 'name' => 'Bob']], $statement->fetchAll());
             self::assertSame(2, $statement->rowCount());
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 
     public function testResultColumnsResolvesResultColumnTypes(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $result = $connection->query("SELECT 1 AS id, 'Alice' AS name");
             self::assertInstanceOf(mysqli_result::class, $result);
@@ -72,9 +73,8 @@ final class MysqliResultStatementTest extends TestCase
             self::assertSame(['id', 'name'], array_column($columns, 'name'));
             self::assertSame(ColumnTypeFamily::INTEGER, $columns[0]->type->family);
             self::assertSame(ColumnTypeFamily::STRING, $columns[1]->type->family);
-            $connection->close();
         } finally {
-            $database->drop();
+            $connection->close();
         }
     }
 

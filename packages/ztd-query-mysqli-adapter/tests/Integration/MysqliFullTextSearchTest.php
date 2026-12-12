@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(ZtdMysqli::class)]
@@ -27,16 +29,16 @@ final class MysqliFullTextSearchTest extends TestCase
 {
     public function testMatchAgainstReadsOnlyShadowRows(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
-        try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
 
-            $rawMysqli->query(
-                'CREATE TABLE articles (id INT PRIMARY KEY, title VARCHAR(255), body TEXT, '
-                . 'FULLTEXT KEY article_search (title, body)) ENGINE=InnoDB',
-            );
+        $rawMysqli->query(
+            'CREATE TABLE articles (id INT PRIMARY KEY, title VARCHAR(255), body TEXT, '
+            . 'FULLTEXT KEY article_search (title, body)) ENGINE=InnoDB',
+        );
+        try {
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli);
             self::assertNotFalse($ztdMysqli->query(
                 "INSERT INTO articles VALUES (1, 'Search guide', 'exact search terms'), "
@@ -53,7 +55,8 @@ final class MysqliFullTextSearchTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['aggregate' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $database->drop();
+            $rawMysqli->query('DROP TABLE articles');
+            $rawMysqli->close();
         }
     }
 }

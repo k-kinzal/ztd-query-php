@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Driver;
 
+use Container\Endpoint;
+use Container\MySqlRelease;
 use mysqli;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Tests\MySqlDatabase;
+use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Connection\Exception\DatabaseException;
@@ -21,43 +23,44 @@ final class MysqliConnectionTest extends TestCase
 {
     public function testQueryReturnsTheNativeRows(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $mysqli->set_charset('utf8mb4');
             $result = (new MysqliConnection($mysqli))->query('SELECT 7 AS id');
             self::assertInstanceOf(MysqliResultStatement::class, $result);
             self::assertSame([['id' => '7']], $result->fetchAll());
             self::assertSame(1, $result->rowCount());
         } finally {
-            $database->drop();
+            $mysqli->close();
         }
     }
 
     public function testQueryWrapsAnExecutedWrite(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $mysqli->set_charset('utf8mb4');
+        $mysqli->query('CREATE TABLE users (id INT)');
         try {
-            $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $mysqli->set_charset('utf8mb4');
-            $mysqli->query('CREATE TABLE users (id INT)');
             $result = (new MysqliConnection($mysqli))->query('INSERT INTO users VALUES (1), (2)');
             self::assertInstanceOf(MysqliResultStatement::class, $result);
             self::assertSame([], $result->fetchAll());
             self::assertSame(2, $result->rowCount());
         } finally {
-            $database->drop();
+            $mysqli->query('DROP TABLE users');
+            $mysqli->close();
         }
     }
 
     public function testQueryTranslatesNativeFailureWhenReportingIsDisabled(): void
     {
-        $database = new MySqlDatabase();
-        $endpoint = $database->endpoint;
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $mysqli->set_charset('utf8mb4');
             mysqli_report(MYSQLI_REPORT_OFF);
             try {
@@ -68,7 +71,7 @@ final class MysqliConnectionTest extends TestCase
                 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
             }
         } finally {
-            $database->drop();
+            $mysqli->close();
         }
     }
 }
