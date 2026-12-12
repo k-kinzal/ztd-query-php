@@ -213,7 +213,7 @@ final class DmlClauseBinder
         StatementAnalysisBuilder $builder,
         string $sql,
     ): array {
-        $upsertScope = $targetScope->withRelation(new VisibleRelation('excluded', $targetRel->shape, null, false, $targetRel->tableDecl));
+        $upsertScope = $targetScope->withRelation(new VisibleRelation('excluded', $targetRel->shape, null, false, $targetRel->tableDecl, qualifiedOnly: true));
         $sortList = NameCodec::childNode($upsert, 'sortlist');
         $conflictCols = [];
         if ($sortList !== null) {

@@ -100,6 +100,20 @@ final class ScopeTest extends TestCase
         self::assertSame('ambiguous', $s2->resolveUnqualifiedColumn('id')['status']);
     }
 
+    public function testResolveUnqualifiedColumnSkipsRelationsReachedOnlyByQualifier(): void
+    {
+        $f = new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull);
+        $scope = (new Scope(new Catalog([], ['main'], true, false, 'main')))
+            ->withRelation(new VisibleRelation('t', new RowShape([$f], true)))
+            ->withRelation(new VisibleRelation('excluded', new RowShape([$f], true), qualifiedOnly: true));
+
+        $resolved = $scope->resolveUnqualifiedColumn('id');
+
+        self::assertSame('unique', $resolved['status']);
+        self::assertSame('t', $resolved['relation']?->alias);
+        self::assertNotNull($scope->findQualifier('excluded'));
+    }
+
     public function testFindFieldInRelationMatchesExplicitAndImplicitColumns(): void
     {
         $rel = new VisibleRelation('u', new RowShape([new Field('id', new Span(0, 2), new TypeHint(TypeCategory::Integer), Nullability::NonNull)], true));

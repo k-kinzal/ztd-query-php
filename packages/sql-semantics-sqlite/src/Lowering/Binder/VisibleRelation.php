@@ -27,6 +27,7 @@ final class VisibleRelation
      * Creates a visible relation entry inside a lexical scope.
      *
      * @param list<string> $hiddenColumns Normalized column names hidden from unqualified lookup and `SELECT *` due to USING/NATURAL JOIN coalescing.
+     * @param bool $qualifiedOnly Whether the relation is reached only through its qualifier, as the `excluded` row of an upsert is.
      */
     public function __construct(
         public readonly string $alias,
@@ -35,6 +36,7 @@ final class VisibleRelation
         public readonly bool $nullable = false,
         public readonly ?TableDeclaration $tableDecl = null,
         public readonly array $hiddenColumns = [],
+        public readonly bool $qualifiedOnly = false,
     ) {
     }
 
@@ -47,7 +49,7 @@ final class VisibleRelation
             return $this;
         }
 
-        return new self($this->alias, $this->shape, $this->tableRef, true, $this->tableDecl, $this->hiddenColumns);
+        return new self($this->alias, $this->shape, $this->tableRef, true, $this->tableDecl, $this->hiddenColumns, $this->qualifiedOnly);
     }
 
     /**
@@ -65,7 +67,7 @@ final class VisibleRelation
             $merged[] = NameCodec::normalize($col);
         }
 
-        return new self($this->alias, $this->shape, $this->tableRef, $this->nullable, $this->tableDecl, array_values(array_unique($merged)));
+        return new self($this->alias, $this->shape, $this->tableRef, $this->nullable, $this->tableDecl, array_values(array_unique($merged)), $this->qualifiedOnly);
     }
 
     /**

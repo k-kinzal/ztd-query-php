@@ -142,6 +142,9 @@ final class SemanticsTest extends TestCase
         yield 'double-quoted string in VALUES' => ['VALUES ("x")'];
         yield 'double-quoted string in inserted values' => ['INSERT INTO users (id, name) VALUES (3, "Cara") RETURNING id, name'];
         yield 'double-quoted string in an assignment' => ['UPDATE users SET name = "Bea" WHERE id = 2 RETURNING name'];
+        yield 'upsert reading the target table unqualified' => ["INSERT INTO users (id, name, age) VALUES (1, 'A', 1) ON CONFLICT (id) DO UPDATE SET name = excluded.name || name WHERE name <> (SELECT 'x' FROM orders WHERE amount > age) RETURNING id"];
+        yield 'update from returning only the target columns' => ['UPDATE users AS u SET age = 1 FROM orders o WHERE o.user_id = u.id RETURNING *'];
+        yield 'update from returning a target column the from table also has' => ['UPDATE users AS u SET age = 1 FROM orders o WHERE o.user_id = u.id RETURNING id'];
     }
 
     #[DataProvider('providerValidOracleQueries')]
@@ -213,6 +216,7 @@ final class SemanticsTest extends TestCase
         yield 'unknown double-quoted update target' => ['UPDATE users SET "nope" = 1'];
         yield 'unknown double-quoted insert column' => ['INSERT INTO users ("nope") VALUES (1)'];
         yield 'unknown double-quoted qualified column' => ['SELECT users."nope" FROM users'];
+        yield 'update from returning a column of the from table' => ['UPDATE users AS u SET age = 1 FROM orders o RETURNING o.amount'];
     }
 
     #[DataProvider('providerInvalidOracleQueries')]

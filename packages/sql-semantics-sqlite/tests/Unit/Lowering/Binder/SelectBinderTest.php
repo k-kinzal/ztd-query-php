@@ -186,6 +186,19 @@ final class SelectBinderTest extends TestCase
         self::assertCount(3, SelectBinder::flattenSelectList($sel));
     }
 
+    public function testItemSpanCoversOnlyTheItemsOwnText(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $sql = 'SELECT a, b AS n, t.* FROM t';
+        $sel = $platform->parser($profile)->parse($sql)->find('selcollist')[0] ?? null;
+        self::assertNotNull($sel);
+
+        $spans = array_map(static fn ($item): string => SelectBinder::itemSpan($item)->slice($sql), SelectBinder::flattenSelectList($sel));
+
+        self::assertSame(['a', 'b AS n', 't.*'], $spans);
+    }
+
     public function testDefaultColumnNameUsesSliceOrIdentifier(): void
     {
         $platform = Platform::shared();

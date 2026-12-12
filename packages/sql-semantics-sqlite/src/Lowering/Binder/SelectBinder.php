@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
+use function array_filter;
 use function array_slice;
+use function array_values;
 use function count;
 
 use SqlParser\Lexer\Token;
@@ -17,6 +19,7 @@ use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 use function trim;
@@ -222,7 +225,7 @@ final class SelectBinder
             if (NameCodec::hasToken($item, 'STAR')) {
                 $qualifier = NameCodec::childNode($item, 'nm');
                 if ($qualifier !== null) {
-                    self::expandQualifiedStar($qualifier, $scope, $builder, $fields, $complete);
+                    self::expandQualifiedStar($qualifier, $scope, $builder, $fields, $complete, self::itemSpan($item));
                 } else {
                     self::expandUnqualifiedStar($item, $scope, $builder, $fields, $complete);
                 }
@@ -236,7 +239,7 @@ final class SelectBinder
             $alias = NameCodec::extractAlias(NameCodec::childNode($item, 'as'));
             $colName = $alias ?? self::defaultColumnName($expr, $sql);
             $lastCol = self::lastBoundColumnAt($builder, $expr);
-            $fields[] = new Field($colName, NameCodec::spanOf($item), $type, $nullability, $lastCol?->table, $lastCol?->column);
+            $fields[] = new Field($colName, self::itemSpan($item), $type, $nullability, $lastCol?->table, $lastCol?->column);
         }
 
         return new RowShape($fields, $complete);
@@ -251,7 +254,7 @@ final class SelectBinder
     {
         if ($scope->relations === []) {
             $complete = false;
-            $builder->addError(DiagnosticCode::UnknownTable, 'SELECT * requires a FROM clause.', NameCodec::spanOf($item));
+            $builder->addError(DiagnosticCode::UnknownTable, 'SELECT * requires a FROM clause.', self::itemSpan($item));
 
             return;
         }
@@ -264,7 +267,7 @@ final class SelectBinder
                     continue;
                 }
                 $widened = $rel->nullable ? Scope::widenNullability($f) : $f;
-                $fields[] = new Field($widened->name, NameCodec::spanOf($item), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $rel->alias);
+                $fields[] = new Field($widened->name, self::itemSpan($item), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $rel->alias);
             }
         }
     }
@@ -272,9 +275,11 @@ final class SelectBinder
     /**
      * Expands a qualified `t.*` select item against the matching FROM relation.
      *
+     * The fields span the whole `t.*` item when its span is given, and the qualifier otherwise.
+     *
      * @param list<Field> $fields
      */
-    public static function expandQualifiedStar(Node $qualifierNode, Scope $scope, StatementAnalysisBuilder $builder, array &$fields, bool &$complete): void
+    public static function expandQualifiedStar(Node $qualifierNode, Scope $scope, StatementAnalysisBuilder $builder, array &$fields, bool &$complete, ?Span $itemSpan = null): void
     {
         $qualifier = NameCodec::extractName($qualifierNode);
         $found = $scope->findQualifier($qualifier);
@@ -290,8 +295,24 @@ final class SelectBinder
         }
         foreach ($rel->shape->fields as $f) {
             $widened = $rel->nullable ? Scope::widenNullability($f) : $f;
-            $fields[] = new Field($widened->name, NameCodec::spanOf($qualifierNode), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $qualifier);
+            $fields[] = new Field($widened->name, $itemSpan ?? NameCodec::spanOf($qualifierNode), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $qualifier);
         }
+    }
+
+    /**
+     * Returns the span of a select item's own text.
+     *
+     * The grammar is left-recursive: an item node holds the items before it under `sclp`, so its own span would cover
+     * them too. The span covers the children after `sclp` only.
+     */
+    public static function itemSpan(Node $item): Span
+    {
+        $own = array_values(array_filter(
+            $item->children,
+            static fn (Node|Token $child): bool => !($child instanceof Node && $child->name === 'sclp') && ($child instanceof Token || $child->span() !== null),
+        ));
+
+        return $own === [] ? NameCodec::spanOf($item) : NameCodec::coverSpan($own);
     }
 
     /**
