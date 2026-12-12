@@ -104,9 +104,10 @@ final class MySqlQueryGuard
                 continue;
             }
             foreach ($explain->find('explainable_stmt') as $explained) {
-                $inner = $explained->children[0] ?? null;
-                if ($inner instanceof Node && $inner->name !== 'select_stmt') {
-                    return true;
+                foreach ($explained->children as $inner) {
+                    if ($inner instanceof Node && $inner->name !== 'opt_explain_for_schema' && $inner->name !== 'select_stmt') {
+                        return true;
+                    }
                 }
             }
         }
