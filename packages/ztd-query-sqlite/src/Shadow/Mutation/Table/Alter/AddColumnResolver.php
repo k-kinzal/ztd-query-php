@@ -88,7 +88,8 @@ final class AddColumnResolver
      * Reads the added column as SQLite would declare it after the table's existing columns.
      *
      * The column's definition is its own text in the statement. Its generated expression or CHECK may name the
-     * existing columns, so they are declared before it; the definition kept holds the added column alone.
+     * existing columns, so they are declared before it; the definition kept holds the added column alone. A column
+     * added to a STRICT table is declared in a STRICT table, so that it is strict too.
      */
     public function addedColumn(Statement $statement, TableDefinition $existing, string $columnName): ?TableDefinition
     {
@@ -103,7 +104,8 @@ final class AddColumnResolver
         }
         $columns = (new AlteredTableProjection($this->registry))->quotedColumns($existing->columns);
         $columns[] = (new Span(StatementTokens::span($name)->start, $end))->slice($statement->toString());
-        $table = $this->schemaParser->parse('CREATE TABLE "__ztd_alter" (' . implode(', ', $columns) . ')');
+        $strict = array_filter($existing->typedColumns, static fn ($type): bool => $type->strict) !== [];
+        $table = $this->schemaParser->parse('CREATE TABLE "__ztd_alter" (' . implode(', ', $columns) . ')' . ($strict ? ' STRICT' : ''));
         if ($table === null || ($table->columns[count($existing->columns)] ?? null) !== $columnName) {
             return null;
         }

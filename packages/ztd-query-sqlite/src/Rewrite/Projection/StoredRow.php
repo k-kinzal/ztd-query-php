@@ -23,6 +23,8 @@ final class StoredRow
 {
     private const SOURCE = '__ztd_stored';
 
+    private const GENERATED = '__ztd_generated';
+
     private SqliteIdentifierQuoter $quoter;
 
     /**
@@ -51,7 +53,7 @@ final class StoredRow
         $types = $relation['columnTypes'];
         $strategies = $relation['identityStrategies'] ?? [];
         $source = $this->quoter->quote(self::SOURCE);
-        $stored = new ColumnStorage();
+        $storage = new ColumnStorage();
         $selects = [];
         $converts = false;
         foreach ($columns as $column) {
@@ -59,13 +61,48 @@ final class StoredRow
             $target = $written[$column] ?? null;
             $expression = match (true) {
                 $target === null => $reference,
-                ($strategies[$target] ?? null) === IdentityGenerationStrategy::MaxValue => $stored->rowid('+' . $reference),
-                default => $stored->of('+' . $reference, $types[$target] ?? null, $held, $target),
+                ($strategies[$target] ?? null) === IdentityGenerationStrategy::MaxValue => $storage->rowid('+' . $reference),
+                default => $storage->of('+' . $reference, $types[$target] ?? null, $held, $target),
             };
             $converts = $converts || ($target !== null && $expression !== '+' . $reference);
             $selects[] = $expression . ' AS ' . $this->quoter->quote($column);
         }
-        if (!$converts) {
+        $stored = $converts
+            ? new WriteSelect('SELECT ' . implode(', ', $selects) . ' FROM (' . $select->select . ') AS ' . $source, $select->ctes)
+            : $select;
+
+        return $this->generated($stored, $table, $columns);
+    }
+
+    /**
+     * Computes the generated columns of a STRICT table over the stored values, so that a generated value the column
+     * cannot store fails the write, as it does in SQLite whether the column is STORED or VIRTUAL.
+     *
+     * Other generated columns are computed when they are read, so the SELECT is returned as it is for them.
+     *
+     * @param list<string> $columns The names of the SELECT's result columns, in order
+     */
+    public function generated(WriteSelect $select, string $table, array $columns): WriteSelect
+    {
+        $relation = $this->relations->get($table);
+        if ($relation === null || isset($relation['viewSql'])) {
+            return $select;
+        }
+        $held = $this->relations->name($table) ?? $table;
+        $expressions = $relation['generatedExpressions'] ?? [];
+        $types = $relation['columnTypes'];
+        $source = $this->quoter->quote(self::GENERATED);
+        $selects = [];
+        $checks = false;
+        foreach ($columns as $column) {
+            $quoted = $this->quoter->quote($column);
+            $type = $types[$column] ?? null;
+            $expression = $expressions[$column] ?? null;
+            $checked = $expression !== null && $type !== null && $type->strict;
+            $checks = $checks || $checked;
+            $selects[] = ($checked ? (new ColumnStorage())->of('+(' . $expression . ')', $type, $held, $column) : $source . '.' . $quoted) . ' AS ' . $quoted;
+        }
+        if (!$checks) {
             return $select;
         }
 

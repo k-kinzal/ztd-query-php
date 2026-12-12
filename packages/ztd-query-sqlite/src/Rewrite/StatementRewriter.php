@@ -26,6 +26,7 @@ use ZtdQuery\Platform\Sqlite\Shadow\Resolution\ConflictTargetKeys;
 use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
+use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -167,7 +168,8 @@ final class StatementRewriter
         $keys = array_values((new ConflictTargetKeys())->of($declared, $insert->upsert->conflictColumns));
 
         $columns = $relations->columns($table) ?? [];
-        $upsert = (new Projection\UpsertProjection($statement, $source))->of(
+        $upsertProjection = new Projection\UpsertProjection($statement, $source);
+        $upsert = $upsertProjection->of(
             $select,
             $insert->upsert,
             $table,
@@ -188,6 +190,15 @@ final class StatementRewriter
         if ($insert->upsert->whereSpan !== null) {
             $results[] = $codec->predicateColumn();
         }
+        $quoter = new SqliteIdentifierQuoter();
+        $upsert = (new Projection\UpsertGeneratedCheck($relations))->of(
+            $upsert,
+            $table,
+            $results,
+            $written,
+            $upsertProjection->conflict(array_map('array_values', $keys), $quoter->quote(Projection\UpsertGeneratedCheck::EXISTING), $quoter->quote(Projection\UpsertGeneratedCheck::UPSERT)),
+            $insert->upsert->whereSpan === null ? null : $codec->predicateColumn(),
+        );
 
         return (new Projection\StoredRow($relations))->of($upsert, $table, $results, $written);
     }

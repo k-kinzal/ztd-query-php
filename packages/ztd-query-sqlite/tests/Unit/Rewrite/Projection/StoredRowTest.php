@@ -69,4 +69,51 @@ final class StoredRowTest extends TestCase
         self::assertSame($select, $stored->of($select, 'active', ['message'], ['message' => 'message']));
         self::assertSame($select, $stored->of($select, 'missing', ['message'], ['message' => 'message']));
     }
+
+    public function testGeneratedComputesTheGeneratedColumnsOfAStrictTableOverTheStoredValues(): void
+    {
+        $relations = new ShadowRelations(['t' => [
+            'rows' => [],
+            'columns' => ['a', 'g'],
+            'columnTypes' => ['a' => new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT', true), 'g' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT', true)],
+            'generatedExpressions' => ['g' => "(a || '0')"],
+        ]]);
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_STRINGIFY_FETCHES => false]);
+
+        $select = (new StoredRow($relations))->generated(new WriteSelect('SELECT 1 AS "a", NULL AS "g"'), 't', ['a', 'g']);
+        $shadow = $pdo->query("SELECT a, g, typeof(g) FROM ({$select->select})");
+        self::assertNotFalse($shadow);
+
+        self::assertSame([[1, 10, 'integer']], $shadow->fetchAll(PDO::FETCH_NUM));
+    }
+
+    public function testGeneratedFailsAWriteWhoseGeneratedValueAStrictColumnRefuses(): void
+    {
+        $relations = new ShadowRelations(['t' => [
+            'rows' => [],
+            'columns' => ['a', 'g'],
+            'columnTypes' => ['a' => new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT', true), 'g' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT', true)],
+            'generatedExpressions' => ['g' => "(a || 'x')"],
+        ]]);
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $select = (new StoredRow($relations))->of(new WriteSelect('SELECT \'1\' AS "a", NULL AS "g"'), 't', ['a', 'g'], ['a' => 'a', 'g' => 'g']);
+
+        $this->expectExceptionMessage('cannot store TEXT value in INT column t.g');
+
+        $pdo->query($select->select);
+    }
+
+    public function testGeneratedLeavesTheGeneratedColumnsOfOtherTablesToBeComputedWhenRead(): void
+    {
+        $relations = new ShadowRelations(['t' => [
+            'rows' => [],
+            'columns' => ['a', 'g'],
+            'columnTypes' => ['g' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT')],
+            'generatedExpressions' => ['g' => '(a * 2)'],
+        ]]);
+        $select = new WriteSelect('SELECT 1 AS "a", NULL AS "g"');
+
+        self::assertSame($select, (new StoredRow($relations))->generated($select, 't', ['a', 'g']));
+        self::assertSame($select, (new StoredRow($relations))->generated($select, 'missing', ['a', 'g']));
+    }
 }

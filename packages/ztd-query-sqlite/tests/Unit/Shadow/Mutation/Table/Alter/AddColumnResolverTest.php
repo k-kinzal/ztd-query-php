@@ -45,6 +45,18 @@ final class AddColumnResolverTest extends TestCase
         self::assertSame([['id' => 1, 'name' => 'Alice', 'score' => 0]], $store->get('users'));
     }
 
+    public function testAddedColumnOfAStrictTableIsStrict(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $statement = AnalyzedSql::statement('ALTER TABLE t ADD COLUMN b INT');
+        $strict = new TableDefinition(['a'], ['a' => 'INT'], [], [], [], ['a' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'INT', true)]);
+        $loose = new TableDefinition(['a'], ['a' => 'INT'], [], [], [], ['a' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'INT')]);
+        $resolver = new AddColumnResolver($registry, new SqliteSchemaParser());
+
+        self::assertTrue($resolver->addedColumn($statement, $strict, 'b')?->typedColumns['b']->strict);
+        self::assertFalse($resolver->addedColumn($statement, $loose, 'b')?->typedColumns['b']->strict);
+    }
+
     public function testResolveAlterAddColumnRejectsDuplicateColumnIgnoringCase(): void
     {
         $registry = new TableDefinitionRegistry();

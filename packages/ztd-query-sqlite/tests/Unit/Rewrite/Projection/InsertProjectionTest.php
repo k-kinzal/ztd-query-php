@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Rewrite\Projection;
 
+use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -18,6 +19,8 @@ use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Platform\Sqlite\Sql\Value\SqliteCastRenderer;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+use ZtdQuery\Schema\ColumnDeclaration;
+use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 
 #[CoversClass(InsertProjection::class)]
@@ -26,6 +29,10 @@ use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 #[UsesClass(SourceText::class)]
 #[UsesClass(SqliteIdentifierQuoter::class)]
 #[UsesClass(SqliteCastRenderer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\RowidSequence::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\StoredRow::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\Affinity::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
@@ -110,17 +117,34 @@ final class InsertProjectionTest extends TestCase
         self::assertSame(['Name', 'id', 'extra'], $projection->declaredNames(['NAME', 'ID', 'extra'], ['id', 'Name']));
     }
 
-    public function testRowGivesAnIntegerPrimaryKeyListedAsNullTheNextRowid(): void
+    public function testOfGivesEachRowidWrittenAsNullTheRowidSqliteGives(): void
     {
-        $relations = new ShadowRelations(['users' => ['rows' => [['id' => 4, 'name' => 'a']], 'columns' => ['id', 'name'], 'columnTypes' => [], 'identityStrategies' => ['id' => IdentityGenerationStrategy::MaxValue]]]);
-        $projection = new InsertProjection($relations, new ShadowIdentityAllocator());
+        $relations = new ShadowRelations(['users' => [
+            'rows' => [['id' => 10, 'v' => 'x']],
+            'columns' => ['id', 'v'],
+            'columnTypes' => ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER')],
+            'identityStrategies' => ['id' => IdentityGenerationStrategy::MaxValue],
+        ]]);
+        $sql = "INSERT INTO users VALUES (NULL, 'a'), (20, 'b'), (NULL, 'c'), ('5', 'd'), (NULL, 'e')";
+        $statement = AnalyzedSql::statement($sql);
+        $insert = $statement->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, v); INSERT INTO users VALUES (10, 'x'); $sql");
+        $native = $pdo->query("SELECT id, v FROM users WHERE v <> 'x' ORDER BY v");
+        self::assertNotFalse($native);
 
-        self::assertSame('SELECT COALESCE((NULL), 6) AS "id", \'b\' AS "name"', $projection->row(['id' => 'NULL', 'name' => "'b'"], 'users', ['id', 'name'], ['id', 'name'], 1));
+        $select = (new InsertProjection($relations, new ShadowIdentityAllocator()))->of($insert, SourceText::of($statement), $sql);
+        $shadow = $pdo->query("SELECT id, v FROM ({$select->select}) ORDER BY v");
+        self::assertNotFalse($shadow);
+
+        self::assertSame([[11, 'a'], [20, 'b'], [21, 'c'], [5, 'd'], [22, 'e']], $native->fetchAll(PDO::FETCH_NUM));
+        self::assertSame([[11, 'a'], [20, 'b'], [21, 'c'], [5, 'd'], [22, 'e']], $shadow->fetchAll(PDO::FETCH_NUM));
     }
 
-    public function testFromQueryGivesAnIntegerPrimaryKeySelectedAsNullTheNextRowid(): void
+    public function testFromQueryNumbersTheRowsWhenTheRowidIsSelected(): void
     {
-        $relations = new ShadowRelations(['users' => ['rows' => [['id' => 4]], 'columns' => ['id'], 'columnTypes' => [], 'identityStrategies' => ['id' => IdentityGenerationStrategy::MaxValue]]]);
+        $relations = new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id'], 'columnTypes' => [], 'identityStrategies' => ['id' => IdentityGenerationStrategy::MaxValue]]]);
         $sql = 'INSERT INTO users (id) SELECT NULL';
         $statement = AnalyzedSql::statement($sql);
         $insert = $statement->writeClauses()[0];
@@ -128,7 +152,16 @@ final class InsertProjectionTest extends TestCase
 
         $select = (new InsertProjection($relations, new ShadowIdentityAllocator()))->fromQuery($insert, SourceText::of($statement), 'users', ['id'], ['id'], $sql);
 
-        self::assertSame('SELECT COALESCE("__ztd_insert_0", 5 + ROW_NUMBER() OVER () - 1) AS "id" FROM "__ztd_insert_source"', $select->select);
+        self::assertSame('SELECT "__ztd_insert_0" AS "id", ROW_NUMBER() OVER () AS "__ztd_row" FROM "__ztd_insert_source"', $select->select);
+    }
+
+    public function testLastRowidsReadsTheLargestRowidOfEachListedRowid(): void
+    {
+        $relations = new ShadowRelations(['users' => ['rows' => [['id' => 4], ['id' => 9]], 'columns' => ['id', 'v'], 'columnTypes' => [], 'identityStrategies' => ['id' => IdentityGenerationStrategy::MaxValue]]]);
+        $projection = new InsertProjection($relations, new ShadowIdentityAllocator());
+
+        self::assertSame(['id' => 9], $projection->lastRowids('users', ['v', 'id']));
+        self::assertSame([], $projection->lastRowids('users', ['v']));
     }
 
     public function testRowidsKeepsTheListedIntegerPrimaryKeys(): void

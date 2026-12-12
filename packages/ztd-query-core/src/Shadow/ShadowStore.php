@@ -174,6 +174,9 @@ class ShadowStore
     /**
      * Delete rows from the shadow set.
      *
+     * Each deleted row removes one stored row with the same key, or, for a table without one, with the same
+     * values, so that of rows the key cannot tell apart, as many are removed as were deleted.
+     *
      * @param array<int, Row> $deletedRows
      * @param array<int, string> $primaryKeys
      */
@@ -184,23 +187,16 @@ class ShadowStore
         }
 
         $currentRows = $this->fixtures[$tableName]->rows;
-        $remainingRows = [];
-
-        foreach ($currentRows as $currentRow) {
-            $isDeleted = false;
-            foreach ($deletedRows as $deletedRow) {
-                if ($this->match->identifies($currentRow, $deletedRow, $primaryKeys)) {
-                    $isDeleted = true;
-                    break;
-                }
-            }
-
-            if (!$isDeleted) {
-                $remainingRows[] = $currentRow;
+        $deleted = [];
+        foreach ($deletedRows as $deletedRow) {
+            $keys = $primaryKeys === [] ? array_keys($deletedRow) : array_values($primaryKeys);
+            $position = $this->match->positionOfSameKey($currentRows, $deletedRow, $keys, $deleted);
+            if ($position !== null) {
+                $deleted[] = $position;
             }
         }
 
-        $this->fixtures[$tableName] = new RowSet($remainingRows);
+        $this->fixtures[$tableName] = new RowSet(array_values(array_diff_key($currentRows, array_flip($deleted))));
     }
 
     /**

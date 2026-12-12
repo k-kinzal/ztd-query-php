@@ -27,8 +27,7 @@ use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
  *
  * A NULL written to the INTEGER PRIMARY KEY of a rowid table asks for a new rowid, as leaving the column out does
  * (https://www.sqlite.org/lang_createtable.html#rowid). Whether the value is NULL is only known as the row is
- * computed, so the listed column takes the value written or, when it is NULL, the next identity after the rows
- * the table holds, counted on by one for each row of the statement before it.
+ * computed, so the rows carry their position and the rowid is chosen over them ({@see RowidSequence}).
  *
  * @visibility ZtdQuery\Platform\Sqlite
  */
@@ -64,15 +63,18 @@ final class InsertProjection
         }
         $sourceColumns = $listed !== [] ? $listed : $tableColumns;
 
+        $last = $insert->sourceKind === InsertSourceKind::DefaultValues ? [] : $this->lastRowids($table, $sourceColumns);
+        $position = $last === [] ? '' : ', %d AS ' . $this->quoter->quote(RowidSequence::POSITION);
         $select = match ($insert->sourceKind) {
             InsertSourceKind::Query => $this->fromQuery($insert, $source, $table, $tableColumns, $sourceColumns, $sql),
             InsertSourceKind::DefaultValues => new WriteSelect($this->row([], $table, $tableColumns, [])),
             InsertSourceKind::Values => new WriteSelect(implode(' UNION ALL ', array_map(
-                fn (int $index): string => $this->row($this->provided($insert->valueRows[$index]->valueSpans, $sourceColumns, $source, $table, $sql), $table, $tableColumns, $sourceColumns, $index),
+                fn (int $index): string => $this->row($this->provided($insert->valueRows[$index]->valueSpans, $sourceColumns, $source, $table, $sql), $table, $tableColumns, $sourceColumns) . sprintf($position, $index),
                 array_keys($insert->valueRows),
             ))),
             InsertSourceKind::Assignments => throw new UnsupportedSqlException($sql, 'Insert statement has no values to project'),
         };
+        $select = (new RowidSequence())->of($select, $tableColumns, $last);
 
         return (new StoredRow($this->relations))->of($select, $table, $tableColumns, array_combine($tableColumns, $tableColumns));
     }
@@ -109,19 +111,14 @@ final class InsertProjection
      * @param array<string, string> $provided
      * @param list<string> $tableColumns
      * @param list<string> $sourceColumns
-     * @param int $index The row's position among the rows of the statement
      */
-    public function row(array $provided, string $table, array $tableColumns, array $sourceColumns, int $index = 0): string
+    public function row(array $provided, string $table, array $tableColumns, array $sourceColumns): string
     {
         $relation = $this->relations->get($table);
         $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
         $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
         $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
         $generated = $this->identities->allocateMissing($table, $strategies, array_keys($provided), $existing);
-        foreach ($this->rowids($strategies, array_keys($provided)) as $column => $strategy) {
-            $next = $this->identities->nextValue($table, $column, $strategy, $existing) + $index;
-            $provided[$column] = 'COALESCE((' . $provided[$column] . '), ' . $next . ')';
-        }
         $selects = [];
         foreach ((new InsertRowProjectionPlanner())->plan($tableColumns, $provided, $defaults, $generated) as $projection) {
             $expression = $projection->providedExpression()
@@ -131,6 +128,25 @@ final class InsertProjection
         }
 
         return 'SELECT ' . implode(', ', $selects);
+    }
+
+    /**
+     * Returns, for each listed INTEGER PRIMARY KEY of a rowid table, the largest rowid the table holds.
+     *
+     * @param list<string> $listed
+     * @return array<string, int>
+     */
+    public function lastRowids(string $table, array $listed): array
+    {
+        $relation = $this->relations->get($table);
+        $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
+        $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
+        $last = [];
+        foreach ($this->rowids($strategies, $listed) as $column => $strategy) {
+            $last[$column] = $this->identities->nextValue($table, $column, $strategy, $existing) - 1;
+        }
+
+        return $last;
     }
 
     /**
@@ -151,23 +167,20 @@ final class InsertProjection
         $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
         $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
         $starts = $this->identities->allocateSelectStarts($table, $strategies, $sourceColumns, $existing);
-        $listedStarts = [];
-        foreach ($this->rowids($strategies, $sourceColumns) as $column => $strategy) {
-            $listedStarts[$column] = $this->identities->nextValue($table, $column, $strategy, $existing);
-        }
         $sourceName = $this->quoter->quote(self::SOURCE);
         $selects = [];
         foreach ((new InsertSelectProjectionPlanner())->plan($tableColumns, $sourceColumns, $defaults, $starts) as $projection) {
             $index = $projection->sourceIndex();
             $start = $projection->generatedIdentityStart();
-            $listedStart = $listedStarts[$projection->targetColumn()] ?? null;
             $expression = match (true) {
-                $index !== null && $listedStart !== null => 'COALESCE(' . $this->quoter->quote('__ztd_insert_' . $index) . ', ' . $listedStart . ' + ROW_NUMBER() OVER () - 1)',
                 $index !== null => $this->quoter->quote('__ztd_insert_' . $index),
                 $start !== null => $start . ' + ROW_NUMBER() OVER () - 1',
                 default => $projection->defaultExpressionValue() ?? 'NULL',
             };
             $selects[] = $expression . ' AS ' . $this->quoter->quote($projection->targetColumn());
+        }
+        if ($this->rowids($strategies, $sourceColumns) !== []) {
+            $selects[] = 'ROW_NUMBER() OVER () AS ' . $this->quoter->quote(RowidSequence::POSITION);
         }
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
 

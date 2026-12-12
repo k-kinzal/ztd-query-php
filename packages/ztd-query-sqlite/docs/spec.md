@@ -73,9 +73,9 @@ subquery, and each such column is read from it through the conversion, so that e
 once:
 
 ```sql
--- Schema: users (id INTEGER PRIMARY KEY, name TEXT)
-SELECT <id stored as the rowid> AS "id", <name converted to text> AS "name"
-FROM (SELECT COALESCE((1), 1) AS "id", 'Alice' AS "name") AS "__ztd_stored"
+-- Schema: users (id INTEGER, name TEXT)
+SELECT <id converted to integer> AS "id", <name converted to text> AS "name"
+FROM (SELECT 1 AS "id", 'Alice' AS "name") AS "__ztd_stored"
 ```
 
 **Supported Syntax:**
@@ -530,14 +530,28 @@ A column declared `ANY` keeps every value as it is given. The message is raised 
 exception is a `ZtdPdoException` whose message contains SQLite's (`bad JSON path: 'cannot store ...'`), not a
 `PDOException` with SQLSTATE `23000` and driver code 19.
 
+The generated columns of a `STRICT` table, `VIRTUAL` or `STORED`, are computed when a row is written, over the
+values the row stores, and refused in the same way when the column cannot store the value. This holds for the row an
+INSERT writes, the row an UPDATE leaves, and the row the `DO UPDATE` of an upsert leaves. A column added to a
+`STRICT` table with `ALTER TABLE ... ADD COLUMN` is strict too.
+
 ### Primary Keys and NULL
 
 Following SQLite, a primary key column is `NOT NULL` only when it is declared so, or the table is `STRICT` or
 `WITHOUT ROWID`. Any other primary key may hold NULL, and several rows may hold it.
 
-The `INTEGER PRIMARY KEY` of a rowid table is the rowid. Given NULL, it takes the next rowid, as if it were not given.
-Given text or a REAL that converts to an integer, it holds that integer; given anything else, or updated to NULL, the
-statement fails with `datatype mismatch`, raised in the same way as the STRICT errors.
+The `INTEGER PRIMARY KEY` of a rowid table is the rowid. Given NULL, it takes the next rowid, as if it were not given:
+one more than the largest rowid the table holds when the row is inserted, counting the rows the same statement
+inserted before it. `INSERT INTO t (id) VALUES (NULL), (20), (NULL)` into a table whose largest rowid is 10 gives 11, 20
+and 21, in `VALUES` lists and in `INSERT ... SELECT` alike. Given text or a REAL that converts to an integer, it
+holds that integer; given anything else, or updated to NULL, the statement fails with `datatype mismatch`, raised in
+the same way as the STRICT errors.
+
+SQLite tells rows apart by their rowid, which the shadow does not hold. An UPDATE or DELETE finds the rows it changes
+by the primary key when no column of the key can be NULL, and otherwise, as for a table without a primary key, by all
+the columns that are not generated. Rows that share a NULL key are therefore changed one by one. Rows that agree on
+every such column cannot be told apart by a statement that does not read the rowid, so each is changed once, and
+which of them makes no difference.
 
 ### Native Type to ColumnTypeFamily Mapping
 
