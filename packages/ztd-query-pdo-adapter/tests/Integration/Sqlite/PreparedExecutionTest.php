@@ -7,6 +7,7 @@ namespace Tests\Integration\Sqlite;
 use PDO;
 use PDOStatement;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Adapter\Pdo\ZtdPdo;
@@ -56,28 +57,31 @@ final class PreparedExecutionTest extends TestCase
         self::assertSame(['Widget', 'Gadget'], $select->fetchAll(PDO::FETCH_COLUMN));
     }
 
-    public function testPositionalParametersFollowAReorderedInsertColumnList(): void
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function providerConnections(): iterable
     {
-        $rows = [];
-        foreach ([false, true] as $ztd) {
-            $raw = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-            $raw->exec('CREATE TABLE items (id INT PRIMARY KEY, name TEXT, price REAL, category TEXT)');
-            $pdo = $ztd ? ZtdPdo::fromPdo($raw) : $raw;
+        yield 'native SQLite' => [false];
+        yield 'ZTD' => [true];
+    }
 
-            $insert = $pdo->prepare('INSERT INTO items (price, id, name) VALUES (?, ?, ?)');
-            self::assertInstanceOf(PDOStatement::class, $insert);
-            self::assertTrue($insert->execute([19.99, 10, 'PrepItem']));
+    #[DataProvider('providerConnections')]
+    public function testPositionalParametersFollowAReorderedInsertColumnList(bool $ztd): void
+    {
+        $raw = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $raw->exec('CREATE TABLE items (id INT PRIMARY KEY, name TEXT, price REAL, category TEXT)');
+        $pdo = $ztd ? ZtdPdo::fromPdo($raw) : $raw;
 
-            $all = $pdo->query('SELECT * FROM items');
-            self::assertInstanceOf(PDOStatement::class, $all);
-            $filtered = $pdo->query('SELECT * FROM items WHERE id = 10');
-            self::assertInstanceOf(PDOStatement::class, $filtered);
-            $rows[] = [$all->fetchAll(PDO::FETCH_ASSOC), $filtered->fetchAll(PDO::FETCH_ASSOC)];
-        }
+        $insert = $pdo->prepare('INSERT INTO items (price, id, name) VALUES (?, ?, ?)');
+        self::assertTrue($insert->execute([19.99, 10, 'PrepItem']));
+        $all = $pdo->query('SELECT * FROM items');
+        self::assertNotFalse($all);
+        $filtered = $pdo->query('SELECT * FROM items WHERE id = 10');
+        self::assertNotFalse($filtered);
 
         $expected = [['id' => 10, 'name' => 'PrepItem', 'price' => 19.99, 'category' => null]];
-        self::assertSame([$expected, $expected], $rows[0]);
-        self::assertSame($rows[0], $rows[1]);
+        self::assertSame([$expected, $expected], [$all->fetchAll(PDO::FETCH_ASSOC), $filtered->fetchAll(PDO::FETCH_ASSOC)]);
     }
 
     public function testNumberedParametersKeepTheirPositionsWhenColumnsAreReordered(): void

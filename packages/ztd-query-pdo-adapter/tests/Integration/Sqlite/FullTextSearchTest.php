@@ -68,4 +68,17 @@ final class FullTextSearchTest extends TestCase
         self::assertNotFalse($physical);
         self::assertSame(0, (int) $physical->fetchColumn());
     }
+
+    public function testEqualityOnAColumnNamedLikeItsTableComparesTheColumn(): void
+    {
+        $raw = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $raw->exec('CREATE TABLE tag (tag TEXT)');
+        $ztdPdo = ZtdPdo::fromPdo($raw);
+        $ztdPdo->exec("INSERT INTO tag (tag) VALUES ('php'), ('php8')");
+
+        $statement = $ztdPdo->query("SELECT tag FROM tag WHERE tag = 'php'");
+
+        self::assertNotFalse($statement);
+        self::assertSame(['php'], $statement->fetchAll(PDO::FETCH_COLUMN));
+    }
 }
