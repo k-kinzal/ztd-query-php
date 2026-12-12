@@ -25,6 +25,9 @@ final class EnumSetOrderTest extends TestCase
         yield 'ORDER BY an ENUM column follows the members' => ['SELECT id FROM tickets ORDER BY state, id'];
         yield 'ORDER BY a qualified ENUM column, descending' => ['SELECT t.id FROM tickets AS t ORDER BY t.state DESC, t.id'];
         yield 'ORDER BY a SET column follows the members' => ['SELECT id FROM tickets ORDER BY tags, id'];
+        yield 'ORDER BY an ENUM column of a derived table follows the members' => ['SELECT id FROM (SELECT id, state FROM tickets) AS d ORDER BY state, id'];
+        yield 'ORDER BY an ENUM column of a CTE follows the members' => ['WITH c AS (SELECT id, state FROM tickets) SELECT id FROM c ORDER BY c.state DESC, id'];
+        yield 'ORDER BY a SET column of a derived table follows the members' => ['SELECT d.id FROM (SELECT id, tags FROM tickets) AS d ORDER BY d.tags, d.id'];
         yield 'an ENUM column compares with a string as a string' => ["SELECT id FROM tickets WHERE state > 'open' ORDER BY id"];
         yield 'an ENUM column compares with a string as a string, reversed' => ["SELECT id FROM tickets WHERE 'open' < state ORDER BY id"];
     }
