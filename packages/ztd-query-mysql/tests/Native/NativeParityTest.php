@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit;
+namespace Tests\Native;
 
 use Container\Endpoint;
 use Container\MySqlRelease;
@@ -17,8 +17,7 @@ use Testcontainers\Testcontainers;
 /**
  * Replays statements against a MySQL server and ZTD over the same fixtures, through the fuzz behavior target.
  *
- * The server is the oracle: each statement must give the same rows, affected count or rejection through ZTD,
- * leave the same tables behind, and leave the physical database unchanged.
+ * The server is the oracle. The suite needs Docker, so it is run by path rather than as part of the unit suite.
  */
 #[CoversNothing]
 #[Large]
@@ -26,14 +25,17 @@ use Testcontainers\Testcontainers;
 final class NativeParityTest extends TestCase
 {
     /**
+     * Statements a MySQL server and ZTD must agree on, over the same fixtures: the same rows, affected count or
+     * rejection, the same tables left behind, and the physical database unchanged. They come from #459 and the
+     * fuzz findings #499 #517 #531 #541 #554 #575 #582 #592 #602 #613 #622 #633 #647 #667 #680 #692 #707 #723 #738
+     * #756 #772 #788 #798 #808 #820 #831 #853 #866 #879 #891 #905 #912 #923 #932 #942 #954 #966 #978 #991 #1004
+     * #1014 #1025 #1037 #1049 #1061 #1073 #1085 #1098 #1122 #1146 #1173 #1187 #1205 #1215 #1229 #1240 #1253 #1283
+     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484.
+     *
      * @return iterable<string, array{string}>
      */
     public static function providerStatements(): iterable
     {
-        // #459 and the fuzz findings #499 #517 #531 #541 #554 #575 #582 #592 #602 #613 #622 #633 #647 #667 #680
-        // #692 #707 #723 #738 #756 #772 #788 #798 #808 #820 #831 #853 #866 #879 #891 #905 #912 #923 #932 #942 #954
-        // #966 #978 #991 #1004 #1014 #1025 #1037 #1049 #1061 #1073 #1085 #1098 #1122 #1146 #1173 #1187 #1205 #1215
-        // #1229 #1240 #1253 #1283 #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484.
         yield 'TABLE statement' => ['TABLE items'];
         yield 'TABLE statement with ORDER BY and LIMIT' => ['TABLE items ORDER BY id LIMIT 2'];
         yield 'TABLE statement in a derived table' => ['SELECT * FROM (TABLE items) AS t WHERE t.id > 1'];
@@ -57,6 +59,12 @@ final class NativeParityTest extends TestCase
         yield 'DROP COLUMN affects no row' => ['ALTER TABLE items DROP COLUMN label'];
     }
 
+    /**
+     * Runs one statement on the server and through ZTD, and fails on the first difference the target reports.
+     *
+     * @param string $sql The statement to replay.
+     * @return void Nothing; the target throws on a difference.
+     */
     #[DataProvider('providerStatements')]
     public function testZtdAgreesWithMySql(string $sql): void
     {
