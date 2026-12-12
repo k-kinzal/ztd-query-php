@@ -7,8 +7,10 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
@@ -18,7 +20,9 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
+use SqlSemantics\Platform\MySql\Semantics;
 use SqlSemantics\Span;
+use SqlSemantics\StatementKind;
 use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
@@ -52,7 +56,7 @@ final class SelectBinderTest extends TestCase
 
     public function testBindQuerySpecBindsTrailingOrderByInItsFromScope(): void
     {
-        $semantics = new \SqlSemantics\Platform\MySql\Semantics('8.0.44');
+        $semantics = new Semantics('8.0.44');
         $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, age INT)');
 
         $result = $semantics->analyze('SELECT u.id FROM users u ORDER BY u.age LIMIT 1', [$ddl]);
@@ -220,5 +224,27 @@ final class SelectBinderTest extends TestCase
 
         self::assertArrayHasKey('total', $map);
         self::assertSame(TypeCategory::Integer, $map['total']->type->category);
+    }
+
+    #[TestWith(['8.0.44', 'SELECT id FROM items INTO @a'])]
+    #[TestWith(['8.4.7', 'SELECT id FROM items WHERE 1 = 1 INTO @a'])]
+    #[TestWith(['9.1.0', 'SELECT id FROM items WHERE 1 = 1 INTO @a FOR UPDATE'])]
+    #[TestWith(['8.4.7', 'SELECT id FROM items WHERE 1 = 1 FOR UPDATE INTO @a'])]
+    #[TestWith(['8.4.7', '(SELECT id FROM items INTO @a)'])]
+    public function testUnwrapQueryDescendsThroughSelectWithTrailingInto(string $version, string $sql): void
+    {
+        $semantics = new Semantics($version);
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY)')]);
+
+        $statement = $semantics->inspect($sql, $context);
+
+        self::assertSame(StatementKind::Select, $statement->kind());
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame([['items', TableResolutionKind::Declared]], array_map(static fn ($ref): array => [$ref->name->name, $ref->resolution], $statement->tableReferences()));
+        self::assertSame([['id', ColumnResolutionKind::Declared]], array_map(static fn ($ref): array => [$ref->name, $ref->resolution], $statement->columnReferences()));
+        self::assertSame(
+            array_map(static fn ($field): ?string => $field->name, $semantics->inspect('SELECT id INTO @a FROM items', $context)->fields()),
+            array_map(static fn ($field): ?string => $field->name, $statement->fields()),
+        );
     }
 }
