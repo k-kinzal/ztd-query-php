@@ -245,7 +245,7 @@ final class FromBinder
                 return new VisibleRelation($effectiveAlias, $cte->shape, $ref, $nullable);
             }
         }
-        $lookup = $scope->catalog->resolve($qname);
+        $lookup = SchemaTables::resolve($scope->catalog, $qname);
         if ($lookup->kind === TableResolutionKind::Declared && $lookup->declaration !== null) {
             $ref = new TableReference($span, $qname, $alias, TableResolutionKind::Declared, $lookup->declaration, null, $writeTarget, $scope->id);
             $builder->addTable($ref);

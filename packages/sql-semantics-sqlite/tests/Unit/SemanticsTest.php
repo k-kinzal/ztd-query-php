@@ -146,6 +146,12 @@ final class SemanticsTest extends TestCase
         yield 'upsert reading the target table unqualified' => ["INSERT INTO users (id, name, age) VALUES (1, 'A', 1) ON CONFLICT (id) DO UPDATE SET name = excluded.name || name WHERE name <> (SELECT 'x' FROM orders WHERE amount > age) RETURNING id"];
         yield 'update from returning only the target columns' => ['UPDATE users AS u SET age = 1 FROM orders o WHERE o.user_id = u.id RETURNING *'];
         yield 'update from returning a target column the from table also has' => ['UPDATE users AS u SET age = 1 FROM orders o WHERE o.user_id = u.id RETURNING id'];
+        yield 'schema table' => ['SELECT * FROM sqlite_schema'];
+        yield 'legacy schema table name in another case' => ['SELECT name, tbl_name FROM SQLITE_MASTER'];
+        yield 'schema table of main' => ['SELECT type, rootpage, sql FROM main.sqlite_schema'];
+        yield 'temp schema table' => ['SELECT * FROM sqlite_temp_schema'];
+        yield 'legacy temp schema table name' => ['SELECT name FROM sqlite_temp_master'];
+        yield 'schema table of temp under the main name' => ['SELECT name FROM temp.sqlite_master'];
     }
 
     #[DataProvider('providerValidOracleQueries')]
@@ -218,6 +224,75 @@ final class SemanticsTest extends TestCase
         yield 'unknown double-quoted insert column' => ['INSERT INTO users ("nope") VALUES (1)'];
         yield 'unknown double-quoted qualified column' => ['SELECT users."nope" FROM users'];
         yield 'update from returning a column of the from table' => ['UPDATE users AS u SET age = 1 FROM orders o RETURNING o.amount'];
+        yield 'unknown column of the schema table' => ['SELECT nosuch FROM sqlite_master'];
+        yield 'temp schema table in main' => ['SELECT * FROM main.sqlite_temp_master'];
+        yield 'column in an attached file name expression' => ['ATTACH aux || id AS x'];
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerStatementsSqlitePrepares(): array
+    {
+        return [
+            'attach naming the file and schema bare' => ['ATTACH aux AS x'],
+            'attach naming them quoted' => ['ATTACH DATABASE "aux" AS [x] KEY secret'],
+            'attach naming the file in parentheses' => ['ATTACH (aux) AS x'],
+            'detach' => ['DETACH aux'],
+            'detach database' => ['DETACH DATABASE "aux"'],
+        ];
+    }
+
+    #[DataProvider('providerStatementsSqlitePrepares')]
+    public function testInspectAcceptsWhatSqlitePreparesInACompleteContext(string $sql): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->prepare($sql);
+
+        $s = new Semantics();
+
+        self::assertSame([], $s->inspect($sql, $s->context([]))->diagnostics());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerColumnsOfAScopeWithoutTables(): array
+    {
+        return [
+            'select without from' => ['SELECT id'],
+            'values' => ['VALUES (id)'],
+            'where without from' => ['SELECT 1 WHERE id = 1'],
+            'inserted values' => ['INSERT INTO t VALUES (id)'],
+        ];
+    }
+
+    #[DataProvider('providerColumnsOfAScopeWithoutTables')]
+    public function testInspectReportsAColumnOfAScopeWithoutTablesWhateverTheContext(string $sql): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec('CREATE TABLE t (id INTEGER)');
+        $sqliteFailed = false;
+        try {
+            $pdo->prepare($sql);
+        } catch (PDOException) {
+            $sqliteFailed = true;
+        }
+        self::assertTrue($sqliteFailed);
+
+        $codes = array_map(static fn ($d): DiagnosticCode => $d->code, (new Semantics())->inspect($sql)->diagnostics());
+
+        self::assertSame([DiagnosticCode::UnknownColumn], $codes);
+    }
+
+    public function testInspectLeavesAColumnOfAnOuterUndeclaredTableOpen(): void
+    {
+        $statement = (new Semantics())->inspect('SELECT (SELECT id) FROM t');
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame(ColumnResolutionKind::Undeclared, $statement->columnReferences()[0]->resolution);
     }
 
     #[DataProvider('providerInvalidOracleQueries')]

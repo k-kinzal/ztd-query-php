@@ -292,7 +292,7 @@ final class DdlBinder
      */
     public static function recordObjectRef(QualifiedName $qname, Span $span, Scope $scope, StatementAnalysisBuilder $builder): void
     {
-        $lookup = $scope->catalog->resolve($qname);
+        $lookup = SchemaTables::resolve($scope->catalog, $qname);
         if ($lookup->kind === TableResolutionKind::Declared && $lookup->declaration !== null) {
             $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Declared, $lookup->declaration, null, false, $scope->id));
 

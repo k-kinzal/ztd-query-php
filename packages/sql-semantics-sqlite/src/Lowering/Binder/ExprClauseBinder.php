@@ -213,7 +213,7 @@ final class ExprClauseBinder
                 return;
             }
         }
-        $lookup = $scope->catalog->resolve($qname);
+        $lookup = SchemaTables::resolve($scope->catalog, $qname);
         if ($lookup->kind === TableResolutionKind::Declared && $lookup->declaration !== null) {
             $builder->addTable(new TableReference($span, $qname, null, TableResolutionKind::Declared, $lookup->declaration, null, false, $scope->id));
 

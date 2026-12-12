@@ -291,7 +291,7 @@ final class ExprBinder
 
             return [TypeHint::unknown(), Nullability::Unknown];
         }
-        if ($status === 'open' || (!$scope->catalog->complete && $scope->relations === [])) {
+        if ($status === 'open') {
             $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Undeclared, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
 
             return [TypeHint::unknown(), Nullability::Unknown];
