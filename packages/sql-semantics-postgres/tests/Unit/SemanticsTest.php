@@ -36,6 +36,74 @@ final class SemanticsTest extends TestCase
         self::assertSame('pg-16.6', $semantics->profile()->grammar->value);
     }
 
+    #[TestWith(['CREATE TABLE copy (LIKE items INCLUDING ALL)'])]
+    #[TestWith(['CREATE TABLE part PARTITION OF items FOR VALUES IN (1)'])]
+    #[TestWith(['CREATE TABLE child (extra int) INHERITS (items)'])]
+    public function testCreateTableRecordsTheTablesItTakesColumnsFrom(string $sql): void
+    {
+        $semantics = new Semantics();
+        $items = $semantics->analyze('CREATE TABLE items (id int)');
+
+        $statement = $semantics->inspect($sql, [$items]);
+        $missing = $semantics->inspect(str_replace('items', 'nope', $sql), [$items]);
+
+        self::assertSame(['items'], array_map(static fn ($reference): string => $reference->name->name, $statement->tableReferences()));
+        self::assertSame(TableResolutionKind::Declared, $statement->tableReferences()[0]->resolution);
+        self::assertFalse($statement->declarations()[0]->complete);
+        self::assertSame(DiagnosticCode::UnknownTable, $missing->diagnostics()[0]->code ?? null);
+    }
+
+    public function testConflictTargetPredicateReadsOnlyTheTargetTable(): void
+    {
+        $semantics = new Semantics();
+        $items = $semantics->analyze('CREATE TABLE items (id int, label text)');
+
+        $target = $semantics->inspect("INSERT INTO items VALUES (1, 'a') ON CONFLICT (id) WHERE label = 'x' DO NOTHING", [$items]);
+        $update = $semantics->inspect("INSERT INTO items VALUES (1, 'a') ON CONFLICT (id) WHERE label = 'x' DO UPDATE SET label = 'b' WHERE label = 'y'", [$items]);
+
+        self::assertSame([], $target->diagnostics());
+        self::assertSame([DiagnosticCode::AmbiguousColumn], array_map(static fn ($diagnostic): DiagnosticCode => $diagnostic->code, $update->diagnostics()));
+    }
+
+    public function testConflictUpdateRecordsEachColumnReferenceOnce(): void
+    {
+        $semantics = new Semantics();
+        $items = $semantics->analyze('CREATE TABLE items (id int, value int, label text)');
+        $sql = 'INSERT INTO items VALUES (1, 2, 3) ON CONFLICT (id) DO UPDATE SET label = excluded.label, value = excluded.value, id = excluded.id';
+
+        $references = array_map(
+            static fn ($column): string => $column->span->slice($sql),
+            $semantics->inspect($sql, [$items])->columnReferences(),
+        );
+
+        self::assertSame(['label', 'excluded.label', 'value', 'excluded.value', 'id', 'excluded.id'], $references);
+    }
+
+    public function testMergeUpdateRecordsEachColumnReferenceOnce(): void
+    {
+        $semantics = new Semantics();
+        $items = $semantics->analyze('CREATE TABLE items (id int, value int, label text)');
+        $sql = 'MERGE INTO items t USING items s ON t.id = s.id WHEN MATCHED THEN UPDATE SET label = s.label, value = s.value';
+
+        $references = array_map(
+            static fn ($column): string => $column->span->slice($sql),
+            $semantics->inspect($sql, [$items])->columnReferences(),
+        );
+
+        self::assertSame(['t.id', 's.id', 'label', 's.label', 'value', 's.value'], $references);
+    }
+
+    #[TestWith(['CREATE TABLE t (id int, PRIMARY KEY (missing))'])]
+    #[TestWith(['CREATE TABLE t (id int, UNIQUE (id, missing))'])]
+    #[TestWith(['CREATE TABLE t (id int, FOREIGN KEY (missing) REFERENCES t (id))'])]
+    public function testCreateTableRefusesKeysOnUndeclaredColumns(string $sql): void
+    {
+        $statement = (new Semantics())->inspect($sql);
+
+        self::assertSame([DiagnosticCode::UnknownColumn], array_map(static fn ($diagnostic): DiagnosticCode => $diagnostic->code, $statement->diagnostics()));
+        self::assertSame([], (new Semantics())->inspect('CREATE TABLE t (id int, PRIMARY KEY (id), UNIQUE (id))')->diagnostics());
+    }
+
     public function testContextReturnsEmptyContext(): void
     {
         $context = (new Semantics())->context();

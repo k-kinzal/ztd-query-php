@@ -10,6 +10,7 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
@@ -47,11 +48,20 @@ final class DdlBinder
         $conditional = NameCodec::hasToken($stmt, 'IF_P');
         $def = TableDefinitionBinder::extractDefinition($stmt, $sql);
         $kind = $isTemp ? RelationKind::TemporaryTable : RelationKind::BaseTable;
+        $sources = self::columnSources($stmt);
+        foreach ($sources as $source) {
+            $sourceName = NameCodec::qualifiedName($source);
+            $sourceSpan = NameCodec::spanOf($source);
+            self::recordObjectRef($sourceName, $sourceSpan, $scope, $builder);
+            if ($scope->catalog->resolve($sourceName)->kind === TableResolutionKind::Missing) {
+                $builder->addError(DiagnosticCode::UnknownTable, 'Relation "' . $sourceName->toString() . '" does not exist', $sourceSpan);
+            }
+        }
         $decl = new TableDeclaration(
             $qname,
             $kind,
             $def['columns'],
-            true,
+            $sources === [],
             $span,
             TypeMapper::SYSTEM_COLUMNS,
             $def['primaryKey'],
@@ -60,8 +70,39 @@ final class DdlBinder
             $def['checks'],
         );
         self::checkDuplicateColumns($decl->columns, $span, $builder);
+        if ($sources === []) {
+            self::checkKeyColumns($decl, $span, $builder);
+        }
         TableDefinitionBinder::bindTableExpressions($stmt, $decl, $scope, $builder, $sql);
         $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, $conditional));
+    }
+
+    /**
+     * Lists the tables a `CreateStmt` takes columns from: the sources of `LIKE`,
+     * the parent of `PARTITION OF` and the parents of `INHERITS`.
+     *
+     * @return list<Node> Their `qualified_name` nodes, in text order
+     */
+    public static function columnSources(Node $stmt): array
+    {
+        $sources = [];
+        foreach ($stmt->find('TableLikeClause') as $like) {
+            $name = NameCodec::childNode($like, 'qualified_name');
+            if ($name !== null) {
+                $sources[] = $name;
+            }
+        }
+        $names = NameCodec::childNodes($stmt, 'qualified_name');
+        if (isset($names[1])) {
+            $sources[] = $names[1];
+        }
+        $inherit = NameCodec::childNode($stmt, 'OptInherit');
+        if ($inherit !== null) {
+            array_push($sources, ...$inherit->find('qualified_name'));
+        }
+        usort($sources, static fn (Node $left, Node $right): int => NameCodec::spanOf($left)->start <=> NameCodec::spanOf($right)->start);
+
+        return $sources;
     }
 
     /**
@@ -247,6 +288,33 @@ final class DdlBinder
         $duplicate = NameCodec::firstDuplicate($names);
         if ($duplicate !== null) {
             $builder->addError(DiagnosticCode::DuplicateColumn, 'Column "' . $duplicate . '" specified more than once', $span);
+        }
+    }
+
+    /**
+     * Reports a column a primary key, a unique constraint or a foreign key names that the table does not
+     * declare, as PostgreSQL refuses it ("column ... named in key does not exist"). Only a table that
+     * takes no columns from another table is checked.
+     */
+    public static function checkKeyColumns(TableDeclaration $declaration, Span $span, StatementAnalysisBuilder $builder): void
+    {
+        $declared = [];
+        foreach ($declaration->columns as $column) {
+            $declared[$column->name] = true;
+        }
+        $named = $declaration->primaryKey;
+        foreach ($declaration->uniqueConstraints as $unique) {
+            array_push($named, ...$unique->columns);
+        }
+        foreach ($declaration->foreignKeys as $foreignKey) {
+            array_push($named, ...$foreignKey->columns);
+        }
+        foreach ($named as $column) {
+            if (!isset($declared[$column])) {
+                $builder->addError(DiagnosticCode::UnknownColumn, 'Column "' . $column . '" named in key does not exist', $span);
+
+                return;
+            }
         }
     }
 
