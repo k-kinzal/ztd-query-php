@@ -133,7 +133,7 @@ final class WriteTargetsTest extends TestCase
         );
     }
 
-    public function testOfFallsBackToTheFirstTargetForAColumnNoTargetHas(): void
+    public function testOfIsNullForAColumnNoTargetIsKnownToHave(): void
     {
         $statement = (new MySqlStatementAnalyzer())->analyze('UPDATE users SET missing = 1');
         self::assertNotNull($statement);
@@ -144,8 +144,21 @@ final class WriteTargetsTest extends TestCase
         $targets = new WriteTargets(new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id'], 'columnTypes' => []]]));
         $distinct = $targets->distinct($update->targets);
 
-        self::assertSame($update->targets[0] ?? null, $targets->of($assignment, $distinct));
+        self::assertNull($targets->of($assignment, $distinct));
         self::assertNull($targets->of($assignment, []));
+    }
+
+    public function testOfFallsBackToTheOnlyTargetWhenItsColumnsAreNotKnown(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('UPDATE users SET missing = 1');
+        self::assertNotNull($statement);
+        $update = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(UpdateClause::class, $update);
+        $assignment = $update->assignments[0] ?? null;
+        self::assertInstanceOf(Assignment::class, $assignment);
+        $targets = new WriteTargets(new ShadowRelations(['users' => ['rows' => [], 'columns' => [], 'columnTypes' => []]]));
+
+        self::assertSame($update->targets[0] ?? null, $targets->of($assignment, $targets->distinct($update->targets)));
     }
 
     public function testOfFindsNoTargetForAQualifierNoTargetHas(): void

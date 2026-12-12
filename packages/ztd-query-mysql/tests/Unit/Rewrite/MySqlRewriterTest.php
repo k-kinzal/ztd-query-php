@@ -230,6 +230,33 @@ final class MySqlRewriterTest extends TestCase
         self::assertInstanceOf(InsertMutation::class, $plan->mutation());
     }
 
+    public function testRewriteRefusesAnAssignmentOfAColumnTheWrittenTableDoesNotHave(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        $rewriter->rewrite('UPDATE t JOIN nosuch ON 1 SET v = 2, w = 3');
+    }
+
+    public function testRewriteSimulatesAJoinedUpdateWhoseAssignmentsNameColumnsOfTheWrittenTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite('UPDATE t JOIN nosuch ON nosuch.id = t.id SET v = 2');
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertStringEndsWith('SELECT 2 AS `v`, `t`.`id`, `t`.`id` AS `__ztd_original_id` FROM t JOIN nosuch ON nosuch.id = t.id', $plan->sql());
+    }
+
     public function testRegisteredViewIsKnownAndMaterialized(): void
     {
         $store = new ShadowStore();

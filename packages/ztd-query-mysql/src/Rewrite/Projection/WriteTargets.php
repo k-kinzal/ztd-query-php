@@ -77,7 +77,8 @@ final class WriteTargets
     }
 
     /**
-     * Returns the target an assignment writes: the one its qualifier names, else the one that has the column.
+     * Returns the target an assignment writes: the one its qualifier names, else the one that has the column, else
+     * the only target when its columns are not known; null when no target can be told to have the column.
      *
      * @param list<TableReference> $targets
      */
@@ -100,7 +101,7 @@ final class WriteTargets
                 }
             }
         }
-        return $targets[0] ?? null;
+        return count($targets) === 1 && $this->columns($targets[0]) === [] ? $targets[0] : null;
     }
 
     /**
