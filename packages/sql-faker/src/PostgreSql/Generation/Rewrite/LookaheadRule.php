@@ -6,6 +6,7 @@ namespace SqlFaker\PostgreSql\Generation\Rewrite;
 
 use Override;
 use SqlFaker\Generation\Token\RewriteRule;
+use SqlFaker\Generation\Token\TerminalOccurrence;
 use SqlFaker\Generation\Token\TerminalSequence;
 use SqlFaker\PostgreSql\Generation\Lookahead\PgLookahead;
 
@@ -31,6 +32,7 @@ final class LookaheadRule implements RewriteRule
                 ], 'parser.c:WITH-lookahead-before-option-name');
             }
         }
+        $sequence = $this->namesSpelledAsIdentifiers($sequence);
         foreach ($sequence->terminals as $index => $terminal) {
             foreach (PgLookahead::definitions() as $base => $rule) {
                 if (!in_array($terminal->name, [$base, $rule['token']], true)) {
@@ -43,5 +45,40 @@ final class LookaheadRule implements RewriteRule
             }
         }
         return $sequence;
+    }
+
+    /**
+     * Spells as an identifier a keyword that stands for a name when the token after it would make parser.c
+     * substitute it: the substituted token belongs to no keyword category, so it can never be read as a name, and
+     * the text would not read back as the derivation.
+     */
+    public function namesSpelledAsIdentifiers(TerminalSequence $sequence): TerminalSequence
+    {
+        $rules = PgLookahead::definitions();
+        foreach ($sequence->terminals as $index => $terminal) {
+            $rule = $rules[$terminal->name] ?? null;
+            if ($rule === null || !in_array($sequence->nameAt($index + 1), $rule['followed_by'], true) || !self::standsForName($terminal)) {
+                continue;
+            }
+            $sequence = $sequence->replace($index, 1, [
+                $terminal->replaced('IDENT', 'parser.c:lookahead-after-keyword-used-as-name'),
+            ], 'parser.c:lookahead-after-keyword-used-as-name');
+        }
+
+        return $sequence;
+    }
+
+    /**
+     * Reports whether a keyword stands for a name: gram.y lets a keyword be a name only through its keyword categories.
+     */
+    public static function standsForName(TerminalOccurrence $terminal): bool
+    {
+        foreach (['unreserved_keyword', 'col_name_keyword', 'type_func_name_keyword', 'reserved_keyword', 'bare_label_keyword'] as $category) {
+            if ($terminal->within($category)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
