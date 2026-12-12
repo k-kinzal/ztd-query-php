@@ -75,6 +75,17 @@ $q = $semantics->analyze('SELECT 1 + 2, now(), 42::text');
 [$q->fields()[0]->name, $q->fields()[1]->name, $q->fields()[2]->name]; // => ['?column?', 'now', 'text']
 ```
 
+### Declared Types
+
+A column's declared type (`TypeHint::$declaredType`) is the type name as written, with whatever separates two of its tokens read as one space: `numeric(10,2)`, `int[]`, `character varying(5)`, `public.my_domain`.
+
+```php
+use SqlSemantics\Platform\PostgreSql\Semantics;
+
+$table = (new Semantics())->analyze('CREATE TABLE t (price numeric(10,2), tags int[])')->declarations()[0];
+[$table->columns[0]->type->declaredType, $table->columns[1]->type->declaredType]; // => ['numeric(10,2)', 'int[]']
+```
+
 ### Search Path
 
 Unqualified relation names are searched in the schemas listed in `SearchPath` (defaulting to `['public']`). Unqualified DDL declarations belong to the first schema in the path; the declaration keeps its name as written.

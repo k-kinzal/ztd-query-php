@@ -29,6 +29,29 @@ final class TypeMapperTest extends TestCase
         self::assertSame('bigint', TypeMapper::typeText($typename));
     }
 
+    #[DataProvider('providerWrittenTypes')]
+    public function testTypeTextKeepsTheTypeAsWritten(string $written): void
+    {
+        $tree = (new PostgreSqlParser('pg-17.2'))->parse("CREATE TABLE t (c $written)");
+        $typename = $tree->find('Typename')[0];
+
+        self::assertSame($written, TypeMapper::typeText($typename));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function providerWrittenTypes(): iterable
+    {
+        yield 'modifiers' => ['numeric(10,2)'];
+        yield 'array' => ['int[]'];
+        yield 'sized array' => ['int[3]'];
+        yield 'words' => ['timestamp with time zone'];
+        yield 'words with modifier' => ['character varying(5)'];
+        yield 'qualified' => ['public.my_domain'];
+        yield 'quoted' => ['"MyType"'];
+    }
+
     public function testFromConstNodeClassifiesLiterals(): void
     {
         $parser = new PostgreSqlParser('pg-17.2');

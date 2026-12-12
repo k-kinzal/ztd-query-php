@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\PostgreSql\Lowering;
 
 use function count;
-use function implode;
 use function in_array;
 use function preg_replace;
 
@@ -66,16 +65,21 @@ final class TypeMapper
     }
 
     /**
-     * Extracts a normalized PostgreSQL type name string from a `Typename` CST node.
+     * Reads the type name of a `Typename` CST node as written: tokens keep their
+     * text, and whatever separates two tokens (whitespace or comments) becomes
+     * one space.
      */
     public static function typeText(Node $typeNode): string
     {
-        $parts = [];
+        $text = '';
         foreach ($typeNode->tokens() as $token) {
-            $parts[] = $token->text;
+            if ($token->text === '') {
+                continue;
+            }
+            $text .= ($text !== '' && $token->leading !== '' ? ' ' : '') . $token->text;
         }
 
-        return trim(implode(' ', $parts));
+        return $text;
     }
 
     /**
