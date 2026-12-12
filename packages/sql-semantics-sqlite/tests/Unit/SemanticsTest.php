@@ -138,6 +138,10 @@ final class SemanticsTest extends TestCase
         yield 'select generated column' => ['SELECT id, doubled FROM gen_items'];
         yield 'schema-qualified columns of a table and its alias' => ['SELECT main.users.id, MAIN.u.age FROM users, users u'];
         yield 'boolean literals' => ['SELECT TRUE, FALSE FROM users'];
+        yield 'unresolved double-quoted identifier read as a string' => ['SELECT "nosuch" AS label, id FROM users'];
+        yield 'double-quoted string in VALUES' => ['VALUES ("x")'];
+        yield 'double-quoted string in inserted values' => ['INSERT INTO users (id, name) VALUES (3, "Cara") RETURNING id, name'];
+        yield 'double-quoted string in an assignment' => ['UPDATE users SET name = "Bea" WHERE id = 2 RETURNING name'];
     }
 
     #[DataProvider('providerValidOracleQueries')]
@@ -204,6 +208,11 @@ final class SemanticsTest extends TestCase
         yield 'column of a table in another schema' => ['SELECT temp.users.id FROM users'];
         yield 'schema-qualified cte column' => ['WITH c AS (SELECT 1 AS a) SELECT main.c.a FROM c'];
         yield 'duplicate column in create table' => ['CREATE TABLE bad (id INT, ID INT)'];
+        yield 'duplicate cte name the statement never reads' => ['WITH c AS (SELECT 1), c AS (SELECT 2) SELECT 3'];
+        yield 'duplicate cte name before an unread cte' => ['WITH c AS (SELECT 1), d AS (SELECT 2), c AS (SELECT 3) SELECT 1'];
+        yield 'unknown double-quoted update target' => ['UPDATE users SET "nope" = 1'];
+        yield 'unknown double-quoted insert column' => ['INSERT INTO users ("nope") VALUES (1)'];
+        yield 'unknown double-quoted qualified column' => ['SELECT users."nope" FROM users'];
     }
 
     #[DataProvider('providerInvalidOracleQueries')]

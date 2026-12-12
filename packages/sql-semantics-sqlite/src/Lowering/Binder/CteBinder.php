@@ -141,7 +141,7 @@ final class CteBinder
         $bodySpan = $subSelect !== null ? NameCodec::spanOf($subSelect) : $nameSpan;
 
         if ($duplicate) {
-            $builder->addError(DiagnosticCode::DuplicateAlias, "Duplicate CTE name '{$name}'.", $nameSpan);
+            $builder->addUnconditionalError(DiagnosticCode::DuplicateAlias, "Duplicate CTE name '{$name}'.", $nameSpan);
         }
         $bodyScopeId = $builder->openScope($scope->id, QueryScopeKind::CommonTable, $bodySpan, $name);
         $bodyScope = $scope->child($bodyScopeId);

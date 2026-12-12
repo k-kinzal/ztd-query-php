@@ -223,6 +223,9 @@ final class ExprBinder
     /**
      * Binds an unqualified identifier expression (`col` or SQLite boolean literal `TRUE`/`FALSE`).
      *
+     * SQLite reads a double-quoted identifier that names no visible column as a string literal:
+     * `SELECT "nosuch" FROM users` returns the text `nosuch` for every row instead of failing.
+     *
      * @param array<string, Field> $extraAliases
      * @return array{TypeHint, Nullability}
      */
@@ -262,6 +265,9 @@ final class ExprBinder
         $upper = strtoupper($token->text);
         if (($resolved['status'] === 'missing' || $resolved['status'] === 'open') && ($upper === 'TRUE' || $upper === 'FALSE')) {
             return [new TypeHint(TypeCategory::Boolean), Nullability::NonNull];
+        }
+        if ($resolved['status'] === 'missing' && $token->text[0] === '"') {
+            return [new TypeHint(TypeCategory::Text), Nullability::NonNull];
         }
 
         return self::recordUnqualifiedFailure($name, $span, $resolved['status'], $scope, $builder);
