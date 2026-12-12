@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
@@ -13,31 +14,41 @@ use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableBodyChecker;
 use SqlSemantics\Platform\Sqlite\Platform;
 use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\QualifiedName;
-use SqlSemantics\Schema\ColumnDeclaration;
-use SqlSemantics\TypeHint;
 
 #[CoversClass(TableBodyChecker::class)]
 final class TableBodyCheckerTest extends TestCase
 {
-    public function testAssertOnePrimaryKeyRejectsASecondPrimaryKey(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerSecondPrimaryKeys(): array
+    {
+        return [
+            'a column key and a table key' => ['CREATE TABLE t (a PRIMARY KEY, b, PRIMARY KEY (b))'],
+            'two column keys' => ['CREATE TABLE t (a PRIMARY KEY, b PRIMARY KEY)'],
+            'two table keys' => ['CREATE TABLE t (a, b, PRIMARY KEY (a), PRIMARY KEY (b))'],
+        ];
+    }
+
+    public function testAssertOnePrimaryKeyAcceptsATableWithOnePrimaryKey(): void
     {
         $platform = Platform::shared();
         $parser = $platform->parser($platform->profile(null, null, ParameterStyle::Native));
+
         TableBodyChecker::assertOnePrimaryKey(new QualifiedName(null, 't'), $parser->parse('CREATE TABLE t (a PRIMARY KEY, b UNIQUE)')->find('create_table_args')[0]);
 
-        $this->expectException(AnalysisException::class);
-        $this->expectExceptionMessage('table "t" has more than one primary key');
-        TableBodyChecker::assertOnePrimaryKey(new QualifiedName(null, 't'), $parser->parse('CREATE TABLE t (a PRIMARY KEY, b, PRIMARY KEY (b))')->find('create_table_args')[0]);
+        $this->addToAssertionCount(1);
     }
 
-    public function testAssertStoredColumnRejectsATableOfGeneratedColumns(): void
+    #[DataProvider('providerSecondPrimaryKeys')]
+    public function testAssertOnePrimaryKeyStopsAtASecondPrimaryKeyItCannotBind(string $sql): void
     {
-        TableBodyChecker::assertStoredColumn([]);
-        TableBodyChecker::assertStoredColumn([new ColumnDeclaration('a', TypeHint::unknown()), new ColumnDeclaration('b', TypeHint::unknown(), generated: true)]);
+        $platform = Platform::shared();
+        $parser = $platform->parser($platform->profile(null, null, ParameterStyle::Native));
 
         $this->expectException(AnalysisException::class);
-        $this->expectExceptionMessage('must have at least one non-generated column');
-        TableBodyChecker::assertStoredColumn([new ColumnDeclaration('b', TypeHint::unknown(), generated: true)]);
+        $this->expectExceptionMessage('Table "t" declares a second primary key');
+        TableBodyChecker::assertOnePrimaryKey(new QualifiedName(null, 't'), $parser->parse($sql)->find('create_table_args')[0]);
     }
 
     public function testReportUnknownColumnsFlagsConstraintsOnUndeclaredColumns(): void
@@ -48,5 +59,6 @@ final class TableBodyCheckerTest extends TestCase
             [DiagnosticCode::UnknownColumn, DiagnosticCode::UnknownColumn, DiagnosticCode::UnknownColumn],
             array_map(static fn ($diagnostic) => $diagnostic->code, $statement->diagnostics()),
         );
+        self::assertSame("Constraint column 'missing' does not exist.", $statement->diagnostics()[0]->message);
     }
 }

@@ -65,7 +65,6 @@ final class TableDefinitionBinder
         $primaryKey = $tableConstraints['primaryKey'] !== [] ? $tableConstraints['primaryKey'] : self::columnPrimaryKeys($columns);
         self::assertKnownTableOptions(NameCodec::childNode($args, 'table_option_set'));
         TableBodyChecker::assertOnePrimaryKey($qname, $args);
-        TableBodyChecker::assertStoredColumn($columns);
         TableBodyChecker::reportUnknownColumns($columns, $tableConstraints['primaryKey'], $tableConstraints['unique'], $tableConstraints['foreignKeys'], $builder, $span ?? NameCodec::spanOf($args));
         $withoutRowid = self::hasWithoutRowid(NameCodec::childNode($args, 'table_option_set'));
         $decl = new TableDeclaration(
@@ -290,11 +289,14 @@ final class TableDefinitionBinder
     }
 
     /**
-     * Rejects a table option other than `WITHOUT ROWID` and `STRICT`, as SQLite's grammar does.
+     * Stops the analysis at a table option the SQLite language does not define.
      *
-     * Like SQLite, the option is compared as written: a quoted `"rowid"` or `"strict"` is unknown too.
+     * Table options decide what the table is: `STRICT` changes how values are typed, and `WITHOUT ROWID` removes
+     * the rowid. The language defines only those two, spelled as bare words, so a quoted `"rowid"` or `"strict"`
+     * is no option either (https://www.sqlite.org/lang_createtable.html). A table with any other option has no
+     * meaning the analysis could bind.
      *
-     * @throws AnalysisException When an option is unknown
+     * @throws AnalysisException When an option is not one the language defines
      */
     public static function assertKnownTableOptions(?Node $optionSet): void
     {
@@ -303,7 +305,7 @@ final class TableDefinitionBinder
             $text = $nm?->tokens()[0]->text ?? '';
             $known = NameCodec::hasToken($option, 'WITHOUT') ? 'rowid' : 'strict';
             if (strcasecmp($text, $known) !== 0) {
-                throw new AnalysisException('unknown table option: ' . $text);
+                throw new AnalysisException("'{$text}' is not a table option; the meaning of the table cannot be bound.");
             }
         }
     }

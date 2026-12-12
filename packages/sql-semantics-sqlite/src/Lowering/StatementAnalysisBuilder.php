@@ -223,10 +223,11 @@ final class StatementAnalysisBuilder
     }
 
     /**
-     * Records an error that SQLite raises whether or not the statement reads the CTE around it.
+     * Records an error in the scope a `WITH` clause defines, which stands whichever CTEs the statement reads.
      *
-     * A `WITH` clause naming two CTEs alike is rejected even when neither is read:
-     * `WITH c AS (SELECT 1), c AS (SELECT 2) SELECT 3` fails with `duplicate WITH table name: c`.
+     * A `WITH` clause maps each name to one relation. Two CTEs named alike leave that mapping undefined, so no name
+     * in the clause's scope can be resolved, even in `WITH c AS (SELECT 1), c AS (SELECT 2) SELECT 3`, which reads
+     * neither of them.
      */
     public function addUnconditionalError(DiagnosticCode $code, string $message, Span $span): void
     {

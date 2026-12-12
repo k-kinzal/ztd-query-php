@@ -19,50 +19,38 @@ use SqlSemantics\Schema\UniqueConstraint;
 use SqlSemantics\Span;
 
 /**
- * Checks the body of a `CREATE TABLE` the way SQLite does while it builds the table.
+ * Checks what in the body of a `CREATE TABLE` the analysis cannot bind.
  *
- * SQLite rejects a second primary key and a table of generated columns only while it prepares the statement, so
- * they are AnalysisExceptions, like the grammar's own rejections. A constraint naming a column the table does not
- * declare is an `UnknownColumn` error.
+ * These are not checks of whether SQLite accepts the statement. A table body is analyzed only as far as its
+ * meaning can be bound: a table has one primary key, so a second one cannot be bound and stops the analysis, and
+ * a constraint naming a column the table does not declare is a name that resolves to nothing.
  *
  * @visibility SqlSemantics\Platform\Sqlite\Lowering
  */
 final class TableBodyChecker
 {
     /**
-     * Rejects a table body with more than one primary key, as SQLite does.
+     * Stops the analysis at the second primary key a table body declares.
      *
-     * @throws AnalysisException When the columns and table constraints declare more than one primary key
+     * SQLite's language defines at most one primary key for a table
+     * (https://www.sqlite.org/lang_createtable.html#the_primary_key), and the model binds that one key. A second key
+     * has no meaning the model could bind: taking it would merge two column keys into one composite key, or let a
+     * table key silently replace a column key. Column constraints come before table constraints in the grammar, so
+     * the keys are met in declaration order.
+     *
+     * @throws AnalysisException When the columns and table constraints declare a second primary key
      */
     public static function assertOnePrimaryKey(QualifiedName $table, Node $args): void
     {
-        $count = 0;
+        $bound = false;
         foreach ([...$args->find('ccons'), ...$args->find('tcons')] as $constraint) {
-            if (NameCodec::hasToken($constraint, 'PRIMARY')) {
-                $count++;
+            if (!NameCodec::hasToken($constraint, 'PRIMARY')) {
+                continue;
             }
-        }
-        if ($count > 1) {
-            throw new AnalysisException('table "' . $table->name . '" has more than one primary key');
-        }
-    }
-
-    /**
-     * Rejects a table whose columns are all generated, as SQLite does.
-     *
-     * @param list<ColumnDeclaration> $columns
-     *
-     * @throws AnalysisException When every column is generated
-     */
-    public static function assertStoredColumn(array $columns): void
-    {
-        foreach ($columns as $column) {
-            if (!$column->generated) {
-                return;
+            if ($bound) {
+                throw new AnalysisException('Table "' . $table->name . '" declares a second primary key; a table has one primary key, so the second cannot be bound.');
             }
-        }
-        if ($columns !== []) {
-            throw new AnalysisException('must have at least one non-generated column');
+            $bound = true;
         }
     }
 
@@ -85,7 +73,7 @@ final class TableBodyChecker
         }
         foreach ($named as $name) {
             if (!in_array(NameCodec::normalize($name), $declared, true)) {
-                $builder->addError(DiagnosticCode::UnknownColumn, "No such column: {$name}.", $span);
+                $builder->addError(DiagnosticCode::UnknownColumn, "Constraint column '{$name}' does not exist.", $span);
             }
         }
     }

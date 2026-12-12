@@ -84,7 +84,7 @@ final class TableDefinitionBinderTest extends TestCase
         self::assertFalse(TableDefinitionBinder::hasWithoutRowid($without));
     }
 
-    public function testAssertKnownTableOptionsRejectsAnOptionSqliteDoesNotKnow(): void
+    public function testAssertKnownTableOptionsStopsAtAnOptionTheLanguageDoesNotDefine(): void
     {
         $platform = Platform::shared();
         $profile = $platform->profile(null, null, ParameterStyle::Native);
@@ -94,7 +94,7 @@ final class TableDefinitionBinderTest extends TestCase
         TableDefinitionBinder::assertKnownTableOptions(null);
 
         $this->expectException(AnalysisException::class);
-        $this->expectExceptionMessage('unknown table option: bogus');
+        $this->expectExceptionMessage("'bogus' is not a table option");
         TableDefinitionBinder::assertKnownTableOptions($unknown);
     }
 

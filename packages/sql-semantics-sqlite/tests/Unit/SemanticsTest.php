@@ -532,10 +532,10 @@ final class SemanticsTest extends TestCase
     }
 
     #[DataProvider('providerUnknownTableOptions')]
-    public function testInspectRejectsUnknownTableOptionsAsSqliteDoes(string $sql): void
+    public function testInspectCannotAnalyzeATableWithAnOptionTheLanguageDoesNotDefine(string $sql): void
     {
         $this->expectException(AnalysisException::class);
-        $this->expectExceptionMessage('unknown table option');
+        $this->expectExceptionMessage('is not a table option');
         (new Semantics())->inspect($sql);
     }
 
@@ -544,23 +544,20 @@ final class SemanticsTest extends TestCase
         self::assertSame(StatementKind::CreateTable, (new Semantics())->inspect('CREATE TABLE t (id INTEGER PRIMARY KEY) without ROWID, Strict')->kind());
     }
 
-    /**
-     * @return array<string, array{string, string}>
-     */
-    public static function providerTablesSqliteCannotBuild(): array
-    {
-        return [
-            'two primary keys' => ['CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER, PRIMARY KEY (b))', 'more than one primary key'],
-            'only generated columns' => ['CREATE TABLE t (id GENERATED ALWAYS AS (1))', 'non-generated column'],
-        ];
-    }
-
-    #[DataProvider('providerTablesSqliteCannotBuild')]
-    public function testInspectRejectsTablesSqliteCannotBuild(string $sql, string $message): void
+    public function testInspectCannotAnalyzeATableDeclaringASecondPrimaryKey(): void
     {
         $this->expectException(AnalysisException::class);
-        $this->expectExceptionMessage($message);
-        (new Semantics())->inspect($sql);
+        $this->expectExceptionMessage('Table "t" declares a second primary key');
+        (new Semantics())->inspect('CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER, PRIMARY KEY (b))');
+    }
+
+    public function testInspectAnalyzesATableOfOnlyGeneratedColumns(): void
+    {
+        $statement = (new Semantics())->inspect('CREATE TABLE t (id GENERATED ALWAYS AS (1))');
+        $columns = $statement->declarations()[0]->columns;
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame([['id', true]], array_map(static fn ($column): array => [$column->name, $column->generated], $columns));
     }
 
     public function testInspectRecordsTheTypeOfAGeneratedColumnAsSqliteDoes(): void
