@@ -46,7 +46,7 @@ final class MySqlStatementAnalyzer
     /**
      * Reads statements with the grammar of the given server release, session mode and current database.
      *
-     * The release is a server version such as `8.0.36`; without one, the newest grammar is used.
+     * The release is a server version such as `8.0.36`; without one, the default grammar of SQL Semantics is used.
      */
     public function __construct(?string $serverVersion = null, ?Mode $mode = null, ?string $database = null)
     {
@@ -93,7 +93,7 @@ final class MySqlStatementAnalyzer
     }
 
     /**
-     * Returns the grammar release closest to a server version, or null for the newest.
+     * Returns the grammar release closest to a server version, or null when there is no version to read.
      *
      * A server is read with the grammar of its own minor release; a patch release with the newest patch grammar of
      * that minor release, and a release newer than every grammar with the newest grammar.
