@@ -8,6 +8,7 @@ use Closure;
 use Faker\Generator;
 use RuntimeException;
 use SqlFaker\Generation\Lexeme\LexicalGrammar as LexicalContract;
+use SqlFaker\Generation\Plan\GenerationPlan;
 use SqlFaker\Generation\Token\TokenRewriter;
 use SqlFaker\Grammar\Model\Grammar;
 use SqlFaker\MySql\Generation\Rewrite\RewriteDefinitions;
@@ -36,7 +37,9 @@ final class GenerationContext
     public readonly TokenRewriter $rewriter;
 
     /**
-     * @var (Closure(string|null): string)|null
+     * Begins a plan whose start rule another release names at the rule this release writes it with.
+     *
+     * @var (Closure(GenerationPlan<bool>): GenerationPlan<bool>)|null
      */
     public readonly ?Closure $startSymbol;
 
@@ -54,7 +57,7 @@ final class GenerationContext
         $lexical = new LexicalGrammar($faker, $version);
         $this->grammar = $grammar;
         $this->rewriter = (new RewriteDefinitions())->create($version);
-        $this->startSymbol = (new StartRuleResolver($grammar))->startSymbolFor(...);
+        $this->startSymbol = (new StartRuleResolver($grammar))->planFor(...);
         $this->lexicalGrammar = $lexical;
     }
 }
