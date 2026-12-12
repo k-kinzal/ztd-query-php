@@ -1218,6 +1218,43 @@ final class DefinitionFactory
                         new ChoiceLexemeGenerator(
                             new SizeNumberLexemeGenerator(),
                             new PrecisionLexemeGenerator(),
+                            new ValueLexemeGenerator(
+                                'XID_TEXT_STRING',
+                                new QuotedDomain(
+                                    "'",
+                                    backslash: true,
+                                    maximum: 64,
+                                    alphabet: array_map(chr(...), range(1, 127)),
+                                ),
+                                ["'text'"],
+                                'string',
+                                'sql/sql_yacc.yy:xid',
+                            ),
+                            new ValueLexemeGenerator(
+                                'REPLICATION_PASSWORD_STRING',
+                                new QuotedDomain(
+                                    "'",
+                                    backslash: true,
+                                    maximum: 32,
+                                    alphabet: array_map(chr(...), range(32, 126)),
+                                ),
+                                ["''", "'password'"],
+                                'string',
+                                'sql/sql_yacc.yy:source_def:password-length',
+                            ),
+                            new ValueLexemeGenerator(
+                                'REPLICATION_USER_STRING',
+                                new QuotedDomain(
+                                    "'",
+                                    backslash: true,
+                                    minimum: 1,
+                                    maximum: 32,
+                                    alphabet: array_map(chr(...), range(32, 126)),
+                                ),
+                                ["'user'"],
+                                'string',
+                                'sql/sql_yacc.yy:group_replication_user',
+                            ),
                             new BoundedIntegerLexemeGenerator(
                                 'WEIGHT_STRING_LENGTH',
                                 1,

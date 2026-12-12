@@ -40,6 +40,9 @@ use SqlFaker\MySql\Generation\Rewrite\RewriteDefinitions;
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\TransactionCompletionRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Alter\OrderByRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Replication\StartRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Replication\CredentialRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\View\IfNotExistsRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Transaction\XidRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Partition\FieldListRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Replication\TablePatternRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Expression\QuantifiedComparisonRule::class)]
@@ -69,6 +72,29 @@ final class RewriteDefinitionsTest extends TestCase
         $trace->expand(0, new Production([new Terminal('NAMES_SYM'), new Terminal('EQ'), new Terminal('NUM')]), 0);
         $result = (new RewriteDefinitions())->create()->rewrite($trace->terminals());
         self::assertSame(['NAMES_SYM', 'DEFAULT_SYM'], $result->names());
+    }
+
+    public function testStatementChecksKeepTheirSourceOrder(): void
+    {
+        self::assertSame(
+            [
+                \SqlFaker\MySql\Generation\Rewrite\TransactionCompletionRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\Transaction\XidRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\View\IfNotExistsRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\Replication\StartRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\Replication\CredentialRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\Replication\TablePatternRule::class,
+            ],
+            array_map(get_class(...), (new RewriteDefinitions())->statementChecks()),
+        );
+    }
+
+    public function testCreateAppliesTheStatementChecks(): void
+    {
+        $trace = new DerivationTrace('group_replication_password');
+        $trace->expand(0, new Production([new Terminal('PASSWORD'), new Terminal('EQ'), new Terminal('TEXT_STRING')]), 0);
+
+        self::assertSame(['PASSWORD', 'EQ', 'REPLICATION_PASSWORD_STRING'], (new RewriteDefinitions())->create()->rewrite($trace->terminals())->names());
     }
 
     #[DataProvider('providerDefaultTokens')]

@@ -58,13 +58,6 @@ final class IntegerContextRule implements RewriteRule
                 $sequence = $this->mapped($sequence, $number->id, 'BINLOG_RESET_INDEX', 'sql/sql_yacc.yy:source_reset_options');
             }
         }
-        foreach ($sequence->occurrences('xid') as $id) {
-            $number = $sequence->child($id, 'ulong_num');
-            $range = $number === null ? null : $sequence->range($number->id);
-            if ($number !== null && $range !== null && $sequence->nameAt($range[0]) === 'ULONGLONG_NUM') {
-                $sequence = $this->mapped($sequence, $number->id, 'NUM', 'mysql.xid-format-overflow');
-            }
-        }
         return $sequence;
     }
 
