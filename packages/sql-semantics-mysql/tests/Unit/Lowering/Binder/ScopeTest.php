@@ -32,6 +32,17 @@ final class ScopeTest extends TestCase
         self::assertSame($cte, $updated->findCte('c'));
     }
 
+    public function testHasRelationOfUnknownColumnsOnlyWhenARelationShapeIsIncomplete(): void
+    {
+        $known = new VisibleRelation('u', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::Unknown)], true));
+        $unknown = new VisibleRelation('o', new RowShape([], false));
+        $empty = new Scope(new Catalog([], ['(current)'], true, true, '(current)'));
+
+        self::assertFalse($empty->hasRelationOfUnknownColumns());
+        self::assertFalse($empty->withRelation($known)->hasRelationOfUnknownColumns());
+        self::assertTrue($empty->withRelation($known)->withRelation($unknown)->hasRelationOfUnknownColumns());
+    }
+
     public function testWithRelationRegistersRelationImmutably(): void
     {
         $rel = new VisibleRelation('u', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::Unknown)], true));

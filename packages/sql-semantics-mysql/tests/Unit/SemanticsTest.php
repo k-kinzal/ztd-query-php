@@ -447,4 +447,16 @@ final class SemanticsTest extends TestCase
         self::assertSame([DiagnosticSeverity::Warning], array_map(static fn ($d) => $d->severity, $unread->diagnostics()));
         self::assertSame([DiagnosticSeverity::Error], array_map(static fn ($d) => $d->severity, $read->diagnostics()));
     }
+
+    #[TestWith(['UPDATE t JOIN o ON 1 SET v = 2'])]
+    #[TestWith(['UPDATE t, o SET v = w WHERE o.t_id = t.id'])]
+    public function testInspectKeepsTheUpdateClauseWhenNoAssignmentNamesATableWithKnownColumns(string $sql): void
+    {
+        $statement = (new Semantics())->inspect($sql);
+
+        $update = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(UpdateClause::class, $update);
+        self::assertSame([], $update->targets);
+        self::assertCount(1, $update->assignments);
+    }
 }

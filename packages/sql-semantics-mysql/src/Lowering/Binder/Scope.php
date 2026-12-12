@@ -235,6 +235,21 @@ final class Scope
     }
 
     /**
+     * Answers whether a visible relation has columns nothing declares, so that a column found in no relation may
+     * belong to it. An UPDATE then keeps its clause, with only the targets its assignments are known to write.
+     */
+    public function hasRelationOfUnknownColumns(): bool
+    {
+        foreach ($this->relations as $relation) {
+            if (!$relation->shape->complete) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Returns a copy of a field widened to nullable for an outer-joined relation.
      */
     public static function widenNullability(Field $field): Field

@@ -149,10 +149,11 @@ final class DmlBinder
             }
         }
         $targetRefs = $this->bindWriteTargets($node, $updateScope, $targets, WriteKind::Update);
-        if ($targetRefs !== []) {
+        if ($targetRefs !== [] || ($setList !== null && $updateScope->hasRelationOfUnknownColumns())) {
             $this->builder->addWriteClause(DmlClauseBinder::buildUpdateClause($node, $targetRefs, $activeScope->scopeId));
         }
     }
+
 
     /**
      * Binds a single-table or multi-table `DELETE` statement (with optional CTE, USING, WHERE, ORDER BY, LIMIT).
