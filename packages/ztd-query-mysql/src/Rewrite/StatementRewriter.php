@@ -145,7 +145,7 @@ final class StatementRewriter
         [$relations, $shadowed, $source] = $this->shadowed($statement);
         $select = match (true) {
             $clause instanceof InsertClause => $this->insert($statement, $clause, $relations, $source, $sql),
-            $clause instanceof UpdateClause => (new Projection\UpdateProjection($relations, $statement, $source))->of($clause, $sql),
+            $clause instanceof UpdateClause => (new Projection\UpdateProjection($relations, $statement, $source, $this->castRenderer))->of($clause, $sql),
             $clause instanceof DeleteClause => (new Projection\DeleteProjection($relations, $source))->of($clause),
             default => throw new UnsupportedSqlException($sql, 'Statement type not supported by transformer'),
         };
@@ -174,13 +174,14 @@ final class StatementRewriter
         $table = $relations->name($insert->target->name->name) ?? $insert->target->name->name;
         $relation = $relations->get($table);
         $keys = $relation === null || isset($relation['viewSql']) ? [] : array_values($relation['candidateKeys'] ?? []);
-        return (new Projection\UpsertProjection($statement, $source, $tokens))->of(
+        return (new Projection\UpsertProjection($statement, $source, $tokens, $this->castRenderer))->of(
             $select,
             $insert,
             $insert->upsert,
             $table,
             $relations->columns($table) ?? [],
             array_map('array_values', $keys),
+            $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'],
         );
     }
 

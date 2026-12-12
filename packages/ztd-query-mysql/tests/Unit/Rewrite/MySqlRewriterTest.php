@@ -155,7 +155,7 @@ final class MySqlRewriterTest extends TestCase
         $sql = $rewriter->rewrite('UPDATE t SET id = 30 ORDER BY id DESC LIMIT 1')->sql();
 
         self::assertStringEndsWith(
-            'SELECT 30 AS `id`, `t`.`v`, `t`.`id` AS `__ztd_original_id` FROM (SELECT * FROM t ORDER BY id DESC LIMIT 1) AS `t`',
+            'SELECT CAST(30 AS SIGNED) AS `id`, `t`.`v`, `t`.`id` AS `__ztd_original_id` FROM (SELECT * FROM t ORDER BY id DESC LIMIT 1) AS `t`',
             $sql,
         );
     }
@@ -285,7 +285,7 @@ final class MySqlRewriterTest extends TestCase
         $plan = $rewriter->rewrite('UPDATE t JOIN nosuch ON nosuch.id = t.id SET v = 2');
 
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
-        self::assertStringEndsWith('SELECT 2 AS `v`, `t`.`id`, `t`.`id` AS `__ztd_original_id` FROM t JOIN nosuch ON nosuch.id = t.id', $plan->sql());
+        self::assertStringEndsWith('SELECT CAST(2 AS SIGNED) AS `v`, `t`.`id`, `t`.`id` AS `__ztd_original_id` FROM t JOIN nosuch ON nosuch.id = t.id', $plan->sql());
     }
 
     #[TestWith(['SELECT app.users.id FROM app.users', QueryKind::READ])]

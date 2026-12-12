@@ -124,9 +124,16 @@ final class MySqlValueRendererTest extends TestCase
     {
         $renderer = new MySqlValueRenderer();
         $year = new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'year(4)');
-        self::assertSame("CAST('0' AS SIGNED)", $renderer->renderValue(0, $year));
-        self::assertSame("CAST('0' AS SIGNED)", $renderer->renderValue('0', $year));
-        self::assertSame("CAST('1978' AS SIGNED)", $renderer->renderValue(1978, $year));
+        self::assertSame('CAST(0 AS YEAR)', $renderer->renderValue(0, $year));
+        self::assertSame('CAST(0 AS YEAR)', $renderer->renderValue('0', $year));
+        self::assertSame('CAST(0 AS YEAR)', $renderer->renderValue('0000', $year));
+        self::assertSame('CAST(1978 AS YEAR)', $renderer->renderValue(1978, $year));
+        self::assertSame('CAST(2026 AS YEAR)', $renderer->renderValue('2026', $year));
+    }
+
+    public function testYearThatIsNotDigitsIsCastAsWritten(): void
+    {
+        self::assertSame("CAST('20x6' AS YEAR)", (new MySqlValueRenderer())->renderValue('20x6', new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'YEAR')));
     }
 
     public function testStringFamilyYearRemainsTextual(): void

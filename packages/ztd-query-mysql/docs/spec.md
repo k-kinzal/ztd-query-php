@@ -606,6 +606,16 @@ SELECT
 -- 'not_a_number' would cause: PDOException: Truncated incorrect INTEGER value
 ```
 
+An UPDATE, and the assignments of ON DUPLICATE KEY UPDATE, cast what they assign in the same way, so `UPDATE t SET i = 1.6`
+on an INT column stores 2, and an assignment that reads a column assigned before it reads the converted value. An
+UPDATE that leaves a row as it was once converted, such as `UPDATE t SET y = 26` on a row whose YEAR column holds 2026,
+changes no row.
+
+A YEAR column is cast to YEAR: a two-digit year is the year MySQL stores for it (`26` is 2026, `75` is 1975, the
+integer `0` is 0000 and the string `'0'` is 2000). The shadow rows of a table with a YEAR column read as a YEAR column:
+it compares with a two-digit year as MySQL does (`WHERE y = 26` matches 2026), and the driver returns it as MySQL
+returns a YEAR column (`'2026'`, `'0000'`).
+
 ### Syntax Errors
 
 | Scenario | Detection | Behavior |

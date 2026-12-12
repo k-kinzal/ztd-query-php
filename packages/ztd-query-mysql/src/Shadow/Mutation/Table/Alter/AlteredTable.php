@@ -11,6 +11,7 @@ use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\TypeCategory;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Schema\TableDefinition;
 
 /**
@@ -67,14 +68,14 @@ final class AlteredTable
         }
         if ($old === null) {
             $value = $column->defaultExpression ?? ($column->nullability === Nullability::NonNull ? $this->implicitDefault($column) : 'NULL');
-            return $type === null ? '(' . $value . ')' : $this->castRenderer->renderCast('(' . $value . ')', $type);
+            return $type === null ? '(' . $value . ')' : (new ColumnStorage($this->castRenderer))->render('(' . $value . ')', $type);
         }
         $value = $this->quoter->quote($old);
         $redefined = false;
         foreach (array_keys($effect->redefinedColumns) as $name) {
             $redefined = $redefined || strcasecmp($name, $old) === 0;
         }
-        return $redefined && $type !== null ? $this->castRenderer->renderCast($value, $type) : $value;
+        return $redefined && $type !== null ? (new ColumnStorage($this->castRenderer))->render($value, $type) : $value;
     }
 
     /**
