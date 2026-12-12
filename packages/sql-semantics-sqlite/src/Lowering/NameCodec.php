@@ -6,10 +6,14 @@ namespace SqlSemantics\Platform\Sqlite\Lowering;
 
 use function array_filter;
 use function array_values;
+
+use Closure;
+
 use function count;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Span;
 
@@ -52,6 +56,33 @@ final class NameCodec
     public static function normalize(string $name): string
     {
         return strtolower($name);
+    }
+
+    /**
+     * Extracts the name of a table, view, index, common table expression or column.
+     *
+     * SQLite accepts a zero-length name, but the semantic model names every object and column, so a statement
+     * naming one with a zero-length name cannot be represented.
+     *
+     * @throws AnalysisException When the name is zero-length
+     */
+    public static function requiredName(Node|Token $element): string
+    {
+        return self::nonEmptyName(self::extractName($element));
+    }
+
+    /**
+     * Returns a decoded object or column name, refusing a zero-length one as requiredName() does.
+     *
+     * @throws AnalysisException When the name is zero-length
+     */
+    public static function nonEmptyName(string $name): string
+    {
+        if ($name === '') {
+            throw new AnalysisException('The semantic model cannot represent a table, view, index or column with a zero-length name.');
+        }
+
+        return $name;
     }
 
     /**
@@ -118,10 +149,10 @@ final class NameCodec
     {
         $second = self::childNode($dbnm, 'nm');
         if ($second !== null) {
-            return new QualifiedName(self::extractName($nm), self::extractName($second));
+            return new QualifiedName(self::requiredName($nm), self::requiredName($second));
         }
 
-        return new QualifiedName(null, self::extractName($nm));
+        return new QualifiedName(null, self::requiredName($nm));
     }
 
     /**
@@ -131,10 +162,10 @@ final class NameCodec
     {
         $nms = self::childNodes($fullname, 'nm');
         if (count($nms) >= 2) {
-            return new QualifiedName(self::extractName($nms[0]), self::extractName($nms[1]));
+            return new QualifiedName(self::requiredName($nms[0]), self::requiredName($nms[1]));
         }
 
-        return new QualifiedName(null, $nms !== [] ? self::extractName($nms[0]) : '');
+        return new QualifiedName(null, $nms !== [] ? self::requiredName($nms[0]) : '');
     }
 
     /**
@@ -148,16 +179,16 @@ final class NameCodec
         $hasDot = self::hasToken($xfullname, 'DOT');
         $hasAs = self::hasToken($xfullname, 'AS');
         if ($hasDot && $hasAs && count($nms) >= 3) {
-            return [new QualifiedName(self::extractName($nms[0]), self::extractName($nms[1])), self::extractName($nms[2])];
+            return [new QualifiedName(self::requiredName($nms[0]), self::requiredName($nms[1])), self::extractName($nms[2])];
         }
         if ($hasDot && count($nms) >= 2) {
-            return [new QualifiedName(self::extractName($nms[0]), self::extractName($nms[1])), null];
+            return [new QualifiedName(self::requiredName($nms[0]), self::requiredName($nms[1])), null];
         }
         if ($hasAs && count($nms) >= 2) {
-            return [new QualifiedName(null, self::extractName($nms[0])), self::extractName($nms[1])];
+            return [new QualifiedName(null, self::requiredName($nms[0])), self::extractName($nms[1])];
         }
 
-        return [new QualifiedName(null, $nms !== [] ? self::extractName($nms[0]) : ''), null];
+        return [new QualifiedName(null, $nms !== [] ? self::requiredName($nms[0]) : ''), null];
     }
 
     /**
@@ -175,6 +206,25 @@ final class NameCodec
         $tokens = $asNode->tokens();
 
         return $tokens !== [] ? self::unquote($tokens[0]->text) : null;
+    }
+
+    /**
+     * Unrolls a list the grammar builds by left recursion, without recursing.
+     *
+     * The grammar nests a list of n items n levels deep, each level holding the list before it and one more item.
+     * Following the nesting by recursion would take a call per item, so the nesting is followed in a loop.
+     *
+     * @param Closure(Node): ?Node $nested Answers the list nested in a level, or null for the innermost level
+     * @return non-empty-list<Node> The levels, innermost first, so their items come in text order
+     */
+    public static function unroll(Node $list, Closure $nested): array
+    {
+        $levels = [$list];
+        for ($level = $nested($list); $level !== null; $level = $nested($level)) {
+            $levels[] = $level;
+        }
+
+        return array_reverse($levels);
     }
 
     /**

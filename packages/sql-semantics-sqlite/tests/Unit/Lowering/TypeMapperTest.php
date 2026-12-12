@@ -24,6 +24,7 @@ final class TypeMapperTest extends TestCase
         $typeNode = $tree->find('typetoken')[0] ?? null;
 
         self::assertSame('VARCHAR ( 20 )', TypeMapper::extractRawType($typeNode));
+        self::assertSame('VARCHAR(20)', TypeMapper::extractRawType($typeNode, 'CREATE TABLE t (a VARCHAR(20))'));
         self::assertNull(TypeMapper::extractRawType(null));
     }
 
@@ -55,5 +56,22 @@ final class TypeMapperTest extends TestCase
         ]);
         self::assertSame(TypeCategory::Integer, $type->category);
         self::assertSame(Nullability::NonNull, $null);
+    }
+
+    public function testDequoteDeclaredTypeRemovesOnlyOuterQuotesAsSqliteDoes(): void
+    {
+        self::assertSame('my type', TypeMapper::dequoteDeclaredType('"my type"'));
+        self::assertSame('TEXT', TypeMapper::dequoteDeclaredType('[TEXT]'));
+        self::assertSame("'a\"b'", TypeMapper::dequoteDeclaredType("'a\"b'"));
+        self::assertSame('""', TypeMapper::dequoteDeclaredType('""'));
+        self::assertSame('INTEGER', TypeMapper::dequoteDeclaredType('INTEGER'));
+    }
+
+    public function testDeclaredTypeTextTrimsGeneratedAlwaysAsSqliteDoes(): void
+    {
+        self::assertNull(TypeMapper::declaredTypeText('GENERATED ALWAYS'));
+        self::assertSame('INTEGER', TypeMapper::declaredTypeText('INTEGER GENERATED ALWAYS'));
+        self::assertSame('INTEGER GENERATED', TypeMapper::declaredTypeText('INTEGER GENERATED'));
+        self::assertSame('my type', TypeMapper::declaredTypeText('"my type"'));
     }
 }

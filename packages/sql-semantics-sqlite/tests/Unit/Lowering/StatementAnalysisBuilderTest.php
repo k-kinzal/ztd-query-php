@@ -153,6 +153,23 @@ final class StatementAnalysisBuilderTest extends TestCase
         );
     }
 
+    public function testAddUnconditionalErrorSurvivesTheDowngradeOfUnreadCtes(): void
+    {
+        $builder = new StatementAnalysisBuilder(new Span(0, 60));
+        $builder->addCte(new CteDefinition(new Span(5, 20), new Span(10, 19), 'c', false, [], new RowShape([], false)));
+        $builder->addCte(new CteDefinition(new Span(22, 40), new Span(27, 39), 'c', false, [], new RowShape([], false)));
+        $builder->addError(DiagnosticCode::UnknownColumn, 'in the body', new Span(30, 33));
+        $builder->addUnconditionalError(DiagnosticCode::DuplicateAlias, 'duplicate name', new Span(22, 23));
+
+        $builder->downgradeUnreadCteDiagnostics();
+
+        self::assertSame(
+            [DiagnosticSeverity::Warning, DiagnosticSeverity::Error],
+            array_map(static fn (Diagnostic $diagnostic): DiagnosticSeverity => $diagnostic->severity, $builder->diagnostics),
+        );
+        self::assertSame([1 => true], $builder->unconditional);
+    }
+
     public function testInsideUnreadCteAnswersForSpansInsideCtesNotYetRead(): void
     {
         $builder = new StatementAnalysisBuilder(new Span(0, 40));

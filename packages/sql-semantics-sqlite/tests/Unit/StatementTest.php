@@ -65,6 +65,22 @@ final class StatementTest extends TestCase
         self::assertCount(2, $stmt->fields());
     }
 
+    public function testFieldsSpanOnlyTheirOwnSelectItems(): void
+    {
+        $s = new Semantics();
+        $ctx = $s->context([$s->analyze('CREATE TABLE users (id INTEGER, name TEXT)')]);
+        $sql = 'SELECT id, name AS n, id + 1 FROM users';
+        $returning = 'DELETE FROM users RETURNING id, name AS n, id + 1';
+
+        $spans = static fn (string $text): array => array_map(
+            static fn ($field): string => $field->span->slice($text),
+            $s->analyze($text, $ctx)->fields(),
+        );
+
+        self::assertSame(['id', 'name AS n', 'id + 1'], $spans($sql));
+        self::assertSame(['id', 'name AS n', 'id + 1'], $spans($returning));
+    }
+
     public function testFieldLooksUpOutputColumnByName(): void
     {
         $stmt = (new Semantics())->analyze('SELECT 1 AS one, 2 AS two');
@@ -192,6 +208,22 @@ final class StatementTest extends TestCase
         $stmt = $semantics->analyze('WITH c AS (SELECT id FROM users) SELECT c.id FROM c', [$users]);
 
         self::assertCount(1, $stmt->withClauses());
+    }
+
+    public function testWithClausesListOnlyTheirOwnCtesWhenBodiesNestWithClauses(): void
+    {
+        $semantics = new Semantics();
+        $select = $semantics->analyze('WITH c AS (SELECT 1 FROM (WITH d AS (SELECT 3) SELECT * FROM d) AS x), e AS (SELECT 4) SELECT * FROM c, e');
+        $insert = $semantics->analyze('WITH c AS (WITH d AS (SELECT 3) SELECT * FROM d) INSERT INTO t SELECT * FROM c');
+
+        self::assertSame(
+            [['d'], ['c', 'e']],
+            array_map(static fn ($clause): array => array_map(static fn ($cte): string => $cte->name, $clause->ctes), $select->withClauses()),
+        );
+        self::assertSame(
+            [['d'], ['c']],
+            array_map(static fn ($clause): array => array_map(static fn ($cte): string => $cte->name, $clause->ctes), $insert->withClauses()),
+        );
     }
 
     public function testWriteClausesReturnsStructuredDmlClause(): void

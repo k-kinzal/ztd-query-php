@@ -13,6 +13,9 @@ name: CI (ztd-query-pdo-adapter)
     - packages/ztd-query-mysql/**
     - packages/ztd-query-postgres/**
     - packages/ztd-query-sqlite/**
+    - packages/sql-parser/**
+    - packages/sql-semantics/**
+    - packages/sql-semantics-sqlite/**
     - .github/workflows/ztd-query-pdo-adapter.yml
     - '!packages/**/README.md'
     - '!packages/**/docs/**'

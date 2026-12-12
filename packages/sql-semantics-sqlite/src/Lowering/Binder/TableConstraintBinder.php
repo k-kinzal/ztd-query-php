@@ -118,7 +118,7 @@ final class TableConstraintBinder
                 $expr = NameCodec::childNode($ccons, 'expr');
                 if ($expr !== null) {
                     $exprSpan = NameCodec::spanOf($expr);
-                    $checks[] = new CheckConstraint($pendingName, trim($exprSpan->slice($sql)), $exprSpan, $span);
+                    $checks[] = new CheckConstraint($pendingName, trim($exprSpan->slice($sql)), $exprSpan, $span, $columnName);
                 }
                 $pendingName = null;
             }
@@ -218,7 +218,7 @@ final class TableConstraintBinder
         if ($refNm === null) {
             return null;
         }
-        $target = new QualifiedName(null, NameCodec::extractName($refNm));
+        $target = new QualifiedName(null, NameCodec::requiredName($refNm));
         $refCols = CteBinder::extractEidListNames(NameCodec::childNode($node, 'eidlist_opt'));
         [$onDelete, $onUpdate] = self::extractReferentialActions(NameCodec::childNode($node, 'refargs'));
 
@@ -284,12 +284,11 @@ final class TableConstraintBinder
     public static function extractSortListNames(Node $sortList, string $sql): array
     {
         $cols = [];
-        $prev = NameCodec::childNode($sortList, 'sortlist');
-        if ($prev !== null) {
-            $cols = self::extractSortListNames($prev, $sql);
-        }
-        $expr = NameCodec::childNode($sortList, 'expr');
-        if ($expr !== null) {
+        foreach (NameCodec::unroll($sortList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'sortlist')) as $level) {
+            $expr = NameCodec::childNode($level, 'expr');
+            if ($expr === null) {
+                continue;
+            }
             $tokens = $expr->tokens();
             $cols[] = count($tokens) === 1
                 ? NameCodec::unquote($tokens[0]->text)

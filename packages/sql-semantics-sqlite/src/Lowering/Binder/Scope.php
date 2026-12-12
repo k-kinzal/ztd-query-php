@@ -194,7 +194,7 @@ final class Scope
         $matches = [];
         $hasIncomplete = false;
         foreach ($this->relations as $rel) {
-            if ($rel->isHiddenColumn($name)) {
+            if ($rel->qualifiedOnly || $rel->isHiddenColumn($name)) {
                 continue;
             }
             $field = self::findFieldInRelation($rel, $name);

@@ -67,11 +67,15 @@ final class Node
     public function tokens(): array
     {
         $tokens = [];
-        foreach ($this->children as $child) {
-            if ($child instanceof Token) {
-                $tokens[] = $child;
-            } else {
-                array_push($tokens, ...$child->tokens());
+        $pending = [$this];
+        while ($pending !== []) {
+            $item = array_pop($pending);
+            if ($item instanceof Token) {
+                $tokens[] = $item;
+                continue;
+            }
+            for ($i = count($item->children) - 1; $i >= 0; $i--) {
+                $pending[] = $item->children[$i];
             }
         }
 
@@ -87,10 +91,18 @@ final class Node
      */
     public function find(string $name): array
     {
-        $found = $this->name === $name ? [$this] : [];
-        foreach ($this->children as $child) {
-            if ($child instanceof self) {
-                array_push($found, ...$child->find($name));
+        $found = [];
+        $pending = [$this];
+        while ($pending !== []) {
+            $node = array_pop($pending);
+            if ($node->name === $name) {
+                $found[] = $node;
+            }
+            for ($i = count($node->children) - 1; $i >= 0; $i--) {
+                $child = $node->children[$i];
+                if ($child instanceof self) {
+                    $pending[] = $child;
+                }
             }
         }
 
@@ -104,12 +116,55 @@ final class Node
      */
     public function span(): ?array
     {
-        $tokens = $this->tokens();
-        if ($tokens === []) {
+        $first = $this->firstToken();
+        $last = $this->lastToken();
+        if ($first === null || $last === null) {
             return null;
         }
 
-        return [$tokens[0]->offset, $tokens[count($tokens) - 1]->end()];
+        return [$first->offset, $last->end()];
+    }
+
+    /**
+     * Answers the first token under the node.
+     *
+     * @return Token|null The first token, or null for a node that matched no token
+     */
+    public function firstToken(): ?Token
+    {
+        $pending = [$this];
+        while ($pending !== []) {
+            $item = array_pop($pending);
+            if ($item instanceof Token) {
+                return $item;
+            }
+            for ($i = count($item->children) - 1; $i >= 0; $i--) {
+                $pending[] = $item->children[$i];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Answers the last token under the node.
+     *
+     * @return Token|null The last token, or null for a node that matched no token
+     */
+    public function lastToken(): ?Token
+    {
+        $pending = [$this];
+        while ($pending !== []) {
+            $item = array_pop($pending);
+            if ($item instanceof Token) {
+                return $item;
+            }
+            foreach ($item->children as $child) {
+                $pending[] = $child;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -134,10 +189,23 @@ final class Node
     public function toString(): string
     {
         $text = '';
-        foreach ($this->children as $child) {
-            $text .= $child->toString();
+        $pending = [$this];
+        while ($pending !== []) {
+            $item = array_pop($pending);
+            if (is_string($item)) {
+                $text .= $item;
+                continue;
+            }
+            if ($item instanceof Token) {
+                $text .= $item->toString();
+                continue;
+            }
+            $pending[] = $item->trailing;
+            for ($i = count($item->children) - 1; $i >= 0; $i--) {
+                $pending[] = $item->children[$i];
+            }
         }
 
-        return $text . $this->trailing;
+        return $text;
     }
 }

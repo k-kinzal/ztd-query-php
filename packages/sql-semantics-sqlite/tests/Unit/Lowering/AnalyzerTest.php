@@ -82,4 +82,50 @@ final class AnalyzerTest extends TestCase
         Analyzer::dispatchControlCmd($cmd, new Scope(new Catalog([], ['main'], true, false, 'main')), $builder, $sql);
         self::assertSame($expected, $builder->statementKind);
     }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function providerAttachOperands(): array
+    {
+        return [
+            'bare identifier' => ['ATTACH aux AS x', 0],
+            'identifier in parentheses' => ['ATTACH ((aux)) AS x', 0],
+            'expression naming a column' => ['ATTACH aux || id AS x', 2],
+        ];
+    }
+
+    #[DataProvider('providerAttachOperands')]
+    public function testBindAttachOperandBindsOnlyWhatIsNotABareIdentifier(string $sql, int $columns): void
+    {
+        $platform = Platform::shared();
+        $expr = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('expr')[0] ?? null;
+        self::assertNotNull($expr);
+        $builder = new StatementAnalysisBuilder();
+        Analyzer::bindAttachOperand($expr, new Scope(new Catalog([], ['main'], true, true, 'main')), $builder, $sql);
+        self::assertCount($columns, $builder->columns);
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function providerIdentifierExpressions(): array
+    {
+        return [
+            'identifier' => ['SELECT aux', true],
+            'quoted identifier in parentheses' => ['SELECT ("aux")', true],
+            'string' => ["SELECT 'aux'", false],
+            'parameter' => ['SELECT ?', false],
+            'concatenation' => ['SELECT a || b', false],
+        ];
+    }
+
+    #[DataProvider('providerIdentifierExpressions')]
+    public function testIsBareIdentifierLooksThroughParentheses(string $sql, bool $expected): void
+    {
+        $platform = Platform::shared();
+        $expr = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('expr')[0] ?? null;
+        self::assertNotNull($expr);
+        self::assertSame($expected, Analyzer::isBareIdentifier($expr));
+    }
 }

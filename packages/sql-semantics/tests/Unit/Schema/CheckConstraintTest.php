@@ -22,5 +22,11 @@ final class CheckConstraintTest extends TestCase
         self::assertSame('amount >= 0', $chk->expression);
         self::assertSame(20, $chk->expressionSpan->start);
         self::assertSame(10, $chk->span?->start);
+        self::assertNull($chk->column);
+    }
+
+    public function testRecordsTheColumnDeclaringIt(): void
+    {
+        self::assertSame('amount', (new CheckConstraint(null, 'amount >= 0', new Span(20, 31), null, 'amount'))->column);
     }
 }

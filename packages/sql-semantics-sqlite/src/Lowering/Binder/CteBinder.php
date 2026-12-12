@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
+use function array_filter;
 use function array_slice;
+use function array_values;
 use function count;
 
 use SqlParser\Parser\Node;
@@ -40,12 +42,26 @@ final class CteBinder
         $recursive = NameCodec::hasToken($withNode, 'RECURSIVE');
         $before = count($builder->ctes);
         $nextScope = self::bindWqList($wqList, $recursive, $scope, $builder, $sql);
-        $added = array_slice($builder->ctes, $before);
+        $added = self::ownCtes(array_slice($builder->ctes, $before), $scope->id);
         if ($added !== []) {
             $builder->addWithClause(new WithClause(NameCodec::spanOf($withNode), $recursive, $added, $scope->id));
         }
 
         return $nextScope;
+    }
+
+    /**
+     * Keeps the CTEs a `WITH` clause defines, leaving out those of `WITH` clauses nested in their bodies.
+     *
+     * Binding the bodies of `WITH c AS (SELECT * FROM (WITH d AS (SELECT 1) SELECT * FROM d))` records `d`
+     * before `c`; only `c` belongs to the outer clause, whose CTEs carry the scope the clause opens in.
+     *
+     * @param list<CteDefinition> $ctes CTEs recorded while the clause was bound
+     * @return list<CteDefinition>
+     */
+    public static function ownCtes(array $ctes, ?int $scopeId): array
+    {
+        return array_values(array_filter($ctes, static fn (CteDefinition $cte): bool => $cte->scopeId === $scopeId));
     }
 
     /**
@@ -89,11 +105,12 @@ final class CteBinder
      */
     public static function collectWqItems(Node $wqList): array
     {
-        $prev = NameCodec::childNode($wqList, 'wqlist');
-        $items = $prev !== null ? self::collectWqItems($prev) : [];
-        $item = NameCodec::childNode($wqList, 'wqitem');
-        if ($item !== null) {
-            $items[] = $item;
+        $items = [];
+        foreach (NameCodec::unroll($wqList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'wqlist')) as $level) {
+            $item = NameCodec::childNode($level, 'wqitem');
+            if ($item !== null) {
+                $items[] = $item;
+            }
         }
 
         return $items;
@@ -141,7 +158,7 @@ final class CteBinder
         $bodySpan = $subSelect !== null ? NameCodec::spanOf($subSelect) : $nameSpan;
 
         if ($duplicate) {
-            $builder->addError(DiagnosticCode::DuplicateAlias, "Duplicate CTE name '{$name}'.", $nameSpan);
+            $builder->addUnconditionalError(DiagnosticCode::DuplicateAlias, "Duplicate CTE name '{$name}'.", $nameSpan);
         }
         $bodyScopeId = $builder->openScope($scope->id, QueryScopeKind::CommonTable, $bodySpan, $name);
         $bodyScope = $scope->child($bodyScopeId);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering;
 
+use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\DdlBinder;
@@ -138,6 +139,36 @@ final class Analyzer
     }
 
     /**
+     * Binds the file name, schema name or key of `ATTACH` or `DETACH`.
+     *
+     * SQLite reads an operand that is a bare identifier, in parentheses or not, as the string it spells
+     * (`resolveAttachExpr()` in SQLite's `attach.c`): `ATTACH aux AS x` attaches the file `aux` as the schema `x`.
+     * Any other operand is an expression, bound with no table in scope.
+     */
+    public static function bindAttachOperand(Node $expr, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
+    {
+        if (self::isBareIdentifier($expr)) {
+            return;
+        }
+        ExprBinder::bindExpr($expr, $scope, $builder, $sql);
+    }
+
+    /**
+     * Tells whether an expression is a single identifier, in any number of parentheses.
+     */
+    public static function isBareIdentifier(Node $expr): bool
+    {
+        $children = $expr->children;
+        if (count($children) === 3 && $children[1] instanceof Node && $children[1]->name === 'expr'
+            && $children[0] instanceof Token && $children[0]->name === 'LP'
+        ) {
+            return self::isBareIdentifier($children[1]);
+        }
+
+        return count($children) === 1 && $children[0] instanceof Token && $children[0]->name !== 'VARIABLE';
+    }
+
+    /**
      * Classifies SQLite transaction, PRAGMA, ATTACH/DETACH, VACUUM, REINDEX, and ANALYZE statements.
      */
     public static function dispatchControlCmd(Node $cmd, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
@@ -150,13 +181,13 @@ final class Analyzer
         if (NameCodec::hasToken($cmd, 'PRAGMA') || NameCodec::hasToken($cmd, 'ATTACH') || NameCodec::hasToken($cmd, 'DETACH')) {
             $builder->statementKind = StatementKind::Session;
             foreach (NameCodec::childNodes($cmd, 'expr') as $expr) {
-                ExprBinder::bindExpr($expr, $scope, $builder, $sql);
+                self::bindAttachOperand($expr, $scope, $builder, $sql);
             }
             $keyOpt = NameCodec::childNode($cmd, 'key_opt');
             if ($keyOpt !== null) {
                 $keyExpr = NameCodec::childNode($keyOpt, 'expr');
                 if ($keyExpr !== null) {
-                    ExprBinder::bindExpr($keyExpr, $scope, $builder, $sql);
+                    self::bindAttachOperand($keyExpr, $scope, $builder, $sql);
                 }
             }
 

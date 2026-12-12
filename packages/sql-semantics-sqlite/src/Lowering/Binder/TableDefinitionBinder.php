@@ -7,11 +7,11 @@ namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 use function array_merge;
 use function count;
 use function in_array;
-use function preg_replace;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
@@ -26,7 +26,6 @@ use SqlSemantics\Schema\UniqueConstraint;
 use SqlSemantics\Span;
 
 use function strtoupper;
-use function trim;
 
 /**
  * Extracts column definitions, constraints, implicit `rowid`, and table-body expressions from SQLite `CREATE TABLE` nodes.
@@ -64,6 +63,9 @@ final class TableDefinitionBinder
         }
         $inline = self::collectInlineConstraints($colList, $sql);
         $primaryKey = $tableConstraints['primaryKey'] !== [] ? $tableConstraints['primaryKey'] : self::columnPrimaryKeys($columns);
+        self::assertKnownTableOptions(NameCodec::childNode($args, 'table_option_set'));
+        TableBodyChecker::assertOnePrimaryKey($qname, $args);
+        TableBodyChecker::reportUnknownColumns($columns, $tableConstraints['primaryKey'], $tableConstraints['unique'], $tableConstraints['foreignKeys'], $builder, $span ?? NameCodec::spanOf($args));
         $withoutRowid = self::hasWithoutRowid(NameCodec::childNode($args, 'table_option_set'));
         $decl = new TableDeclaration(
             $qname,
@@ -137,13 +139,7 @@ final class TableDefinitionBinder
     public static function extractColumns(Node $colList, array $tablePkCols, string $sql = ''): array
     {
         $cols = [];
-        $prev = NameCodec::childNode($colList, 'columnlist');
-        if ($prev !== null) {
-            $cols = self::extractColumns($prev, $tablePkCols, $sql);
-        }
-        $colName = NameCodec::childNode($colList, 'columnname');
-        $cargList = NameCodec::childNode($colList, 'carglist');
-        if ($colName !== null) {
+        foreach (self::collectColumnNodes($colList) as [$colName, $cargList]) {
             $cols[] = self::extractSingleColumn($colName, $cargList, $tablePkCols, $sql);
         }
 
@@ -158,13 +154,11 @@ final class TableDefinitionBinder
     public static function collectColumnNodes(Node $colList): array
     {
         $pairs = [];
-        $prev = NameCodec::childNode($colList, 'columnlist');
-        if ($prev !== null) {
-            $pairs = self::collectColumnNodes($prev);
-        }
-        $colName = NameCodec::childNode($colList, 'columnname');
-        if ($colName !== null) {
-            $pairs[] = [$colName, NameCodec::childNode($colList, 'carglist')];
+        foreach (NameCodec::unroll($colList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'columnlist')) as $level) {
+            $colName = NameCodec::childNode($level, 'columnname');
+            if ($colName !== null) {
+                $pairs[] = [$colName, NameCodec::childNode($level, 'carglist')];
+            }
         }
 
         return $pairs;
@@ -178,14 +172,11 @@ final class TableDefinitionBinder
     public static function extractSingleColumn(Node $colName, ?Node $cargList, array $tablePkCols, string $sql = ''): ColumnDeclaration
     {
         $nm = NameCodec::childNode($colName, 'nm');
-        $name = $nm !== null ? NameCodec::extractName($nm) : '';
-        $rawType = TypeMapper::extractRawType(NameCodec::childNode($colName, 'typetoken'));
+        $name = $nm !== null ? NameCodec::requiredName($nm) : '';
+        $rawType = TypeMapper::extractRawType(NameCodec::childNode($colName, 'typetoken'), $sql);
         $flags = self::scanColumnConstraints($cargList, $sql);
         $primaryKey = $flags['primaryKey'] || in_array(NameCodec::normalize($name), $tablePkCols, true);
-        if ($flags['generated'] && $rawType !== null) {
-            $cleaned = trim((string) preg_replace('/\s+GENERATED(?:\s+ALWAYS)?$/i', '', $rawType));
-            $rawType = $cleaned !== '' ? $cleaned : null;
-        }
+        $rawType = $rawType === null ? null : TypeMapper::declaredTypeText($rawType);
         $type = TypeMapper::fromDeclaredType($rawType);
         $isIntegerPk = $primaryKey && $rawType !== null && strtoupper($rawType) === 'INTEGER';
         $nullability = ($flags['notNull'] || $isIntegerPk) ? Nullability::NonNull : Nullability::Nullable;
@@ -290,6 +281,28 @@ final class TableDefinitionBinder
     }
 
     /**
+     * Stops the analysis at a table option the SQLite language does not define.
+     *
+     * Table options decide what the table is: `STRICT` changes how values are typed, and `WITHOUT ROWID` removes
+     * the rowid. The language defines only those two, spelled as bare words, so a quoted `"rowid"` or `"strict"`
+     * is no option either (https://www.sqlite.org/lang_createtable.html). A table with any other option has no
+     * meaning the analysis could bind.
+     *
+     * @throws AnalysisException When an option is not one the language defines
+     */
+    public static function assertKnownTableOptions(?Node $optionSet): void
+    {
+        foreach ($optionSet?->find('table_option') ?? [] as $option) {
+            $nm = NameCodec::childNode($option, 'nm');
+            $text = $nm?->tokens()[0]->text ?? '';
+            $known = NameCodec::hasToken($option, 'WITHOUT') ? 'rowid' : 'strict';
+            if (strcasecmp($text, $known) !== 0) {
+                throw new AnalysisException("'{$text}' is not a table option; the meaning of the table cannot be bound.");
+            }
+        }
+    }
+
+    /**
      * Checks whether `table_option_set` specifies `WITHOUT ROWID`.
      */
     public static function hasWithoutRowid(?Node $optionSet): bool
@@ -343,7 +356,7 @@ final class TableDefinitionBinder
             if (NameCodec::hasToken($ccons, 'REFERENCES')) {
                 $refNm = NameCodec::childNode($ccons, 'nm');
                 if ($refNm !== null) {
-                    DdlBinder::recordObjectRef(new QualifiedName(null, NameCodec::extractName($refNm)), NameCodec::spanOf($refNm), $selfScope, $builder);
+                    DdlBinder::recordObjectRef(new QualifiedName(null, NameCodec::requiredName($refNm)), NameCodec::spanOf($refNm), $selfScope, $builder);
                 }
             }
             $expr = NameCodec::childNode($ccons, 'expr');
@@ -362,7 +375,7 @@ final class TableDefinitionBinder
             if (NameCodec::hasToken($tcons, 'REFERENCES')) {
                 $refNm = NameCodec::childNode($tcons, 'nm');
                 if ($refNm !== null) {
-                    DdlBinder::recordObjectRef(new QualifiedName(null, NameCodec::extractName($refNm)), NameCodec::spanOf($refNm), $selfScope, $builder);
+                    DdlBinder::recordObjectRef(new QualifiedName(null, NameCodec::requiredName($refNm)), NameCodec::spanOf($refNm), $selfScope, $builder);
                 }
             }
             $expr = NameCodec::childNode($tcons, 'expr');

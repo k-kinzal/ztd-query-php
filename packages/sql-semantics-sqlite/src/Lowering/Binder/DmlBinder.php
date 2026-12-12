@@ -103,7 +103,7 @@ final class DmlBinder
         $setList = NameCodec::childNode($cmd, 'setlist');
         [$writtenCols, $assignments] = $setList !== null ? DmlClauseBinder::bindAssignments($setList, $targetRel, $execScope, $builder, $sql) : [[], []];
         $whereOptRet = NameCodec::childNode($cmd, 'where_opt_ret');
-        $returningShape = self::bindWhereOptRet($whereOptRet, $execScope, $builder, $sql);
+        $returningShape = self::bindWhereOptRet($whereOptRet, $execScope, $builder, $sql, $scope->withRelation($targetRel));
         $whereSpan = $whereOptRet !== null && NameCodec::childNode($whereOptRet, 'expr') !== null
             ? NameCodec::spanOf(NameCodec::childNode($whereOptRet, 'expr'))
             : null;
@@ -265,23 +265,21 @@ final class DmlBinder
     public static function bindSetList(Node $setList, VisibleRelation $targetRel, Scope $execScope, StatementAnalysisBuilder $builder, string $sql): array
     {
         $cols = [];
-        $prev = NameCodec::childNode($setList, 'setlist');
-        if ($prev !== null) {
-            $cols = self::bindSetList($prev, $targetRel, $execScope, $builder, $sql);
-        }
-        $nm = NameCodec::childNode($setList, 'nm');
-        if ($nm !== null) {
-            $cols[] = self::bindTargetColumnNode($nm, $targetRel, $builder, $execScope->id);
-        }
-        $idList = NameCodec::childNode($setList, 'idlist');
-        if ($idList !== null) {
-            foreach (FromBinder::collectIdList($idList) as $colNode) {
-                $cols[] = self::bindTargetColumnNode($colNode, $targetRel, $builder, $execScope->id);
+        foreach (NameCodec::unroll($setList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'setlist')) as $level) {
+            $nm = NameCodec::childNode($level, 'nm');
+            if ($nm !== null) {
+                $cols[] = self::bindTargetColumnNode($nm, $targetRel, $builder, $execScope->id);
             }
-        }
-        $expr = NameCodec::childNode($setList, 'expr');
-        if ($expr !== null) {
-            ExprBinder::bindExpr($expr, $execScope, $builder, $sql);
+            $idList = NameCodec::childNode($level, 'idlist');
+            if ($idList !== null) {
+                foreach (FromBinder::collectIdList($idList) as $colNode) {
+                    $cols[] = self::bindTargetColumnNode($colNode, $targetRel, $builder, $execScope->id);
+                }
+            }
+            $expr = NameCodec::childNode($level, 'expr');
+            if ($expr !== null) {
+                ExprBinder::bindExpr($expr, $execScope, $builder, $sql);
+            }
         }
 
         return $cols;
@@ -293,7 +291,7 @@ final class DmlBinder
     public static function bindUpsert(Node $upsert, Scope $scope, VisibleRelation $targetRel, StatementAnalysisBuilder $builder, string $sql): ?RowShape
     {
         $targetScope = $scope->hasLocalAlias($targetRel->alias) ? $scope : $scope->withRelation($targetRel);
-        $upsertScope = $targetScope->withRelation(new VisibleRelation('excluded', $targetRel->shape, null, false, $targetRel->tableDecl));
+        $upsertScope = $targetScope->withRelation(new VisibleRelation('excluded', $targetRel->shape, null, false, $targetRel->tableDecl, qualifiedOnly: true));
         $sortList = NameCodec::childNode($upsert, 'sortlist');
         if ($sortList !== null) {
             ExprClauseBinder::bindSortList($sortList, $targetScope, $builder, $sql);
@@ -336,8 +334,11 @@ final class DmlBinder
 
     /**
      * Binds a `where_opt_ret` clause (optional `WHERE expr` and optional `RETURNING selcollist`).
+     *
+     * RETURNING reads the written table only, so it is bound in the returning scope when one is given: the tables
+     * of an `UPDATE ... FROM` are visible to its WHERE clause and not to its RETURNING clause.
      */
-    public static function bindWhereOptRet(?Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): ?RowShape
+    public static function bindWhereOptRet(?Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql, ?Scope $returningScope = null): ?RowShape
     {
         if ($node === null) {
             return null;
@@ -348,7 +349,7 @@ final class DmlBinder
         }
         $selCols = NameCodec::childNode($node, 'selcollist');
         if ($selCols !== null) {
-            return SelectBinder::bindSelectList($selCols, $scope, $builder, $sql);
+            return SelectBinder::bindSelectList($selCols, $returningScope ?? $scope, $builder, $sql);
         }
 
         return null;

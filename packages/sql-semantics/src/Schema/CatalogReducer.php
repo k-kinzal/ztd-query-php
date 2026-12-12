@@ -141,6 +141,10 @@ final class CatalogReducer
     /**
      * Applies column additions, drops, renames, and table renames to a matching table.
      *
+     * The table's constraints follow: a renamed column is renamed in them, a check declared on a dropped column goes
+     * with it, and the constraints the effect adds are added. A foreign key of any table that references the altered
+     * table follows its new name and its renamed columns.
+     *
      * @param list<TableDeclaration> $tables          Current declared tables.
      * @param SchemaEffect           $effect          ALTER TABLE effect.
      * @param ?string                $defaultSchema   Implicit schema for unqualified names.
@@ -155,23 +159,23 @@ final class CatalogReducer
     ): array {
         $result = [];
         foreach ($tables as $table) {
+            $foreignKeys = ConstraintAlteration::referencesAltered($table, $effect, $defaultSchema, $caseInsensitive);
             if (!self::sameTarget($table->name, $effect->target, $defaultSchema, $caseInsensitive)) {
-                $result[] = $table;
+                $result[] = ConstraintAlteration::withForeignKeys($table, $foreignKeys);
                 continue;
             }
-            $columns = self::alterColumns($table->columns, $effect, $caseInsensitive);
-            $newName = $effect->renamedTo ?? $table->name;
+            $renames = $effect->renamedColumns;
             $result[] = new TableDeclaration(
-                $newName,
+                $effect->renamedTo ?? $table->name,
                 $table->kind,
-                $columns,
+                self::alterColumns($table->columns, $effect, $caseInsensitive),
                 $table->complete,
                 $table->span,
                 $table->implicitColumns,
-                $table->primaryKey,
-                $table->uniqueConstraints,
-                $table->foreignKeys,
-                $table->checkConstraints,
+                ConstraintAlteration::renamedColumns($table->primaryKey, $renames, $caseInsensitive),
+                [...ConstraintAlteration::alterUniqueConstraints($table->uniqueConstraints, $renames, $caseInsensitive), ...$effect->addedUniqueConstraints],
+                [...ConstraintAlteration::alterForeignKeys($foreignKeys, $renames, $caseInsensitive), ...$effect->addedForeignKeys],
+                [...ConstraintAlteration::alterCheckConstraints($table->checkConstraints, $effect, $caseInsensitive), ...$effect->addedCheckConstraints],
                 $table->querySpan,
             );
         }

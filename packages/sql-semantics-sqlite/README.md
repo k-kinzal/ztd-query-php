@@ -52,7 +52,7 @@ See the [SQL Semantics documentation](https://github.com/k-kinzal/ztd-query-php/
 
 ### Types and Affinity
 
-Declared column types preserve their SQLite type text in `TypeHint::$declaredType` and map to portable `TypeCategory` values following SQLite type affinity rules (`INTEGER` / `INT` → `Integer`, `CHAR` / `CLOB` / `TEXT` → `Text`, `BLOB` → `Binary`, `REAL` / `FLOA` / `DOUB` → `Float`, numeric → `Numeric`).
+Declared column types preserve their SQLite type text in `TypeHint::$declaredType`, as SQLite records it: the text as written, without the quotes around a quoted type name (`VARCHAR(10)`, `decimal ( 10, 2 )`, `"my type"` → `my type`). They map to portable `TypeCategory` values following SQLite type affinity rules (`INTEGER` / `INT` → `Integer`, `CHAR` / `CLOB` / `TEXT` → `Text`, `BLOB` → `Binary`, `REAL` / `FLOA` / `DOUB` → `Float`, numeric → `Numeric`).
 
 ```php
 use SqlSemantics\Platform\Sqlite\Semantics;
@@ -64,6 +64,7 @@ $table = $semantics->analyze('CREATE TABLE t (a VARCHAR(10), b INTEGER, c REAL)'
 $table->columns[0]->type->category; // => TypeCategory::Text
 $table->columns[1]->type->category; // => TypeCategory::Integer
 $table->columns[2]->type->category; // => TypeCategory::Float
+$table->columns[0]->type->declaredType; // => 'VARCHAR(10)'
 ```
 
 ### Names and Implicit Columns
@@ -135,6 +136,7 @@ count($stmt->parameters()); // => 5
 - `INSERT`, `UPDATE`, and `DELETE` on a view are not rejected because writability depends on `INSTEAD OF` triggers, which contexts do not store.
 - Virtual table module-specific restrictions and application-defined SQL functions are outside static analysis.
 - A `SearchPath` must start with `main`.
+- SQLite accepts a zero-length name (`""`) for a table, view, index, common table expression or column, but the model names each of them, so `inspect()` and `analyze()` throw `AnalysisException` for such a statement. A zero-length alias is accepted.
 - A term of the `ORDER BY` of a compound `SELECT` names a column of the compound result, so it produces no column reference. As in SQLite, the term must be a column number, the alias of a result column of any branch, or an expression equal to a result expression of a branch; otherwise the statement gets an `UnknownColumn` or `InvalidOrdinal` diagnostic.
 
 See [Guarantees](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/docs/guarantees.md) for limitations that apply to all databases.

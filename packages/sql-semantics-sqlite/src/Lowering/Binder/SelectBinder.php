@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
+use function array_filter;
 use function array_slice;
+use function array_values;
 use function count;
 
 use SqlParser\Lexer\Token;
@@ -17,6 +19,7 @@ use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 use function trim;
@@ -37,8 +40,9 @@ final class SelectBinder
         if ($wqList !== null) {
             $recursive = NameCodec::hasToken($select, 'RECURSIVE');
             $before = count($builder->ctes);
+            $clauseScopeId = $scope->id;
             $scope = CteBinder::bindWqList($wqList, $recursive, $scope, $builder, $sql);
-            $added = array_slice($builder->ctes, $before);
+            $added = CteBinder::ownCtes(array_slice($builder->ctes, $before), $clauseScopeId);
             if ($added !== []) {
                 $withToken = DmlClauseBinder::firstToken($select, 'WITH');
                 $withSpan = $withToken !== null ? NameCodec::coverSpan([$withToken, $wqList]) : NameCodec::spanOf($wqList);
@@ -58,12 +62,22 @@ final class SelectBinder
      */
     public static function bindSelectNoWith(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
-        $leftNode = NameCodec::childNode($node, 'selectnowith');
-        $one = NameCodec::childNode($node, 'oneselect');
-        if ($leftNode === null) {
-            return $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql) : new RowShape([], false);
+        $levels = NameCodec::unroll($node, static fn (Node $level): ?Node => NameCodec::childNode($level, 'selectnowith'));
+        $one = NameCodec::childNode($levels[0], 'oneselect');
+        $shape = $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql) : new RowShape([], false);
+        foreach (array_slice($levels, 1) as $level) {
+            $shape = self::bindCompoundTerm($level, $shape, $scope, $builder, $sql);
         }
-        $left = self::bindSelectNoWith($leftNode, $scope, $builder, $sql);
+
+        return $shape;
+    }
+
+    /**
+     * Binds the select a level of a compound `selectnowith` adds, and merges it with the shape of the ones before.
+     */
+    public static function bindCompoundTerm(Node $node, RowShape $left, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
+    {
+        $one = NameCodec::childNode($node, 'oneselect');
         $right = $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql, true) : new RowShape([], false);
         if ($left->complete && $right->complete && $left->count() !== $right->count()) {
             $builder->addError(
@@ -89,11 +103,12 @@ final class SelectBinder
      */
     public static function compoundBranches(Node $node): array
     {
-        $leftNode = NameCodec::childNode($node, 'selectnowith');
-        $branches = $leftNode !== null ? self::compoundBranches($leftNode) : [];
-        $one = NameCodec::childNode($node, 'oneselect');
-        if ($one !== null) {
-            $branches[] = $one;
+        $branches = [];
+        foreach (NameCodec::unroll($node, static fn (Node $level): ?Node => NameCodec::childNode($level, 'selectnowith')) as $level) {
+            $one = NameCodec::childNode($level, 'oneselect');
+            if ($one !== null) {
+                $branches[] = $one;
+            }
         }
 
         return $branches;
@@ -221,7 +236,7 @@ final class SelectBinder
             if (NameCodec::hasToken($item, 'STAR')) {
                 $qualifier = NameCodec::childNode($item, 'nm');
                 if ($qualifier !== null) {
-                    self::expandQualifiedStar($qualifier, $scope, $builder, $fields, $complete);
+                    self::expandQualifiedStar($qualifier, $scope, $builder, $fields, $complete, self::itemSpan($item));
                 } else {
                     self::expandUnqualifiedStar($item, $scope, $builder, $fields, $complete);
                 }
@@ -235,7 +250,7 @@ final class SelectBinder
             $alias = NameCodec::extractAlias(NameCodec::childNode($item, 'as'));
             $colName = $alias ?? self::defaultColumnName($expr, $sql);
             $lastCol = self::lastBoundColumnAt($builder, $expr);
-            $fields[] = new Field($colName, NameCodec::spanOf($item), $type, $nullability, $lastCol?->table, $lastCol?->column);
+            $fields[] = new Field($colName, self::itemSpan($item), $type, $nullability, $lastCol?->table, $lastCol?->column);
         }
 
         return new RowShape($fields, $complete);
@@ -250,7 +265,7 @@ final class SelectBinder
     {
         if ($scope->relations === []) {
             $complete = false;
-            $builder->addError(DiagnosticCode::UnknownTable, 'SELECT * requires a FROM clause.', NameCodec::spanOf($item));
+            $builder->addError(DiagnosticCode::UnknownTable, 'SELECT * requires a FROM clause.', self::itemSpan($item));
 
             return;
         }
@@ -263,7 +278,7 @@ final class SelectBinder
                     continue;
                 }
                 $widened = $rel->nullable ? Scope::widenNullability($f) : $f;
-                $fields[] = new Field($widened->name, NameCodec::spanOf($item), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $rel->alias);
+                $fields[] = new Field($widened->name, self::itemSpan($item), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $rel->alias);
             }
         }
     }
@@ -271,9 +286,11 @@ final class SelectBinder
     /**
      * Expands a qualified `t.*` select item against the matching FROM relation.
      *
+     * The fields span the whole `t.*` item when its span is given, and the qualifier otherwise.
+     *
      * @param list<Field> $fields
      */
-    public static function expandQualifiedStar(Node $qualifierNode, Scope $scope, StatementAnalysisBuilder $builder, array &$fields, bool &$complete): void
+    public static function expandQualifiedStar(Node $qualifierNode, Scope $scope, StatementAnalysisBuilder $builder, array &$fields, bool &$complete, ?Span $itemSpan = null): void
     {
         $qualifier = NameCodec::extractName($qualifierNode);
         $found = $scope->findQualifier($qualifier);
@@ -289,8 +306,24 @@ final class SelectBinder
         }
         foreach ($rel->shape->fields as $f) {
             $widened = $rel->nullable ? Scope::widenNullability($f) : $f;
-            $fields[] = new Field($widened->name, NameCodec::spanOf($qualifierNode), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $qualifier);
+            $fields[] = new Field($widened->name, $itemSpan ?? NameCodec::spanOf($qualifierNode), $widened->type, $widened->nullability, $widened->sourceTable, $widened->sourceColumn, true, $qualifier);
         }
+    }
+
+    /**
+     * Returns the span of a select item's own text.
+     *
+     * The grammar is left-recursive: an item node holds the items before it under `sclp`, so its own span would cover
+     * them too. The span covers the children after `sclp` only.
+     */
+    public static function itemSpan(Node $item): Span
+    {
+        $own = array_values(array_filter(
+            $item->children,
+            static fn (Node|Token $child): bool => !($child instanceof Node && $child->name === 'sclp') && ($child instanceof Token || $child->span() !== null),
+        ));
+
+        return $own === [] ? NameCodec::spanOf($item) : NameCodec::coverSpan($own);
     }
 
     /**
@@ -300,17 +333,11 @@ final class SelectBinder
      */
     public static function flattenSelectList(Node $node): array
     {
-        $items = [];
-        $sclp = NameCodec::childNode($node, 'sclp');
-        if ($sclp !== null) {
-            $prev = NameCodec::childNode($sclp, 'selcollist');
-            if ($prev !== null) {
-                $items = self::flattenSelectList($prev);
-            }
-        }
-        $items[] = $node;
+        return NameCodec::unroll($node, static function (Node $level): ?Node {
+            $sclp = NameCodec::childNode($level, 'sclp');
 
-        return $items;
+            return $sclp !== null ? NameCodec::childNode($sclp, 'selcollist') : null;
+        });
     }
 
     /**
@@ -369,15 +396,18 @@ final class SelectBinder
 
     /**
      * Binds a multi-row `VALUES (...), (...)` node and validates uniform row arity.
+     *
      */
     public static function bindMultiValues(Node $mvalues, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
-        $prev = NameCodec::childNode($mvalues, 'mvalues') ?? NameCodec::childNode($mvalues, 'values');
-        $shape = $prev !== null
-            ? ($prev->name === 'mvalues' ? self::bindMultiValues($prev, $scope, $builder, $sql) : self::bindValues($prev, $scope, $builder, $sql))
-            : new RowShape([], true);
-        $list = NameCodec::childNode($mvalues, 'nexprlist');
-        if ($list !== null) {
+        $levels = NameCodec::unroll($mvalues, static fn (Node $level): ?Node => NameCodec::childNode($level, 'mvalues'));
+        $first = NameCodec::childNode($levels[0], 'values');
+        $shape = $first !== null ? self::bindValues($first, $scope, $builder, $sql) : new RowShape([], true);
+        foreach ($levels as $level) {
+            $list = NameCodec::childNode($level, 'nexprlist');
+            if ($list === null) {
+                continue;
+            }
             $rowTypes = ExprBinder::bindExprList($list, $scope, $builder, $sql);
             if ($shape->complete && count($rowTypes) !== $shape->count()) {
                 $builder->addError(

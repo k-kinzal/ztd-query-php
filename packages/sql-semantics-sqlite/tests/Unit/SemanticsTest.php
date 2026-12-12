@@ -9,6 +9,7 @@ use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\AnalysisException;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\QueryScopeKind;
@@ -25,6 +26,7 @@ use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Schema\ReferentialAction;
+use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\StatementKind;
 use SqlSemantics\TypeCategory;
 
@@ -138,6 +140,19 @@ final class SemanticsTest extends TestCase
         yield 'select generated column' => ['SELECT id, doubled FROM gen_items'];
         yield 'schema-qualified columns of a table and its alias' => ['SELECT main.users.id, MAIN.u.age FROM users, users u'];
         yield 'boolean literals' => ['SELECT TRUE, FALSE FROM users'];
+        yield 'unresolved double-quoted identifier read as a string' => ['SELECT "nosuch" AS label, id FROM users'];
+        yield 'double-quoted string in VALUES' => ['VALUES ("x")'];
+        yield 'double-quoted string in inserted values' => ['INSERT INTO users (id, name) VALUES (3, "Cara") RETURNING id, name'];
+        yield 'double-quoted string in an assignment' => ['UPDATE users SET name = "Bea" WHERE id = 2 RETURNING name'];
+        yield 'upsert reading the target table unqualified' => ["INSERT INTO users (id, name, age) VALUES (1, 'A', 1) ON CONFLICT (id) DO UPDATE SET name = excluded.name || name WHERE name <> (SELECT 'x' FROM orders WHERE amount > age) RETURNING id"];
+        yield 'update from returning only the target columns' => ['UPDATE users AS u SET age = 1 FROM orders o WHERE o.user_id = u.id RETURNING *'];
+        yield 'update from returning a target column the from table also has' => ['UPDATE users AS u SET age = 1 FROM orders o WHERE o.user_id = u.id RETURNING id'];
+        yield 'schema table' => ['SELECT * FROM sqlite_schema'];
+        yield 'legacy schema table name in another case' => ['SELECT name, tbl_name FROM SQLITE_MASTER'];
+        yield 'schema table of main' => ['SELECT type, rootpage, sql FROM main.sqlite_schema'];
+        yield 'temp schema table' => ['SELECT * FROM sqlite_temp_schema'];
+        yield 'legacy temp schema table name' => ['SELECT name FROM sqlite_temp_master'];
+        yield 'schema table of temp under the main name' => ['SELECT name FROM temp.sqlite_master'];
     }
 
     #[DataProvider('providerValidOracleQueries')]
@@ -204,6 +219,183 @@ final class SemanticsTest extends TestCase
         yield 'column of a table in another schema' => ['SELECT temp.users.id FROM users'];
         yield 'schema-qualified cte column' => ['WITH c AS (SELECT 1 AS a) SELECT main.c.a FROM c'];
         yield 'duplicate column in create table' => ['CREATE TABLE bad (id INT, ID INT)'];
+        yield 'duplicate cte name the statement never reads' => ['WITH c AS (SELECT 1), c AS (SELECT 2) SELECT 3'];
+        yield 'duplicate cte name before an unread cte' => ['WITH c AS (SELECT 1), d AS (SELECT 2), c AS (SELECT 3) SELECT 1'];
+        yield 'unknown double-quoted update target' => ['UPDATE users SET "nope" = 1'];
+        yield 'unknown double-quoted insert column' => ['INSERT INTO users ("nope") VALUES (1)'];
+        yield 'unknown double-quoted qualified column' => ['SELECT users."nope" FROM users'];
+        yield 'update from returning a column of the from table' => ['UPDATE users AS u SET age = 1 FROM orders o RETURNING o.amount'];
+        yield 'unknown column of the schema table' => ['SELECT nosuch FROM sqlite_master'];
+        yield 'temp schema table in main' => ['SELECT * FROM main.sqlite_temp_master'];
+        yield 'column in an attached file name expression' => ['ATTACH aux || id AS x'];
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerStatementsSqlitePrepares(): array
+    {
+        return [
+            'attach naming the file and schema bare' => ['ATTACH aux AS x'],
+            'attach naming them quoted' => ['ATTACH DATABASE "aux" AS [x] KEY secret'],
+            'attach naming the file in parentheses' => ['ATTACH (aux) AS x'],
+            'detach' => ['DETACH aux'],
+            'detach database' => ['DETACH DATABASE "aux"'],
+        ];
+    }
+
+    #[DataProvider('providerStatementsSqlitePrepares')]
+    public function testInspectAcceptsWhatSqlitePreparesInACompleteContext(string $sql): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->prepare($sql);
+
+        $s = new Semantics();
+
+        self::assertSame([], $s->inspect($sql, $s->context([]))->diagnostics());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerColumnsOfAScopeWithoutTables(): array
+    {
+        return [
+            'select without from' => ['SELECT id'],
+            'values' => ['VALUES (id)'],
+            'where without from' => ['SELECT 1 WHERE id = 1'],
+            'inserted values' => ['INSERT INTO t VALUES (id)'],
+        ];
+    }
+
+    #[DataProvider('providerColumnsOfAScopeWithoutTables')]
+    public function testInspectReportsAColumnOfAScopeWithoutTablesWhateverTheContext(string $sql): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec('CREATE TABLE t (id INTEGER)');
+        $sqliteFailed = false;
+        try {
+            $pdo->prepare($sql);
+        } catch (PDOException) {
+            $sqliteFailed = true;
+        }
+        self::assertTrue($sqliteFailed);
+
+        $codes = array_map(static fn ($d): DiagnosticCode => $d->code, (new Semantics())->inspect($sql)->diagnostics());
+
+        self::assertSame([DiagnosticCode::UnknownColumn], $codes);
+    }
+
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function providerAlterations(): array
+    {
+        $create = [
+            'CREATE TABLE parent (id INTEGER PRIMARY KEY, code TEXT, UNIQUE (code, id))',
+            "CREATE TABLE child (pid INTEGER REFERENCES parent(id), c TEXT, d INT CHECK (d > 0), FOREIGN KEY (c, pid) REFERENCES parent(code, id), CHECK (c <> ''))",
+            'CREATE TABLE node (id INTEGER PRIMARY KEY, up INTEGER REFERENCES node(id))',
+        ];
+
+        return [
+            'rename a referenced column' => [[...$create, 'ALTER TABLE parent RENAME COLUMN id TO pk']],
+            'rename a referencing column' => [[...$create, 'ALTER TABLE child RENAME COLUMN pid TO parent_id']],
+            'rename a column a table references in itself' => [[...$create, 'ALTER TABLE node RENAME COLUMN id TO node_id']],
+            'rename a referenced table' => [[...$create, 'ALTER TABLE parent RENAME TO mother']],
+            'rename a table that references itself' => [[...$create, 'ALTER TABLE node RENAME TO tree']],
+            'drop a column with its own check' => [[...$create, 'ALTER TABLE child DROP COLUMN d']],
+            'add a column with constraints' => [[...$create, 'ALTER TABLE child ADD COLUMN e INT REFERENCES parent(id) CHECK (e > 1)']],
+        ];
+    }
+
+    /**
+     * @param list<string> $statements
+     */
+    #[DataProvider('providerAlterations')]
+    public function testApplyKeepsTheConstraintsSqliteKeeps(array $statements): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $s = new Semantics();
+        $context = array_reduce(
+            $statements,
+            static function ($context, string $sql) use ($pdo, $s) {
+                $pdo->exec($sql);
+
+                return $s->apply($s->inspect($sql, $context), $context);
+            },
+            $s->context([]),
+        );
+        $sorted = static function (array $items): array {
+            $items = array_map(static fn ($item): string => (string) json_encode($item), $items);
+            sort($items);
+
+            return $items;
+        };
+        $constraints = static fn (?TableDeclaration $t): array => $t === null ? [] : [
+            'primary key' => $t->primaryKey,
+            'unique' => $sorted(array_map(static fn ($u): array => $u->columns, $t->uniqueConstraints)),
+            'foreign keys' => $sorted(array_map(static fn ($f): array => [$f->columns, $f->referencedTable->name, $f->referencedColumns], $t->foreignKeys)),
+            'checks' => $sorted(array_map(static fn ($c): string => $c->expression, $t->checkConstraints)),
+        ];
+        $stored = $pdo->query("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name");
+        self::assertNotFalse($stored);
+        /** @var array<string, string> $tables */
+        $tables = $stored->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $expected = array_map(static fn (string $sql): array => $constraints($s->inspect($sql)->schemaEffects()[0]->declaration), $tables);
+        $actual = array_map(
+            static fn (string $name): array => $constraints($context->catalog->resolve(new QualifiedName(null, $name))->declaration),
+            array_combine(array_keys($tables), array_keys($tables)),
+        );
+
+        self::assertSame($expected, $actual);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerLongStatements(): array
+    {
+        return [
+            'rows of inserted values' => ['INSERT INTO t (a, b) VALUES ' . implode(', ', array_fill(0, 3000, "(1, 'x')"))],
+            'rows of a values query' => ['VALUES ' . implode(', ', array_fill(0, 3000, '(1)'))],
+            'in list' => ['SELECT a FROM t WHERE a IN (' . implode(', ', range(1, 3000)) . ')'],
+            'result columns' => ['SELECT ' . implode(', ', array_fill(0, 2000, 'a')) . ' FROM t'],
+            'ordering terms' => ['SELECT a FROM t ORDER BY ' . implode(', ', array_fill(0, 1000, 'a'))],
+            'compound terms' => [implode(' UNION ALL ', array_fill(0, 500, 'SELECT 1'))],
+            'case branches' => ['SELECT CASE a ' . str_repeat('WHEN 1 THEN 2 ', 1000) . 'END FROM t'],
+            'assignments' => ['UPDATE t SET ' . implode(', ', array_fill(0, 1000, 'a = 1'))],
+            'common table expressions' => ['WITH ' . implode(', ', array_map(static fn (int $i): string => "c{$i} AS (SELECT 1)", range(1, 600))) . ' SELECT 1'],
+            'columns of a table' => ['CREATE TABLE w (' . implode(', ', array_map(static fn (int $i): string => "c{$i} INT", range(1, 2000))) . ')'],
+            'disjunction' => ['SELECT a FROM t WHERE ' . implode(' OR ', array_fill(0, 999, 'a = 1'))],
+            'concatenation' => ['SELECT ' . implode(' || ', array_fill(0, 999, "'x'"))],
+        ];
+    }
+
+    #[DataProvider('providerLongStatements')]
+    public function testInspectAnalyzesAsLongAStatementAsSqlitePrepares(string $sql): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec('CREATE TABLE t (a INTEGER, b TEXT)');
+        $pdo->prepare($sql);
+        $s = new Semantics();
+
+        $statement = $s->inspect($sql, [$s->analyze('CREATE TABLE t (a INTEGER, b TEXT)')]);
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame($sql, $statement->toString());
+    }
+
+    public function testInspectLeavesAColumnOfAnOuterUndeclaredTableOpen(): void
+    {
+        $statement = (new Semantics())->inspect('SELECT (SELECT id) FROM t');
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame(ColumnResolutionKind::Undeclared, $statement->columnReferences()[0]->resolution);
     }
 
     #[DataProvider('providerInvalidOracleQueries')]
@@ -464,5 +656,92 @@ final class SemanticsTest extends TestCase
         self::assertSame([DiagnosticSeverity::Warning], array_map(static fn ($d): DiagnosticSeverity => $d->severity, $unread->diagnostics()));
         self::assertSame([DiagnosticSeverity::Error], array_map(static fn ($d): DiagnosticSeverity => $d->severity, $read->diagnostics()));
         self::assertSame(['a AS (SELECT nosuch FROM nosuch)', 'b AS (SELECT * FROM a)'], array_map(static fn ($c): string => $c->span->slice($sql), $unread->ctes()));
+    }
+
+    public function testInspectRecordsDeclaredTypesAsSqliteDoes(): void
+    {
+        $columns = (new Semantics())->inspect('CREATE TABLE t (a VARCHAR(255), b decimal  ( 10 ,2 ), c "my type", d INTEGER)')->declarations()[0]->columns;
+
+        self::assertSame(
+            ['VARCHAR(255)', 'decimal  ( 10 ,2 )', 'my type', 'INTEGER'],
+            array_map(static fn ($column): ?string => $column->type->declaredType, $columns),
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerZeroLengthNames(): array
+    {
+        return [
+            'column' => ['CREATE TABLE t ("" INTEGER)'],
+            'table' => ['CREATE TABLE "" (a)'],
+            'added column' => ['ALTER TABLE t ADD COLUMN "" INTEGER'],
+            'index' => ['CREATE INDEX "" ON t (a)'],
+            'common table expression' => ['WITH ""(a) AS (SELECT 1) SELECT * FROM ""'],
+            'view column' => ['CREATE VIEW v AS SELECT 1 AS ""'],
+        ];
+    }
+
+    #[DataProvider('providerZeroLengthNames')]
+    public function testInspectReportsZeroLengthNamesAsAnalysisFailures(string $sql): void
+    {
+        $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage('zero-length name');
+        (new Semantics())->inspect($sql);
+    }
+
+    public function testInspectAcceptsZeroLengthAliases(): void
+    {
+        self::assertSame(StatementKind::Select, (new Semantics())->inspect('SELECT "" FROM (SELECT 1 AS "") AS ""')->kind());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerUnknownTableOptions(): array
+    {
+        return [
+            'unknown word' => ['CREATE TABLE t (id INTEGER PRIMARY KEY) bogus'],
+            'unknown WITHOUT' => ['CREATE TABLE t (id INTEGER PRIMARY KEY) WITHOUT oid'],
+            'quoted rowid' => ['CREATE TABLE t (id INTEGER PRIMARY KEY) WITHOUT "rowid"'],
+            'quoted strict' => ['CREATE TABLE t (id INTEGER) "strict"'],
+        ];
+    }
+
+    #[DataProvider('providerUnknownTableOptions')]
+    public function testInspectCannotAnalyzeATableWithAnOptionTheLanguageDoesNotDefine(string $sql): void
+    {
+        $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage('is not a table option');
+        (new Semantics())->inspect($sql);
+    }
+
+    public function testInspectAcceptsTheTableOptionsSqliteKnows(): void
+    {
+        self::assertSame(StatementKind::CreateTable, (new Semantics())->inspect('CREATE TABLE t (id INTEGER PRIMARY KEY) without ROWID, Strict')->kind());
+    }
+
+    public function testInspectCannotAnalyzeATableDeclaringASecondPrimaryKey(): void
+    {
+        $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage('Table "t" declares a second primary key');
+        (new Semantics())->inspect('CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER, PRIMARY KEY (b))');
+    }
+
+    public function testInspectAnalyzesATableOfOnlyGeneratedColumns(): void
+    {
+        $statement = (new Semantics())->inspect('CREATE TABLE t (id GENERATED ALWAYS AS (1))');
+        $columns = $statement->declarations()[0]->columns;
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame([['id', true]], array_map(static fn ($column): array => [$column->name, $column->generated], $columns));
+    }
+
+    public function testInspectRecordsTheTypeOfAGeneratedColumnAsSqliteDoes(): void
+    {
+        $columns = (new Semantics())->inspect('CREATE TABLE t (x, id GENERATED ALWAYS AS (1), y INTEGER GENERATED AS (2))')->declarations()[0]->columns;
+
+        self::assertSame([null, null, 'INTEGER GENERATED'], array_map(static fn ($column): ?string => $column->type->declaredType, $columns));
     }
 }

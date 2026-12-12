@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 
-use function array_merge;
 use function count;
 use function ctype_digit;
 use function in_array;
@@ -156,11 +155,15 @@ final class CompoundOrderBinder
      */
     public static function terms(Node $sortList): array
     {
-        $previous = NameCodec::childNode($sortList, 'sortlist');
-        $terms = $previous !== null ? self::terms($previous) : [];
-        $expr = NameCodec::childNode($sortList, 'expr');
+        $terms = [];
+        foreach (NameCodec::unroll($sortList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'sortlist')) as $level) {
+            $expr = NameCodec::childNode($level, 'expr');
+            if ($expr !== null) {
+                $terms[] = $expr;
+            }
+        }
 
-        return $expr !== null ? array_merge($terms, [$expr]) : $terms;
+        return $terms;
     }
 
     /**

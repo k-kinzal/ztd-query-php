@@ -221,4 +221,22 @@ final class DmlClauseBinderTest extends TestCase
 
         self::assertSame(')', DmlClauseBinder::lastToken($values, 'RP')?->text);
     }
+
+    public function testBindAssignmentBindsTheColumnsOneLevelAssigns(): void
+    {
+        $platform = Platform::shared();
+        $sql = 'UPDATE t SET a = 1, (a, b) = (2, 3)';
+        $setList = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('setlist')[0] ?? null;
+        self::assertNotNull($setList);
+        $rel = new VisibleRelation('t', new RowShape([
+            new Field('a', new Span(0, 1), new TypeHint(TypeCategory::Integer), Nullability::NonNull),
+            new Field('b', new Span(0, 1), new TypeHint(TypeCategory::Text), Nullability::Nullable),
+        ], true));
+        $scope = (new Scope(new Catalog([], ['main'], true, false, 'main')))->withRelation($rel);
+
+        $assignments = DmlClauseBinder::bindAssignment($setList, $rel, $scope, new StatementAnalysisBuilder(), $sql);
+
+        self::assertSame(['a', 'b'], array_map(static fn ($assignment): string => $assignment->column, $assignments));
+        self::assertSame('(2, 3)', $assignments[0]->valueSpan->slice($sql));
+    }
 }

@@ -20,12 +20,14 @@ final class CheckConstraint
      * @param string  $expression     Raw predicate SQL text inside CHECK (...).
      * @param Span    $expressionSpan Source span of the predicate expression.
      * @param ?Span   $span           Source span of the full CHECK constraint clause.
+     * @param ?string $column         Column whose definition declares the constraint; null for a table constraint.
      */
     public function __construct(
         public readonly ?string $name,
         public readonly string $expression,
         public readonly Span $expressionSpan,
         public readonly ?Span $span = null,
+        public readonly ?string $column = null,
     ) {
     }
 }

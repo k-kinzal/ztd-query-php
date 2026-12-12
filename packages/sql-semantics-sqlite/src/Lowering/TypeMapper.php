@@ -24,11 +24,20 @@ final class TypeMapper
 {
     /**
      * Extracts the raw type string from a SQLite `typetoken` node.
+     *
+     * Given the statement text, the type is its text as written, as SQLite records it: from the first token of
+     * the type to the end of the last. Without it, the tokens are joined with single spaces.
      */
-    public static function extractRawType(?Node $typeToken): ?string
+    public static function extractRawType(?Node $typeToken, string $sql = ''): ?string
     {
         if ($typeToken === null || $typeToken->children === []) {
             return null;
+        }
+        $span = $typeToken->span();
+        if ($sql !== '' && $span !== null) {
+            $raw = substr($sql, $span[0], $span[1] - $span[0]);
+
+            return $raw !== '' ? $raw : null;
         }
         $parts = [];
         foreach ($typeToken->tokens() as $token) {
@@ -39,6 +48,42 @@ final class TypeMapper
         $raw = trim(implode(' ', $parts));
 
         return $raw !== '' ? $raw : null;
+    }
+
+    /**
+     * Returns the type text SQLite records for a column declared with the given type tokens, or null for none.
+     *
+     * As in SQLite's sqlite3AddColumn(), a type of 16 or more bytes ending in `ALWAYS` loses it, and then a
+     * trailing `GENERATED`: the parser reads those keywords of `GENERATED ALWAYS AS` as part of the type name. A
+     * quoted type then loses its quotes.
+     */
+    public static function declaredTypeText(string $raw): ?string
+    {
+        if (strlen($raw) >= 16 && strcasecmp(substr($raw, -6), 'always') === 0) {
+            $raw = rtrim(substr($raw, 0, -6));
+            if (strlen($raw) >= 9 && strcasecmp(substr($raw, -9), 'generated') === 0) {
+                $raw = rtrim(substr($raw, 0, -9));
+            }
+        }
+        $raw = self::dequoteDeclaredType($raw);
+
+        return $raw !== '' ? $raw : null;
+    }
+
+    /**
+     * Removes the quotes around a declared column type, as SQLite does before it records the type.
+     *
+     * Like SQLite's sqlite3DequoteToken(), only a type of three or more bytes that starts with a quote character
+     * and holds no other quote character loses its first and last byte.
+     */
+    public static function dequoteDeclaredType(string $raw): string
+    {
+        if (strlen($raw) < 3 || !in_array($raw[0], ['"', "'", '`', '['], true)) {
+            return $raw;
+        }
+        $inner = substr($raw, 1, -1);
+
+        return strpbrk($inner, "\"'`[") === false ? $inner : $raw;
     }
 
     /**

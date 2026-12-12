@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\Sqlite\Lowering;
 
+use function count;
 use function ctype_digit;
 
 use SqlSemantics\Binding\ColumnReference;
@@ -100,6 +101,13 @@ final class StatementAnalysisBuilder
      * @var list<Diagnostic>
      */
     public array $diagnostics = [];
+
+    /**
+     * Indexes into `$diagnostics` of the errors that stand whichever CTEs the statement reads.
+     *
+     * @var array<int, true>
+     */
+    public array $unconditional = [];
 
     /**
      * Hierarchical query scopes recorded during analysis.
@@ -215,6 +223,19 @@ final class StatementAnalysisBuilder
     }
 
     /**
+     * Records an error in the scope a `WITH` clause defines, which stands whichever CTEs the statement reads.
+     *
+     * A `WITH` clause maps each name to one relation. Two CTEs named alike leave that mapping undefined, so no name
+     * in the clause's scope can be resolved, even in `WITH c AS (SELECT 1), c AS (SELECT 2) SELECT 3`, which reads
+     * neither of them.
+     */
+    public function addUnconditionalError(DiagnosticCode $code, string $message, Span $span): void
+    {
+        $this->unconditional[count($this->diagnostics)] = true;
+        $this->addError($code, $message, $span);
+    }
+
+    /**
      * Records a SQLite parameter placeholder token (`?`, `?NNN`, `:name`, `@name`, `$name`).
      */
     public function addParameter(string $raw, Span $span): void
@@ -258,6 +279,9 @@ final class StatementAnalysisBuilder
             }
         } while ($changed);
         foreach ($this->diagnostics as $index => $diagnostic) {
+            if (isset($this->unconditional[$index])) {
+                continue;
+            }
             if ($diagnostic->severity === DiagnosticSeverity::Error && $diagnostic->span !== null && $this->insideUnreadCte($diagnostic->span, $read)) {
                 $this->diagnostics[$index] = new Diagnostic($diagnostic->code, $diagnostic->message, $diagnostic->span, DiagnosticSeverity::Warning);
             }

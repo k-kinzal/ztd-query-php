@@ -9,6 +9,9 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Adapter\Pdo\ZtdPdo;
+use ZtdQuery\Adapter\Pdo\ZtdPdoException;
+use ZtdQuery\Config\UnsupportedSqlBehavior;
+use ZtdQuery\Config\ZtdConfig;
 
 /**
  * @requires extension pdo_sqlite
@@ -75,5 +78,30 @@ final class CreateTableTest extends TestCase
         self::assertNotFalse($stmt);
         $rows = $stmt->fetchAll();
         self::assertCount(0, $rows);
+    }
+
+    public function testCreateTableAsSelectIsRefusedInsteadOfReportingSuccess(): void
+    {
+        $rawPdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $ztdPdo = ZtdPdo::fromPdo($rawPdo);
+        $ztdPdo->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, active INTEGER)');
+
+        $this->expectException(ZtdPdoException::class);
+        $this->expectExceptionMessage('CREATE TABLE ... AS SELECT');
+
+        $ztdPdo->exec('CREATE TABLE active_users AS SELECT id, name FROM users WHERE active = 1');
+    }
+
+    public function testCreateTableOfOnlyGeneratedColumnsIsRejectedWhateverTheUnsupportedPolicy(): void
+    {
+        $rawPdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $ztdPdo = ZtdPdo::fromPdo($rawPdo, new ZtdConfig(unsupportedBehavior: UnsupportedSqlBehavior::Ignore));
+
+        try {
+            $ztdPdo->exec('CREATE TABLE g (id GENERATED ALWAYS AS (1))');
+            self::fail('A table of only generated columns was created.');
+        } catch (ZtdPdoException $exception) {
+            self::assertStringStartsWith('ZTD Invalid Statement:', $exception->getMessage());
+        }
     }
 }

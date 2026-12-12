@@ -130,14 +130,55 @@ final class ExprBinder
         string $sql,
         array $extraAliases,
     ): array {
+        $levels = NameCodec::unroll($expr, static fn (Node $level): ?Node => self::leftOperatorOperand($level));
+        $result = self::bindOperatorLevel($levels[0], null, $scope, $builder, $sql, $extraAliases);
+        foreach (array_slice($levels, 1) as $level) {
+            $result = self::bindOperatorLevel($level, $result, $scope, $builder, $sql, $extraAliases);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Answers the left operand of an operator expression when it is an operator expression too.
+     *
+     * The grammar nests a chain of operators such as `a OR b OR c` one level deeper for each operator, through the
+     * left operand, so a chain is bound along that nesting rather than by recursion.
+     */
+    public static function leftOperatorOperand(Node $expr): ?Node
+    {
+        $left = $expr->children[0] ?? null;
+        if (!$left instanceof Node || $left->name !== 'expr') {
+            return null;
+        }
+        $leftFirst = $left->children[0] ?? null;
+
+        return $leftFirst instanceof Node && $leftFirst->name === 'expr' ? $left : null;
+    }
+
+    /**
+     * Binds the operands of one operator expression and infers its result.
+     *
+     * @param array{TypeHint, Nullability}|null $left The result of the left operand when the chain has bound it
+     * @param array<string, Field> $extraAliases
+     * @return array{TypeHint, Nullability}
+     */
+    public static function bindOperatorLevel(
+        Node $expr,
+        ?array $left,
+        Scope $scope,
+        StatementAnalysisBuilder $builder,
+        string $sql,
+        array $extraAliases,
+    ): array {
         $operandTypes = [];
         $hasSubquery = false;
-        foreach ($expr->children as $child) {
+        foreach ($expr->children as $i => $child) {
             if (!$child instanceof Node) {
                 continue;
             }
             if ($child->name === 'expr') {
-                $operandTypes[] = self::bindExpr($child, $scope, $builder, $sql, $extraAliases);
+                $operandTypes[] = $i === 0 && $left !== null ? $left : self::bindExpr($child, $scope, $builder, $sql, $extraAliases);
             } elseif ($child->name === 'exprlist' || $child->name === 'nexprlist' || $child->name === 'paren_exprlist') {
                 self::bindExprList($child, $scope, $builder, $sql, $extraAliases);
             } elseif ($child->name === 'select') {
@@ -223,6 +264,9 @@ final class ExprBinder
     /**
      * Binds an unqualified identifier expression (`col` or SQLite boolean literal `TRUE`/`FALSE`).
      *
+     * SQLite reads a double-quoted identifier that names no visible column as a string literal:
+     * `SELECT "nosuch" FROM users` returns the text `nosuch` for every row instead of failing.
+     *
      * @param array<string, Field> $extraAliases
      * @return array{TypeHint, Nullability}
      */
@@ -263,6 +307,9 @@ final class ExprBinder
         if (($resolved['status'] === 'missing' || $resolved['status'] === 'open') && ($upper === 'TRUE' || $upper === 'FALSE')) {
             return [new TypeHint(TypeCategory::Boolean), Nullability::NonNull];
         }
+        if ($resolved['status'] === 'missing' && $token->text[0] === '"') {
+            return [new TypeHint(TypeCategory::Text), Nullability::NonNull];
+        }
 
         return self::recordUnqualifiedFailure($name, $span, $resolved['status'], $scope, $builder);
     }
@@ -285,7 +332,7 @@ final class ExprBinder
 
             return [TypeHint::unknown(), Nullability::Unknown];
         }
-        if ($status === 'open' || (!$scope->catalog->complete && $scope->relations === [])) {
+        if ($status === 'open') {
             $builder->addColumn(new ColumnReference($span, null, $name, ColumnResolutionKind::Undeclared, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
 
             return [TypeHint::unknown(), Nullability::Unknown];
@@ -346,16 +393,10 @@ final class ExprBinder
     public static function bindExprList(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases = []): array
     {
         $results = [];
-        foreach ($node->children as $child) {
-            if (!$child instanceof Node) {
-                continue;
-            }
-            if ($child->name === 'expr') {
-                $results[] = self::bindExpr($child, $scope, $builder, $sql, $extraAliases);
-            } elseif ($child->name === 'nexprlist' || $child->name === 'exprlist') {
-                foreach (self::bindExprList($child, $scope, $builder, $sql, $extraAliases) as $item) {
-                    $results[] = $item;
-                }
+        $levels = NameCodec::unroll($node, static fn (Node $level): ?Node => NameCodec::childNode($level, 'nexprlist') ?? NameCodec::childNode($level, 'exprlist'));
+        foreach ($levels as $level) {
+            foreach (NameCodec::childNodes($level, 'expr') as $expr) {
+                $results[] = self::bindExpr($expr, $scope, $builder, $sql, $extraAliases);
             }
         }
 
