@@ -176,4 +176,35 @@ final class StoredValueParityTest extends TestCase
         self::assertSame($nativeError === 'stored', $ztdError === 'stored');
         self::assertSame(var_export($expected->fetchAll(PDO::FETCH_NUM), true), var_export($actual->fetchAll(PDO::FETCH_NUM), true));
     }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function providerReturnedGeneratedValues(): iterable
+    {
+        $strict = "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, g3 INT AS (g2 + 1), g2 INT AS (g1 * 2) STORED, g1 TEXT AS (a || '0'), r REAL AS (a)) STRICT";
+        $loose = "CREATE TABLE t (id INTEGER PRIMARY KEY, a, g INTEGER AS (a || '0'), h TEXT AS (a * 2) STORED)";
+        yield 'INSERT into a strict table' => [$strict, 'SELECT 1', "INSERT INTO t (id, a) VALUES (1, '1'), (2, NULL) RETURNING id, g3, g2, g1, r"];
+        yield 'UPDATE of a strict table' => [$strict, "INSERT INTO t (id, a) VALUES (1, '1')", "UPDATE t SET a = '2' RETURNING id, g3, g2, g1, r"];
+        yield 'INSERT into a table that is not strict' => [$loose, 'SELECT 1', "INSERT INTO t (id, a) VALUES (1, 4), (2, 'x') RETURNING id, g, h"];
+        yield 'UPDATE of a table that is not strict' => [$loose, 'INSERT INTO t (id, a) VALUES (1, 4)', 'UPDATE t SET a = 5 RETURNING id, g, h'];
+    }
+
+    #[DataProvider('providerReturnedGeneratedValues')]
+    public function testReturningGivesTheGeneratedValuesSqliteStores(string $schema, string $setup, string $returning): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_STRINGIFY_FETCHES => false]);
+        $native->exec($schema);
+        $native->exec($setup);
+        $raw = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_STRINGIFY_FETCHES => false]);
+        $raw->exec($schema);
+        $ztd = ZtdPdo::fromPdo($raw);
+        $ztd->exec($setup);
+        $expected = $native->query($returning);
+        $actual = $ztd->query($returning);
+        self::assertNotFalse($expected);
+        self::assertNotFalse($actual);
+
+        self::assertSame(var_export($expected->fetchAll(PDO::FETCH_NUM), true), var_export($actual->fetchAll(PDO::FETCH_NUM), true));
+    }
 }

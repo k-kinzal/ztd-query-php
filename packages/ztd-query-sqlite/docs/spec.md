@@ -503,7 +503,10 @@ A column of a `STRICT` table declared `ANY` converts nothing.
 
 The conversion is evaluated by SQLite itself, around the written expression, so it holds for literals, bound
 parameters, expressions, values read from other columns and rows of `INSERT ... SELECT`. Generated columns are
-converted by the affinity of their own column.
+converted by the affinity of their own column. They are computed when an INSERT or UPDATE writes a row, over the
+values the row stores and over the generated columns they read, so `RETURNING` gives what SQLite stores; they are
+computed again when the row is read. `RETURNING` of an upsert whose `DO UPDATE` changes a row still gives the
+generated values the row had before the update; a later read gives the new ones.
 
 **Reads.** A shadowed row is written into the CTE as the value stored. A value of the column's own kind is wrapped in a
 `CAST` to the affinity, which changes nothing but gives the CTE column the affinity, so a comparison such as

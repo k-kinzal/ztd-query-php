@@ -6,6 +6,7 @@ namespace ZtdQuery\Platform\Sqlite\Rewrite\Projection;
 
 use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
+use ZtdQuery\Platform\Sqlite\Sql\Value\Affinity;
 use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
 use ZtdQuery\Platform\Sqlite\Sql\Value\LinkedSqlite;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
@@ -77,12 +78,13 @@ final class StoredRow
     }
 
     /**
-     * Computes the generated columns of a STRICT table over the stored values, so that a generated value the column
-     * cannot store fails the write, as it does in SQLite whether the column is STORED or VIRTUAL, where the linked
-     * SQLite checks generated columns ({@see LinkedSqlite}).
+     * Computes the generated columns over the stored values, as SQLite computes them when it writes a row, and
+     * converts each value by its column's affinity.
      *
-     * Other generated columns, and all of them where SQLite does not check them, are computed when they are read, so
-     * the SELECT is returned as it is for them.
+     * A generated column of a STRICT table refuses a value its column cannot store and fails the write, STORED or
+     * VIRTUAL, where the linked SQLite checks generated columns ({@see LinkedSqlite}). A generated column may read
+     * another, so the columns are computed once for each generated column the SELECT writes, each time over the
+     * values the time before computed: a chain of them is settled by the last time, which alone checks the values.
      *
      * @param list<string> $columns The names of the SELECT's result columns, in order
      */
@@ -92,25 +94,30 @@ final class StoredRow
         if ($relation === null || isset($relation['viewSql'])) {
             return $select;
         }
+        $expressions = array_intersect_key($relation['generatedExpressions'] ?? [], array_flip($columns));
+        if ($expressions === []) {
+            return $select;
+        }
         $held = $this->relations->name($table) ?? $table;
-        $expressions = $relation['generatedExpressions'] ?? [];
         $types = $relation['columnTypes'];
         $source = $this->quoter->quote(self::GENERATED);
         $checksGenerated = ($this->sqlite ?? LinkedSqlite::linked())->checksGenerated;
-        $selects = [];
-        $checks = false;
-        foreach ($columns as $column) {
-            $quoted = $this->quoter->quote($column);
-            $type = $types[$column] ?? null;
-            $expression = $expressions[$column] ?? null;
-            $checked = $expression !== null && $type !== null && $type->strict && $checksGenerated;
-            $checks = $checks || $checked;
-            $selects[] = ($checked ? (new ColumnStorage())->of('+(' . $expression . ')', $type, $held, $column) : $source . '.' . $quoted) . ' AS ' . $quoted;
-        }
-        if (!$checks) {
-            return $select;
+        $storage = new ColumnStorage();
+        for ($remaining = count($expressions); $remaining > 0; $remaining--) {
+            $selects = [];
+            foreach ($columns as $column) {
+                $quoted = $this->quoter->quote($column);
+                $type = $types[$column] ?? null;
+                $expression = isset($expressions[$column]) ? '+(' . $expressions[$column] . ')' : null;
+                $selects[] = match (true) {
+                    $expression === null => $source . '.' . $quoted,
+                    $remaining === 1 && $checksGenerated => $storage->of($expression, $type, $held, $column),
+                    default => $storage->converted($expression, Affinity::of($type)),
+                } . ' AS ' . $quoted;
+            }
+            $select = new WriteSelect('SELECT ' . implode(', ', $selects) . ' FROM (' . $select->select . ') AS ' . $source, $select->ctes);
         }
 
-        return new WriteSelect('SELECT ' . implode(', ', $selects) . ' FROM (' . $select->select . ') AS ' . $source, $select->ctes);
+        return $select;
     }
 }
