@@ -55,101 +55,105 @@
 <span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-com"> *</span></span>
 <span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-com"> * MySQL sorts an ENUM column by the position of its value among the members, and a SET column by the number whose</span></span>
 <span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a><span class="tok-com"> * bits are its members. A shadow CTE holds the values as strings, which sort by their text. An ORDER BY item that is</span></span>
-<span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-com"> * such a column is therefore ordered by the position or by the bits instead. Comparisons are left alone: MySQL</span></span>
-<span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-com"> * compares these columns with strings as strings.</span></span>
-<span class="src-line" id="L20" data-diff="added"><a class="ln" href="#L20">20</a><span class="tok-com"> *</span></span>
-<span class="src-line" id="L21" data-diff="added"><a class="ln" href="#L21">21</a><span class="tok-com"> * @visibility ZtdQuery\Platform\MySql</span></span>
-<span class="src-line" id="L22" data-diff="added"><a class="ln" href="#L22">22</a><span class="tok-com"> */</span></span>
-<span class="src-line" id="L23" data-diff="added"><a class="ln" href="#L23">23</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">MemberOrdering</span></span>
-<span class="src-line" id="L24" data-diff="added"><a class="ln" href="#L24">24</a>{</span>
-<span class="src-line" id="L25" data-diff="added"><a class="ln" href="#L25">25</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L26" data-diff="added"><a class="ln" href="#L26">26</a><span class="tok-com">     * Binds the shadowed relations.</span></span>
-<span class="src-line" id="L27" data-diff="added"><a class="ln" href="#L27">27</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L28" data-diff="added"><a class="ln" href="#L28">28</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(<span class="tok-kw">private</span> <span class="tok-id">ShadowRelations</span> <span class="tok-var">$relations</span>)</span>
-<span class="src-line" id="L29" data-diff="added"><a class="ln" href="#L29">29</a>    {</span>
-<span class="src-line" id="L30" data-diff="added"><a class="ln" href="#L30">30</a>    }</span>
-<span class="src-line" id="L31" data-diff="added"><a class="ln" href="#L31">31</a></span>
-<span class="src-line" id="L32" data-diff="added"><a class="ln" href="#L32">32</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L33" data-diff="added"><a class="ln" href="#L33">33</a><span class="tok-com">     * Returns the edits that order each ENUM or SET column of a shadowed table by its members.</span></span>
-<span class="src-line" id="L34" data-diff="added"><a class="ln" href="#L34">34</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L35" data-diff="added"><a class="ln" href="#L35">35</a><span class="tok-com">     * @return list&lt;array{Span, string}&gt;</span></span>
-<span class="src-line" id="L36" data-diff="added"><a class="ln" href="#L36">36</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L37" data-diff="added"><a class="ln" href="#L37">37</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">edits</span>(<span class="tok-id">Statement</span> <span class="tok-var">$statement</span>, <span class="tok-id">SourceText</span> <span class="tok-var">$source</span>, <span class="tok-id">StatementTokens</span> <span class="tok-var">$tokens</span>): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a>    {</span>
-<span class="src-line" id="L39" data-diff="added"><a class="ln" href="#L39">39</a>        <span class="tok-var">$edits</span> = [];</span>
-<span class="src-line" id="L40" data-diff="added"><a class="ln" href="#L40">40</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$tokens</span>-&gt;<span class="tok-id">nodes</span>(<span class="tok-str">&#039;order_expr&#039;</span>) <span class="tok-kw">as</span> <span class="tok-var">$item</span>) {</span>
-<span class="src-line" id="L41" data-diff="added"><a class="ln" href="#L41">41</a>            <span class="tok-var">$expression</span> = <span class="tok-id">StatementTokens</span>::<span class="tok-id">children</span>(<span class="tok-var">$item</span>)[<span class="tok-num">0</span>] ?? <span class="tok-id">null</span>;</span>
-<span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>            <span class="tok-kw">if</span> (<span class="tok-var">$expression</span> === <span class="tok-id">null</span>) {</span>
-<span class="src-line" id="L43" data-diff="added"><a class="ln" href="#L43">43</a>                <span class="tok-kw">continue</span>;</span>
-<span class="src-line" id="L44" data-diff="added"><a class="ln" href="#L44">44</a>            }</span>
-<span class="src-line" id="L45" data-diff="added"><a class="ln" href="#L45">45</a>            <span class="tok-var">$span</span> = <span class="tok-id">StatementTokens</span>::<span class="tok-id">span</span>(<span class="tok-var">$expression</span>);</span>
-<span class="src-line" id="L46" data-diff="added"><a class="ln" href="#L46">46</a>            <span class="tok-var">$column</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">columnAt</span>(<span class="tok-var">$statement</span>, <span class="tok-var">$span</span>);</span>
-<span class="src-line" id="L47" data-diff="added"><a class="ln" href="#L47">47</a>            <span class="tok-var">$members</span> = <span class="tok-var">$column</span>?-&gt;<span class="tok-id">column</span>?-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">enumValues</span> ?? [];</span>
-<span class="src-line" id="L48" data-diff="added"><a class="ln" href="#L48">48</a>            <span class="tok-kw">if</span> (<span class="tok-var">$column</span> === <span class="tok-id">null</span> || <span class="tok-var">$members</span> === []) {</span>
-<span class="src-line" id="L49" data-diff="added"><a class="ln" href="#L49">49</a>                <span class="tok-kw">continue</span>;</span>
-<span class="src-line" id="L50" data-diff="added"><a class="ln" href="#L50">50</a>            }</span>
-<span class="src-line" id="L51" data-diff="added"><a class="ln" href="#L51">51</a>            <span class="tok-var">$text</span> = <span class="tok-var">$source</span>-&gt;<span class="tok-id">slice</span>(<span class="tok-var">$span</span>);</span>
-<span class="src-line" id="L52" data-diff="added"><a class="ln" href="#L52">52</a>            <span class="tok-var">$edits</span>[] = [<span class="tok-var">$span</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">isSet</span>(<span class="tok-var">$column</span>) ? <span class="tok-var">$this</span>-&gt;<span class="tok-id">bits</span>(<span class="tok-var">$text</span>, <span class="tok-var">$members</span>) : <span class="tok-var">$this</span>-&gt;<span class="tok-id">position</span>(<span class="tok-var">$text</span>, <span class="tok-var">$members</span>)];</span>
-<span class="src-line" id="L53" data-diff="added"><a class="ln" href="#L53">53</a>        }</span>
-<span class="src-line" id="L54" data-diff="added"><a class="ln" href="#L54">54</a>        <span class="tok-kw">return</span> <span class="tok-var">$edits</span>;</span>
-<span class="src-line" id="L55" data-diff="added"><a class="ln" href="#L55">55</a>    }</span>
-<span class="src-line" id="L56" data-diff="added"><a class="ln" href="#L56">56</a></span>
-<span class="src-line" id="L57" data-diff="added"><a class="ln" href="#L57">57</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L58" data-diff="added"><a class="ln" href="#L58">58</a><span class="tok-com">     * Returns the column of a shadowed table the expression at the span is, or null when it is anything else.</span></span>
-<span class="src-line" id="L59" data-diff="added"><a class="ln" href="#L59">59</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L60" data-diff="added"><a class="ln" href="#L60">60</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">columnAt</span>(<span class="tok-id">Statement</span> <span class="tok-var">$statement</span>, <span class="tok-id">Span</span> <span class="tok-var">$span</span>): ?<span class="tok-id">ColumnReference</span></span>
-<span class="src-line" id="L61" data-diff="added"><a class="ln" href="#L61">61</a>    {</span>
-<span class="src-line" id="L62" data-diff="added"><a class="ln" href="#L62">62</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$statement</span>-&gt;<span class="tok-id">columnReferencesIn</span>(<span class="tok-var">$span</span>) <span class="tok-kw">as</span> <span class="tok-var">$column</span>) {</span>
-<span class="src-line" id="L63" data-diff="added"><a class="ln" href="#L63">63</a>            <span class="tok-var">$table</span> = <span class="tok-var">$column</span>-&gt;<span class="tok-id">table</span>?-&gt;<span class="tok-id">name</span>-&gt;<span class="tok-id">name</span>;</span>
-<span class="src-line" id="L64" data-diff="added"><a class="ln" href="#L64">64</a>            <span class="tok-kw">if</span> (<span class="tok-var">$column</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">equals</span>(<span class="tok-var">$span</span>) &amp;&amp; <span class="tok-var">$table</span> !== <span class="tok-id">null</span> &amp;&amp; <span class="tok-var">$this</span>-&gt;<span class="tok-id">relations</span>-&gt;<span class="tok-id">columns</span>(<span class="tok-var">$table</span>) !== <span class="tok-id">null</span>) {</span>
-<span class="src-line" id="L65" data-diff="added"><a class="ln" href="#L65">65</a>                <span class="tok-kw">return</span> <span class="tok-var">$column</span>;</span>
-<span class="src-line" id="L66" data-diff="added"><a class="ln" href="#L66">66</a>            }</span>
-<span class="src-line" id="L67" data-diff="added"><a class="ln" href="#L67">67</a>        }</span>
-<span class="src-line" id="L68" data-diff="added"><a class="ln" href="#L68">68</a>        <span class="tok-kw">return</span> <span class="tok-id">null</span>;</span>
-<span class="src-line" id="L69" data-diff="added"><a class="ln" href="#L69">69</a>    }</span>
-<span class="src-line" id="L70" data-diff="added"><a class="ln" href="#L70">70</a></span>
-<span class="src-line" id="L71" data-diff="added"><a class="ln" href="#L71">71</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L72" data-diff="added"><a class="ln" href="#L72">72</a><span class="tok-com">     * Answers whether the column&#039;s declared type is SET, whose members are bits, rather than ENUM.</span></span>
-<span class="src-line" id="L73" data-diff="added"><a class="ln" href="#L73">73</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L74" data-diff="added"><a class="ln" href="#L74">74</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-kw">isSet</span>(<span class="tok-id">ColumnReference</span> <span class="tok-var">$column</span>): <span class="tok-id">bool</span></span>
-<span class="src-line" id="L75" data-diff="added"><a class="ln" href="#L75">75</a>    {</span>
-<span class="src-line" id="L76" data-diff="added"><a class="ln" href="#L76">76</a>        <span class="tok-var">$declared</span> = <span class="tok-id">strtoupper</span>(<span class="tok-id">ltrim</span>(<span class="tok-var">$column</span>-&gt;<span class="tok-id">column</span>-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">declaredType</span> ?? <span class="tok-str">&#039;&#039;</span>));</span>
-<span class="src-line" id="L77" data-diff="added"><a class="ln" href="#L77">77</a>        <span class="tok-kw">return</span> <span class="tok-id">str_starts_with</span>(<span class="tok-var">$declared</span>, <span class="tok-str">&#039;SET&#039;</span>);</span>
-<span class="src-line" id="L78" data-diff="added"><a class="ln" href="#L78">78</a>    }</span>
-<span class="src-line" id="L79" data-diff="added"><a class="ln" href="#L79">79</a></span>
-<span class="src-line" id="L80" data-diff="added"><a class="ln" href="#L80">80</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L81" data-diff="added"><a class="ln" href="#L81">81</a><span class="tok-com">     * Returns the position of the value among the members, counted from 1, and 0 for any other value.</span></span>
-<span class="src-line" id="L82" data-diff="added"><a class="ln" href="#L82">82</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L83" data-diff="added"><a class="ln" href="#L83">83</a><span class="tok-com">     * @param list&lt;string&gt; $members</span></span>
-<span class="src-line" id="L84" data-diff="added"><a class="ln" href="#L84">84</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L85" data-diff="added"><a class="ln" href="#L85">85</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">position</span>(<span class="tok-id">string</span> <span class="tok-var">$column</span>, <span class="tok-kw">array</span> <span class="tok-var">$members</span>): <span class="tok-id">string</span></span>
-<span class="src-line" id="L86" data-diff="added"><a class="ln" href="#L86">86</a>    {</span>
-<span class="src-line" id="L87" data-diff="added"><a class="ln" href="#L87">87</a>        <span class="tok-kw">return</span> <span class="tok-str">&#039;FIELD(&#039;</span> . <span class="tok-var">$column</span> . <span class="tok-str">&#039;, &#039;</span> . <span class="tok-id">implode</span>(<span class="tok-str">&#039;, &#039;</span>, <span class="tok-id">array_map</span>(<span class="tok-id">self</span>::<span class="tok-id">literal</span>(...), <span class="tok-var">$members</span>)) . <span class="tok-str">&#039;)&#039;</span>;</span>
-<span class="src-line" id="L88" data-diff="added"><a class="ln" href="#L88">88</a>    }</span>
-<span class="src-line" id="L89" data-diff="added"><a class="ln" href="#L89">89</a></span>
-<span class="src-line" id="L90" data-diff="added"><a class="ln" href="#L90">90</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L91" data-diff="added"><a class="ln" href="#L91">91</a><span class="tok-com">     * Returns the number whose bits are the members the value holds.</span></span>
-<span class="src-line" id="L92" data-diff="added"><a class="ln" href="#L92">92</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L93" data-diff="added"><a class="ln" href="#L93">93</a><span class="tok-com">     * @param list&lt;string&gt; $members</span></span>
-<span class="src-line" id="L94" data-diff="added"><a class="ln" href="#L94">94</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L95" data-diff="added"><a class="ln" href="#L95">95</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bits</span>(<span class="tok-id">string</span> <span class="tok-var">$column</span>, <span class="tok-kw">array</span> <span class="tok-var">$members</span>): <span class="tok-id">string</span></span>
-<span class="src-line" id="L96" data-diff="added"><a class="ln" href="#L96">96</a>    {</span>
-<span class="src-line" id="L97" data-diff="added"><a class="ln" href="#L97">97</a>        <span class="tok-var">$terms</span> = [];</span>
-<span class="src-line" id="L98" data-diff="added"><a class="ln" href="#L98">98</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$members</span> <span class="tok-kw">as</span> <span class="tok-var">$index</span> =&gt; <span class="tok-var">$member</span>) {</span>
-<span class="src-line" id="L99" data-diff="added"><a class="ln" href="#L99">99</a>            <span class="tok-var">$terms</span>[] = <span class="tok-str">&#039;IF(FIND_IN_SET(&#039;</span> . <span class="tok-id">self</span>::<span class="tok-id">literal</span>(<span class="tok-var">$member</span>) . <span class="tok-str">&#039;, &#039;</span> . <span class="tok-var">$column</span> . <span class="tok-str">&#039;) &gt; 0, &#039;</span> . (<span class="tok-num">2</span> ** <span class="tok-var">$index</span>) . <span class="tok-str">&#039;, 0)&#039;</span>;</span>
-<span class="src-line" id="L100" data-diff="added"><a class="ln" href="#L100">100</a>        }</span>
-<span class="src-line" id="L101" data-diff="added"><a class="ln" href="#L101">101</a>        <span class="tok-kw">return</span> <span class="tok-str">&#039;(&#039;</span> . <span class="tok-id">implode</span>(<span class="tok-str">&#039; + &#039;</span>, <span class="tok-var">$terms</span>) . <span class="tok-str">&#039;)&#039;</span>;</span>
-<span class="src-line" id="L102" data-diff="added"><a class="ln" href="#L102">102</a>    }</span>
-<span class="src-line" id="L103" data-diff="added"><a class="ln" href="#L103">103</a></span>
-<span class="src-line" id="L104" data-diff="added"><a class="ln" href="#L104">104</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L105" data-diff="added"><a class="ln" href="#L105">105</a><span class="tok-com">     * Writes a string literal that reads the same under every `sql_mode`.</span></span>
-<span class="src-line" id="L106" data-diff="added"><a class="ln" href="#L106">106</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L107" data-diff="added"><a class="ln" href="#L107">107</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">literal</span>(<span class="tok-id">string</span> <span class="tok-var">$value</span>): <span class="tok-id">string</span></span>
-<span class="src-line" id="L108" data-diff="added"><a class="ln" href="#L108">108</a>    {</span>
-<span class="src-line" id="L109" data-diff="added"><a class="ln" href="#L109">109</a>        <span class="tok-kw">return</span> <span class="tok-str">&quot;X&#039;&quot;</span> . <span class="tok-id">bin2hex</span>(<span class="tok-var">$value</span>) . <span class="tok-str">&quot;&#039;&quot;</span>;</span>
-<span class="src-line" id="L110" data-diff="added"><a class="ln" href="#L110">110</a>    }</span>
-<span class="src-line" id="L111" data-diff="added"><a class="ln" href="#L111">111</a>}</span>
-<span class="src-line" id="L112" data-diff="added"><a class="ln" href="#L112">112</a></span>
+<span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-com"> * such a column, directly or through a derived table or CTE, is therefore ordered by the position or by the bits</span></span>
+<span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-com"> * instead. Comparisons are left alone: MySQL</span></span>
+<span class="src-line" id="L20" data-diff="added"><a class="ln" href="#L20">20</a><span class="tok-com"> * compares these columns with strings as strings.</span></span>
+<span class="src-line" id="L21" data-diff="added"><a class="ln" href="#L21">21</a><span class="tok-com"> *</span></span>
+<span class="src-line" id="L22" data-diff="added"><a class="ln" href="#L22">22</a><span class="tok-com"> * @visibility ZtdQuery\Platform\MySql</span></span>
+<span class="src-line" id="L23" data-diff="added"><a class="ln" href="#L23">23</a><span class="tok-com"> */</span></span>
+<span class="src-line" id="L24" data-diff="added"><a class="ln" href="#L24">24</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">MemberOrdering</span></span>
+<span class="src-line" id="L25" data-diff="added"><a class="ln" href="#L25">25</a>{</span>
+<span class="src-line" id="L26" data-diff="added"><a class="ln" href="#L26">26</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L27" data-diff="added"><a class="ln" href="#L27">27</a><span class="tok-com">     * Binds the shadowed relations.</span></span>
+<span class="src-line" id="L28" data-diff="added"><a class="ln" href="#L28">28</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L29" data-diff="added"><a class="ln" href="#L29">29</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(<span class="tok-kw">private</span> <span class="tok-id">ShadowRelations</span> <span class="tok-var">$relations</span>)</span>
+<span class="src-line" id="L30" data-diff="added"><a class="ln" href="#L30">30</a>    {</span>
+<span class="src-line" id="L31" data-diff="added"><a class="ln" href="#L31">31</a>    }</span>
+<span class="src-line" id="L32" data-diff="added"><a class="ln" href="#L32">32</a></span>
+<span class="src-line" id="L33" data-diff="added"><a class="ln" href="#L33">33</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L34" data-diff="added"><a class="ln" href="#L34">34</a><span class="tok-com">     * Returns the edits that order each ENUM or SET column of a shadowed table by its members.</span></span>
+<span class="src-line" id="L35" data-diff="added"><a class="ln" href="#L35">35</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L36" data-diff="added"><a class="ln" href="#L36">36</a><span class="tok-com">     * @return list&lt;array{Span, string}&gt;</span></span>
+<span class="src-line" id="L37" data-diff="added"><a class="ln" href="#L37">37</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">edits</span>(<span class="tok-id">Statement</span> <span class="tok-var">$statement</span>, <span class="tok-id">SourceText</span> <span class="tok-var">$source</span>, <span class="tok-id">StatementTokens</span> <span class="tok-var">$tokens</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L39" data-diff="added"><a class="ln" href="#L39">39</a>    {</span>
+<span class="src-line" id="L40" data-diff="added"><a class="ln" href="#L40">40</a>        <span class="tok-var">$edits</span> = [];</span>
+<span class="src-line" id="L41" data-diff="added"><a class="ln" href="#L41">41</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$tokens</span>-&gt;<span class="tok-id">nodes</span>(<span class="tok-str">&#039;order_expr&#039;</span>) <span class="tok-kw">as</span> <span class="tok-var">$item</span>) {</span>
+<span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>            <span class="tok-var">$expression</span> = <span class="tok-id">StatementTokens</span>::<span class="tok-id">children</span>(<span class="tok-var">$item</span>)[<span class="tok-num">0</span>] ?? <span class="tok-id">null</span>;</span>
+<span class="src-line" id="L43" data-diff="added"><a class="ln" href="#L43">43</a>            <span class="tok-kw">if</span> (<span class="tok-var">$expression</span> === <span class="tok-id">null</span>) {</span>
+<span class="src-line" id="L44" data-diff="added"><a class="ln" href="#L44">44</a>                <span class="tok-kw">continue</span>;</span>
+<span class="src-line" id="L45" data-diff="added"><a class="ln" href="#L45">45</a>            }</span>
+<span class="src-line" id="L46" data-diff="added"><a class="ln" href="#L46">46</a>            <span class="tok-var">$span</span> = <span class="tok-id">StatementTokens</span>::<span class="tok-id">span</span>(<span class="tok-var">$expression</span>);</span>
+<span class="src-line" id="L47" data-diff="added"><a class="ln" href="#L47">47</a>            <span class="tok-var">$column</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">columnAt</span>(<span class="tok-var">$statement</span>, <span class="tok-var">$span</span>);</span>
+<span class="src-line" id="L48" data-diff="added"><a class="ln" href="#L48">48</a>            <span class="tok-var">$members</span> = <span class="tok-var">$column</span>?-&gt;<span class="tok-id">column</span>?-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">enumValues</span> ?? [];</span>
+<span class="src-line" id="L49" data-diff="added"><a class="ln" href="#L49">49</a>            <span class="tok-kw">if</span> (<span class="tok-var">$column</span> === <span class="tok-id">null</span> || <span class="tok-var">$members</span> === []) {</span>
+<span class="src-line" id="L50" data-diff="added"><a class="ln" href="#L50">50</a>                <span class="tok-kw">continue</span>;</span>
+<span class="src-line" id="L51" data-diff="added"><a class="ln" href="#L51">51</a>            }</span>
+<span class="src-line" id="L52" data-diff="added"><a class="ln" href="#L52">52</a>            <span class="tok-var">$text</span> = <span class="tok-var">$source</span>-&gt;<span class="tok-id">slice</span>(<span class="tok-var">$span</span>);</span>
+<span class="src-line" id="L53" data-diff="added"><a class="ln" href="#L53">53</a>            <span class="tok-var">$edits</span>[] = [<span class="tok-var">$span</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">isSet</span>(<span class="tok-var">$column</span>) ? <span class="tok-var">$this</span>-&gt;<span class="tok-id">bits</span>(<span class="tok-var">$text</span>, <span class="tok-var">$members</span>) : <span class="tok-var">$this</span>-&gt;<span class="tok-id">position</span>(<span class="tok-var">$text</span>, <span class="tok-var">$members</span>)];</span>
+<span class="src-line" id="L54" data-diff="added"><a class="ln" href="#L54">54</a>        }</span>
+<span class="src-line" id="L55" data-diff="added"><a class="ln" href="#L55">55</a>        <span class="tok-kw">return</span> <span class="tok-var">$edits</span>;</span>
+<span class="src-line" id="L56" data-diff="added"><a class="ln" href="#L56">56</a>    }</span>
+<span class="src-line" id="L57" data-diff="added"><a class="ln" href="#L57">57</a></span>
+<span class="src-line" id="L58" data-diff="added"><a class="ln" href="#L58">58</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L59" data-diff="added"><a class="ln" href="#L59">59</a><span class="tok-com">     * Returns the column the expression at the span is, or null when it is anything else.</span></span>
+<span class="src-line" id="L60" data-diff="added"><a class="ln" href="#L60">60</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L61" data-diff="added"><a class="ln" href="#L61">61</a><span class="tok-com">     * The column is one of a shadowed table, or one of a derived table or CTE, whose type carries the members of</span></span>
+<span class="src-line" id="L62" data-diff="added"><a class="ln" href="#L62">62</a><span class="tok-com">     * the column it selects: every relation of a rewritten statement reads the shadow, where the values are strings.</span></span>
+<span class="src-line" id="L63" data-diff="added"><a class="ln" href="#L63">63</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L64" data-diff="added"><a class="ln" href="#L64">64</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">columnAt</span>(<span class="tok-id">Statement</span> <span class="tok-var">$statement</span>, <span class="tok-id">Span</span> <span class="tok-var">$span</span>): ?<span class="tok-id">ColumnReference</span></span>
+<span class="src-line" id="L65" data-diff="added"><a class="ln" href="#L65">65</a>    {</span>
+<span class="src-line" id="L66" data-diff="added"><a class="ln" href="#L66">66</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$statement</span>-&gt;<span class="tok-id">columnReferencesIn</span>(<span class="tok-var">$span</span>) <span class="tok-kw">as</span> <span class="tok-var">$column</span>) {</span>
+<span class="src-line" id="L67" data-diff="added"><a class="ln" href="#L67">67</a>            <span class="tok-var">$table</span> = <span class="tok-var">$column</span>-&gt;<span class="tok-id">table</span>?-&gt;<span class="tok-id">name</span>-&gt;<span class="tok-id">name</span>;</span>
+<span class="src-line" id="L68" data-diff="added"><a class="ln" href="#L68">68</a>            <span class="tok-kw">if</span> (<span class="tok-var">$column</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">equals</span>(<span class="tok-var">$span</span>) &amp;&amp; (<span class="tok-var">$table</span> === <span class="tok-id">null</span> || <span class="tok-var">$this</span>-&gt;<span class="tok-id">relations</span>-&gt;<span class="tok-id">columns</span>(<span class="tok-var">$table</span>) !== <span class="tok-id">null</span>)) {</span>
+<span class="src-line" id="L69" data-diff="added"><a class="ln" href="#L69">69</a>                <span class="tok-kw">return</span> <span class="tok-var">$column</span>;</span>
+<span class="src-line" id="L70" data-diff="added"><a class="ln" href="#L70">70</a>            }</span>
+<span class="src-line" id="L71" data-diff="added"><a class="ln" href="#L71">71</a>        }</span>
+<span class="src-line" id="L72" data-diff="added"><a class="ln" href="#L72">72</a>        <span class="tok-kw">return</span> <span class="tok-id">null</span>;</span>
+<span class="src-line" id="L73" data-diff="added"><a class="ln" href="#L73">73</a>    }</span>
+<span class="src-line" id="L74" data-diff="added"><a class="ln" href="#L74">74</a></span>
+<span class="src-line" id="L75" data-diff="added"><a class="ln" href="#L75">75</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L76" data-diff="added"><a class="ln" href="#L76">76</a><span class="tok-com">     * Answers whether the column&#039;s declared type is SET, whose members are bits, rather than ENUM.</span></span>
+<span class="src-line" id="L77" data-diff="added"><a class="ln" href="#L77">77</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L78" data-diff="added"><a class="ln" href="#L78">78</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-kw">isSet</span>(<span class="tok-id">ColumnReference</span> <span class="tok-var">$column</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L79" data-diff="added"><a class="ln" href="#L79">79</a>    {</span>
+<span class="src-line" id="L80" data-diff="added"><a class="ln" href="#L80">80</a>        <span class="tok-var">$declared</span> = <span class="tok-id">strtoupper</span>(<span class="tok-id">ltrim</span>(<span class="tok-var">$column</span>-&gt;<span class="tok-id">column</span>-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">declaredType</span> ?? <span class="tok-str">&#039;&#039;</span>));</span>
+<span class="src-line" id="L81" data-diff="added"><a class="ln" href="#L81">81</a>        <span class="tok-kw">return</span> <span class="tok-id">str_starts_with</span>(<span class="tok-var">$declared</span>, <span class="tok-str">&#039;SET&#039;</span>);</span>
+<span class="src-line" id="L82" data-diff="added"><a class="ln" href="#L82">82</a>    }</span>
+<span class="src-line" id="L83" data-diff="added"><a class="ln" href="#L83">83</a></span>
+<span class="src-line" id="L84" data-diff="added"><a class="ln" href="#L84">84</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L85" data-diff="added"><a class="ln" href="#L85">85</a><span class="tok-com">     * Returns the position of the value among the members, counted from 1, and 0 for any other value.</span></span>
+<span class="src-line" id="L86" data-diff="added"><a class="ln" href="#L86">86</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L87" data-diff="added"><a class="ln" href="#L87">87</a><span class="tok-com">     * @param list&lt;string&gt; $members</span></span>
+<span class="src-line" id="L88" data-diff="added"><a class="ln" href="#L88">88</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L89" data-diff="added"><a class="ln" href="#L89">89</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">position</span>(<span class="tok-id">string</span> <span class="tok-var">$column</span>, <span class="tok-kw">array</span> <span class="tok-var">$members</span>): <span class="tok-id">string</span></span>
+<span class="src-line" id="L90" data-diff="added"><a class="ln" href="#L90">90</a>    {</span>
+<span class="src-line" id="L91" data-diff="added"><a class="ln" href="#L91">91</a>        <span class="tok-kw">return</span> <span class="tok-str">&#039;FIELD(&#039;</span> . <span class="tok-var">$column</span> . <span class="tok-str">&#039;, &#039;</span> . <span class="tok-id">implode</span>(<span class="tok-str">&#039;, &#039;</span>, <span class="tok-id">array_map</span>(<span class="tok-id">self</span>::<span class="tok-id">literal</span>(...), <span class="tok-var">$members</span>)) . <span class="tok-str">&#039;)&#039;</span>;</span>
+<span class="src-line" id="L92" data-diff="added"><a class="ln" href="#L92">92</a>    }</span>
+<span class="src-line" id="L93" data-diff="added"><a class="ln" href="#L93">93</a></span>
+<span class="src-line" id="L94" data-diff="added"><a class="ln" href="#L94">94</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L95" data-diff="added"><a class="ln" href="#L95">95</a><span class="tok-com">     * Returns the number whose bits are the members the value holds.</span></span>
+<span class="src-line" id="L96" data-diff="added"><a class="ln" href="#L96">96</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L97" data-diff="added"><a class="ln" href="#L97">97</a><span class="tok-com">     * @param list&lt;string&gt; $members</span></span>
+<span class="src-line" id="L98" data-diff="added"><a class="ln" href="#L98">98</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L99" data-diff="added"><a class="ln" href="#L99">99</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">bits</span>(<span class="tok-id">string</span> <span class="tok-var">$column</span>, <span class="tok-kw">array</span> <span class="tok-var">$members</span>): <span class="tok-id">string</span></span>
+<span class="src-line" id="L100" data-diff="added"><a class="ln" href="#L100">100</a>    {</span>
+<span class="src-line" id="L101" data-diff="added"><a class="ln" href="#L101">101</a>        <span class="tok-var">$terms</span> = [];</span>
+<span class="src-line" id="L102" data-diff="added"><a class="ln" href="#L102">102</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$members</span> <span class="tok-kw">as</span> <span class="tok-var">$index</span> =&gt; <span class="tok-var">$member</span>) {</span>
+<span class="src-line" id="L103" data-diff="added"><a class="ln" href="#L103">103</a>            <span class="tok-var">$terms</span>[] = <span class="tok-str">&#039;IF(FIND_IN_SET(&#039;</span> . <span class="tok-id">self</span>::<span class="tok-id">literal</span>(<span class="tok-var">$member</span>) . <span class="tok-str">&#039;, &#039;</span> . <span class="tok-var">$column</span> . <span class="tok-str">&#039;) &gt; 0, &#039;</span> . (<span class="tok-num">2</span> ** <span class="tok-var">$index</span>) . <span class="tok-str">&#039;, 0)&#039;</span>;</span>
+<span class="src-line" id="L104" data-diff="added"><a class="ln" href="#L104">104</a>        }</span>
+<span class="src-line" id="L105" data-diff="added"><a class="ln" href="#L105">105</a>        <span class="tok-kw">return</span> <span class="tok-str">&#039;(&#039;</span> . <span class="tok-id">implode</span>(<span class="tok-str">&#039; + &#039;</span>, <span class="tok-var">$terms</span>) . <span class="tok-str">&#039;)&#039;</span>;</span>
+<span class="src-line" id="L106" data-diff="added"><a class="ln" href="#L106">106</a>    }</span>
+<span class="src-line" id="L107" data-diff="added"><a class="ln" href="#L107">107</a></span>
+<span class="src-line" id="L108" data-diff="added"><a class="ln" href="#L108">108</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L109" data-diff="added"><a class="ln" href="#L109">109</a><span class="tok-com">     * Writes a string literal that reads the same under every `sql_mode`.</span></span>
+<span class="src-line" id="L110" data-diff="added"><a class="ln" href="#L110">110</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L111" data-diff="added"><a class="ln" href="#L111">111</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">literal</span>(<span class="tok-id">string</span> <span class="tok-var">$value</span>): <span class="tok-id">string</span></span>
+<span class="src-line" id="L112" data-diff="added"><a class="ln" href="#L112">112</a>    {</span>
+<span class="src-line" id="L113" data-diff="added"><a class="ln" href="#L113">113</a>        <span class="tok-kw">return</span> <span class="tok-str">&quot;X&#039;&quot;</span> . <span class="tok-id">bin2hex</span>(<span class="tok-var">$value</span>) . <span class="tok-str">&quot;&#039;&quot;</span>;</span>
+<span class="src-line" id="L114" data-diff="added"><a class="ln" href="#L114">114</a>    }</span>
+<span class="src-line" id="L115" data-diff="added"><a class="ln" href="#L115">115</a>}</span>
+<span class="src-line" id="L116" data-diff="added"><a class="ln" href="#L116">116</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
