@@ -96,6 +96,10 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN |
 | Views, indexes, routines, triggers, SET, and server or user administration | Unsupported |
 
+Statements are read with the MySQL grammar of the connected server's version, under its session `sql_mode` (`ANSI_QUOTES`, for example, makes double-quoted text an identifier), so a statement the server would not parse is not rewritten either.
+
+The tables ZTD holds belong to the connection's current database. A table qualified with another database, such as `other.users`, is not one of them: it is unknown to the session, and `unknownSchemaBehavior` decides what happens. When the connection has no current database, a table qualified with any database is the held table of that name.
+
 Unsupported statements are handled as configured by `unsupportedBehavior`. The full specification is in [docs/spec.md](docs/spec.md).
 
 ## License

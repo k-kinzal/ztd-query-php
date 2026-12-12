@@ -10,6 +10,7 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\LoadDataBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Schema\Catalog;
@@ -96,6 +97,11 @@ final class Analyzer
             return;
         }
         $builder->statementKind = self::classifyUtility($name);
+        if ($name === 'load_stmt' || $name === 'load') {
+            (new LoadDataBinder($selectBinder, $dmlBinder))->bind($stmt, $scope);
+
+            return;
+        }
         $selectBinder->exprBinder()->bindChildren($stmt->children, $scope);
     }
 

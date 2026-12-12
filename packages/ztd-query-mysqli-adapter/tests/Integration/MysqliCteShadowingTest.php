@@ -411,7 +411,7 @@ final class MysqliCteShadowingTest extends TestCase
             $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, value VARCHAR(20))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli, null);
 
-            self::assertNotFalse($ztdMysqli->query(sprintf("WITH source AS (SELECT 1 AS id, 'one' AS value UNION ALL SELECT 2, 'two') INSERT INTO `%s` SELECT * FROM source", $table)));
+            self::assertNotFalse($ztdMysqli->query(sprintf("INSERT INTO `%s` WITH source AS (SELECT 1 AS id, 'one' AS value UNION ALL SELECT 2, 'two') SELECT * FROM source", $table)));
             self::assertNotFalse($ztdMysqli->query(sprintf("WITH chosen AS (SELECT id FROM `%1\$s` WHERE value = 'two') UPDATE `%1\$s` SET value = 'changed' WHERE id IN (SELECT id FROM chosen)", $table)));
             self::assertNotFalse($ztdMysqli->query(sprintf("WITH chosen AS (SELECT id FROM `%1\$s` WHERE value = 'one') DELETE FROM `%1\$s` WHERE id IN (SELECT id FROM chosen)", $table)));
 
@@ -423,7 +423,7 @@ final class MysqliCteShadowingTest extends TestCase
         }
     }
 
-    public function testOrderedLimitedUpdateKeepsOriginalIdentityAndSwapSnapshot(): void
+    public function testOrderedLimitedUpdateKeepsOriginalIdentityAndAssignsLeftToRight(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
@@ -442,7 +442,7 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([
                 ['id' => 1, 'left_value' => 'a1', 'right_value' => 'b1'],
                 ['id' => 2, 'left_value' => 'a2', 'right_value' => 'b2'],
-                ['id' => 30, 'left_value' => 'b3', 'right_value' => 'a3'],
+                ['id' => 30, 'left_value' => 'b3', 'right_value' => 'b3'],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
             $container->stop();
@@ -616,7 +616,7 @@ final class MysqliCteShadowingTest extends TestCase
         }
     }
 
-    public function testEnumUsesDeclarationRanksForOrderingAndComparison(): void
+    public function testEnumOrdersByDeclarationRankAndComparesWithStringsAsStrings(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
@@ -634,7 +634,7 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $ordered);
             self::assertInstanceOf(mysqli_result::class, $compared);
             self::assertSame(['small', 'medium', 'large'], array_column($ordered->fetch_all(MYSQLI_ASSOC), 'size'));
-            self::assertSame(['medium', 'large'], array_column($compared->fetch_all(MYSQLI_ASSOC), 'size'));
+            self::assertSame([], array_column($compared->fetch_all(MYSQLI_ASSOC), 'size'));
         } finally {
             $container->stop();
         }

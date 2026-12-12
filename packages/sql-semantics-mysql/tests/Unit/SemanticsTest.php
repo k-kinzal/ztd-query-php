@@ -421,9 +421,9 @@ final class SemanticsTest extends TestCase
      * @param list<string> $columns
      * @param list<DiagnosticCode> $codes
      */
-    #[TestWith(['5.7.44', ['id'], []])]
-    #[TestWith(['8.0.44', ['id', 'owner'], [DiagnosticCode::UnknownColumn]])]
-    #[TestWith(['9.1.0', ['id', 'owner'], [DiagnosticCode::UnknownColumn]])]
+    #[TestWith(['5.7.44', ['id', 'owner'], []])]
+    #[TestWith(['8.0.44', ['id', 'owner', 'owner'], [DiagnosticCode::UnknownColumn]])]
+    #[TestWith(['9.1.0', ['id', 'owner', 'owner'], [DiagnosticCode::UnknownColumn]])]
     public function testInspectBindsCreateTableReferencesChecksAndGeneratedColumns(string $version, array $columns, array $codes): void
     {
         $semantics = new Semantics($version);
@@ -446,5 +446,17 @@ final class SemanticsTest extends TestCase
 
         self::assertSame([DiagnosticSeverity::Warning], array_map(static fn ($d) => $d->severity, $unread->diagnostics()));
         self::assertSame([DiagnosticSeverity::Error], array_map(static fn ($d) => $d->severity, $read->diagnostics()));
+    }
+
+    #[TestWith(['UPDATE t JOIN o ON 1 SET v = 2'])]
+    #[TestWith(['UPDATE t, o SET v = w WHERE o.t_id = t.id'])]
+    public function testInspectKeepsTheUpdateClauseWhenNoAssignmentNamesATableWithKnownColumns(string $sql): void
+    {
+        $statement = (new Semantics())->inspect($sql);
+
+        $update = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(UpdateClause::class, $update);
+        self::assertSame([], $update->targets);
+        self::assertCount(1, $update->assignments);
     }
 }

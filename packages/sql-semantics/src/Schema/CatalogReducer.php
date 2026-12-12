@@ -139,11 +139,13 @@ final class CatalogReducer
     }
 
     /**
-     * Applies column additions, drops, renames, and table renames to a matching table.
+     * Applies column additions, drops, renames, redefinitions, default changes, and placements, and table renames to a matching table.
      *
-     * The table's constraints follow: a renamed column is renamed in them, a check declared on a dropped column goes
-     * with it, and the constraints the effect adds are added. A foreign key of any table that references the altered
-     * table follows its new name and its renamed columns.
+     * The table's constraints follow: a renamed column is renamed in them, a dropped column leaves the primary key and
+     * unique constraints, which go when no column is left, a check declared on a dropped column goes with it, the
+     * constraints the effect drops by name go, and those it adds are added. The primary key is dropped or replaced as
+     * the effect says, and the columns of the resulting key are marked as key columns that cannot be null. A foreign
+     * key of any table that references the altered table follows its new name and its renamed columns.
      *
      * @param list<TableDeclaration> $tables          Current declared tables.
      * @param SchemaEffect           $effect          ALTER TABLE effect.
@@ -165,17 +167,21 @@ final class CatalogReducer
                 continue;
             }
             $renames = $effect->renamedColumns;
+            $dropped = $effect->droppedConstraints;
+            $primaryKey = ConstraintAlteration::alterPrimaryKey($table->primaryKey, $effect, $caseInsensitive);
+            $columns = self::alterColumns($table->columns, $effect, $caseInsensitive);
+            $uniques = ConstraintAlteration::withoutDroppedColumns(ConstraintAlteration::alterUniqueConstraints($table->uniqueConstraints, $renames, $caseInsensitive), $effect->droppedColumns, $caseInsensitive);
             $result[] = new TableDeclaration(
                 $effect->renamedTo ?? $table->name,
                 $table->kind,
-                self::alterColumns($table->columns, $effect, $caseInsensitive),
+                $primaryKey !== $table->primaryKey || $effect->redefinedColumns !== [] ? ConstraintAlteration::markPrimaryKey($columns, $primaryKey, $caseInsensitive) : $columns,
                 $table->complete,
                 $table->span,
                 $table->implicitColumns,
-                ConstraintAlteration::renamedColumns($table->primaryKey, $renames, $caseInsensitive),
-                [...ConstraintAlteration::alterUniqueConstraints($table->uniqueConstraints, $renames, $caseInsensitive), ...$effect->addedUniqueConstraints],
-                [...ConstraintAlteration::alterForeignKeys($foreignKeys, $renames, $caseInsensitive), ...$effect->addedForeignKeys],
-                [...ConstraintAlteration::alterCheckConstraints($table->checkConstraints, $effect, $caseInsensitive), ...$effect->addedCheckConstraints],
+                $primaryKey,
+                [...ConstraintAlteration::withoutNamed($uniques, $dropped, $caseInsensitive), ...$effect->addedUniqueConstraints],
+                [...ConstraintAlteration::withoutNamed(ConstraintAlteration::alterForeignKeys($foreignKeys, $renames, $caseInsensitive), $dropped, $caseInsensitive), ...$effect->addedForeignKeys],
+                [...ConstraintAlteration::withoutNamed(ConstraintAlteration::alterCheckConstraints($table->checkConstraints, $effect, $caseInsensitive), $dropped, $caseInsensitive), ...$effect->addedCheckConstraints],
                 $table->querySpan,
             );
         }
@@ -185,6 +191,10 @@ final class CatalogReducer
 
     /**
      * Computes the updated column list after applying an ALTER TABLE effect.
+     *
+     * A redefined column takes its new declaration, a renamed one its new name, and a changed default applies to the
+     * column it names before the statement. Added columns follow the existing ones, and the placements then move each
+     * column they name in turn.
      *
      * @param list<ColumnDeclaration> $columns         Existing columns.
      * @param SchemaEffect            $effect          ALTER TABLE effect.
@@ -198,8 +208,9 @@ final class CatalogReducer
             if (self::isDropped($column->name, $effect->droppedColumns, $caseInsensitive)) {
                 continue;
             }
+            $original = $column->name;
             $renamed = self::renamedColumn($column->name, $effect->renamedColumns, $caseInsensitive);
-            $updated[] = $renamed !== null
+            $column = self::redefinedColumn($column->name, $effect->redefinedColumns, $caseInsensitive) ?? ($renamed !== null
                 ? new ColumnDeclaration(
                     $renamed,
                     $column->type,
@@ -216,13 +227,84 @@ final class CatalogReducer
                     $column->generatedStorage,
                     $column->unique,
                 )
-                : $column;
+                : $column);
+            foreach ($effect->defaultChanges as $change) {
+                $column = QualifiedName::equalPart($original, $change->column, $caseInsensitive) ? $change->applyTo($column) : $column;
+            }
+            $updated[] = $column;
         }
         foreach ($effect->addedColumns as $added) {
             $updated[] = $added;
         }
 
-        return $updated;
+        return $effect->columnPositions === [] ? $updated : self::placeColumns($updated, $effect->columnPositions, $caseInsensitive);
+    }
+
+    /**
+     * Moves each named column to the first position, or after the column it names, in turn.
+     *
+     * A placement that names a column the list lacks leaves the list as it is.
+     *
+     * @param list<ColumnDeclaration> $columns         Columns in their order.
+     * @param array<array-key, ?string> $positions      Column name => the column it follows, or null for the first position; a numeric name is an integer key.
+     * @param bool                    $caseInsensitive Whether identifier comparison ignores ASCII case.
+     * @return list<ColumnDeclaration> Columns in their new order.
+     */
+    public static function placeColumns(array $columns, array $positions, bool $caseInsensitive): array
+    {
+        foreach ($positions as $name => $after) {
+            $from = self::columnIndex($columns, (string) $name, $caseInsensitive);
+            if ($from === null) {
+                continue;
+            }
+            $moved = $columns[$from];
+            $rest = $columns;
+            array_splice($rest, $from, 1);
+            $to = $after === null ? 0 : self::columnIndex($rest, $after, $caseInsensitive);
+            if ($to === null) {
+                continue;
+            }
+            array_splice($rest, $after === null ? 0 : $to + 1, 0, [$moved]);
+            $columns = $rest;
+        }
+
+        return $columns;
+    }
+
+    /**
+     * Answers the position of the named column in a column list, or null when the list lacks it.
+     *
+     * @param list<ColumnDeclaration> $columns         Columns.
+     * @param string                  $name            Column name.
+     * @param bool                    $caseInsensitive Whether identifier comparison ignores ASCII case.
+     */
+    public static function columnIndex(array $columns, string $name, bool $caseInsensitive): ?int
+    {
+        foreach ($columns as $index => $column) {
+            if (QualifiedName::equalPart($column->name, $name, $caseInsensitive)) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns the new declaration of a redefined column, or null when the column is not redefined.
+     *
+     * @param string                           $name            Column name before the statement.
+     * @param array<array-key, ColumnDeclaration> $redefinitions Column name before the statement => its new declaration; a numeric name is an integer key.
+     * @param bool                             $caseInsensitive Whether identifier comparison ignores ASCII case.
+     */
+    public static function redefinedColumn(string $name, array $redefinitions, bool $caseInsensitive): ?ColumnDeclaration
+    {
+        foreach ($redefinitions as $from => $declaration) {
+            if (QualifiedName::equalPart($name, (string) $from, $caseInsensitive)) {
+                return $declaration;
+            }
+        }
+
+        return null;
     }
 
     /**

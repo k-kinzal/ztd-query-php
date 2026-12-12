@@ -10,6 +10,7 @@ use function in_array;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
 use SqlSemantics\QualifiedName;
@@ -138,11 +139,11 @@ final class TableDefinitionBinder
         $type = TypeMapper::fromDeclaredType($rawType, $backslashEscapes);
         $isSerial = TypeMapper::isSerialType($rawType);
         $meta = TableConstraintBinder::extractColumnConstraints($node, $name);
-        $primaryKey = $meta['isPrimaryKey'] || self::hasPrimaryKey($node);
+        $primaryKey = $meta['isPrimaryKey'];
         $notNull = $primaryKey || $isSerial || self::hasNotNull($node);
         $autoIncrement = $meta['autoIncrement'] || $isSerial;
         $hasDefault = $meta['defaultExpression'] !== null || NameCodec::hasKeyword($node, 'DEFAULT') || $autoIncrement;
-        $generated = $meta['generatedStorage'] !== null || NameCodec::hasKeyword($node, 'GENERATED') || NameCodec::hasKeyword($node, 'VIRTUAL') || NameCodec::hasKeyword($node, 'STORED');
+        $generated = $meta['generatedStorage'] !== null;
         $unique = $meta['isUnique'] || $isSerial;
 
         return new ColumnDeclaration(
@@ -270,7 +271,13 @@ final class TableDefinitionBinder
      */
     public static function hasPrimaryKey(Node $node): bool
     {
-        return NameCodec::hasKeyword($node, 'PRIMARY');
+        foreach (ColumnAttributes::collect($node) as $attr) {
+            if (ColumnAttributes::isPrimaryKey($attr)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -278,10 +285,8 @@ final class TableDefinitionBinder
      */
     public static function hasNotNull(Node $node): bool
     {
-        $tokens = NameCodec::tokens($node);
-        $count = count($tokens);
-        for ($i = 0; $i + 1 < $count; $i++) {
-            if (strtoupper($tokens[$i]->text) === 'NOT' && strtoupper($tokens[$i + 1]->text) === 'NULL') {
+        foreach (ColumnAttributes::collect($node) as $attr) {
+            if (ColumnAttributes::isNotNull($attr)) {
                 return true;
             }
         }

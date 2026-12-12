@@ -17,8 +17,10 @@ use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultColumn;
 use ZtdQuery\Connection\StatementInterface;
 use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\UnknownSchemaException;
+use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\MySqlPlatform;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
 use ZtdQuery\QueryExecutor;
@@ -199,6 +201,18 @@ final class BehaviorTarget implements ConnectionInterface
             if ($cause instanceof UnknownSchemaException) {
                 return 'missing-table';
             }
+            if ($cause instanceof InvalidStatementException) {
+                return match ($cause->getReason()) {
+                    'unknown_table' => 'missing-table',
+                    'unknown_column' => 'missing-column',
+                    'duplicate_column' => 'duplicate-column',
+                    'no_visible_column' => 'no-visible-column',
+                    default => 'invalid:' . $cause->getReason(),
+                };
+            }
+            if ($cause instanceof UnsupportedSqlException && $this->isSyntaxError($cause->getPrevious())) {
+                return 'syntax-error';
+            }
             if ($cause instanceof PDOException) {
                 $state = $cause->errorInfo[0] ?? '';
                 $code = $cause->errorInfo[1] ?? 0;
@@ -218,10 +232,35 @@ final class BehaviorTarget implements ConnectionInterface
                 if ($state === '42P01' || $code === 1146 || str_starts_with($message, 'no such table:')) {
                     return 'missing-table';
                 }
+                if ($code === 1054 || $code === 1072) {
+                    return 'missing-column';
+                }
+                if ($code === 1060) {
+                    return 'duplicate-column';
+                }
+                if ($code === 4028) {
+                    return 'no-visible-column';
+                }
+                if ($code === 1064) {
+                    return 'syntax-error';
+                }
                 return $state . ':' . (is_scalar($code) ? (string) $code : '') . ':' . $message;
             }
         }
         return $failure::class . ':' . $failure->getMessage();
+    }
+
+    /**
+     * Answers whether ZTD refused a statement because the grammar of the server's release does not accept it.
+     */
+    public function isSyntaxError(?Throwable $cause): bool
+    {
+        for (; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof \SqlParser\Parser\SyntaxException || $cause instanceof \SqlParser\Lexer\LexicalException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

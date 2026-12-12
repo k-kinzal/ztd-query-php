@@ -8,6 +8,7 @@ use function array_push;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\CheckConstraint;
@@ -49,10 +50,11 @@ final class TableConstraintBinder
         $defaultExpr = null;
         $defaultSpan = null;
         $autoIncrement = NameCodec::hasKeyword($colNode, 'AUTO_INCREMENT');
-        $isPrimaryKey = NameCodec::hasKeyword($colNode, 'PRIMARY');
+        $isPrimaryKey = false;
         $isUnique = false;
         $inlineChecks = [];
-        foreach (self::collectColumnAttributes($colNode) as $attr) {
+        foreach (ColumnAttributes::collect($colNode) as $attr) {
+            $isPrimaryKey = $isPrimaryKey || ColumnAttributes::isPrimaryKey($attr);
             if (NameCodec::hasKeyword($attr, 'UNIQUE')) {
                 $isUnique = true;
             }
@@ -244,15 +246,12 @@ final class TableConstraintBinder
      */
     public static function extractGeneratedInfo(Node $colNode): array
     {
-        $isGenerated = NameCodec::hasKeyword($colNode, 'GENERATED')
-            || NameCodec::hasKeyword($colNode, 'VIRTUAL')
-            || NameCodec::hasKeyword($colNode, 'STORED');
-        if (!$isGenerated) {
+        $spec = NameCodec::firstChild($colNode, ['field_spec']) ?? $colNode;
+        $fieldDef = NameCodec::firstChild($spec, ['field_def']) ?? $spec;
+        if (!ColumnAttributes::hasDirectToken($fieldDef, 'AS')) {
             return [null, null, null];
         }
         $storage = NameCodec::hasKeyword($colNode, 'STORED') ? GeneratedStorage::Stored : GeneratedStorage::Virtual;
-        $spec = NameCodec::firstChild($colNode, ['field_spec']) ?? $colNode;
-        $fieldDef = NameCodec::firstChild($spec, ['field_def']) ?? $spec;
         $genFunc = NameCodec::firstChild($fieldDef, ['generated_column_func']);
         $exprNode = NameCodec::firstChild($genFunc ?? $fieldDef, ['expr']);
         if ($exprNode === null) {
@@ -404,20 +403,5 @@ final class TableConstraintBinder
         $ident = DdlBinder::findDescendant($opt, ['ident']);
 
         return $ident !== null ? NameCodec::ident($ident) : null;
-    }
-
-    /**
-     * Collects all `column_attribute` (8.0+) or `attribute` (5.6/5.7) nodes inside a column definition.
-     *
-     * @return list<Node>
-     */
-    public static function collectColumnAttributes(Node $colNode): array
-    {
-        $attrs = DdlBinder::findAllDescendants($colNode, ['column_attribute', 'attribute']);
-        if ($attrs !== []) {
-            return $attrs;
-        }
-
-        return [];
     }
 }

@@ -53,6 +53,10 @@ final class ExprBinder
      */
     public function bind(Node $node, Scope $scope, array $selectAliases = []): array
     {
+        if ($node->name === 'simple_expr' && ($node->children[0] ?? null) instanceof Token && strtoupper($node->children[0]->text) === 'VALUES') {
+            return $this->bindGeneric($node, $scope->withoutRowAlias(), $selectAliases);
+        }
+
         return match ($node->name) {
             'simple_ident', 'simple_ident_q', 'simple_ident_nospvar' => $this->bindColumnRef($node, $scope, $selectAliases),
             'subquery', 'table_subquery', 'query_expression', 'query_expression_parens', 'select_init' => $this->bindSubquery($node, $scope),

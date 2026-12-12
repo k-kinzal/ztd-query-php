@@ -8,9 +8,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
-use ZtdQuery\Platform\MySql\MySqlParser;
 use ZtdQuery\Platform\MySql\MySqlQueryGuard;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\SelectTransformer;
 use ZtdQuery\Rewrite\QueryKind;
 
 #[CoversNothing]
@@ -18,29 +16,18 @@ use ZtdQuery\Rewrite\QueryKind;
 #[PreserveGlobalState(false)]
 final class ClassAliasesTest extends TestCase
 {
-    public function testFormerParserAndGuardNamesStillClassifySql(): void
+    public function testFormerGuardNameStillClassifiesSql(): void
     {
-        $parser = new MySqlParser();
-        $guard = new MySqlQueryGuard($parser);
+        $guard = new MySqlQueryGuard();
 
         self::assertSame(QueryKind::READ, $guard->classify('SELECT id FROM users'));
     }
 
-    public function testFormerParameterTypeAcceptsTheNewTransformerBeforeTheFormerNameIsUsed(): void
+    public function testFormerParameterTypeAcceptsTheRelocatedGuardBeforeTheFormerNameIsUsed(): void
     {
-        $transformer = new SelectTransformer();
-        $accept = static fn (\ZtdQuery\Platform\MySql\Transformer\SelectTransformer $value): \ZtdQuery\Platform\MySql\Transformer\SelectTransformer => $value;
+        $guard = new \ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard();
+        $accept = static fn (MySqlQueryGuard $value): MySqlQueryGuard => $value;
 
-        self::assertSame($transformer, $accept($transformer));
-        self::assertSame('SELECT 1', $accept($transformer)->transform('SELECT 1', []));
-    }
-
-    public function testNewParameterTypeAcceptsTheFormerTransformerBeforeTheNewNameIsUsed(): void
-    {
-        $transformer = new \ZtdQuery\Platform\MySql\Transformer\SelectTransformer();
-        $accept = static fn (SelectTransformer $value): SelectTransformer => $value;
-
-        self::assertSame($transformer, $accept($transformer));
-        self::assertSame('SELECT 1', $accept($transformer)->transform('SELECT 1', []));
+        self::assertSame($guard, $accept($guard));
     }
 }

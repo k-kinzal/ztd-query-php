@@ -4,114 +4,139 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite;
 
-use PhpMyAdmin\SqlParser\Statement;
-use PhpMyAdmin\SqlParser\Statements\AlterStatement;
-use PhpMyAdmin\SqlParser\Statements\CreateStatement;
-use PhpMyAdmin\SqlParser\Statements\DeleteStatement;
-use PhpMyAdmin\SqlParser\Statements\DropStatement;
-use PhpMyAdmin\SqlParser\Statements\InsertStatement;
-use PhpMyAdmin\SqlParser\Statements\LoadStatement;
-use PhpMyAdmin\SqlParser\Statements\ReplaceStatement;
-use PhpMyAdmin\SqlParser\Statements\SelectStatement;
-use PhpMyAdmin\SqlParser\Statements\TruncateStatement;
-use PhpMyAdmin\SqlParser\Statements\UpdateStatement;
-use PhpMyAdmin\SqlParser\Statements\WithStatement;
 use RuntimeException;
-use ZtdQuery\Platform\MySql\Sql\Diagnostic\MySqlReadOnlyDiagnosticStatement;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
+use SqlParser\Parser\Node;
+use SqlSemantics\Platform\MySql\Statement;
+use SqlSemantics\StatementKind;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Rewrite\QueryKind;
 
 /**
- * Classifies SQL and enforces ZTD write-protection rules.
+ * Decides which MySQL statements ZTD runs, and how.
+ *
+ * Queries read the shadow. INSERT, REPLACE, UPDATE, DELETE, TRUNCATE and LOAD DATA change it, and CREATE, ALTER
+ * and DROP TABLE change the session schema; none of them touches a physical table. SHOW, DESCRIBE and EXPLAIN run as
+ * written: they read only the physical schema. A query that stores its result (`SELECT ... INTO`), an `EXPLAIN
+ * ANALYZE` that would run a write, and every other statement are refused.
+ *
+ * @visibility public
+ * @example Classify statements
+ *     $guard = new \ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard();
+ *     $guard->classify('SELECT 1')?->name // => 'READ'
+ *     $guard->classify('TRUNCATE TABLE users')?->name // => 'WRITE_SIMULATED'
+ *     $guard->classify('SELECT 1 INTO @one') // => null
  */
 final class MySqlQueryGuard
 {
-    private MySqlParser $parser;
+    private MySqlStatementAnalyzer $analyzer;
 
     /**
-     * Configure the dependencies used by this operation.
+     * Reads statements with the given analyzer, or with a new one.
      */
-    public function __construct(MySqlParser $parser)
+    public function __construct(?MySqlStatementAnalyzer $analyzer = null)
     {
-        $this->parser = $parser;
+        $this->analyzer = $analyzer ?? new MySqlStatementAnalyzer();
     }
 
     /**
-     * Classify a SQL string into READ/WRITE_SIMULATED/DDL_SIMULATED or null if unsupported.
+     * Returns how ZTD runs a statement, or null when it refuses it.
      */
     public function classify(string $sql): ?QueryKind
     {
-        if (MySqlReadOnlyDiagnosticStatement::isSafe($sql)) {
-            return QueryKind::READ;
-        }
-        $statement = $this->parser->parseSingleLogicalStatement($sql);
-        if ($statement === null) {
-            return null;
-        }
-        if ($statement instanceof WithStatement) {
-            $kind = (new Classification\CteStatementKind())->classifyWithFallback($sql);
-            if ($kind !== null) {
-                return $kind;
-            }
-        }
-
-        return $this->classifyStatement($statement);
+        $statement = $this->analyzer->analyze($sql);
+        return $statement === null ? null : $this->kindOf($statement);
     }
 
     /**
-     * Throw when the SQL or statement is not allowed by the guard.
+     * Returns how ZTD runs an analyzed statement, or null when it refuses it.
+     */
+    public function kindOf(Statement $statement): ?QueryKind
+    {
+        $root = self::root($statement)?->name;
+        return match ($statement->kind()) {
+            StatementKind::Select => $statement->tree()->find('into_clause') === [] ? QueryKind::READ : null,
+            StatementKind::Explain => $this->explainsWrite($statement) ? null : QueryKind::READ,
+            StatementKind::Admin => str_starts_with($root ?? '', 'show_') ? QueryKind::READ : null,
+            StatementKind::Insert, StatementKind::Replace, StatementKind::Update, StatementKind::Delete => QueryKind::WRITE_SIMULATED,
+            StatementKind::Ddl => $root === 'truncate_stmt' ? QueryKind::WRITE_SIMULATED : null,
+            StatementKind::ObjectCommand => $root === 'load_stmt' ? QueryKind::WRITE_SIMULATED : null,
+            StatementKind::CreateTable, StatementKind::DropTable, StatementKind::AlterTable => QueryKind::DDL_SIMULATED,
+            StatementKind::Merge, StatementKind::CreateView, StatementKind::DropView, StatementKind::CreateIndex,
+            StatementKind::DropIndex, StatementKind::Transaction, StatementKind::Session, StatementKind::Script => null,
+        };
+    }
+
+    /**
+     * Answers whether the statement reads only the physical schema, and so runs as written.
+     */
+    public function runsAsWritten(Statement $statement): bool
+    {
+        return in_array($statement->kind(), [StatementKind::Explain, StatementKind::Admin], true);
+    }
+
+    /**
+     * Answers whether the statement is a LOAD DATA, which is read as the INSERT it amounts to.
+     */
+    public function loadsData(Statement $statement): bool
+    {
+        return self::root($statement)?->name === 'load_stmt';
+    }
+
+    /**
+     * Throws when ZTD refuses the statement.
      *
-     * @param Statement|string $input Parsed statement or raw SQL.
      * @throws RuntimeException
      */
-    public function assertAllowed(Statement|string $input): void
+    public function assertAllowed(string $sql): void
     {
-        $kind = is_string($input) ? $this->classify($input) : $this->classifyStatement($input);
-        if ($kind === null) {
+        if ($this->classify($sql) === null) {
             throw new RuntimeException('ZTD Write Protection: Unsupported or unsafe SQL statement.');
         }
     }
 
     /**
-     * Classify a parsed statement into its QueryKind, or null if unsupported.
+     * Answers whether an EXPLAIN ANALYZE runs a statement other than a query, which would write physical tables.
      */
-    public function classifyStatement(Statement $statement): ?QueryKind
+    public function explainsWrite(Statement $statement): bool
     {
-        if ($statement instanceof SelectStatement) {
-            if ($statement->into !== null) {
-                return null;
+        foreach ($statement->tree()->find('explain_stmt') as $explain) {
+            if ($explain->find('opt_explain_analyze') === [] && !$this->analyzes($explain)) {
+                continue;
             }
-            return QueryKind::READ;
-        }
-
-        if ($statement instanceof UpdateStatement || $statement instanceof DeleteStatement || $statement instanceof InsertStatement || $statement instanceof TruncateStatement || $statement instanceof ReplaceStatement || $statement instanceof LoadStatement) {
-            return QueryKind::WRITE_SIMULATED;
-        }
-
-        if ($statement instanceof CreateStatement || $statement instanceof DropStatement || $statement instanceof AlterStatement) {
-            return $statement->options !== null && $statement->options->has('TABLE') !== false
-                ? QueryKind::DDL_SIMULATED
-                : null;
-        }
-
-        if ($statement instanceof WithStatement) {
-            if ($statement->cteStatementParser === null) {
-                return QueryKind::READ;
-            }
-            $kind = QueryKind::READ;
-            foreach ($statement->cteStatementParser->statements as $inner) {
-                $innerKind = $this->classifyStatement($inner);
-                if ($innerKind === null) {
-                    return null;
-                }
-                if ($innerKind === QueryKind::WRITE_SIMULATED) {
-                    $kind = QueryKind::WRITE_SIMULATED;
+            foreach ($explain->find('explainable_stmt') as $explained) {
+                foreach ($explained->children as $inner) {
+                    if ($inner instanceof Node && $inner->name !== 'opt_explain_for_schema' && $inner->name !== 'select_stmt') {
+                        return true;
+                    }
                 }
             }
-            return $kind;
         }
-
-        return null;
+        return false;
     }
 
+    /**
+     * Answers whether an EXPLAIN names ANALYZE among its options.
+     */
+    public function analyzes(Node $explain): bool
+    {
+        foreach ($explain->tokens() as $token) {
+            if ($token->name === 'ANALYZE_SYM') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the node of the statement's own production, below the grammar's wrappers.
+     */
+    public static function root(Statement $statement): ?Node
+    {
+        $node = $statement->tree()->find('simple_statement')[0] ?? $statement->tree()->find('simple_statement_or_begin')[0] ?? null;
+        while ($node instanceof Node && in_array($node->name, ['simple_statement', 'simple_statement_or_begin'], true)) {
+            $child = $node->children[0] ?? null;
+            $node = $child instanceof Node ? $child : null;
+        }
+        return $node;
+    }
 }

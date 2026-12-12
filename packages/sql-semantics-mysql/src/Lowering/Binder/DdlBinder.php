@@ -12,6 +12,8 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\AlterTableBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\KeyColumnBinder;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\RelationKind;
@@ -135,11 +137,13 @@ final class DdlBinder
      * table being created and are bound against it; MySQL 5.6 and 5.7 parse `CHECK` and ignore it, and their
      * grammars place it outside `column_attribute` and `table_constraint_def`, so it is left unbound there. The
      * table named by each `REFERENCES` is recorded without a diagnostic: whether a missing one is an error depends
-     * on the session's `foreign_key_checks`.
+     * on the session's `foreign_key_checks`. The columns of each key and foreign key name columns of the table; they
+     * are left unchecked when a query (`CREATE TABLE ... AS SELECT`) supplies more columns. A table that declares
+     * keys but no column is bound too, so that each key column is reported.
      */
     public function bindTableExpressions(Node $node, TableDeclaration $decl, Scope $scope): void
     {
-        if ($decl->columns === []) {
+        if ($decl->columns === [] && self::findDescendant($node, ['table_constraint_def', 'key_def']) === null) {
             return;
         }
         $selfScope = $scope->withRelation(new VisibleRelation($decl->name->name, VisibleRelation::shapeOf($decl), null, false, $decl));
@@ -155,6 +159,12 @@ final class DdlBinder
             $expr = NameCodec::firstChild(NameCodec::firstChild($fieldDef, ['generated_column_func']) ?? $fieldDef, ['expr']);
             if ($expr !== null) {
                 $exprBinder->bind($expr, $selfScope);
+            }
+        }
+        if (self::findDescendant($node, ['query_expression', 'select_init']) === null) {
+            $keyBinder = new KeyColumnBinder($this->builder, $exprBinder);
+            foreach (self::findAllDescendants($node, ['table_constraint_def', 'key_def']) as $constraint) {
+                $keyBinder->bindKeyParts($constraint, $selfScope);
             }
         }
         $catalog = $scope->catalog->resolve($decl->name)->declaration === null ? $scope->catalog->with($decl) : $scope->catalog;
@@ -222,67 +232,7 @@ final class DdlBinder
      */
     public function bindAlterTable(Node $node, Scope $scope): void
     {
-        $tableIdent = NameCodec::firstChild($node, ['table_ident']);
-        if ($tableIdent === null) {
-            $this->builder->statementKind = StatementKind::Ddl;
-
-            return;
-        }
-        $this->builder->statementKind = StatementKind::AlterTable;
-        $qname = NameCodec::qualifiedTableName($tableIdent);
-        $this->recordTableLookup($tableIdent, $qname, $scope);
-        $added = [];
-        $dropped = [];
-        $renamed = [];
-        $renamedTo = null;
-        foreach (self::findAllDescendants($node, ['alter_list_item']) as $item) {
-            $this->collectAlterItem($item, $added, $dropped, $renamed, $renamedTo);
-        }
-        $this->builder->addSchemaEffect(new SchemaEffect(
-            NameCodec::spanOf($node),
-            SchemaEffectKind::AlterTable,
-            $qname,
-            null,
-            false,
-            $renamedTo,
-            $added,
-            $dropped,
-            $renamed,
-        ));
-    }
-
-    /**
-     * Extracts column additions, drops, renames, or table renames from one `alter_list_item`.
-     *
-     * @param list<\SqlSemantics\Schema\ColumnDeclaration> $added
-     * @param list<string> $dropped
-     * @param array<string, string> $renamed
-     */
-    public function collectAlterItem(Node $item, array &$added, array &$dropped, array &$renamed, ?\SqlSemantics\QualifiedName &$renamedTo): void
-    {
-        $tokens = NameCodec::tokens($item);
-        $head = $tokens !== [] ? strtoupper($tokens[0]->text) : '';
-        if ($head === 'ADD') {
-            $col = TableDefinitionBinder::extractOneColumn($item, $this->backslashEscapes);
-            if ($col !== null) {
-                $added[] = $col;
-            }
-        } elseif ($head === 'DROP') {
-            $ident = NameCodec::firstChild($item, ['ident']);
-            if ($ident !== null && !NameCodec::hasKeyword($item, 'INDEX') && !NameCodec::hasKeyword($item, 'KEY') && !NameCodec::hasKeyword($item, 'CONSTRAINT')) {
-                $dropped[] = NameCodec::ident($ident);
-            }
-        } elseif ($head === 'RENAME' && NameCodec::hasKeyword($item, 'COLUMN')) {
-            $idents = NameCodec::directChildren($item, ['ident']);
-            if (count($idents) >= 2) {
-                $renamed[NameCodec::ident($idents[0])] = NameCodec::ident($idents[1]);
-            }
-        } elseif ($head === 'RENAME') {
-            $target = NameCodec::firstChild($item, ['table_ident']);
-            if ($target !== null) {
-                $renamedTo = NameCodec::qualifiedTableName($target);
-            }
-        }
+        (new AlterTableBinder($this->builder, $this->selectBinder->exprBinder(), $this, $this->backslashEscapes))->bind($node, $scope);
     }
 
     /**

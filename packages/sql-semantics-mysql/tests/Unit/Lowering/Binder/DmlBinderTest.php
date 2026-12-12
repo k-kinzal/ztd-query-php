@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Binding\WriteKind;
+use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
@@ -20,6 +24,7 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
+use SqlSemantics\Platform\MySql\Semantics;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Span;
 
@@ -277,5 +282,102 @@ final class DmlBinderTest extends TestCase
             array_map(static fn ($diagnostic): string => $diagnostic->message, $builder->diagnostics),
         );
         self::assertSame([true, false], array_map(static fn ($ref): bool => $ref->writeTarget, $builder->tables));
+    }
+
+    public function testBindInsertBindsQualifiedColumnsOfTheRowAliasToTheIncomingRow(): void
+    {
+        $semantics = new Semantics('8.4.7');
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+        $sql = 'INSERT INTO items (id, value) VALUES (1, 2) AS new ON DUPLICATE KEY UPDATE value = new.value + items.value';
+
+        $statement = $semantics->inspect($sql, $context);
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame(
+            [
+                [null, 'id', ColumnResolutionKind::Declared, 'items', 'id'],
+                [null, 'value', ColumnResolutionKind::Declared, 'items', 'value'],
+                [null, 'value', ColumnResolutionKind::Declared, 'items', 'value'],
+                ['new', 'value', ColumnResolutionKind::Declared, 'items', 'value'],
+                ['items', 'value', ColumnResolutionKind::Declared, 'items', 'value'],
+            ],
+            array_map(static fn (ColumnReference $ref): array => [$ref->qualifier, $ref->name, $ref->resolution, $ref->table?->name->name, $ref->column?->name], $statement->columnReferences()),
+        );
+        $clause = $statement->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $clause);
+        self::assertSame('new', $clause->upsert?->rowAlias);
+        self::assertSame([], $clause->upsert->rowAliasColumns);
+    }
+
+    #[TestWith(['INSERT INTO items (id, value) VALUES (1, 2) AS new (a, b) ON DUPLICATE KEY UPDATE value = b + new.a', 'b', 'value'])]
+    #[TestWith(['INSERT INTO items (id, value) VALUES (1, 2) AS new (a, b) ON DUPLICATE KEY UPDATE value = b + new.a', 'new.a', 'id'])]
+    #[TestWith(['INSERT INTO items VALUES (1, 2, \'x\') AS new (a, b, c) ON DUPLICATE KEY UPDATE label = c', 'c', 'label'])]
+    #[TestWith(['INSERT INTO items SET id = 1, value = 2 AS new (a, b) ON DUPLICATE KEY UPDATE value = b', 'b', 'value'])]
+    #[TestWith(['INSERT INTO items SET id = 1, value = 2 AS new ON DUPLICATE KEY UPDATE value = new.value', 'new.value', 'value'])]
+    #[TestWith(['INSERT INTO items (id, value) VALUES (1, 2) AS new (a, b) ON DUPLICATE KEY UPDATE value = (SELECT b)', 'b', 'value'])]
+    #[TestWith(['INSERT INTO items (id, value) VALUES (1, 2) AS new ON DUPLICATE KEY UPDATE label = label', 'label', 'label'])]
+    public function testBindInsertBindsColumnsOfTheRowAliasToTheColumnsTheyInsert(string $sql, string $spelling, string $column): void
+    {
+        $semantics = new Semantics('8.4.7');
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+        $start = strrpos($sql, $spelling);
+
+        $statement = $semantics->inspect($sql, $context);
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame(
+            [[ColumnResolutionKind::Declared, 'items', $column]],
+            array_values(array_map(
+                static fn (ColumnReference $ref): array => [$ref->resolution, $ref->table?->name->name, $ref->column?->name],
+                array_filter($statement->columnReferences(), static fn (ColumnReference $ref): bool => $ref->span->start === $start),
+            )),
+        );
+    }
+
+    public function testBindInsertRecordsTheColumnAliasesOfTheRowAlias(): void
+    {
+        $semantics = new Semantics('8.4.7');
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+
+        $clause = $semantics->inspect('INSERT INTO items (id, value) VALUES (1, 2) AS new (a, b) ON DUPLICATE KEY UPDATE value = b', $context)->writeClauses()[0];
+
+        self::assertInstanceOf(InsertClause::class, $clause);
+        self::assertSame('new', $clause->upsert?->rowAlias);
+        self::assertSame(['a', 'b'], $clause->upsert->rowAliasColumns);
+    }
+
+    #[TestWith(['INSERT INTO items (id, value) VALUES (1, 2) AS new ON DUPLICATE KEY UPDATE value = new.nosuch', 'unknown_column', "Unknown column 'new.nosuch'."])]
+    #[TestWith(['INSERT INTO items (id, value) VALUES (1, 2) AS new ON DUPLICATE KEY UPDATE label = new.label', 'unknown_column', "Unknown column 'new.label'."])]
+    #[TestWith(['INSERT INTO items (id, value) VALUES (1, 2) AS new (a, b) ON DUPLICATE KEY UPDATE value = new.value', 'unknown_column', "Unknown column 'new.value'."])]
+    #[TestWith(['INSERT INTO items (id, value) VALUES (1, 2) AS new ON DUPLICATE KEY UPDATE value = value + 1', 'ambiguous_column', "Column 'value' is ambiguous."])]
+    public function testBindInsertReportsNamesTheRowAliasDoesNotResolve(string $sql, string $code, string $message): void
+    {
+        $semantics = new Semantics('8.4.7');
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+
+        $diagnostics = $semantics->inspect($sql, $context)->diagnostics();
+
+        self::assertSame([[$code, $message]], array_map(static fn ($diagnostic): array => [$diagnostic->code->value, $diagnostic->message], $diagnostics));
+    }
+
+    #[TestWith(['8.4.7', 'INSERT INTO items (id, value) VALUES (1, 2) AS new ON DUPLICATE KEY UPDATE value = VALUES(value) + VALUES(label)'])]
+    #[TestWith(['8.4.7', 'INSERT INTO items (id, value) VALUES (1, 2) ON DUPLICATE KEY UPDATE value = VALUES(value)'])]
+    #[TestWith(['5.7.44', 'INSERT INTO items (id, value) VALUES (1, 2) ON DUPLICATE KEY UPDATE value = VALUES(value)'])]
+    public function testBindInsertBindsTheArgumentOfValuesToTheTargetColumn(string $version, string $sql): void
+    {
+        $semantics = new Semantics($version);
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+        $start = (int) strrpos($sql, 'VALUES(value)') + 7;
+
+        $statement = $semantics->inspect($sql, $context);
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame(
+            [[null, ColumnResolutionKind::Declared, 'items', 'value']],
+            array_values(array_map(
+                static fn (ColumnReference $ref): array => [$ref->qualifier, $ref->resolution, $ref->table?->name->name, $ref->column?->name],
+                array_filter($statement->columnReferences(), static fn (ColumnReference $ref): bool => $ref->span->start === $start),
+            )),
+        );
     }
 }

@@ -37,12 +37,12 @@ ZTD categorizes SQL statements into three handling modes:
 - `WITH ... SELECT ...` - Common Table Expressions
 - `WITH RECURSIVE ... SELECT ...` - Recursive CTEs
 - `SELECT ... WINDOW ...` - Window function definitions
+- `SELECT ... PARTITION (...)` - Reads the rows of the named partitions
 - `SELECT ... FOR UPDATE` - Row locking (lock ignored, CTE applied)
 - `SELECT ... FOR SHARE` - Shared locking (lock ignored, CTE applied)
 - `SELECT ... LOCK IN SHARE MODE` - Shared locking (lock ignored, CTE applied)
 
 **Unsupported Syntax:**
-- `SELECT ... PARTITION (...)` - Parser limitation (PhpMyAdmin SQL Parser)
 - `SELECT ... INTO OUTFILE ...` - File output not supported
 - `SELECT ... INTO DUMPFILE ...` - File output not supported
 - `SELECT ... INTO @var` - Variable assignment not supported
@@ -69,13 +69,13 @@ SELECT 1 AS id, 'Alice' AS name
 - `INSERT ... SELECT ...` - Insert from subquery
 - `INSERT ... ON DUPLICATE KEY UPDATE` - Upsert
 - `INSERT IGNORE ...` - Skip duplicates
-- `WITH ... INSERT ...` - CTE with INSERT
+- `INSERT ... WITH ... SELECT ...` - CTE in the inserted query (MySQL does not accept `WITH` before `INSERT`)
 - `INSERT LOW_PRIORITY ...` - Priority hint (ignored)
 - `INSERT DELAYED ...` - Delayed hint (ignored)
 - `INSERT HIGH_PRIORITY ...` - Priority hint (ignored)
 
 **Unsupported Syntax:**
-- `INSERT ... PARTITION (...)` - Parser limitation
+- `INSERT ... PARTITION (...)` - Writing into named partitions is not simulated
 
 ### REPLACE
 
@@ -119,7 +119,7 @@ SELECT id, 'Bob' AS name FROM __ztd_users WHERE id = 1
 - `UPDATE IGNORE ...` - Error ignore hint (applied)
 
 **Unsupported Syntax:**
-- `UPDATE ... PARTITION (...)` - Parser limitation
+- `UPDATE ... PARTITION (...)` of a table partitioned by HASH or KEY, whose partitions ZTD cannot tell apart
 
 ### DELETE
 
@@ -152,7 +152,7 @@ SELECT * FROM __ztd_users WHERE id = 1
 - `DELETE IGNORE ...` - Error ignore hint (applied)
 
 **Unsupported Syntax:**
-- `DELETE ... PARTITION (...)` - Parser limitation
+- `DELETE FROM t PARTITION (...)` - Writing into named partitions is not simulated
 
 ### TRUNCATE
 
@@ -210,16 +210,22 @@ ZTD manages DDL virtually within SchemaRegistry. Physical database schema is nev
 - `ALTER COLUMN ... DROP DEFAULT` - Remove default value
 - `ADD PRIMARY KEY` - Add primary key
 - `DROP PRIMARY KEY` - Remove primary key
+- `ADD UNIQUE`, `ADD CONSTRAINT ... UNIQUE` - Add unique key
+- `DROP INDEX`, `DROP KEY` - Remove a unique key
 - `ADD FOREIGN KEY` - Add foreign key definition
 - `DROP FOREIGN KEY` - Remove foreign key definition
-- `ADD CONSTRAINT` - Add constraint definition
-- `DROP CONSTRAINT` - Remove constraint definition
+- `ADD CONSTRAINT ... CHECK`, `ADD CHECK` - Add check constraint definition
+- `DROP CONSTRAINT`, `DROP CHECK` - Remove constraint definition
 - `RENAME TO` - Rename virtual table
 - `RENAME COLUMN` - Rename column
+- `ALGORITHM = ...`, `LOCK = ...`, `WITH VALIDATION` - Accepted; they change how the server performs the change, not its result
+
+Several actions in one statement apply in order, as MySQL applies them. A column that is renamed, redefined or added
+takes its value from the column it replaces, cast to its new type, or its default.
 
 **Unsupported Operations:**
-- Index operations (`ADD INDEX`, `DROP INDEX`, `ADD KEY`, `DROP KEY`, etc.)
-- `ORDER BY`, `CONVERT TO CHARACTER SET`, `ENGINE = ...`
+- Plain, FULLTEXT and SPATIAL index operations (`ADD INDEX`, `ADD KEY`, `DROP INDEX` of an index that is not a unique key, `RENAME INDEX`)
+- `ORDER BY`, `CONVERT TO CHARACTER SET`, `ENGINE = ...` and other table options
 - Partition operations
 
 ### DROP TABLE
@@ -421,13 +427,14 @@ $pdo->query('SELECT * FROM unknown_table WHERE id = 1');
 
 | Operation | Detection | Behavior |
 |-----------|-----------|----------|
-| SELECT unknown_col FROM t | Database | PDOException from database |
-| INSERT INTO t (unknown_col) | Database | PDOException from database |
-| UPDATE t SET unknown_col = 1 | Database | PDOException from database |
-| ALTER TABLE t DROP unknown_col | ZTD | `ColumnNotFoundException` |
-| ALTER TABLE t MODIFY unknown_col | ZTD | `ColumnNotFoundException` |
+| SELECT unknown_col FROM t | Database | Error from the database |
+| INSERT INTO t (unknown_col) | ZTD | `InvalidStatementException` (`unknown_column`) |
+| UPDATE t SET unknown_col = 1 | ZTD | `InvalidStatementException` (`unknown_column`) |
+| DELETE FROM t WHERE unknown_col = 1 | ZTD | `InvalidStatementException` (`unknown_column`) |
+| ALTER TABLE t DROP unknown_col | ZTD | `InvalidStatementException` (`unknown_column`) |
+| ALTER TABLE t MODIFY unknown_col | ZTD | `InvalidStatementException` (`unknown_column`) |
 
-**Design Decision:** For DML operations, column validation is performed by the database when the CTE-rewritten query is executed. The CTE defines all available columns based on the schema, and requesting a non-existent column results in a database error.
+**Design Decision:** A read is sent to the database, so the database reports a column the CTE does not define. A simulated write or schema change never reaches the database, so ZTD binds it against the session's tables and refuses a column the table does not have, as MySQL would with error 1054. The refusal's reason is `unknown_column`.
 
 **Example:**
 ```sql
@@ -440,10 +447,14 @@ WITH users AS (
   SELECT 1 AS id, 'alice@example.com' AS email
 )
 SELECT unknown_col FROM users WHERE id = 1
--- PDOException: Unknown column 'unknown_col'
+-- Error from the database: Unknown column 'unknown_col'
 ```
 
-For DDL operations (ALTER TABLE), ZTD validates against SchemaRegistry directly.
+```php
+// Schema: users (id INT, email VARCHAR)
+$pdo->exec('UPDATE users SET unknown_col = 1');
+// Throws InvalidStatementException before any DB execution
+```
 
 #### Table/Column Already Exists
 
@@ -574,25 +585,19 @@ SELECT
 
 | Scenario | Detection | Behavior |
 |----------|-----------|----------|
-| Invalid SQL syntax (typo, malformed) | Parser | `SqlParseException` |
-| Parser limitation (valid MySQL, parser cannot handle) | ZTD | Follows Unsupported behavior |
+| SQL the server's grammar does not accept | ZTD | Follows Unsupported behavior |
 
-**Design Decision:** Invalid SQL syntax results in `SqlParseException`. Parser limitations (valid MySQL syntax that the parser cannot handle, e.g., PARTITION clause) follow the Unsupported SQL behavior configuration.
+**Design Decision:** ZTD reads every statement with the MySQL grammar of the connected server's version and its
+session `sql_mode` (for example, `ANSI_QUOTES` makes double-quoted text an identifier). A statement that grammar does
+not accept cannot be rewritten, so it follows the Unsupported SQL behavior configuration.
 
 **Example:**
 ```php
-// Invalid syntax - always error
 $pdo->query('SELEC * FROM users');
-// Throws SqlParseException
-
-// Parser limitation (PARTITION clause) - follows Unsupported behavior
-$pdo->query('SELECT * FROM users PARTITION (p0)');
 // ignore: no-op
 // notice: log warning, continue
 // exception: throws UnsupportedSqlException
 ```
-
-**Implementation Note:** To distinguish between syntax errors and parser limitations, ZTD checks against a known list of parser limitation patterns when parsing fails.
 
 ---
 

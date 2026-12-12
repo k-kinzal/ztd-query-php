@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
@@ -129,6 +130,22 @@ final class DmlClauseBinderTest extends TestCase
         self::assertSame(UpsertAction::DoUpdate, $upsert->action);
         self::assertCount(1, $upsert->assignments);
         self::assertSame('name', $upsert->assignments[0]->column);
+    }
+
+    /**
+     * @param list<string> $columns
+     */
+    #[TestWith(['INSERT INTO users (id, name) VALUES (1, 2) AS new ON DUPLICATE KEY UPDATE name = new.name', 'new', []])]
+    #[TestWith(['INSERT INTO users SET id = 1, name = 2 AS `n` (`a`, b) ON DUPLICATE KEY UPDATE name = b', 'n', ['a', 'b']])]
+    #[TestWith(['INSERT INTO users (id, name) VALUES (1, 2) ON DUPLICATE KEY UPDATE name = 3', null, []])]
+    public function testExtractRowAliasReadsTheAliasAndItsColumnAliases(string $sql, ?string $alias, array $columns): void
+    {
+        $parser = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044));
+        $stmt = DdlBinder::findDescendant($parser->parse($sql), ['insert_stmt']);
+        self::assertNotNull($stmt);
+
+        self::assertSame([$alias, $columns], DmlClauseBinder::extractRowAlias($stmt));
+        self::assertSame($alias, DmlClauseBinder::extractUpsertClause($stmt)?->rowAlias);
     }
 
     public function testExtractWhereSpanSlicesPredicateExpression(): void

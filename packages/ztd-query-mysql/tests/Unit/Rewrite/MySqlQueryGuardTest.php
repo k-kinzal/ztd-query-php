@@ -4,34 +4,28 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Rewrite;
 
-use PhpMyAdmin\SqlParser\Parser;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use SqlParser\Parser\Node;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Rewrite\QueryKind;
 
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Diagnostic\DiagnosticKeywords::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\OptionalInsertIntoNormalizer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Classification\CteStatementKind::class)]
 #[CoversClass(MySqlQueryGuard::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Diagnostic\MySqlReadOnlyDiagnosticStatement::class)]
-#[UsesClass(MySqlParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile::class)]
 class MySqlQueryGuardTest extends TestCase
 {
     public function testClassifiesReadStatements(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::READ, $guard->classify('SELECT * FROM users'));
         self::assertSame(QueryKind::READ, $guard->classify('WITH cte AS (SELECT 1) SELECT * FROM users'));
     }
 
     public function testClassifiesSingleSelectExpressionsSplitByThirdPartyParser(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
 
         self::assertSame(QueryKind::READ, $guard->classify('SELECT 1 EXCEPT SELECT 2'));
         self::assertSame(QueryKind::READ, $guard->classify('SELECT 1 INTERSECT SELECT 2'));
@@ -41,7 +35,7 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testClassifiesInsertWithCompoundSelectAsOneWrite(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
 
         self::assertSame(
             QueryKind::WRITE_SIMULATED,
@@ -51,7 +45,7 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testClassifiesWriteStatements(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('UPDATE users SET name = "A" WHERE id = 1'));
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('DELETE FROM users WHERE id = 1'));
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('INSERT INTO users (id, name) VALUES (1, "A")'));
@@ -61,7 +55,7 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testReturnsNullForUnsupportedStatements(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('DROP DATABASE test'));
         self::assertNull($guard->classify('CREATE DATABASE test'));
         self::assertNull($guard->classify('SELECT 1; SELECT 2'));
@@ -69,7 +63,7 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testClassifiesReadOnlyDiagnosticsAsRead(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
 
         self::assertSame(QueryKind::READ, $guard->classify('EXPLAIN SELECT * FROM users'));
         self::assertSame(QueryKind::READ, $guard->classify('EXPLAIN UPDATE users SET active = FALSE'));
@@ -80,7 +74,7 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testClassifiesDdlStatements(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::DDL_SIMULATED, $guard->classify('DROP TABLE users'));
         self::assertSame(QueryKind::DDL_SIMULATED, $guard->classify('CREATE TABLE demo (id INT)'));
         self::assertSame(QueryKind::DDL_SIMULATED, $guard->classify('ALTER TABLE users ADD COLUMN email VARCHAR(255)'));
@@ -92,7 +86,7 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testAssertAllowedThrowsOnForbidden(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
 
         self::expectException(RuntimeException::class);
         self::expectExceptionMessage('ZTD Write Protection');
@@ -100,38 +94,36 @@ class MySqlQueryGuardTest extends TestCase
         $guard->assertAllowed('DROP DATABASE test');
     }
 
-    public function testAssertAllowedAcceptsParsedStatement(): void
+    public function testAssertAllowedAcceptsASelect(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        $parser = new Parser('SELECT 1');
-        $statement = $parser->statements[0];
+        $guard = new MySqlQueryGuard();
 
-        $guard->assertAllowed($statement);
+        $guard->assertAllowed('SELECT 1');
 
         self::assertSame(QueryKind::READ, $guard->classify('SELECT 1'));
     }
 
     public function testClassifiesSelectIntoAsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('SELECT * INTO OUTFILE "/tmp/data" FROM users'));
     }
 
     public function testClassifiesTruncateAsWriteSimulated(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('TRUNCATE TABLE users'));
     }
 
     public function testClassifiesReplaceAsWriteSimulated(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify("REPLACE INTO users (id, name) VALUES (1, 'Alice')"));
     }
 
     public function testClassifiesLoadDataAsWriteSimulated(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
 
         self::assertSame(
             QueryKind::WRITE_SIMULATED,
@@ -141,326 +133,315 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testClassifiesEmptySqlAsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify(''));
     }
 
     public function testClassifiesCreateIndexAsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('CREATE INDEX idx_name ON users (name)'));
     }
 
     public function testClassifiesDropIndexAsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('DROP INDEX idx_name ON users'));
     }
 
     public function testAssertAllowedDoesNotThrowForWrite(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $guard->assertAllowed('INSERT INTO users (id) VALUES (1)');
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('INSERT INTO users (id) VALUES (1)'));
     }
 
     public function testAssertAllowedDoesNotThrowForDdl(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $guard->assertAllowed('CREATE TABLE t (id INT)');
         self::assertSame(QueryKind::DDL_SIMULATED, $guard->classify('CREATE TABLE t (id INT)'));
     }
 
     public function testClassifyWithStatementNoCteParser(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::READ, $guard->classify('WITH cte AS (SELECT 1) SELECT * FROM cte'));
     }
 
-    public function testClassifyWithInsertFallback(): void
+    public function testClassifyWithInsertWithPrefixIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('WITH cte AS (SELECT 1) INSERT INTO users SELECT * FROM cte'));
+        $guard = new MySqlQueryGuard();
+        self::assertNull($guard->classify('WITH cte AS (SELECT 1) INSERT INTO users SELECT * FROM cte'));
     }
 
     public function testClassifyWithDeleteFallback(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('WITH cte AS (SELECT 1) DELETE FROM users WHERE id IN (SELECT * FROM cte)'));
     }
 
     public function testClassifyWithSelectFallback(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::READ, $guard->classify('WITH cte AS (SELECT 1) SELECT * FROM cte'));
     }
 
     public function testClassifyWithQuotedStringsFallback(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify("WITH cte AS (SELECT 'SELECT') SELECT * FROM cte");
         self::assertSame(QueryKind::READ, $result);
     }
 
     public function testClassifyMultipleStatementsReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('SELECT 1; SELECT 2'));
     }
 
     public function testClassifyAlterWithoutTableReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('ALTER DATABASE test DEFAULT CHARACTER SET utf8'));
     }
 
     public function testAssertAllowedThrowsForSelectInto(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::expectException(RuntimeException::class);
         $guard->assertAllowed('SELECT * INTO OUTFILE "/tmp/data" FROM users');
     }
 
     public function testClassifyWithEscapedBackslashInStringFallback(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify("WITH cte AS (SELECT 'it\\'s') SELECT * FROM cte");
         self::assertSame(QueryKind::READ, $result);
     }
 
     public function testClassifyWithDoubleQuotedStringFallback(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify('WITH cte AS (SELECT "DELETE") SELECT * FROM cte');
         self::assertSame(QueryKind::READ, $result);
     }
 
     public function testClassifyWithBacktickQuotedIdentifierFallback(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify('WITH cte AS (SELECT `UPDATE` FROM t) SELECT * FROM cte');
         self::assertSame(QueryKind::READ, $result);
     }
 
     public function testClassifyWithNestedParensFallback(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify('WITH cte AS (SELECT (1+2)) SELECT * FROM cte');
         self::assertSame(QueryKind::READ, $result);
     }
 
     public function testClassifyWithFallbackNonAlphaAfterKeyword(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify('WITH cte AS (SELECT 1) DELETE FROM users WHERE id = 1');
         self::assertSame(QueryKind::WRITE_SIMULATED, $result);
     }
 
-    public function testClassifyWithNullCteParserReturnsRead(): void
+    public function testClassifyWithNullCteParserIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify('WITH cte AS (SELECT 1) GRANT ALL ON users TO admin');
-        self::assertSame(QueryKind::READ, $result);
+        self::assertNull($result);
     }
 
     public function testClassifyDropViewReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('DROP VIEW v'));
     }
 
     public function testClassifyCreateViewReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('CREATE VIEW v AS SELECT 1'));
     }
 
     public function testClassifyStatementWithCreateNonTableReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('CREATE INDEX idx ON t(c)'));
     }
 
     public function testClassifyStatementWithAlterNonTableReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('ALTER DATABASE test CHARACTER SET utf8'));
     }
 
     public function testClassifyStatementDropNonTableReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('DROP INDEX idx ON t'));
     }
 
     public function testClassifyWithFallbackDeleteInWith(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('WITH cte AS (SELECT 1) DELETE FROM users WHERE id = 1'));
     }
 
-    public function testClassifyWithFallbackInsertInWith(): void
+    public function testClassifyWithWithPrefixInsertInWithIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('WITH cte AS (SELECT 1) INSERT INTO users (id) VALUES (1)'));
+        $guard = new MySqlQueryGuard();
+        self::assertNull($guard->classify('WITH cte AS (SELECT 1) INSERT INTO users (id) VALUES (1)'));
     }
 
     public function testClassifyWithFallbackReplaceInWithReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('WITH cte AS (SELECT 1) REPLACE INTO users (id) VALUES (1)'));
     }
 
     public function testClassifyWithFallbackTruncateInWithReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('WITH cte AS (SELECT 1) TRUNCATE TABLE users'));
     }
 
     public function testClassifyWithFallbackCreateInWithReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('WITH cte AS (SELECT 1) CREATE TABLE t (id INT)'));
     }
 
     public function testClassifyWithFallbackDropInWithReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('WITH cte AS (SELECT 1) DROP TABLE users'));
     }
 
     public function testClassifyWithFallbackAlterInWithReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('WITH cte AS (SELECT 1) ALTER TABLE users ADD COLUMN x INT'));
     }
 
     public function testClassifyWithFallbackQuotedStringContainingKeyword(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::READ, $guard->classify("WITH cte AS (SELECT 'DELETE FROM x') SELECT * FROM users"));
     }
 
     public function testClassifyWithFallbackBacktickQuotedIdentifier(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::READ, $guard->classify('WITH `DELETE` AS (SELECT 1) SELECT * FROM `DELETE`'));
     }
 
     public function testClassifyWithFallbackDoubleQuotedString(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('WITH cte AS (SELECT "test") UPDATE t SET a = 1'));
     }
 
     public function testClassifyWithFallbackEscapedQuoteInString(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify("WITH cte AS (SELECT 'it\\'s') UPDATE t SET a = 1"));
     }
 
     public function testClassifyWithFallbackLowercaseKeywords(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('with cte as (select 1) update t set a = 1'));
     }
 
     public function testClassifyStatementSelectIntoReturnsNull(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertNull($guard->classify('SELECT * INTO OUTFILE "/tmp/data" FROM users'));
     }
 
     public function testClassifyCreateNonTableDoesNotFallThroughToAlter(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify('CREATE INDEX idx ON t(c)');
         self::assertNull($result);
     }
 
     public function testClassifyDropNonTableDoesNotFallThroughToAlter(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify('DROP INDEX idx ON t');
         self::assertNull($result);
     }
 
     public function testClassifyAlterNonTableDoesNotFallThroughToWith(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $result = $guard->classify('ALTER DATABASE test CHARACTER SET utf8');
         self::assertNull($result);
     }
 
     public function testClassifyTruncateIsWriteSimulated(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('TRUNCATE TABLE users'));
     }
 
     public function testClassifyReplaceIsWriteSimulated(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify("REPLACE INTO users (id, name) VALUES (1, 'Alice')"));
     }
 
     public function testAssertAllowedThrowsForUnsupportedSql(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::expectException(RuntimeException::class);
         $guard->assertAllowed('DROP DATABASE test');
     }
 
     public function testAssertAllowedDoesNotThrowForSelect(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         $guard->assertAllowed('SELECT 1');
         self::assertSame(QueryKind::READ, $guard->classify('SELECT 1'));
     }
 
-    public function testAssertAllowedWithParsedStatement(): void
+
+    public function testKindOfReturnsReadForSelect(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        $parser = new Parser('SELECT * FROM users');
-        $guard->assertAllowed($parser->statements[0]);
-        self::assertSame(QueryKind::READ, $guard->classify('SELECT * FROM users'));
+        $statement = (new MySqlStatementAnalyzer())->analyze('SELECT 1');
+        self::assertNotNull($statement);
+        self::assertSame(QueryKind::READ, (new MySqlQueryGuard())->kindOf($statement));
     }
 
-    public function testClassifyStatementReturnsReadForParsedSelectDirectly(): void
+    public function testKindOfReturnsNullForCreateIndex(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        $mySqlParser = new MySqlParser();
-        $stmts = $mySqlParser->parse('SELECT 1');
-        self::assertSame(QueryKind::READ, $guard->classifyStatement($stmts[0]));
+        $statement = (new MySqlStatementAnalyzer())->analyze('CREATE INDEX idx ON t(c)');
+        self::assertNotNull($statement);
+        self::assertNull((new MySqlQueryGuard())->kindOf($statement));
     }
 
-    public function testClassifyStatementReturnsNullForCreateNonTableDirectly(): void
+    public function testKindOfReturnsNullForDropIndex(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        $parser = new Parser('CREATE INDEX idx ON t(c)');
-        $result = $guard->classifyStatement($parser->statements[0]);
-        self::assertNull($result);
+        $statement = (new MySqlStatementAnalyzer())->analyze('DROP INDEX idx ON t');
+        self::assertNotNull($statement);
+        self::assertNull((new MySqlQueryGuard())->kindOf($statement));
     }
 
-    public function testClassifyStatementReturnsNullForDropNonTableDirectly(): void
+    public function testKindOfReturnsNullForAlterDatabase(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        $parser = new Parser('DROP INDEX idx ON t');
-        $result = $guard->classifyStatement($parser->statements[0]);
-        self::assertNull($result);
-    }
-
-    public function testClassifyStatementReturnsNullForAlterNonTableDirectly(): void
-    {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        $parser = new Parser('ALTER DATABASE test CHARACTER SET utf8');
-        $result = $guard->classifyStatement($parser->statements[0]);
-        self::assertNull($result);
+        $statement = (new MySqlStatementAnalyzer())->analyze('ALTER DATABASE test CHARACTER SET utf8');
+        self::assertNotNull($statement);
+        self::assertNull((new MySqlQueryGuard())->kindOf($statement));
     }
 
     public function testClassifyWithFallbackNestedSubquerySkipsKeywordsInParens(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(
             QueryKind::READ,
             $guard->classify('WITH cte AS (SELECT 1, (SELECT 2)) SELECT * FROM cte')
@@ -469,7 +450,7 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testClassifyWithFallbackCaseSensitiveKeywordHandling(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(
             QueryKind::WRITE_SIMULATED,
             $guard->classify('with cte as (select 1) update t set a = 1')
@@ -478,7 +459,7 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testClassifyWithFallbackSingleQuoteWithBackslashEscape(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(
             QueryKind::WRITE_SIMULATED,
             $guard->classify("WITH cte AS (SELECT 'it\\'s a UPDATE') DELETE FROM t WHERE id = 1")
@@ -487,114 +468,186 @@ class MySqlQueryGuardTest extends TestCase
 
     public function testClassifyWithFallbackBacktickNotEscapedByBackslash(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(
             QueryKind::READ,
             $guard->classify('WITH `DELETE` AS (SELECT 1) SELECT * FROM `DELETE`')
         );
     }
 
-    public function testClassifyWithFallbackReplaceFallsToWriteSimulated(): void
+    public function testClassifyWithWithPrefixReplaceIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        self::assertSame(
-            QueryKind::WRITE_SIMULATED,
+        $guard = new MySqlQueryGuard();
+        self::assertNull(
             $guard->classify('WITH `t` AS( SELECT 1 ) REPLACE INTO users (id) VALUES (1)')
         );
     }
 
-    public function testClassifyWithFallbackTruncateFallsToWriteSimulated(): void
+    public function testClassifyWithWithPrefixTruncateIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        self::assertSame(
-            QueryKind::WRITE_SIMULATED,
+        $guard = new MySqlQueryGuard();
+        self::assertNull(
             $guard->classify('WITH `t` AS( SELECT 1 ) TRUNCATE TABLE users')
         );
     }
 
-    public function testClassifyWithFallbackCreateFallsToDdlSimulated(): void
+    public function testClassifyWithWithPrefixCreateIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        self::assertSame(
-            QueryKind::DDL_SIMULATED,
+        $guard = new MySqlQueryGuard();
+        self::assertNull(
             $guard->classify('WITH `t` AS( SELECT 1 ) CREATE TABLE t2 (id INT)')
         );
     }
 
-    public function testClassifyWithFallbackDropFallsToDdlSimulated(): void
+    public function testClassifyWithWithPrefixDropIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        self::assertSame(
-            QueryKind::DDL_SIMULATED,
+        $guard = new MySqlQueryGuard();
+        self::assertNull(
             $guard->classify('WITH `t` AS( SELECT 1 ) DROP TABLE users')
         );
     }
 
-    public function testClassifyWithFallbackAlterFallsToDdlSimulated(): void
+    public function testClassifyWithWithPrefixAlterIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        self::assertSame(
-            QueryKind::DDL_SIMULATED,
+        $guard = new MySqlQueryGuard();
+        self::assertNull(
             $guard->classify('WITH `t` AS( SELECT 1 ) ALTER TABLE users ADD COLUMN x INT')
         );
     }
 
     public function testClassifyWithFallbackSelectAfterCteFallsToRead(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
+        $guard = new MySqlQueryGuard();
         self::assertSame(
             QueryKind::READ,
             $guard->classify('WITH `t` AS( SELECT 1 ) SELECT * FROM users')
         );
     }
 
-    public function testClassifyWithFallbackUnrecognizedKeywordFallsThrough(): void
+    public function testClassifyWithWithPrefixUnrecognizedKeywordIsNotClassifiedAsMySqlRejectsIt(): void
     {
-        $guard = new MySqlQueryGuard(new MySqlParser());
-        self::assertSame(
-            QueryKind::READ,
+        $guard = new MySqlQueryGuard();
+        self::assertNull(
             $guard->classify('WITH `t` AS( SELECT 1 ) GRANT ALL ON t TO admin')
         );
     }
 
     public function testSelectClassifiesAsRead(): void
     {
-        $kind = (new MySqlQueryGuard(new MySqlParser()))->classify('SELECT id, name FROM users WHERE id = 1');
+        $kind = (new MySqlQueryGuard())->classify('SELECT id, name FROM users WHERE id = 1');
         self::assertSame(QueryKind::READ, $kind);
     }
 
     public function testInsertClassifiesAsWriteSimulated(): void
     {
-        $kind = (new MySqlQueryGuard(new MySqlParser()))->classify("INSERT INTO users (id, name) VALUES (1, 'Alice')");
+        $kind = (new MySqlQueryGuard())->classify("INSERT INTO users (id, name) VALUES (1, 'Alice')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $kind);
     }
 
     public function testUpdateClassifiesAsWriteSimulated(): void
     {
-        $kind = (new MySqlQueryGuard(new MySqlParser()))->classify("UPDATE users SET name = 'Bob' WHERE id = 1");
+        $kind = (new MySqlQueryGuard())->classify("UPDATE users SET name = 'Bob' WHERE id = 1");
         self::assertSame(QueryKind::WRITE_SIMULATED, $kind);
     }
 
     public function testDeleteClassifiesAsWriteSimulated(): void
     {
-        $kind = (new MySqlQueryGuard(new MySqlParser()))->classify('DELETE FROM users WHERE id = 1');
+        $kind = (new MySqlQueryGuard())->classify('DELETE FROM users WHERE id = 1');
         self::assertSame(QueryKind::WRITE_SIMULATED, $kind);
     }
 
     public function testCreateTableClassifiesAsDdlSimulated(): void
     {
-        $kind = (new MySqlQueryGuard(new MySqlParser()))->classify('CREATE TABLE orders (id INT PRIMARY KEY, amount DECIMAL(10,2))');
+        $kind = (new MySqlQueryGuard())->classify('CREATE TABLE orders (id INT PRIMARY KEY, amount DECIMAL(10,2))');
         self::assertSame(QueryKind::DDL_SIMULATED, $kind);
     }
 
     public function testDropTableClassifiesAsDdlSimulated(): void
     {
-        $kind = (new MySqlQueryGuard(new MySqlParser()))->classify('DROP TABLE orders');
+        $kind = (new MySqlQueryGuard())->classify('DROP TABLE orders');
         self::assertSame(QueryKind::DDL_SIMULATED, $kind);
     }
 
     public function testClassifyReturnsNullForGarbageInput(): void
     {
-        self::assertNull((new MySqlQueryGuard(new MySqlParser()))->classify('NOT VALID SQL %%% @@@'));
+        self::assertNull((new MySqlQueryGuard())->classify('NOT VALID SQL %%% @@@'));
+    }
+
+    #[TestWith(['EXPLAIN SELECT * FROM users', true])]
+    #[TestWith(['DESCRIBE users', true])]
+    #[TestWith(['SHOW TABLES', true])]
+    #[TestWith(['SELECT * FROM users', false])]
+    #[TestWith(['INSERT INTO users (id) VALUES (1)', false])]
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users", false])]
+    public function testRunsAsWrittenOnlyStatementsThatReadThePhysicalSchema(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->runsAsWritten($statement));
+    }
+
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users", true])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/users.tsv' REPLACE INTO TABLE users", true])]
+    #[TestWith(['INSERT INTO users (id) VALUES (1)', false])]
+    #[TestWith(['TRUNCATE TABLE users', false])]
+    public function testLoadsDataAnswersWhetherTheStatementIsLoadData(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->loadsData($statement));
+    }
+
+    #[TestWith(['EXPLAIN ANALYZE UPDATE users SET active = FALSE', true])]
+    #[TestWith(['EXPLAIN ANALYZE FORMAT=TREE DELETE FROM users', true])]
+    #[TestWith(['EXPLAIN ANALYZE INSERT INTO users (id) VALUES (1)', true])]
+    #[TestWith(['EXPLAIN UPDATE users SET active = FALSE', false])]
+    #[TestWith(['EXPLAIN FORMAT=TREE DELETE FROM users', false])]
+    #[TestWith(['SELECT 1', false])]
+    public function testExplainsWriteOnlyWhenExplainAnalyzeRunsAWrite(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->explainsWrite($statement));
+    }
+
+    #[TestWith(['EXPLAIN ANALYZE SELECT * FROM users'])]
+    #[TestWith(['EXPLAIN ANALYZE TABLE users'])]
+    public function testExplainsWriteIsFalseWhenExplainAnalyzeRunsAQuery(string $sql): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertFalse((new MySqlQueryGuard())->explainsWrite($statement));
+        self::assertSame(QueryKind::READ, (new MySqlQueryGuard())->kindOf($statement));
+    }
+
+    #[TestWith(['EXPLAIN ANALYZE SELECT 1', true])]
+    #[TestWith(['EXPLAIN ANALYZE FORMAT=TREE SELECT 1', true])]
+    #[TestWith(['EXPLAIN FORMAT=JSON SELECT 1', false])]
+    #[TestWith(['EXPLAIN SELECT 1', false])]
+    public function testAnalyzesAnswersWhetherTheExplainNamesAnalyze(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $explain = $statement->tree()->find('explain_stmt')[0] ?? null;
+        self::assertInstanceOf(Node::class, $explain);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->analyzes($explain));
+    }
+
+    #[TestWith(['SELECT 1', 'select_stmt'])]
+    #[TestWith(['BEGIN', 'begin_stmt'])]
+    #[TestWith(['SHOW TABLES', 'show_tables_stmt'])]
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users", 'load_stmt'])]
+    #[TestWith(['TRUNCATE users', 'truncate_stmt'])]
+    public function testRootReturnsTheStatementsOwnProduction(string $sql, string $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, MySqlQueryGuard::root($statement)?->name);
     }
 }

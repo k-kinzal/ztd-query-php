@@ -5,30 +5,28 @@ declare(strict_types=1);
 namespace Tests\Unit\Shadow;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\UnknownSchemaException;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\UpdateTransformer;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
+use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\DropTablesMutation;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
-use ZtdQuery\Platform\MySql\Sql\Dml\DmlWhereClauseExtractor;
-use ZtdQuery\Platform\MySql\Sql\Dml\UpdateSourceExtractor;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
-use ZtdQuery\Platform\MySql\Sql\Upsert\MySqlUpsertAssignmentExtractor;
 use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
-use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiDeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiUpdateMutation;
 use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
+use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableLikeMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableMutation;
@@ -38,85 +36,21 @@ use ZtdQuery\Shadow\Mutation\UpsertMutation;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTableState;
 
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnAction::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnAlteration::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\CreateTableRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\OperationApplier::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\PrimaryKeyAlteration::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\StoredColumns::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\UnsupportedKeyword::class)]
-
-
-
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Partition\MySqlPartitionSelectionRewriter::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Partition\MySqlPartitioningParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\MySqlSelectRelationParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Alter\OptionList::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\AssignmentExpression::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Cte\HeaderParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Cte\IdentifierReferences::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\OptionalInsertIntoNormalizer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\ExpressionNames::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\ReferenceReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Upsert\AssignmentReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\ExpressionReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\LiteralReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\StringLiteral::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\FullText\ExpressionEditor::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Partition\SelectionReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Partition\SourceProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\ConflictPredicate::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\ExpressionBinder::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\MetadataColumns::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\QualifiedColumn::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\DefinitionBuilder::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\DefinitionReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\TokenReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Partition\PredicateCompiler::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Delete\ResultSelect::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Delete\TargetProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Set\OrderRewriter::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Set\ValueNormalizer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Shadow\CteRows::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Update\ResultSelect::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Update\TargetProjection::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\CastTypeResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Type\RankEdits::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\UpdateAssignmentExtractor::class)]
 #[CoversClass(MySqlMutationResolver::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\MySqlForeignKeyDefinitionParser::class)]
-#[UsesClass(MySqlParser::class)]
 #[UsesClass(MySqlSchemaParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\MySqlUpsertExpressionParser::class)]
-#[UsesClass(MySqlUpsertAssignmentExtractor::class)]
-#[UsesClass(SelectTransformer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\FullText\MySqlFullTextSearchRewriter::class)]
-#[UsesClass(UpdateTransformer::class)]
-#[UsesClass(DeleteTransformer::class)]
-#[UsesClass(DmlWhereClauseExtractor::class)]
-#[UsesClass(UpdateSourceExtractor::class)]
 #[UsesClass(MySqlCastRenderer::class)]
 #[UsesClass(MySqlIdentifierQuoter::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Type\MySqlTypeSemantics::class)]
 #[UsesClass(AlterTableMutation::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Cte\MySqlCteShadowComposer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\MySqlNativeUpsertProjector::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Row\RowMutationResolver::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\TableMutationResolver::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Sql\Dml\TargetName::class)]
 final class MySqlMutationResolverTest extends TestCase
 {
     public function testResolveInsertReturnsInsertMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
@@ -124,77 +58,71 @@ final class MySqlMutationResolverTest extends TestCase
         $registry->register('users', $definition);
         $shadowStore->set('users', [['id' => '1', 'name' => 'Alice']]);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO users (id, name) VALUES (2, 'Bob')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
     }
 
     public function testResolveTruncateReturnsTruncateMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'TRUNCATE TABLE users';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(TruncateMutation::class, $mutation);
     }
 
     public function testResolveReturnsNullForUnhandledStatement(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'SELECT 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::READ);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertNull($mutation);
     }
 
     public function testResolveInsertIgnoreReturnsInsertMutationWithIgnore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT IGNORE INTO users (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -202,22 +130,20 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertOnDuplicateKeyReturnsUpsertMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE name = CONCAT(name, ' updated')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -225,8 +151,6 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveRowAliasUpsertAppliesIncomingColumns(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'old', 'score' => 10]]);
         $registry = new TableDefinitionRegistry();
@@ -237,18 +161,14 @@ final class MySqlMutationResolverTest extends TestCase
             ['id'],
             [],
         ));
-        $selectTransformer = new SelectTransformer();
-        $resolver = new MySqlMutationResolver(
-            $shadowStore,
-            $registry,
-            $schemaParser,
-            new UpdateTransformer($parser, $selectTransformer),
-            new DeleteTransformer($parser, $selectTransformer),
-        );
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
         $sql = "INSERT INTO users VALUES (1, 'new', 20) AS incoming ON DUPLICATE KEY UPDATE name = incoming.name, score = incoming.score";
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         $mutation->apply($shadowStore, [['id' => 1, 'name' => 'new', 'score' => 20]]);
 
@@ -257,26 +177,22 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertOnDuplicateKeyWithoutRegisteredSchema(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
         $sql = "INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE name = VALUES(name)";
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
     }
 
     public function testResolveUpdateReturnsUpdateMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
@@ -284,14 +200,14 @@ final class MySqlMutationResolverTest extends TestCase
         $registry->register('users', $definition);
         $shadowStore->ensure('users');
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpdateMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -299,8 +215,6 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDeleteReturnsDeleteMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
@@ -308,14 +222,14 @@ final class MySqlMutationResolverTest extends TestCase
         $registry->register('users', $definition);
         $shadowStore->ensure('users');
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM users WHERE id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DeleteMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -323,22 +237,20 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveReplaceReturnsReplaceMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "REPLACE INTO users (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(ReplaceMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -346,26 +258,22 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveReplaceWithoutRegisteredSchema(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
         $sql = "REPLACE INTO users (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(ReplaceMutation::class, $mutation);
     }
 
     public function testResolveUpdateMultiTableReturnsMultiUpdateMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
@@ -377,14 +285,14 @@ final class MySqlMutationResolverTest extends TestCase
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
         $shadowStore->set('orders', [['id' => 1, 'user_id' => 1, 'status' => 'pending']]);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users u, orders o SET u.name = 'Updated', o.status = 'done' WHERE u.id = o.user_id";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(MultiUpdateMutation::class, $mutation);
         $mutation->apply($shadowStore, [[
@@ -406,8 +314,6 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDeleteMultiTableReturnsMultiDeleteMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
@@ -419,14 +325,14 @@ final class MySqlMutationResolverTest extends TestCase
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
         $shadowStore->set('orders', [['id' => 9, 'user_id' => 1]]);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE u, o FROM users u JOIN orders o ON u.id = o.user_id WHERE u.id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(MultiDeleteMutation::class, $mutation);
         $mutation->apply($shadowStore, [[
@@ -440,22 +346,20 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertWithOnDuplicateKeyReturnsUpsertMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE name = VALUES(name)";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -463,39 +367,35 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveSelectReturnsNull(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'SELECT * FROM users';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::READ);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertNull($mutation);
     }
 
     public function testResolveUpdateWithShadowDataButNoDefinition(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpdateMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -503,20 +403,18 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDeleteWithShadowDataButNoDefinition(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM users WHERE id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DeleteMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -524,41 +422,37 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertWithQualifiedOnDuplicateKey(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE users.name = VALUES(name)";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
     }
 
     public function testResolveCreateTableReturnsCreateTableMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(255))';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -566,22 +460,20 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDropTableReturnsDropTableMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DROP TABLE users';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DropTableMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -589,22 +481,20 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveAlterTableReturnsAlterTableMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
         $registry->register('t', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'ALTER TABLE t ADD COLUMN name VARCHAR(255)';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -612,22 +502,20 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveCreateTableLikeReturnsCreateTableLikeMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
         $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
         $registry->register('source', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE dest LIKE source';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableLikeMutation::class, $mutation);
         self::assertSame('dest', $mutation->tableName());
@@ -635,19 +523,17 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveCreateTableAsSelectReturnsCreateTableAsSelectMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE dest AS SELECT id, name FROM source';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $mutation);
         self::assertSame('dest', $mutation->tableName());
@@ -655,49 +541,43 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testUpdateEnsuresTableInShadowStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
-        $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertSame([], $shadowStore->get('users'));
     }
 
     public function testUpdateUsesColumnsFromStoreWhenAvailable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => '1', 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpdateMutation::class, $mutation);
     }
 
     public function testMultiTableUpdateEnsuresTablesInStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $userDef = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
@@ -708,63 +588,57 @@ final class MySqlMutationResolverTest extends TestCase
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
         $shadowStore->set('orders', [['id' => 1, 'user_id' => 1, 'status' => 'pending']]);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users u, orders o SET u.name = 'X', o.status = 'done' WHERE u.id = o.user_id";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(MultiUpdateMutation::class, $mutation);
     }
 
     public function testDeleteEnsuresTableInShadowStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM users WHERE id = 1';
-        $statements = $parser->parse($sql);
-        $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertSame([], $shadowStore->get('users'));
     }
 
     public function testDeleteUsesColumnsFromShadowStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => '1', 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM users WHERE id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
 
     public function testMultiDeleteEnsuresTablesInStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $userDef = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
@@ -772,14 +646,14 @@ final class MySqlMutationResolverTest extends TestCase
         $registry->register('users', $userDef);
         $registry->register('orders', $orderDef);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "DELETE u, o FROM users u JOIN orders o ON u.id = o.user_id WHERE o.status = 'old'";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(MultiDeleteMutation::class, $mutation);
         self::assertSame([], $shadowStore->get('users'));
@@ -790,21 +664,19 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testInsertOnDuplicateKeyUpdateReturnsUpsert(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE name = 'Bob'";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -812,161 +684,145 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testInsertOnDuplicateKeyUpdateWithQualifiedColumn(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE `users`.`name` = 'Bob'";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
     }
 
     public function testInsertIgnoreReturnsInsertMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT IGNORE INTO users (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
     }
 
     public function testCreateTableIfNotExistsWhenExists(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE IF NOT EXISTS users (id INT PRIMARY KEY)';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
     }
 
     public function testCreateTableWithoutIfNotExistsThrowsWhenExists(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE users (id INT PRIMARY KEY)';
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(\ZtdQuery\Exception\UnsupportedSqlException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testDropTableIfExistsWhenNotExists(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DROP TABLE IF EXISTS users';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DropTableMutation::class, $mutation);
     }
 
     public function testDropTableWithoutIfExistsThrowsWhenNotExists(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DROP TABLE users';
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testCreateTableLikeThrowsForUnknownSource(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE t LIKE unknown_table';
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testResolveUpdateUsesColumnsFromShadowStoreFirst(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'a@b.c']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpdateMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -974,22 +830,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveUpdateUsesColumnsFromRegistryWhenStoreEmpty(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpdateMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -999,39 +854,35 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveUpdateThrowsWhenNoSchemaAvailable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testResolveDeleteUsesColumnsFromShadowStoreFirst(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM users WHERE id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DeleteMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1039,22 +890,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDeleteUsesColumnsFromRegistryWhenStoreEmpty(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM users WHERE id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DeleteMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1062,22 +912,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertOnDuplicateKeyExtractsUpdateColumns(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'a@b.c') ON DUPLICATE KEY UPDATE name = VALUES(name), email = VALUES(email)";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1085,22 +934,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertIgnoreIncludesPrimaryKeys(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT IGNORE INTO users (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1108,19 +956,17 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveCreateTableAsSelectExtractsColumnNames(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE archive AS SELECT id, name AS full_name FROM users';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $mutation);
         self::assertSame('archive', $mutation->tableName());
@@ -1128,19 +974,17 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveCreateTableAsSelectExtractsAliasedAndExprColumns(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE stats AS SELECT COUNT(*) AS cnt, department FROM employees GROUP BY department';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $mutation);
         self::assertSame('stats', $mutation->tableName());
@@ -1148,22 +992,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveReplaceReturnsPrimaryKeysFromRegistry(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "REPLACE INTO users (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(ReplaceMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1171,19 +1014,17 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDropTableIfExistsDoesNotThrow(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DROP TABLE IF EXISTS nonexistent';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DropTableMutation::class, $mutation);
         self::assertSame('nonexistent', $mutation->tableName());
@@ -1191,63 +1032,59 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveAlterTableThrowsForUnknownTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'ALTER TABLE unknown_table ADD COLUMN x INT';
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testResolveMultiUpdateThrowsForUnknownTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
-        $sql = "UPDATE users, orders SET users.name = 'x' WHERE users.id = orders.user_id";
-        $statements = $parser->parse($sql);
+        $sql = "UPDATE users, orders SET users.name = 'x', orders.user_id = 1 WHERE users.id = orders.user_id";
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testResolveCreateTableIfNotExistsSkipsWhenExists(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT PRIMARY KEY)');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE IF NOT EXISTS t (id INT PRIMARY KEY)';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -1255,41 +1092,38 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDeleteThrowsWhenNoSchemaContextExists(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM users WHERE id = 1';
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testResolveInsertOnDuplicateKeyWithDottedColumn(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO t (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE t.name = VALUES(name)";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -1297,8 +1131,7 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveMultiDeleteEnsuresAllTablesInStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def1 = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY)');
@@ -1308,14 +1141,14 @@ final class MySqlMutationResolverTest extends TestCase
         self::assertNotNull($def2);
         $registry->register('orders', $def2);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE users, orders FROM users INNER JOIN orders ON users.id = orders.user_id WHERE users.id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(MultiDeleteMutation::class, $mutation);
         self::assertSame([], $shadowStore->get('users'));
@@ -1324,44 +1157,42 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveMultiDeleteThrowsForUnknownTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def1 = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY)');
         self::assertNotNull($def1);
         $registry->register('users', $def1);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE users, unknown_tbl FROM users INNER JOIN unknown_tbl ON users.id = unknown_tbl.user_id';
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testResolveInsertIgnoreReturnsPrimaryKeysFromDefinition(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT IGNORE INTO users (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1369,20 +1200,18 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertIgnoreWithoutDefinitionReturnEmptyPks(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'A']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT IGNORE INTO users (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1390,31 +1219,29 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveUpsertReturnsPrimaryKeysFromDefinition(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE name = 'Bob'";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
     }
 
-    public function testResolveMultiUpdateReturnsPrimaryKeysFromDefinition(): void
+    public function testResolveJoinedUpdateTargetsOnlyTheAssignedTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def1 = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
@@ -1424,14 +1251,39 @@ final class MySqlMutationResolverTest extends TestCase
         self::assertNotNull($def2);
         $registry->register('orders', $def2);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users, orders SET users.name = 'Bob' WHERE users.id = orders.user_id";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
+
+        self::assertInstanceOf(UpdateMutation::class, $mutation);
+        self::assertSame('users', $mutation->tableName());
+    }
+
+    public function testResolveMultiUpdateReturnsMultiUpdateMutationForEveryAssignedTable(): void
+    {
+        $schemaParser = new MySqlSchemaParser();
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $def1 = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        self::assertNotNull($def1);
+        $registry->register('users', $def1);
+        $def2 = $schemaParser->parse('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)');
+        self::assertNotNull($def2);
+        $registry->register('orders', $def2);
+
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
+
+        $sql = "UPDATE users, orders SET users.name = 'Bob', orders.user_id = 2 WHERE users.id = orders.user_id";
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(MultiUpdateMutation::class, $mutation);
         self::assertSame(ShadowTableState::Initialized, $shadowStore->state('users'));
@@ -1440,8 +1292,7 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveMultiDeleteReturnsPrimaryKeysFromDefinition(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def1 = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY)');
@@ -1451,36 +1302,35 @@ final class MySqlMutationResolverTest extends TestCase
         self::assertNotNull($def2);
         $registry->register('orders', $def2);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE users, orders FROM users INNER JOIN orders ON users.id = orders.user_id WHERE users.id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(MultiDeleteMutation::class, $mutation);
     }
 
     public function testResolveDeleteEnsuresTargetTableInStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM users WHERE id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DeleteMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1488,22 +1338,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertOnDuplicateKeyWithBacktickedColumn(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO t (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE `name` = 'Bob'";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -1511,41 +1360,38 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveCreateTableAsSelectWithColumnNames(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE src (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('src', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE dest AS SELECT id, name FROM src';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $mutation);
     }
 
     public function testResolveCreateTableAsSelectExtractsColumnsFromAliasedExprs(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE dest AS SELECT id AS uid, name AS label FROM src';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $mutation);
         $mutation->apply($shadowStore, [['uid' => 1, 'label' => 'Alice']]);
@@ -1557,19 +1403,17 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveCreateTableAsSelectExtractsPlainColumnNames(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE dest AS SELECT id, name FROM src';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $mutation);
         $mutation->apply($shadowStore, [['id' => 1, 'name' => 'Bob']]);
@@ -1581,19 +1425,17 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveCreateTableAsSelectHandlesExpressionWithoutAlias(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE dest AS SELECT COUNT(*) AS cnt FROM src';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $mutation);
         $mutation->apply($shadowStore, [['cnt' => 5]]);
@@ -1604,22 +1446,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertIgnoreProducesInsertMutation(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT IGNORE INTO t (id, name) VALUES (1, 'Alice')";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -1627,22 +1468,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveUpdateMultiTableReturnsPrimaryKeysFromDefinition(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "UPDATE users SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpdateMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1650,22 +1490,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDeleteWithSingleTargetReturnsPrimaryKeys(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE orders (id INT PRIMARY KEY, total DECIMAL(10,2))');
         self::assertNotNull($def);
         $registry->register('orders', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DELETE FROM orders WHERE id = 1';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DeleteMutation::class, $mutation);
         self::assertSame('orders', $mutation->tableName());
@@ -1673,22 +1512,21 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveInsertOnDuplicateKeyExtractsQualifiedColumnName(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = "INSERT INTO t (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE t.name = 'Bob'";
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(UpsertMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -1696,101 +1534,180 @@ final class MySqlMutationResolverTest extends TestCase
 
     public function testResolveDropTableWithIfExistsDoesNotThrowForMissingTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DROP TABLE IF EXISTS nonexistent';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(DropTableMutation::class, $mutation);
     }
 
     public function testResolveDropTableWithoutIfExistsThrowsForMissingTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'DROP TABLE nonexistent';
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
     }
 
     public function testResolveCreateTableIfNotExistsDoesNotThrowForExistingTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT)');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE IF NOT EXISTS t (id INT)';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
     }
 
     public function testResolveCreateTableLike(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE src (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('src', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
 
         $sql = 'CREATE TABLE dest LIKE src';
-        $statements = $parser->parse($sql);
-        $mutation = $resolver->resolve($sql, $statements[0], QueryKind::DDL_SIMULATED);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $mutation = $resolver->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(CreateTableLikeMutation::class, $mutation);
     }
 
     public function testUpdateDoesNotTreatRowsFromUnknownInsertAsSchema(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $shadowStore = new ShadowStore();
         $shadowStore->insert('late_table', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
-        $selectTransformer = new SelectTransformer();
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $resolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
+        $resolver = new MySqlMutationResolver($shadowStore, $registry);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
         $sql = "UPDATE late_table SET name = 'Bob' WHERE id = 1";
-        $statements = $parser->parse($sql);
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolve($sql, $statements[0], QueryKind::WRITE_SIMULATED);
+        $resolver->resolveStatement($statement, $sql, $context);
+    }
+
+    /**
+     * @param class-string<ShadowMutation> $expected
+     */
+    #[TestWith(["INSERT INTO users (id, name) VALUES (3, 'c')", InsertMutation::class])]
+    #[TestWith(["REPLACE INTO users (id, name) VALUES (1, 'c')", ReplaceMutation::class])]
+    #[TestWith(["INSERT INTO users (id, name) VALUES (1, 'c') ON DUPLICATE KEY UPDATE name = VALUES(name)", UpsertMutation::class])]
+    #[TestWith(["UPDATE users SET name = 'c' WHERE id = 1", UpdateMutation::class])]
+    #[TestWith(['UPDATE users u JOIN orders o ON o.user_id = u.id SET u.name = o.id, o.user_id = 0', MultiUpdateMutation::class])]
+    #[TestWith(['DELETE FROM users WHERE id = 1', DeleteMutation::class])]
+    #[TestWith(['DELETE u, o FROM users u JOIN orders o ON o.user_id = u.id', MultiDeleteMutation::class])]
+    #[TestWith(['TRUNCATE TABLE users', TruncateMutation::class])]
+    #[TestWith(['CREATE TABLE logs (id INT)', CreateTableMutation::class])]
+    #[TestWith(['CREATE TABLE users_copy LIKE users', CreateTableLikeMutation::class])]
+    #[TestWith(['CREATE TABLE names AS SELECT name FROM users', CreateTableAsSelectMutation::class])]
+    #[TestWith(['DROP TABLE orders', DropTableMutation::class])]
+    #[TestWith(['DROP TABLE orders, users', DropTablesMutation::class])]
+    #[TestWith(['ALTER TABLE users ADD COLUMN age INT', AlterTableMutation::class])]
+    public function testResolveStatementResolvesTheMutationOfEachWriteAndSchemaChange(string $sql, string $expected): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        $orders = (new MySqlSchemaParser())->parse('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)');
+        self::assertNotNull($users);
+        self::assertNotNull($orders);
+        $registry->register('users', $users);
+        $registry->register('orders', $orders);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        self::assertInstanceOf($expected, (new MySqlMutationResolver($shadowStore, $registry, $analyzer))->resolveStatement($statement, $sql, $context));
+    }
+
+    #[TestWith(['SELECT * FROM users'])]
+    #[TestWith(['CREATE INDEX idx_name ON users (name)'])]
+    #[TestWith(['DROP INDEX idx_name ON users'])]
+    #[TestWith(['CREATE VIEW v AS SELECT id FROM users'])]
+    public function testResolveStatementReturnsNullForAStatementThatChangesNoTable(string $sql): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($users);
+        $registry->register('users', $users);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        self::assertNull((new MySqlMutationResolver($shadowStore, $registry, $analyzer))->resolveStatement($statement, $sql, $context));
+    }
+
+    public function testResolveStatementOfAnAlterTableReadsTheRowsWithTheGivenCastRenderer(): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($users);
+        $registry->register('users', $users);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
+        $sql = 'ALTER TABLE users MODIFY name INT';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        $mutation = (new MySqlMutationResolver($shadowStore, $registry, $analyzer, new MySqlCastRenderer()))->resolveStatement($statement, $sql, $context);
+
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+        self::assertSame('SELECT `id` AS `id`, CAST(`name` AS SIGNED) AS `name` FROM `users`', $mutation->resultSelect());
+    }
+
+    public function testResolveStatementRejectsAWriteToAnUnknownTable(): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $analyzer = new MySqlStatementAnalyzer();
+        $sql = 'DELETE FROM missing WHERE id = 1';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::expectException(UnknownSchemaException::class);
+
+        (new MySqlMutationResolver($shadowStore, $registry, $analyzer))->resolveStatement($statement, $sql);
     }
 }

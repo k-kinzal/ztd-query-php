@@ -8,28 +8,16 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
-use ZtdQuery\Platform\MySql\Schema\Partition\MySqlPartitioningParser;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\OptionalInsertIntoNormalizer::class)]
-
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\DefinitionReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\TokenReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Partition\PredicateCompiler::class)]
 #[CoversClass(MySqlSchemaParser::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\MySqlForeignKeyDefinitionParser::class)]
-#[UsesClass(MySqlParser::class)]
-#[UsesClass(MySqlPartitioningParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Schema\DefinitionBuilder::class)]
 final class MySqlSchemaParserTest extends TestCase
 {
     public function testParsesStoredAndVirtualGeneratedExpressions(): void
     {
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE orders (qty INT, unit_price DECIMAL(10,2), '
             . 'total DECIMAL(10,2) GENERATED ALWAYS AS (qty * unit_price) STORED, '
             . 'label VARCHAR(255) AS (CONCAT(qty, unit_price)) VIRTUAL)',
@@ -37,14 +25,14 @@ final class MySqlSchemaParserTest extends TestCase
 
         self::assertNotNull($definition);
         self::assertSame([
-            'total' => '(qty * unit_price)',
-            'label' => '(CONCAT(qty, unit_price))',
+            'total' => 'qty * unit_price',
+            'label' => 'CONCAT(qty, unit_price)',
         ], $definition->generatedExpressions);
     }
 
     public function testParsesPartitionMetadataWithTableSchema(): void
     {
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE events (id INT, event_date DATE) '
             . 'PARTITION BY RANGE (YEAR(event_date)) ('
             . 'PARTITION p2024 VALUES LESS THAN (2025), '
@@ -60,8 +48,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseSimpleCreateTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255) NOT NULL)';
         $definition = $schemaParser->parse($sql);
@@ -74,8 +61,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseReturnsNullForNonCreateStatement(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $definition = $schemaParser->parse('SELECT 1');
         self::assertNull($definition);
@@ -83,8 +69,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseReturnsNullForEmptySql(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $definition = $schemaParser->parse('');
         self::assertNull($definition);
@@ -92,8 +77,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseCompositePrimaryKey(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE order_items (order_id INT NOT NULL, product_id INT NOT NULL, quantity INT, PRIMARY KEY (order_id, product_id))';
         $definition = $schemaParser->parse($sql);
@@ -104,8 +88,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseDoesNotTreatNamedForeignKeyAsColumn(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $sql = <<<'SQL'
             CREATE TABLE child (
                 id INT PRIMARY KEY AUTO_INCREMENT,
@@ -125,8 +108,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseDoesNotTreatNamedTableConstraintsAsColumns(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $sql = <<<'SQL'
             CREATE TABLE child (
                 id INT,
@@ -146,8 +128,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseUniqueConstraint(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE users (id INT PRIMARY KEY, email VARCHAR(255) UNIQUE)';
         $definition = $schemaParser->parse($sql);
@@ -158,8 +139,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseColumnTypes(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a INT, b VARCHAR(255), c DECIMAL(10,2))';
         $definition = $schemaParser->parse($sql);
@@ -172,8 +152,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsIntegerFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a INT, b TINYINT, c SMALLINT, d MEDIUMINT, e BIGINT, f INTEGER)';
         $definition = $schemaParser->parse($sql);
@@ -189,8 +168,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsDecimalFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a DECIMAL(10,2), b NUMERIC(5,3))';
         $definition = $schemaParser->parse($sql);
@@ -202,8 +180,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsFloatDoubleFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a FLOAT, b DOUBLE, c REAL)';
         $definition = $schemaParser->parse($sql);
@@ -216,8 +193,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsBooleanFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a BOOL, b BOOLEAN)';
         $definition = $schemaParser->parse($sql);
@@ -229,8 +205,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsDatetimeFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a DATE, b TIME, c DATETIME, d TIMESTAMP)';
         $definition = $schemaParser->parse($sql);
@@ -244,8 +219,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsJsonFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a JSON)';
         $definition = $schemaParser->parse($sql);
@@ -256,8 +230,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsBinaryFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a BINARY, b VARBINARY(255), c BLOB, d TINYBLOB, e MEDIUMBLOB, f LONGBLOB)';
         $definition = $schemaParser->parse($sql);
@@ -273,8 +246,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsStringFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = "CREATE TABLE t (a CHAR(10), b VARCHAR(255), c ENUM('a','b'), d SET('x','y'))";
         $definition = $schemaParser->parse($sql);
@@ -288,8 +260,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsTextFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a TEXT, b TINYTEXT, c MEDIUMTEXT, d LONGTEXT)';
         $definition = $schemaParser->parse($sql);
@@ -303,8 +274,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsYearAndBit(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a YEAR, b BIT)';
         $definition = $schemaParser->parse($sql);
@@ -316,8 +286,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseTypedColumnsNativeType(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a DECIMAL(10,2))';
         $definition = $schemaParser->parse($sql);
@@ -328,8 +297,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseNotNullColumn(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a INT NOT NULL, b INT)';
         $definition = $schemaParser->parse($sql);
@@ -341,8 +309,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsePrimaryKeyImpliesNotNull(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (id INT PRIMARY KEY, name VARCHAR(255))';
         $definition = $schemaParser->parse($sql);
@@ -354,8 +321,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseUniqueKeyConstraint(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (id INT, email VARCHAR(255), UNIQUE KEY uk_email (email))';
         $definition = $schemaParser->parse($sql);
@@ -367,8 +333,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseUniqueWithoutName(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (id INT, email VARCHAR(255), UNIQUE (email))';
         $definition = $schemaParser->parse($sql);
@@ -379,8 +344,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseUnknownTypeFamily(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a GEOMETRY)';
         $definition = $schemaParser->parse($sql);
@@ -391,8 +355,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseColumnTypeWithBackticks(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (`id` INT, `name` VARCHAR(255))';
         $definition = $schemaParser->parse($sql);
@@ -403,8 +366,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseNativeTypeIncludesParameters(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a VARCHAR(100), b INT)';
         $definition = $schemaParser->parse($sql);
@@ -416,8 +378,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseColumnNameStripsBackticks(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (`my_col` INT)';
         $definition = $schemaParser->parse($sql);
@@ -430,8 +391,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsePrimaryKeyColumnNameStripsBackticks(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (`id` INT, PRIMARY KEY (`id`))';
         $definition = $schemaParser->parse($sql);
@@ -442,8 +402,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseUniqueKeyColumnNameStripsBackticks(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (`id` INT, `email` VARCHAR(255), UNIQUE KEY uk (`email`))';
         $definition = $schemaParser->parse($sql);
@@ -456,8 +415,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseUniqueColumnOption(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (id INT PRIMARY KEY, code VARCHAR(10) UNIQUE)';
         $definition = $schemaParser->parse($sql);
@@ -465,13 +423,12 @@ final class MySqlSchemaParserTest extends TestCase
         self::assertNotNull($definition);
         $matches = array_filter($definition->uniqueConstraints, static fn (array $cols): bool => in_array('code', $cols, true));
         self::assertNotEmpty($matches);
-        self::assertArrayHasKey('code_UNIQUE', $matches);
+        self::assertArrayHasKey('code', $matches);
     }
 
     public function testParseNotNullWithPrimaryKeyImplied(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (id INT PRIMARY KEY NOT NULL, name TEXT)';
         $definition = $schemaParser->parse($sql);
@@ -482,23 +439,21 @@ final class MySqlSchemaParserTest extends TestCase
         self::assertSame(1, $count);
     }
 
-    public function testParseTypeNameUppercased(): void
+    public function testParseTypeNameKeepsTheDeclaredSpelling(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a int, b varchar(50))';
         $definition = $schemaParser->parse($sql);
 
         self::assertNotNull($definition);
-        self::assertSame('INT', $definition->columnTypes['a']);
-        self::assertSame('VARCHAR(50)', $definition->columnTypes['b']);
+        self::assertSame('int', $definition->columnTypes['a']);
+        self::assertSame('varchar(50)', $definition->columnTypes['b']);
     }
 
     public function testParseMultipleUnnamedUniqueConstraints(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (id INT, a INT, b INT, UNIQUE (a), UNIQUE (b))';
         $definition = $schemaParser->parse($sql);
@@ -507,14 +462,12 @@ final class MySqlSchemaParserTest extends TestCase
         self::assertCount(2, $definition->uniqueConstraints);
         $keys = array_keys($definition->uniqueConstraints);
         self::assertNotSame($keys[0], $keys[1]);
-        self::assertStringContainsString('unique_', $keys[0]);
-        self::assertStringContainsString('unique_', $keys[1]);
+        self::assertSame(['a', 'b'], $keys);
     }
 
     public function testParseCompositeUniqueKey(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a INT, b INT, UNIQUE KEY uq_ab (a, b))';
         $definition = $schemaParser->parse($sql);
@@ -526,8 +479,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsePrimaryKeyBacktickStripping(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (`col_a` INT, `col_b` INT, PRIMARY KEY (`col_a`, `col_b`))';
         $definition = $schemaParser->parse($sql);
@@ -539,8 +491,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseUniqueKeyBacktickStripping(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (`id` INT, `email` VARCHAR(255), UNIQUE KEY uk_email (`email`))';
         $definition = $schemaParser->parse($sql);
@@ -553,8 +504,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParseColumnNameBacktickStrippedFromColumnTypes(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (`my_id` INT)';
         $definition = $schemaParser->parse($sql);
@@ -564,36 +514,34 @@ final class MySqlSchemaParserTest extends TestCase
         self::assertArrayNotHasKey('`my_id`', $definition->columnTypes);
     }
 
-    public function testParseTypeUppercasedInFamilyMapping(): void
+    public function testParseTypeKeepsTheDeclaredSpellingInFamilyMapping(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (a varchar(100))';
         $definition = $schemaParser->parse($sql);
 
         self::assertNotNull($definition);
         self::assertSame(ColumnTypeFamily::STRING, $definition->typedColumns['a']->family);
-        self::assertSame('VARCHAR(100)', $definition->typedColumns['a']->nativeType);
+        self::assertSame('varchar(100)', $definition->typedColumns['a']->nativeType);
     }
 
-    public function testParseMultipleUnnamedUniqueConstraintsKeyNamesSequential(): void
+    public function testParseMultipleUnnamedUniqueConstraintsAreNamedAfterTheirFirstColumn(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
 
         $sql = 'CREATE TABLE t (id INT, a INT, b INT, UNIQUE (a), UNIQUE (b))';
         $definition = $schemaParser->parse($sql);
 
         self::assertNotNull($definition);
         $keys = array_keys($definition->uniqueConstraints);
-        self::assertSame('unique_0', $keys[0]);
-        self::assertSame('unique_1', $keys[1]);
+        self::assertSame('a', $keys[0]);
+        self::assertSame('b', $keys[1]);
     }
 
     public function testConstraintKeywordPrefixesRemainColumnNames(): void
     {
-        $schemaParser = new MySqlSchemaParser(new MySqlParser());
+        $schemaParser = new MySqlSchemaParser();
         $sql = 'CREATE TABLE bookings (id INT, check_in TEXT, checkout_date TEXT, unique_value TEXT, constraint_name TEXT, foreign_key_id INT)';
         $definition = $schemaParser->parse($sql);
 
@@ -606,7 +554,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsePreservesColumnDefaultExpressions(): void
     {
-        $schemaParser = new MySqlSchemaParser(new MySqlParser());
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse(
             "CREATE TABLE t (id INT DEFAULT 7, status ENUM('new','done') DEFAULT 'new', label VARCHAR(20) DEFAULT (concat('a','b')))"
         );
@@ -615,13 +563,13 @@ final class MySqlSchemaParserTest extends TestCase
         self::assertSame([
             'id' => '7',
             'status' => "'new'",
-            'label' => "(concat('a','b'))",
+            'label' => "concat('a','b')",
         ], $definition->columnDefaults);
     }
 
     public function testParseAutoIncrementIdentityStrategy(): void
     {
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE users (id BIGINT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))'
         );
 
@@ -631,7 +579,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsePreservesCompositeForeignKeyActions(): void
     {
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE child (tenant_id INT, parent_id INT, CONSTRAINT `fk_parent` '
             . 'FOREIGN KEY (tenant_id, parent_id) REFERENCES `parents` (tenant_id, id) '
             . 'ON DELETE CASCADE ON UPDATE CASCADE)'
@@ -647,7 +595,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testValidCreateTableReturnsNonNull(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $result = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -662,14 +610,14 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testNonCreateTableReturnsNull(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $result = $parser->parse('SELECT * FROM users WHERE id = 1');
         self::assertNull($result);
     }
 
     public function testPrimaryKeysSubsetOfColumns(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -685,7 +633,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testNotNullSubsetOfColumns(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -701,7 +649,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testColumnTypesKeysSubsetOfColumns(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -717,7 +665,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testUniqueConstraintColumnsSubsetOfColumns(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -734,7 +682,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsedDefinitionHasNonEmptyColumns(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -750,7 +698,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsedColumnsMatchExpected(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -766,7 +714,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsedPrimaryKeysMatchExpected(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -782,7 +730,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testParsedNotNullColumnsMatchExpected(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -798,7 +746,7 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testColumnCountMatchesExpected(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -814,14 +762,14 @@ final class MySqlSchemaParserTest extends TestCase
 
     public function testMalformedInputReturnsNull(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $result = $parser->parse('NOT VALID SQL AT ALL %%%');
         self::assertNull($result);
     }
 
     public function testTypedColumnsKeysSubsetOfColumns(): void
     {
-        $parser = new MySqlSchemaParser(new MySqlParser());
+        $parser = new MySqlSchemaParser();
         $definition = $parser->parse(<<<'SQL'
     CREATE TABLE users (
         id INT NOT NULL AUTO_INCREMENT,
@@ -833,5 +781,47 @@ final class MySqlSchemaParserTest extends TestCase
     SQL);
         self::assertNotNull($definition);
         self::assertSame([], array_diff(array_keys($definition->typedColumns), $definition->columns));
+    }
+
+    public function testFromStatementReadsTheDefinitionOfAnAnalyzedCreateTable(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer();
+        $statement = $analyzer->analyze('CREATE TABLE users (id INT PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE)');
+        self::assertNotNull($statement);
+
+        $definition = (new MySqlSchemaParser($analyzer))->fromStatement($statement);
+
+        self::assertNotNull($definition);
+        self::assertSame(['id', 'email'], $definition->columns);
+        self::assertSame(['id'], $definition->primaryKeys);
+        self::assertSame(['id', 'email'], $definition->notNullColumns);
+        self::assertSame(['email' => ['email']], $definition->uniqueConstraints);
+        self::assertNull($definition->partitioning);
+    }
+
+    public function testFromStatementReadsPartitionNamesWithTheAnalyzerMode(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, \SqlSemantics\Platform\MySql\Mode::fromString('ANSI_QUOTES'));
+        $statement = $analyzer->analyze('CREATE TABLE "events" ("id" INT) PARTITION BY LIST ("id") (PARTITION "P""1" VALUES IN (1))');
+        self::assertNotNull($statement);
+
+        $definition = (new MySqlSchemaParser($analyzer))->fromStatement($statement);
+
+        self::assertNotNull($definition);
+        self::assertSame(['id'], $definition->columns);
+        self::assertSame(['("id") IN (1)'], $definition->partitioning?->predicatesFor(['P"1']));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['SELECT 1'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['CREATE VIEW v AS SELECT 1 AS one'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ALTER TABLE users ADD COLUMN age INT'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['CREATE TABLE copy LIKE users'])]
+    public function testFromStatementReturnsNullWithoutADeclaredDefinition(string $sql): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer();
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertNull((new MySqlSchemaParser($analyzer))->fromStatement($statement));
     }
 }

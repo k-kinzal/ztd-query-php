@@ -23,6 +23,8 @@ final class UpsertClause
      * @param ?Span            $conflictWhereSpan  Optional index predicate span in ON CONFLICT (...) WHERE ...
      * @param list<Assignment> $assignments        SET assignments executed on conflict update.
      * @param ?Span            $whereSpan          Optional DO UPDATE SET ... WHERE predicate span.
+     * @param ?string          $rowAlias           Alias naming the incoming row in the update (MySQL `VALUES (...) AS new`), or null.
+     * @param list<string>     $rowAliasColumns    Column aliases declared after the row alias (`AS new (a, b)`), in order.
      */
     public function __construct(
         public readonly Span $span,
@@ -32,6 +34,8 @@ final class UpsertClause
         public readonly ?Span $conflictWhereSpan = null,
         public readonly array $assignments = [],
         public readonly ?Span $whereSpan = null,
+        public readonly ?string $rowAlias = null,
+        public readonly array $rowAliasColumns = [],
     ) {
     }
 }

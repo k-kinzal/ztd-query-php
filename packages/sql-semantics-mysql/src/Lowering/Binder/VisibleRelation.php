@@ -8,8 +8,10 @@ use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Nullability;
 use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 /**
  * One relation currently visible in a MySQL query's FROM/JOIN scope.
@@ -22,6 +24,7 @@ final class VisibleRelation
      * Creates a visible relation entry inside a lexical scope.
      *
      * @param array<string, true> $hiddenUnqualified Lowercase column names coalesced by `USING` or `NATURAL JOIN`.
+     * @param bool                $rowAlias          Whether the relation is the row alias of `INSERT ... AS alias`, naming the incoming row.
      */
     public function __construct(
         public readonly string $alias,
@@ -30,6 +33,7 @@ final class VisibleRelation
         public readonly bool $nullable = false,
         public readonly ?TableDeclaration $tableDecl = null,
         public readonly array $hiddenUnqualified = [],
+        public readonly bool $rowAlias = false,
     ) {
     }
 
@@ -46,7 +50,7 @@ final class VisibleRelation
             $widenedFields[] = Scope::widenNullability($field);
         }
 
-        return new self($this->alias, new RowShape($widenedFields, $this->shape->complete), $this->tableRef, true, $this->tableDecl, $this->hiddenUnqualified);
+        return new self($this->alias, new RowShape($widenedFields, $this->shape->complete), $this->tableRef, true, $this->tableDecl, $this->hiddenUnqualified, $this->rowAlias);
     }
 
     /**
@@ -60,7 +64,39 @@ final class VisibleRelation
             return $this;
         }
 
-        return new self($this->alias, $this->shape, $this->tableRef, $this->nullable, $this->tableDecl, $this->hiddenUnqualified + $lowerNames);
+        return new self($this->alias, $this->shape, $this->tableRef, $this->nullable, $this->tableDecl, $this->hiddenUnqualified + $lowerNames, $this->rowAlias);
+    }
+
+    /**
+     * Builds the row alias of `INSERT ... VALUES (...) AS alias [(col, ...)]` or `INSERT ... SET ... AS alias` (MySQL 8.0.19 and later).
+     *
+     * The alias names the incoming row. Its columns are the inserted columns, those of the column list or the
+     * assignments, or every column of the target when the statement names none; a column alias renames the inserted
+     * column at its position. Each column stands for the target column it inserts, so a reference to it binds to that
+     * column of the target's declaration.
+     *
+     * @param list<string> $columnAliases Column aliases declared after the row alias, in order.
+     * @param list<string> $insertedColumns Columns named by the column list or the assignments, in order.
+     */
+    public static function rowAlias(string $alias, array $columnAliases, array $insertedColumns, self $target): self
+    {
+        $sources = $insertedColumns;
+        if ($sources === []) {
+            foreach ($target->shape->fields as $field) {
+                $sources[] = (string) $field->name;
+            }
+        }
+        $fields = [];
+        $fallbackSpan = $target->tableRef->span ?? new Span(0, 0);
+        foreach ($columnAliases !== [] ? $columnAliases : $sources as $idx => $name) {
+            $source = isset($sources[$idx]) ? Scope::findFieldInRelation($target, $sources[$idx]) : null;
+            $fields[] = $source !== null
+                ? new Field($name, $source->span, $source->type, $source->nullability, $source->sourceTable, $source->sourceColumn)
+                : new Field($name, $fallbackSpan, TypeHint::unknown(), Nullability::Unknown);
+        }
+        $complete = $columnAliases !== [] || $insertedColumns !== [] || $target->shape->complete;
+
+        return new self($alias, new RowShape($fields, $complete), $target->tableRef, false, $target->tableDecl, [], true);
     }
 
     /**

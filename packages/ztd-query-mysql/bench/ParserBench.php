@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Bench;
 
 use PhpBench\Attributes as Bench;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 
 /**
- * Implements the Parser Bench contract for MySQL.
+ * Measures the analysis of MySQL statements with SQL Semantics.
  */
 final class ParserBench
 {
-    private MySqlParser $parser;
+    private MySqlStatementAnalyzer $analyzer;
 
     private string $selectSql = 'SELECT u.id, u.name, o.status FROM users u JOIN orders o ON o.user_id = u.id WHERE u.id = 1';
 
@@ -23,26 +23,26 @@ final class ParserBench
      */
     public function setUp(): void
     {
-        $this->parser = new MySqlParser();
+        $this->analyzer = new MySqlStatementAnalyzer();
     }
 
     /**
-     * Bench Parse Select for the supplied MySQL input.
+     * Bench Analyze Select for the supplied MySQL input.
      */
     #[Bench\BeforeMethods('setUp')]
     #[Bench\Revs(2000)]
-    public function benchParseSelect(): void
+    public function benchAnalyzeSelect(): void
     {
-        $this->parser->parse($this->selectSql);
+        $this->analyzer->analyze($this->selectSql);
     }
 
     /**
-     * Bench Parse Insert for the supplied MySQL input.
+     * Bench Analyze Insert for the supplied MySQL input.
      */
     #[Bench\BeforeMethods('setUp')]
     #[Bench\Revs(2000)]
-    public function benchParseInsert(): void
+    public function benchAnalyzeInsert(): void
     {
-        $this->parser->parse($this->insertSql);
+        $this->analyzer->analyze($this->insertSql);
     }
 }

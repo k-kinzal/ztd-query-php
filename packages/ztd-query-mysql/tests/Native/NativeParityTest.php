@@ -1,0 +1,77 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Native;
+
+use Container\Endpoint;
+use Container\MySqlRelease;
+use Fuzz\Target\BehaviorTarget;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Large;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\TestCase;
+use Testcontainers\Testcontainers;
+
+/**
+ * Replays statements against a MySQL server and ZTD over the same fixtures, through the fuzz behavior target.
+ *
+ * The server is the oracle. The suite needs Docker, so it is run by path rather than as part of the unit suite.
+ */
+#[CoversNothing]
+#[Large]
+#[RequiresPhpExtension('pdo_mysql')]
+final class NativeParityTest extends TestCase
+{
+    /**
+     * Statements a MySQL server and ZTD must agree on, over the same fixtures: the same rows, affected count or
+     * rejection, the same tables left behind, and the physical database unchanged. They come from #459 and the
+     * fuzz findings #499 #517 #531 #541 #554 #575 #582 #592 #602 #613 #622 #633 #647 #667 #680 #692 #707 #723 #738
+     * #756 #772 #788 #798 #808 #820 #831 #853 #866 #879 #891 #905 #912 #923 #932 #942 #954 #966 #978 #991 #1004
+     * #1014 #1025 #1037 #1049 #1061 #1073 #1085 #1098 #1122 #1146 #1173 #1187 #1205 #1215 #1229 #1240 #1253 #1283
+     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function providerStatements(): iterable
+    {
+        yield 'TABLE statement' => ['TABLE items'];
+        yield 'TABLE statement with ORDER BY and LIMIT' => ['TABLE items ORDER BY id LIMIT 2'];
+        yield 'TABLE statement in a derived table' => ['SELECT * FROM (TABLE items) AS t WHERE t.id > 1'];
+        yield 'TABLE statement in a set operation' => ['TABLE items UNION TABLE items'];
+        yield 'VALUES statement' => ['VALUES ROW(1, 2), ROW(3, 4)'];
+        yield '#1160 CREATE TABLE of only a FOREIGN KEY' => ['CREATE TABLE _sqlfaker_identifier ( FOREIGN KEY ( _sqlfaker_identifier ) REFERENCES _sqlfaker_identifier ON DELETE RESTRICT )'];
+        yield 'CREATE TABLE with a duplicate column' => ['CREATE TABLE t5 (a INT, a INT)'];
+        yield 'INSERT with VALUES ROW' => ["INSERT INTO items VALUES ROW(6, 1, 'r')"];
+        yield 'INSERT of an unknown column' => ['INSERT INTO items (nosuch) VALUES (1)'];
+        yield 'UPDATE of an unknown column' => ['UPDATE items SET nosuch = 1'];
+        yield 'UPDATE to DEFAULT' => ['UPDATE items SET label = DEFAULT WHERE id = 1'];
+        yield 'DELETE with USING and an alias' => ['DELETE FROM i USING items AS i WHERE i.id = 3'];
+        yield 'WITH before INSERT, which MySQL does not accept' => ['WITH x AS (SELECT 30 AS a) INSERT INTO items (id) SELECT a FROM x'];
+        yield 'TRUNCATE affects no row' => ['TRUNCATE TABLE items'];
+        yield 'DROP TABLE affects no row' => ['DROP TABLE items'];
+        yield '#570 ADD COLUMN with a DEFAULT fills the existing rows' => ['ALTER TABLE items ADD COLUMN extra INT NOT NULL DEFAULT 5'];
+        yield 'ADD COLUMN whose DEFAULT reads like a clause' => ["ALTER TABLE items ADD COLUMN note VARCHAR(10) DEFAULT 'ORDER BY x'"];
+        yield '#663 ADD CONSTRAINT UNIQUE' => ['ALTER TABLE items ADD CONSTRAINT uq_label UNIQUE (label)'];
+        yield 'ALTER COLUMN SET DEFAULT' => ['ALTER TABLE items ALTER COLUMN value SET DEFAULT 3'];
+        yield 'RENAME COLUMN affects no row' => ['ALTER TABLE items RENAME COLUMN label TO title'];
+        yield 'DROP COLUMN affects no row' => ['ALTER TABLE items DROP COLUMN label'];
+    }
+
+    /**
+     * Runs one statement on the server and through ZTD, and fails on the first difference the target reports.
+     *
+     * @param string $sql The statement to replay.
+     * @return void Nothing; the target throws on a difference.
+     */
+    #[DataProvider('providerStatements')]
+    public function testZtdAgreesWithMySql(string $sql): void
+    {
+        $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
+
+        (new BehaviorTarget("mysql:host={$endpoint->host};port={$endpoint->port}"))->verify($sql, '');
+
+        $this->addToAssertionCount(1);
+    }
+}

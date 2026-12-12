@@ -4,97 +4,66 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Shadow;
 
-use PhpMyAdmin\SqlParser\Statement;
-use PhpMyAdmin\SqlParser\Statements\AlterStatement;
-use PhpMyAdmin\SqlParser\Statements\CreateStatement;
-use PhpMyAdmin\SqlParser\Statements\DeleteStatement;
-use PhpMyAdmin\SqlParser\Statements\DropStatement;
-use PhpMyAdmin\SqlParser\Statements\InsertStatement;
-use PhpMyAdmin\SqlParser\Statements\ReplaceStatement;
-use PhpMyAdmin\SqlParser\Statements\TruncateStatement;
-use PhpMyAdmin\SqlParser\Statements\UpdateStatement;
+use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\UpdateClause;
+use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
+use SqlSemantics\Platform\MySql\Statement;
+use SqlSemantics\StatementKind;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\UpdateTransformer;
-use ZtdQuery\Platform\SchemaParser;
-use ZtdQuery\Rewrite\QueryKind;
+use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ShadowStore;
 
 /**
- * Resolves the appropriate ShadowMutation for a given SQL statement.
- *
- * This class depends on domain state (ShadowStore, TableDefinitionRegistry) to determine
- * primary keys, column metadata, and table existence needed for mutation construction.
+ * Resolves the ShadowMutation of an analyzed MySQL statement.
  */
 final class MySqlMutationResolver
 {
-    private ShadowStore $shadowStore;
-    private TableDefinitionRegistry $registry;
-    private SchemaParser $schemaParser;
-    private UpdateTransformer $updateTransformer;
-    private DeleteTransformer $deleteTransformer;
+    private CastRenderer $castRenderer;
 
     /**
-     * Configure the dependencies used by this operation.
+     * Binds the shadow store, the registry and the analyzer.
      */
     public function __construct(
-        ShadowStore $shadowStore,
-        TableDefinitionRegistry $registry,
-        SchemaParser $schemaParser,
-        UpdateTransformer $updateTransformer,
-        DeleteTransformer $deleteTransformer
+        private ShadowStore $shadowStore,
+        private TableDefinitionRegistry $registry,
+        private MySqlStatementAnalyzer $analyzer = new MySqlStatementAnalyzer(),
+        ?CastRenderer $castRenderer = null,
     ) {
-        $this->shadowStore = $shadowStore;
-        $this->registry = $registry;
-        $this->schemaParser = $schemaParser;
-        $this->updateTransformer = $updateTransformer;
-        $this->deleteTransformer = $deleteTransformer;
+        $this->castRenderer = $castRenderer ?? new MySqlCastRenderer();
     }
 
     /**
-     * Resolve mutation for a given statement.
+     * Resolves the mutation of an analyzed write or schema change, or returns null for any other statement.
      *
-     * @throws UnsupportedSqlException
-     * @throws UnknownSchemaException
+     * ALTER TABLE is applied to the context the statement was analyzed in.
+     *
+     * @throws UnknownSchemaException When the statement targets a table the session does not know.
+     * @throws UnsupportedSqlException When the statement cannot be simulated.
+     * @throws InvalidStatementException When the statement would leave a table without a column.
      */
-    public function resolve(string $sql, Statement $statement, QueryKind $kind): ?ShadowMutation
+    public function resolveStatement(Statement $statement, string $sql, ?AnalysisContext $context = null): ?ShadowMutation
     {
-        if ($statement instanceof UpdateStatement) {
-            return (new Mutation\Row\RowMutationResolver($this->deleteTransformer, $this->registry, $this->shadowStore, $this->updateTransformer))->resolveUpdate($statement, $sql);
-        }
-
-        if ($statement instanceof DeleteStatement) {
-            return (new Mutation\Row\RowMutationResolver($this->deleteTransformer, $this->registry, $this->shadowStore, $this->updateTransformer))->resolveDelete($statement, $sql);
-        }
-
-        if ($statement instanceof InsertStatement) {
-            return (new Mutation\Row\RowMutationResolver($this->deleteTransformer, $this->registry, $this->shadowStore, $this->updateTransformer))->resolveInsert($statement, $sql);
-        }
-
-        if ($statement instanceof TruncateStatement) {
-            return (new Mutation\Table\TableMutationResolver($this->registry, $this->schemaParser))->resolveTruncate($statement, $sql);
-        }
-
-        if ($statement instanceof ReplaceStatement) {
-            return (new Mutation\Row\RowMutationResolver($this->deleteTransformer, $this->registry, $this->shadowStore, $this->updateTransformer))->resolveReplace($statement, $sql);
-        }
-
-        if ($kind === QueryKind::DDL_SIMULATED) {
-            if ($statement instanceof CreateStatement) {
-                return (new Mutation\Table\TableMutationResolver($this->registry, $this->schemaParser))->resolveCreateTable($statement, $sql);
-            }
-            if ($statement instanceof DropStatement) {
-                return (new Mutation\Table\TableMutationResolver($this->registry, $this->schemaParser))->resolveDropTable($statement, $sql);
-            }
-            if ($statement instanceof AlterStatement) {
-                return (new Mutation\Table\TableMutationResolver($this->registry, $this->schemaParser))->resolveAlterTable($statement, $sql);
-            }
-        }
-
-        return null;
+        $write = $statement->writeClauses()[0] ?? null;
+        $effect = $statement->schemaEffects()[0] ?? null;
+        $rows = new Resolution\RowMutationResolver($this->registry, $this->shadowStore);
+        $tables = new Resolution\TableMutationResolver($this->registry, $this->analyzer, $this->castRenderer);
+        return match (true) {
+            $write instanceof InsertClause => (new Resolution\InsertMutationResolver($this->registry))->resolveInsert($statement, $write, $sql),
+            $write instanceof UpdateClause => $rows->resolveUpdate($write->targets, $sql),
+            $write instanceof DeleteClause => $rows->resolveDelete($write->targets, $sql),
+            $statement->tree()->find('truncate_stmt') !== [] => $tables->resolveTruncate($statement, $sql),
+            $effect === null => null,
+            $statement->kind() === StatementKind::CreateTable => $tables->resolveCreateTable($statement, $effect, $sql),
+            $statement->kind() === StatementKind::DropTable => $tables->resolveDropTable($statement->schemaEffects(), $sql),
+            $statement->kind() === StatementKind::AlterTable => $tables->resolveAlterTable($statement, $effect, $context ?? $this->analyzer->semantics()->context([]), $sql),
+            default => null,
+        };
     }
-
 }

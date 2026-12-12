@@ -113,7 +113,7 @@ final class SelectBinder
     }
 
     /**
-     * Unwraps wrapper nodes like `select_stmt`, `subquery`, `table_subquery`, `query_expression_parens`, `view_query_block`.
+     * Unwraps wrapper nodes like `select_stmt`, `select_stmt_with_into` (`SELECT ... INTO` after the query, MySQL 8.0 and later), `subquery`, `table_subquery`, `query_expression_parens`, `view_query_block`.
      */
     public function unwrapQuery(Node $node, Scope $scope): ?RowShape
     {
@@ -135,6 +135,7 @@ final class SelectBinder
                 'select_init2',
                 'select_into',
                 'select_from',
+                'select_stmt_with_into',
                 'view_query_block',
                 'explicit_table',
                 'table_value_constructor',

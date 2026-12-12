@@ -32,6 +32,17 @@ final class ScopeTest extends TestCase
         self::assertSame($cte, $updated->findCte('c'));
     }
 
+    public function testHasRelationOfUnknownColumnsOnlyWhenARelationShapeIsIncomplete(): void
+    {
+        $known = new VisibleRelation('u', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::Unknown)], true));
+        $unknown = new VisibleRelation('o', new RowShape([], false));
+        $empty = new Scope(new Catalog([], ['(current)'], true, true, '(current)'));
+
+        self::assertFalse($empty->hasRelationOfUnknownColumns());
+        self::assertFalse($empty->withRelation($known)->hasRelationOfUnknownColumns());
+        self::assertTrue($empty->withRelation($known)->withRelation($unknown)->hasRelationOfUnknownColumns());
+    }
+
     public function testWithRelationRegistersRelationImmutably(): void
     {
         $rel = new VisibleRelation('u', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::Unknown)], true));
@@ -163,5 +174,16 @@ final class ScopeTest extends TestCase
 
         self::assertSame([$rel, false], $scope->findQualifier('users', 'shop'));
         self::assertNull($scope->findQualifier('users', 'other'));
+    }
+
+    public function testWithoutRowAliasKeepsTheOtherRelations(): void
+    {
+        $table = new VisibleRelation('items', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::Unknown)], true));
+        $scope = (new Scope(new Catalog([], ['(current)'], true, true, '(current)')))
+            ->withRelation($table)
+            ->withRelation(VisibleRelation::rowAlias('new', [], [], $table));
+
+        self::assertSame([$table], $scope->withoutRowAlias()->relations);
+        self::assertCount(2, $scope->relations);
     }
 }

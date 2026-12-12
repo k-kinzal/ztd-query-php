@@ -5,31 +5,16 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
-use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter;
-use ZtdQuery\Platform\MySql\Rewrite\Partition\MySqlPartitionSelectionRewriter;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\ReplaceTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\UpdateTransformer;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
-use ZtdQuery\Platform\MySql\Schema\Partition\MySqlPartitioningParser;
 use ZtdQuery\Platform\MySql\Schema\View\MySqlViewDefinitionParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
-use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
-use ZtdQuery\Platform\MySql\Sql\Dml\DmlWhereClauseExtractor;
-use ZtdQuery\Platform\MySql\Sql\Dml\InsertSelectSourceExtractor;
-use ZtdQuery\Platform\MySql\Sql\Dml\UpdateAssignmentExtractor;
-use ZtdQuery\Platform\MySql\Sql\Dml\UpdateSourceExtractor;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
-use ZtdQuery\Platform\MySql\Sql\Upsert\MySqlUpsertAssignmentExtractor;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
@@ -45,109 +30,26 @@ use ZtdQuery\Shadow\Mutation\Table\TruncateMutation;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTableState;
 
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnAction::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnAlteration::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\CreateTableRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\OperationApplier::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\PrimaryKeyAlteration::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\StoredColumns::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\UnsupportedKeyword::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Row\RowMutationResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\TableMutationResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\TargetName::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Alter\OptionList::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\AssignmentExpression::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Cte\HeaderParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Cte\IdentifierReferences::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Diagnostic\DiagnosticKeywords::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\OptionalInsertIntoNormalizer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\ExpressionNames::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\ReferenceReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Transaction\TokenReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Upsert\AssignmentReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\ExpressionReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\LiteralReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\StringLiteral::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\FullText\ExpressionEditor::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\ColumnMapping::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFile::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFormat::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\InsertQuery::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\RecordParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\RowProjector::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Partition\SelectionReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Partition\SourceProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\ConflictPredicate::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\ExpressionBinder::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\MetadataColumns::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\QualifiedColumn::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Classification\CteStatementKind::class)]
 
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Validation\AlterTableGuard::class)]
 
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\DefinitionBuilder::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\DefinitionReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\TokenReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Partition\PredicateCompiler::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Delete\ResultSelect::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Delete\TargetProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Insert\InsertTarget::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Insert\ReplaceStatementConverter::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Insert\ResultProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Select\ExpressionAliaser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Set\OrderRewriter::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Set\ValueNormalizer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Shadow\CteRows::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Update\ResultSelect::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Update\TargetProjection::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\CastTypeResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Type\RankEdits::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
 #[CoversClass(MySqlRewriter::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\MySqlForeignKeyDefinitionParser::class)]
-#[UsesClass(MySqlParser::class)]
-#[UsesClass(MySqlMutationResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\MySqlUpsertExpressionParser::class)]
 #[UsesClass(MySqlLoadDataProjector::class)]
 #[UsesClass(MySqlSchemaParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\MySqlSelectRelationParser::class)]
-#[UsesClass(MySqlPartitioningParser::class)]
-#[UsesClass(MySqlPartitionSelectionRewriter::class)]
-#[UsesClass(MySqlUpsertAssignmentExtractor::class)]
-#[UsesClass(MySqlQueryGuard::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Diagnostic\MySqlReadOnlyDiagnosticStatement::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Transaction\MySqlTransactionStatementParser::class)]
-#[UsesClass(MySqlTransformer::class)]
-#[UsesClass(SelectTransformer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\FullText\MySqlFullTextSearchRewriter::class)]
-#[UsesClass(InsertTransformer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertRowRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertSelectRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlSelectListAliaser::class)]
-#[UsesClass(InsertSelectSourceExtractor::class)]
-#[UsesClass(UpdateTransformer::class)]
-#[UsesClass(UpdateAssignmentExtractor::class)]
-#[UsesClass(UpdateSourceExtractor::class)]
-#[UsesClass(DeleteTransformer::class)]
-#[UsesClass(DmlWhereClauseExtractor::class)]
-#[UsesClass(ReplaceTransformer::class)]
 #[UsesClass(AlterTableMutation::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Type\MySqlTypeSemantics::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Cte\MySqlCteShadowComposer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\MySqlNativeUpsertProjector::class)]
 #[UsesClass(MySqlViewDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\View\MySqlViewShadowRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\StatementRewriter::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\Context\TableContext::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\Validation\ReplaceColumns::class)]
 final class MySqlRewriterTest extends TestCase
 {
     public function testPartitionSelectionUsesRegisteredPartitionMetadata(): void
@@ -158,7 +60,7 @@ final class MySqlRewriterTest extends TestCase
             ['id' => 2, 'event_date' => '2024-06-01'],
         ]);
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE events (id INT, event_date DATE) '
             . 'PARTITION BY RANGE (YEAR(event_date)) ('
             . 'PARTITION p2023 VALUES LESS THAN (2024), '
@@ -168,16 +70,8 @@ final class MySqlRewriterTest extends TestCase
         self::assertNotNull($definition);
         $registry->register('events', $definition);
 
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $sql = $rewriter
             ->rewrite('SELECT id FROM events PARTITION (p2024)')
@@ -193,7 +87,7 @@ final class MySqlRewriterTest extends TestCase
     public function testPartitionSelectionUsesDefinitionWithoutMaterializedRows(): void
     {
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE events (id INT) PARTITION BY RANGE (id) ('
             . 'PARTITION p0 VALUES LESS THAN (10), PARTITION pmax VALUES LESS THAN MAXVALUE)',
         );
@@ -201,16 +95,8 @@ final class MySqlRewriterTest extends TestCase
         $registry->register('events', $definition);
 
         $store = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $sql = $rewriter
             ->rewrite('SELECT id FROM events PARTITION (p0)')
@@ -223,34 +109,205 @@ final class MySqlRewriterTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE orders (qty INT, total INT GENERATED ALWAYS AS (qty * 2) STORED)',
         );
         self::assertNotNull($definition);
         $registry->register('orders', $definition);
 
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $sql = $rewriter->rewrite('SELECT total FROM orders')->sql();
 
         self::assertStringContainsString('(qty * 2) AS `total`', $sql);
     }
 
+    #[TestWith(['INSERT INTO events PARTITION (p0) VALUES (20)'])]
+    #[TestWith(['REPLACE INTO events PARTITION (p0) VALUES (20)'])]
+    #[TestWith(['DELETE FROM events PARTITION (p0)'])]
+    #[TestWith(['DELETE FROM events PARTITION (p0) WHERE id > 0'])]
+    public function testRewriteRefusesAWriteIntoSelectedPartitions(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse(
+            'CREATE TABLE events (id INT) PARTITION BY RANGE (id) ('
+            . 'PARTITION p0 VALUES LESS THAN (10), PARTITION pmax VALUES LESS THAN MAXVALUE)',
+        );
+        self::assertNotNull($definition);
+        $registry->register('events', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        self::expectException(UnsupportedSqlException::class);
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testRewriteOrderedUpdateOrdersByTheColumnsAsTheyWere(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $sql = $rewriter->rewrite('UPDATE t SET id = 30 ORDER BY id DESC LIMIT 1')->sql();
+
+        self::assertStringEndsWith(
+            'SELECT 30 AS `id`, `t`.`v`, `t`.`id` AS `__ztd_original_id` FROM (SELECT * FROM t ORDER BY id DESC LIMIT 1) AS `t`',
+            $sql,
+        );
+    }
+
+    public function testRewriteInsertOfARollupQueryNamesItsColumnsOutsideTheQuery(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE totals (region VARCHAR(20), amount INT)');
+        self::assertNotNull($definition);
+        $registry->register('totals', $definition);
+        $sales = (new MySqlSchemaParser())->parse('CREATE TABLE sales (region VARCHAR(20), amount INT)');
+        self::assertNotNull($sales);
+        $registry->register('sales', $sales);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $sql = $rewriter->rewrite('INSERT INTO totals SELECT region, SUM(amount) FROM sales GROUP BY region WITH ROLLUP')->sql();
+
+        self::assertStringContainsString(
+            '`__ztd_insert_source` (`__ztd_insert_0`, `__ztd_insert_1`) AS (SELECT * FROM (SELECT region, SUM(amount) FROM sales GROUP BY region WITH ROLLUP) AS `__ztd_insert_query`)',
+            $sql,
+        );
+    }
+
+    #[TestWith(['UPDATE t SET v = (SELECT MAX(x) FROM nosuch)'])]
+    #[TestWith(['DELETE FROM t WHERE id IN (SELECT id FROM nosuch)'])]
+    #[TestWith(['INSERT INTO t SELECT a, b FROM nosuch'])]
+    public function testRewriteSimulatesAWriteToAKnownTableThatReadsAnUnknownOne(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite($sql);
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertNotNull($plan->mutation());
+        self::assertStringContainsString('nosuch', $plan->sql());
+    }
+
+    #[TestWith(['INSERT INTO nosuch VALUES (1)'])]
+    #[TestWith(['INSERT INTO nosuch SET a = 1'])]
+    #[TestWith(['INSERT INTO nosuch (a) SELECT id FROM t'])]
+    #[TestWith(['INSERT INTO nosuch (a) VALUES (1) ON DUPLICATE KEY UPDATE a = 2'])]
+    #[TestWith(['INSERT IGNORE INTO nosuch (a) VALUES (1)'])]
+    #[TestWith(['REPLACE INTO nosuch (a) VALUES (1)'])]
+    #[TestWith(['REPLACE INTO nosuch VALUES (1)'])]
+    public function testRewriteRefusesAsUnsupportedAnInsertIntoAnUnknownTableItCannotSimulate(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testRewriteSimulatesAnInsertOfListedColumnsIntoAnUnknownTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite('INSERT INTO nosuch (a, b) VALUES (1, 2), (3, 4)');
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertInstanceOf(InsertMutation::class, $plan->mutation());
+    }
+
+    public function testRewriteRefusesAnAssignmentOfAColumnTheWrittenTableDoesNotHave(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        $rewriter->rewrite('UPDATE t JOIN nosuch ON 1 SET v = 2, w = 3');
+    }
+
+    public function testRewriteSimulatesAJoinedUpdateWhoseAssignmentsNameColumnsOfTheWrittenTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite('UPDATE t JOIN nosuch ON nosuch.id = t.id SET v = 2');
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertStringEndsWith('SELECT 2 AS `v`, `t`.`id`, `t`.`id` AS `__ztd_original_id` FROM t JOIN nosuch ON nosuch.id = t.id', $plan->sql());
+    }
+
+    #[TestWith(['SELECT app.users.id FROM app.users', QueryKind::READ])]
+    #[TestWith(['SELECT id FROM app.users WHERE app.users.v = 1', QueryKind::READ])]
+    #[TestWith(['INSERT INTO app.users VALUES (1, 2)', QueryKind::WRITE_SIMULATED])]
+    #[TestWith(['UPDATE app.users SET v = 3', QueryKind::WRITE_SIMULATED])]
+    #[TestWith(['DELETE FROM app.users WHERE id = 1', QueryKind::WRITE_SIMULATED])]
+    public function testRewriteReadsADatabaseQualifiedTableAsTheSessionsOneWithoutACurrentDatabase(string $sql, QueryKind $kind): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite($sql);
+
+        self::assertSame($kind, $plan->kind());
+        self::assertStringStartsWith('WITH `users` AS', $plan->sql());
+        self::assertStringNotContainsString('app.', $plan->sql());
+    }
+
+    public function testRewriteRefusesATableOfAnotherDatabaseThanTheCurrentOne(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry, null, new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, null, 'test'));
+
+        $this->expectException(UnknownSchemaException::class);
+
+        $rewriter->rewrite('SELECT id FROM app.users');
+    }
+
+    public function testRewriteRefusesAnInsertIntoATableOfAnotherDatabaseThanTheCurrentOne(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry, null, new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, null, 'test'));
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        $rewriter->rewrite('INSERT INTO other.users (id, v) VALUES (1, 2)');
+    }
+
     public function testRegisteredViewIsKnownAndMaterialized(): void
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse(<<<'SQL'
 CREATE TABLE users (
     id INT NOT NULL AUTO_INCREMENT,
@@ -262,16 +319,9 @@ SQL);
         self::assertNotNull($definition);
         $registry->register('users', $definition);
         $store->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'alice@example.com']]);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $resolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
         $views = new ViewDefinitionSet();
         $views->register('active_users', (new MySqlViewDefinitionParser())->fromQuery('SELECT id FROM app.users'));
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $resolver, $parser, $views);
+        $rewriter = new MySqlRewriter($store, $registry, $views);
 
         $sql = $rewriter->rewrite('SELECT * FROM active_users')->sql();
         self::assertStringStartsWith('WITH `users` AS', $sql);
@@ -281,8 +331,7 @@ SQL);
         $viewOnlyRegistry = new TableDefinitionRegistry();
         $viewOnlyViews = new ViewDefinitionSet();
         $viewOnlyViews->register('constant_view', (new MySqlViewDefinitionParser())->fromQuery('SELECT 1 AS id'));
-        $viewOnlyResolver = new MySqlMutationResolver($viewOnlyStore, $viewOnlyRegistry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $viewOnlyRewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $viewOnlyStore, $viewOnlyRegistry, $transformer, $viewOnlyResolver, $parser, $viewOnlyViews);
+        $viewOnlyRewriter = new MySqlRewriter($viewOnlyStore, $viewOnlyRegistry, $viewOnlyViews);
 
         $this->expectException(UnknownSchemaException::class);
         $viewOnlyRewriter->rewrite('SELECT * FROM missing_table');
@@ -293,7 +342,7 @@ SQL);
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'alice@example.com']]);
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(<<<'SQL'
+        $definition = (new MySqlSchemaParser())->parse(<<<'SQL'
 CREATE TABLE users (
     id INT NOT NULL AUTO_INCREMENT,
     name VARCHAR(255) NOT NULL,
@@ -304,16 +353,8 @@ SQL);
         self::assertNotNull($definition);
         $registry->register('users', $definition);
 
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry, null, new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, null, 'app'));
 
         $plan = $rewriter->rewrite('SELECT name FROM app.users');
 
@@ -325,16 +366,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $sql = 'EXPLAIN SELECT * FROM users';
 
@@ -348,16 +381,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $sql = 'DESCRIBE users';
 
@@ -371,16 +396,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $sql = 'SHOW CREATE TABLE users';
 
@@ -395,7 +412,7 @@ SQL);
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'alice@example.com']]);
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(<<<'SQL'
+        $definition = (new MySqlSchemaParser())->parse(<<<'SQL'
 CREATE TABLE users (
     id INT NOT NULL AUTO_INCREMENT,
     name VARCHAR(255) NOT NULL,
@@ -406,16 +423,8 @@ SQL);
         self::assertNotNull($definition);
         $registry->register('users', $definition);
 
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM (SELECT id, name FROM users) AS selected');
 
@@ -427,7 +436,7 @@ SQL);
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'alice@example.com']]);
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse(<<<'SQL'
+        $definition = (new MySqlSchemaParser())->parse(<<<'SQL'
 CREATE TABLE users (
     id INT NOT NULL AUTO_INCREMENT,
     name VARCHAR(255) NOT NULL,
@@ -438,16 +447,8 @@ SQL);
         self::assertNotNull($definition);
         $registry->register('users', $definition);
 
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite("# SELECT * FROM unknown_table\nSELECT * FROM users");
 
@@ -458,21 +459,13 @@ SQL);
     public function testCteReferencesAreMatchedCaseInsensitivelyDuringSchemaValidation(): void
     {
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse('CREATE TABLE known_table (id INT PRIMARY KEY)');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE known_table (id INT PRIMARY KEY)');
         self::assertNotNull($definition);
         $registry->register('known_table', $definition);
 
         $store = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite(
             'WITH users AS (SELECT 1 AS id) SELECT * FROM Users',
@@ -484,7 +477,7 @@ SQL);
     public function testUnknownTableAfterDeclaredCteIsRejected(): void
     {
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse('CREATE TABLE known_table (id INT PRIMARY KEY)');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE known_table (id INT PRIMARY KEY)');
         self::assertNotNull($definition);
         $registry->register('known_table', $definition);
 
@@ -492,16 +485,8 @@ SQL);
         $this->expectExceptionMessage('missing_table');
 
         $store = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $rewriter->rewrite(
             'WITH users AS (SELECT 1 AS id) SELECT * FROM Users JOIN missing_table ON TRUE',
@@ -532,21 +517,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM users');
 
@@ -558,16 +535,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
 
         $except = $rewriter->rewrite('SELECT 1 EXCEPT SELECT 2');
@@ -585,16 +554,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
 
         $this->expectException(UnsupportedSqlException::class);
@@ -607,16 +568,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
 
         $plan = $rewriter->rewrite('SELECT * FROM missing EXCEPT SELECT * FROM other');
@@ -627,23 +580,14 @@ SQL);
 
     public function testCompositeReadRejectsUnknownTableWithSchemaContext(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE known (id INT)');
         self::assertNotNull($definition);
         $registry->register('known', $definition);
         $store = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
 
         $this->expectException(UnknownSchemaException::class);
@@ -656,16 +600,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
 
         $plan = $rewriter->rewriteMultiple('SELECT 1 EXCEPT SELECT 2; SELECT 3');
@@ -678,21 +614,13 @@ SQL);
     public function testRewriteUpdateCreatesMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("UPDATE users SET name = 'Bob' WHERE id = 1");
 
@@ -706,21 +634,13 @@ SQL);
     public function testRewriteInsertCreatesMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("INSERT INTO users (id, name) VALUES (1, 'Alice')");
 
@@ -732,22 +652,14 @@ SQL);
 
     public function testRewriteInsertUsesDefaultsFromRegistryWithoutShadowRows(): void
     {
-        $schemaParser = new MySqlSchemaParser(new MySqlParser());
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse("CREATE TABLE settings (id INT, label VARCHAR(20) DEFAULT 'new')");
         self::assertNotNull($definition);
         $registry = new TableDefinitionRegistry();
         $registry->register('settings', $definition);
         $store = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
 
         $plan = $rewriter->rewrite('INSERT INTO settings (id) VALUES (1)');
@@ -758,22 +670,14 @@ SQL);
 
     public function testRewriteInsertUsesIdentityStrategyFromRegistryWithoutShadowRows(): void
     {
-        $schemaParser = new MySqlSchemaParser(new MySqlParser());
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');
         self::assertNotNull($definition);
         $registry = new TableDefinitionRegistry();
         $registry->register('users', $definition);
         $store = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
 
         $plan = $rewriter->rewrite("INSERT INTO users (name) VALUES ('Alice')");
@@ -784,21 +688,13 @@ SQL);
     public function testRewriteDeleteCreatesMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('DELETE FROM users WHERE id = 1');
 
@@ -811,18 +707,10 @@ SQL);
     public function testRewriteForbiddenStatementThrowsException(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('Statement type not supported');
@@ -833,21 +721,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('TRUNCATE TABLE users');
 
@@ -864,21 +744,13 @@ SQL);
             ['id' => 1, 'name' => 'Alice'],
             ['id' => 2, 'name' => 'Bob'],
         ]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('TRUNCATE TABLE users');
 
@@ -893,21 +765,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO users (id, name) VALUES (1, 'Bob')");
 
@@ -921,21 +785,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO users (id, name) VALUES (1, 'Bob')");
 
@@ -952,21 +808,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO users (id, name) VALUES (2, 'Bob')");
 
@@ -981,18 +829,10 @@ SQL);
     public function testRewriteCreateTableCreatesMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
 
@@ -1003,18 +843,10 @@ SQL);
     public function testCreateTableMutationRegistersSchema(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
 
@@ -1033,21 +865,13 @@ SQL);
     public function testCreateTableIfNotExistsSkipsExistingTable(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY)');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE IF NOT EXISTS users (id INT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255))');
 
@@ -1065,21 +889,13 @@ SQL);
     public function testRewriteDropTableCreatesMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('DROP TABLE users');
 
@@ -1091,21 +907,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('DROP TABLE users');
 
@@ -1121,18 +929,10 @@ SQL);
     public function testDropTableIfExistsSkipsNonExistentTable(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('DROP TABLE IF EXISTS users');
 
@@ -1145,18 +945,10 @@ SQL);
     public function testDropNonExistentTableThrowsUnknownSchemaException(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         self::expectExceptionMessage('Unknown table');
@@ -1167,21 +959,13 @@ SQL);
     public function testRewriteAlterTableAddColumnCreatesMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('ALTER TABLE users ADD COLUMN email VARCHAR(255)');
 
@@ -1192,21 +976,13 @@ SQL);
     public function testAlterTableAddColumnModifiesSchema(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('ALTER TABLE users ADD COLUMN email VARCHAR(255)');
 
@@ -1225,27 +1001,20 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'alice@example.com']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('ALTER TABLE users DROP COLUMN email');
 
         $mutation = $plan->mutation();
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
-        $mutation->apply($shadowStore, []);
+        self::assertStringEndsWith('SELECT `id` AS `id`, `name` AS `name` FROM `users`', $plan->sql());
+        $mutation->apply($shadowStore, [['id' => 1, 'name' => 'Alice']]);
 
         $definition = $registry->get('users');
         self::assertNotNull($definition);
@@ -1261,21 +1030,13 @@ SQL);
     public function testAlterTableModifyColumnModifiesSchema(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(100))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('ALTER TABLE users MODIFY COLUMN name VARCHAR(500)');
 
@@ -1292,27 +1053,20 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('ALTER TABLE users CHANGE COLUMN name full_name VARCHAR(255)');
 
         $mutation = $plan->mutation();
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
-        $mutation->apply($shadowStore, []);
+        self::assertStringEndsWith('AS `full_name` FROM `users`', $plan->sql());
+        $mutation->apply($shadowStore, [['id' => 1, 'full_name' => 'Alice']]);
 
         $definition = $registry->get('users');
         self::assertNotNull($definition);
@@ -1331,27 +1085,19 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('ALTER TABLE users RENAME TO members');
 
         $mutation = $plan->mutation();
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
-        $mutation->apply($shadowStore, []);
+        $mutation->apply($shadowStore, [['id' => 1, 'name' => 'Alice']]);
 
         self::assertNull($registry->get('users'));
         $definition = $registry->get('members');
@@ -1368,18 +1114,10 @@ SQL);
     public function testAlterNonExistentTableThrowsUnknownSchemaException(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         self::expectExceptionMessage('Unknown table');
@@ -1391,21 +1129,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $multiPlan = $rewriter->rewriteMultiple('SELECT * FROM users; INSERT INTO users (id, name) VALUES (2, \'Bob\')');
 
@@ -1423,18 +1153,10 @@ SQL);
     public function testRewriteMultipleWithForbiddenStatementThrowsException(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
 
@@ -1445,21 +1167,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM users');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -1468,18 +1182,10 @@ SQL);
     public function testRewriteMultipleStatementsThrowsException(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('Multi-statement');
@@ -1489,21 +1195,13 @@ SQL);
     public function testRewriteCreateTableLikeCreatesMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE members LIKE users');
 
@@ -1514,21 +1212,13 @@ SQL);
     public function testCreateTableLikeCopiesSchema(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE members LIKE users');
 
@@ -1548,18 +1238,10 @@ SQL);
     public function testCreateTableLikeWithUnknownSourceThrowsUnknownSchemaException(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         self::expectExceptionMessage('Unknown table');
@@ -1571,21 +1253,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE active_users AS SELECT id, name FROM users WHERE id > 0');
 
@@ -1600,21 +1274,13 @@ SQL);
             ['id' => 1, 'name' => 'Alice'],
             ['id' => 2, 'name' => 'Bob'],
         ]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE active_users AS SELECT id, name FROM users');
 
@@ -1635,18 +1301,10 @@ SQL);
     public function testRewriteCreateTemporaryTableCreatesMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TEMPORARY TABLE temp_users (id INT, name VARCHAR(255))');
 
@@ -1657,18 +1315,10 @@ SQL);
     public function testCreateTemporaryTableRegistersSchema(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
         $registry = new TableDefinitionRegistry();
 
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TEMPORARY TABLE temp_users (id INT, name VARCHAR(255))');
 
@@ -1682,52 +1332,34 @@ SQL);
         self::assertContains('name', $definition->columns);
     }
 
-    public function testReplaceWithEmptyValuesThrowsException(): void
+    public function testReplaceWithEmptyValuesWritesARowOfDefaults(): void
     {
         $shadowStore = new ShadowStore();
-        $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $registry = new TableDefinitionRegistry();
-        $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
-        self::assertNotNull($def);
-        $registry->register('users', $def);
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $plan = $rewriter->rewrite('REPLACE INTO users VALUE( )');
 
-        self::expectException(UnsupportedSqlException::class);
-
-        $rewriter->rewrite('REPLACE INTO users VALUE( )');
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertStringEndsWith('CAST(NULL AS CHAR) AS `name`', $plan->sql());
     }
 
     public function testReplaceWithMismatchedColumnCountThrowsException(): void
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
+        self::expectException(\ZtdQuery\Exception\InvalidStatementException::class);
 
         $rewriter->rewrite('REPLACE INTO users (id, name) VALUES (1)');
     }
@@ -1736,21 +1368,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('known', [['id' => 1]]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE known (id INT)');
         self::assertNotNull($def);
         $registry->register('known', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite('SELECT * FROM unknown_table');
@@ -1760,21 +1384,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('known', [['id' => 1]]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE known (id INT)');
         self::assertNotNull($def);
         $registry->register('known', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite('SELECT * FROM known JOIN unknown_table ON known.id = unknown_table.id');
@@ -1783,18 +1399,10 @@ SQL);
     public function testRewriteSelectWithNoSchemaContextDoesNotThrow(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM anything');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -1804,21 +1412,13 @@ SQL);
     public function testRewriteUpdateEnsuresDmlTableInShadowStore(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("UPDATE users SET name = 'Bob' WHERE id = 1");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -1828,91 +1428,59 @@ SQL);
     public function testRewriteDeleteEnsuresDmlTableInShadowStore(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('DELETE FROM users WHERE id = 1');
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
         self::assertSame([], $shadowStore->get('users'));
     }
 
-    public function testRewriteAlterTableWithUnsupportedSetDefaultThrows(): void
+    public function testRewriteAlterTableSetDefaultIsSimulated(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
-        $rewriter->rewrite("ALTER TABLE users ALTER COLUMN name SET DEFAULT 'foo'");
+        $plan = $rewriter->rewrite("ALTER TABLE users ALTER COLUMN name SET DEFAULT 'foo'");
+        self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
     }
 
-    public function testRewriteAlterTableWithDropDefaultThrows(): void
+    public function testRewriteAlterTableDropDefaultIsSimulated(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
-        $rewriter->rewrite('ALTER TABLE users ALTER COLUMN name DROP DEFAULT');
+        $plan = $rewriter->rewrite('ALTER TABLE users ALTER COLUMN name DROP DEFAULT');
+        self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
     }
 
     public function testRewriteAlterTableWithOrderByThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users ORDER BY name');
@@ -1921,21 +1489,13 @@ SQL);
     public function testRewriteAlterTableAddIndexThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users ADD INDEX idx_name (name)');
@@ -1944,21 +1504,13 @@ SQL);
     public function testRewriteAlterTableDropIndexThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users DROP INDEX idx_name');
@@ -1967,21 +1519,13 @@ SQL);
     public function testRewriteReadWithRegistryButNoShadowStoreDataAddsCtesForKnownTables(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM users');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -1992,21 +1536,13 @@ SQL);
     public function testRewriteInsertWithOnDuplicateKeyUpdateCreatesUpsertMutation(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE name = 'Bob'");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -2018,40 +1554,12 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->ensure('users');
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer(
-            $parser,
-            $selectTransformer,
-            $insertTransformer,
-            $updateTransformer,
-            $deleteTransformer,
-            $replaceTransformer,
-        );
-        $resolver = new MySqlMutationResolver(
-            $shadowStore,
-            $registry,
-            $schemaParser,
-            $updateTransformer,
-            $deleteTransformer,
-        );
-        $rewriter = new MySqlRewriter(
-            new MySqlQueryGuard($parser),
-            $shadowStore,
-            $registry,
-            $transformer,
-            $resolver,
-            $parser,
-        );
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite(
             "INSERT INTO users (id, name) VALUES (1, 'Alice') ON DUPLICATE KEY UPDATE name = VALUES(name)",
@@ -2065,21 +1573,13 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('source', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE source (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('source', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE dest AS SELECT id, name FROM source');
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
@@ -2091,18 +1591,10 @@ SQL);
     public function testRewriteReplaceWithoutColumnsThrowsWhenNoContext(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('Cannot determine columns');
@@ -2112,21 +1604,13 @@ SQL);
     public function testRewriteReplaceWithColumnsDefined(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO users (id, name) VALUES (1, 'Alice')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -2138,73 +1622,55 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('WITH cte AS (SELECT 1) SELECT * FROM users');
         self::assertSame(QueryKind::READ, $plan->kind());
     }
 
-    public function testRewriteWithStatementInsertResolvesItsInnerMutation(): void
+    public function testRewriteRefusesWithBeforeInsertAsMySqlDoes(): void
     {
-        $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
         $registry = new TableDefinitionRegistry();
-        $definition = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        self::expectException(UnsupportedSqlException::class);
+        $rewriter->rewrite("WITH source AS (SELECT 1 AS id, 'Alice' AS name) INSERT INTO users SELECT * FROM source");
+    }
 
-        $plan = $rewriter->rewrite("WITH source AS (SELECT 1 AS id, 'Alice' AS name) INSERT INTO users SELECT * FROM source");
+    public function testRewriteInsertWithSelectReadsTheQueryAsAnInsertSource(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite("INSERT INTO users WITH source AS (SELECT 1 AS id, 'Alice' AS name) SELECT * FROM source");
 
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
         self::assertInstanceOf(InsertMutation::class, $plan->mutation());
-        self::assertStringStartsWith('WITH source AS', $plan->sql());
-        self::assertSame(1, substr_count($plan->sql(), 'WITH source AS'));
-        self::assertSame(1, substr_count($plan->sql(), 'WITH `__ztd_insert_source`'));
-        self::assertStringContainsString('CAST(_ztd_insert_cast.`id` AS SIGNED)', $plan->sql());
+        self::assertStringContainsString('WITH source AS', $plan->sql());
     }
 
     public function testRewriteWithStatementDeleteIgnoresHashCommentsAroundItsCteHeader(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         $sql = <<<'SQL'
             WITH RECURSIVE # modifier
             chosen AS (SELECT 1 AS id) # body
@@ -2222,21 +1688,13 @@ SQL);
     public function testRewriteAlterTableConvertToCharsetThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users CONVERT TO CHARACTER SET utf8mb4');
@@ -2245,18 +1703,10 @@ SQL);
     public function testRewriteEmptySqlThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('Empty or unparseable');
@@ -2266,18 +1716,10 @@ SQL);
     public function testRewriteMultipleEmptySqlThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewriteMultiple('');
@@ -2287,8 +1729,7 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $usersDef = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($usersDef);
@@ -2297,14 +1738,7 @@ SQL);
         self::assertNotNull($ordersDef);
         $registry->register('orders', $ordersDef);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM users JOIN orders ON users.id = orders.user_id');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -2315,21 +1749,13 @@ SQL);
     public function testRewriteInsertIgnoreCreatesInsertMutationWithIgnore(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("INSERT IGNORE INTO users (id, name) VALUES (1, 'Alice')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -2339,21 +1765,13 @@ SQL);
     public function testRewriteAlterTableAddFulltextIndexThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users ADD FULLTEXT INDEX ft_name (name)');
@@ -2362,21 +1780,13 @@ SQL);
     public function testRewriteCreateTableThatAlreadyExistsThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT)');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('CREATE TABLE users (id INT, name VARCHAR(255))');
@@ -2385,21 +1795,13 @@ SQL);
     public function testRewriteReplaceWithColumnsSucceeds(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO users (id, name) VALUES (1, 'Alice')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -2409,21 +1811,13 @@ SQL);
     public function testRewriteSelectWithUnknownTableThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE known_table (id INT)');
         self::assertNotNull($def);
         $registry->register('known_table', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite('SELECT * FROM unknown_table');
@@ -2432,21 +1826,13 @@ SQL);
     public function testRewriteSelectWithJoinedUnknownTableThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT)');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite('SELECT * FROM users JOIN unknown_orders ON users.id = unknown_orders.user_id');
@@ -2455,65 +1841,43 @@ SQL);
     public function testRewriteSelectNoSchemaContextDoesNotThrow(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM users');
         self::assertSame(QueryKind::READ, $plan->kind());
         self::assertSame('SELECT * FROM users', $plan->sql());
     }
 
-    public function testRewriteAlterTableSetDefaultThrows(): void
+    public function testRewriteAlterTableSetDefaultKeepsTheNewDefault(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255) DEFAULT NULL)');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
-        $rewriter->rewrite("ALTER TABLE users ALTER COLUMN name SET DEFAULT 'test'");
+        $plan = $rewriter->rewrite("ALTER TABLE users ALTER COLUMN name SET DEFAULT 'test'");
+        self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
+        $plan->mutation()->apply($shadowStore, []);
+        self::assertSame("'test'", $registry->get('users')?->columnDefaults['name'] ?? null);
     }
 
     public function testRewriteAlterTableOrderByThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users ORDER BY name');
@@ -2522,21 +1886,13 @@ SQL);
     public function testRewriteAlterTableConvertToThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users CONVERT TO CHARACTER SET utf8mb4');
@@ -2546,18 +1902,10 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice'], ['id' => 2, 'name' => 'Bob', 'extra' => 'data']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM users');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -2570,21 +1918,13 @@ SQL);
     public function testRewriteBuildTableContextWithDefinitionButNoRows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM users');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -2595,21 +1935,13 @@ SQL);
     public function testRewriteMultipleStatements(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT)');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('SELECT 1; SELECT 2');
@@ -2618,18 +1950,10 @@ SQL);
     public function testRewriteEmptyStatementThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('');
@@ -2638,21 +1962,13 @@ SQL);
     public function testRewriteAlterTableRenameIndexThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE t RENAME INDEX idx_old TO idx_new');
@@ -2662,18 +1978,10 @@ SQL);
     {
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO users VALUES (1, 'Bob')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -2683,21 +1991,13 @@ SQL);
     public function testRewriteReplaceWithoutColumnsButWithDefinitionSucceeds(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO users VALUES (1, 'Bob')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -2707,20 +2007,12 @@ SQL);
     public function testRewriteAlterTableAddPartitionThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users ADD PARTITION (PARTITION p1 VALUES LESS THAN (100))');
     }
@@ -2728,20 +2020,12 @@ SQL);
     public function testRewriteAlterTableDropPartitionThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users DROP PARTITION p1');
     }
@@ -2749,20 +2033,12 @@ SQL);
     public function testRewriteAlterTableCoalescePartitionThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users COALESCE PARTITION 2');
     }
@@ -2770,20 +2046,12 @@ SQL);
     public function testRewriteAlterTableAnalyzePartitionThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users ANALYZE PARTITION p1');
     }
@@ -2791,20 +2059,12 @@ SQL);
     public function testRewriteAlterTableCheckPartitionThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users CHECK PARTITION p1');
     }
@@ -2812,20 +2072,12 @@ SQL);
     public function testRewriteAlterTableOptimizePartitionThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users OPTIMIZE PARTITION p1');
     }
@@ -2833,20 +2085,12 @@ SQL);
     public function testRewriteAlterTableRebuildPartitionThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users REBUILD PARTITION p1');
     }
@@ -2854,20 +2098,12 @@ SQL);
     public function testRewriteAlterTableRepairPartitionThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users REPAIR PARTITION p1');
     }
@@ -2875,83 +2111,51 @@ SQL);
     public function testRewriteAlterTableAddSpatialIndexThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
-        $rewriter->rewrite('ALTER TABLE users ADD SPATIAL INDEX sp_name (geom)');
+        $rewriter->rewrite('ALTER TABLE users ADD SPATIAL INDEX sp_name (name)');
     }
 
-    public function testRewriteAlterTableAddConstraintThrows(): void
+    public function testRewriteAlterTableAddCheckConstraintIsSimulated(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
-        self::expectException(UnsupportedSqlException::class);
-        $rewriter->rewrite('ALTER TABLE users ADD CONSTRAINT ck_name CHECK (id > 0)');
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
+        $plan = $rewriter->rewrite('ALTER TABLE users ADD CONSTRAINT ck_name CHECK (id > 0)');
+        self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
     }
 
-    public function testRewriteAlterTableDropConstraintThrows(): void
+    public function testRewriteAlterTableDropConstraintIsSimulated(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
-        $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
+        $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255), CONSTRAINT ck_name CHECK (id > 0))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
-        self::expectException(UnsupportedSqlException::class);
-        $rewriter->rewrite('ALTER TABLE users DROP CONSTRAINT ck_name');
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
+        $plan = $rewriter->rewrite('ALTER TABLE users DROP CONSTRAINT ck_name');
+        self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
     }
 
     public function testRewriteAlterTableAddKeyThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users ADD KEY idx_name (name)');
     }
@@ -2959,20 +2163,12 @@ SQL);
     public function testRewriteAlterTableDropKeyThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users DROP KEY idx_name');
     }
@@ -2980,20 +2176,12 @@ SQL);
     public function testRewriteAlterTableRenameKeyThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users RENAME KEY old_idx TO new_idx');
     }
@@ -3001,42 +2189,26 @@ SQL);
     public function testRewriteAlterTableEngineThrows(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE users ENGINE = InnoDB');
     }
 
     public function testRewriteSelectWithUnknownTableThrowsWhenSchemaContextExists(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite('SELECT * FROM unknown_table');
@@ -3044,22 +2216,14 @@ SQL);
 
     public function testRewriteSelectWithUnknownJoinTableThrowsWhenSchemaContextExists(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite('SELECT * FROM users JOIN unknown_table ON users.id = unknown_table.user_id');
@@ -3067,22 +2231,14 @@ SQL);
 
     public function testBuildTableContextIncludesRegistryDefinitionsNotInStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("INSERT INTO users (id, name) VALUES (1, 'Alice')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3091,19 +2247,11 @@ SQL);
 
     public function testRewriteReplaceWithNoColumnsAndNoStoreOrRegistryThrows(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('Cannot determine columns');
@@ -3113,40 +2261,24 @@ SQL);
     public function testRewriteReplaceWithColumnsExplicitDoesNotThrow(): void
     {
         $shadowStore = new ShadowStore();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
         $plan = $rewriter->rewrite("REPLACE INTO users (id, name) VALUES (1, 'Bob')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
     }
 
     public function testRewriteReplaceWithStoreDataDoesNotThrow(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO users VALUES (1, 'Bob')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3154,20 +2286,12 @@ SQL);
 
     public function testBuildTableContextColumnsFromStoreRowKeys(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("UPDATE users SET name = 'Bob' WHERE id = 1");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3178,22 +2302,14 @@ SQL);
 
     public function testRewriteDeleteEnsuresDmlTablesArePresentInStore(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('DELETE FROM users WHERE id = 1');
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3202,19 +2318,11 @@ SQL);
 
     public function testRewriteReplaceWithoutColumnsOrContextThrows(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('Cannot determine columns');
@@ -3223,19 +2331,11 @@ SQL);
 
     public function testRewriteReplaceWithColumnsSpecifiedDoesNotThrow(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO t (id, name) VALUES (1, 'Alice')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3243,20 +2343,12 @@ SQL);
 
     public function testRewriteReplaceWithStoreContextDoesNotThrow(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $shadowStore->set('t', [['id' => 1, 'name' => 'old']]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite("REPLACE INTO t VALUES (1, 'Alice')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3264,22 +2356,14 @@ SQL);
 
     public function testRewriteAlterTableOrderByThrowsUnsupported(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT, val INT)');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE t ORDER BY id');
@@ -3287,22 +2371,14 @@ SQL);
 
     public function testRewriteAlterTableAddIndexThrowsUnsupported(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT, val INT)');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE t ADD INDEX idx_val (val)');
@@ -3310,22 +2386,14 @@ SQL);
 
     public function testRewriteAlterTableDropIndexThrowsUnsupported(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT, val INT)');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE t DROP INDEX idx_val');
@@ -3333,22 +2401,14 @@ SQL);
 
     public function testRewriteAlterTableRenameIndexThrowsUnsupported(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT, val INT)');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('ALTER TABLE t RENAME INDEX idx_old TO idx_new');
@@ -3356,22 +2416,14 @@ SQL);
 
     public function testRewriteSelectWithJoinDetectsUnknownJoinTable(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE users (id INT)');
         self::assertNotNull($def);
         $registry->register('users', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite('SELECT * FROM users JOIN orders ON users.id = orders.user_id');
@@ -3379,19 +2431,11 @@ SQL);
 
     public function testRewriteSelectNoSchemaContextDoesNotCheckUnknownTables(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM nonexistent');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -3400,8 +2444,7 @@ SQL);
 
     public function testRewriteBuildTableContextMergesExtraColumnKeysFromRows(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $shadowStore->set('t', [
             ['id' => 1, 'name' => 'a'],
@@ -3409,14 +2452,7 @@ SQL);
         ]);
         $registry = new TableDefinitionRegistry();
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('SELECT * FROM t');
         self::assertStringContainsString('AS `extra`', $plan->sql());
@@ -3426,8 +2462,7 @@ SQL);
 
     public function testRewriteCreateTableAsSelectTransformsSelectPart(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $shadowStore->set('src', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
@@ -3435,14 +2470,7 @@ SQL);
         self::assertNotNull($def);
         $registry->register('src', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE dest AS SELECT id, name FROM src');
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
@@ -3452,26 +2480,18 @@ SQL);
 
     public function testRewriteTruncateReturnsFalseSelect(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $def = $schemaParser->parse('CREATE TABLE t (id INT)');
         self::assertNotNull($def);
         $registry->register('t', $def);
 
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($shadowStore, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $shadowStore, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($shadowStore, $registry);
 
         $plan = $rewriter->rewrite('TRUNCATE TABLE t');
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
-        self::assertSame('SELECT 1 WHERE FALSE', $plan->sql());
+        self::assertSame('SELECT 1 FROM DUAL WHERE FALSE', $plan->sql());
         self::assertNotNull($plan->mutation());
         self::assertInstanceOf(TruncateMutation::class, $plan->mutation());
     }
@@ -3481,16 +2501,8 @@ SQL);
         $store = new ShadowStore();
         $store->insert('late_table', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
 
         try {
@@ -3505,16 +2517,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         self::assertSame(['SELECT 1', "SELECT ';'"], $rewriter->splitStatements("SELECT 1; SELECT ';'"));
     }
@@ -3523,16 +2527,8 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         self::assertNotNull($rewriter->transactionStatement('BEGIN'));
         self::assertNull($rewriter->transactionStatement('SELECT 1'));
@@ -3542,37 +2538,21 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
-        self::assertSame('SELECT 1 WHERE FALSE', $rewriter->emptyResultSelect());
+        self::assertSame('SELECT 1 FROM DUAL WHERE FALSE', $rewriter->emptyResultSelect());
     }
 
     public function testCommitRewriteState(): void
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser(new MySqlParser()))->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name TEXT)');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name TEXT)');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $schemaParser = new MySqlSchemaParser();
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $first = $rewriter->rewrite("INSERT INTO users (name) VALUES ('a')");
         $rewriter->commitRewriteState();
@@ -3585,19 +2565,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite('SELECT id, name, email FROM users WHERE id = 1');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -3607,19 +2579,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite("INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'alice@example.com')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3633,19 +2597,11 @@ SQL);
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'alice@example.com']]);
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite("UPDATE users SET name = 'Bob' WHERE id = 1");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3659,19 +2615,11 @@ SQL);
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'alice@example.com']]);
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite('DELETE FROM users WHERE id = 1');
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3684,19 +2632,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite('CREATE TABLE orders (id INT PRIMARY KEY, amount DECIMAL(10,2))');
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
@@ -3706,19 +2646,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite('DROP TABLE IF EXISTS orders');
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
@@ -3728,19 +2660,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $this->expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('CREATE DATABASE test_db');
@@ -3750,19 +2674,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $this->expectException(UnsupportedSqlException::class);
         $rewriter->rewrite('');
@@ -3773,19 +2689,11 @@ SQL);
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice', 'email' => 'alice@example.com']]);
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan1 = $rewriter->rewrite('SELECT id, name, email FROM users WHERE id = 1');
         $plan2 = $rewriter->rewrite('SELECT id, name, email FROM users WHERE id = 1');
@@ -3797,19 +2705,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite('SELECT id, name, email FROM users WHERE id = 1');
         self::assertSame(QueryKind::READ, $plan->kind());
@@ -3820,19 +2720,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite("INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'alice@example.com')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
@@ -3844,19 +2736,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite('SELECT id, name, email FROM users WHERE id = 1');
         self::assertNotEmpty($plan->sql());
@@ -3867,19 +2751,11 @@ SQL);
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $schemaParser = new MySqlSchemaParser();
         $definition = $schemaParser->parse('CREATE TABLE users (id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL, PRIMARY KEY (id))');
         self::assertNotNull($definition);
         $registry->register('users', $definition);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        $rewriter = new MySqlRewriter(new MySqlQueryGuard($parser), $store, $registry, $transformer, $mutationResolver, $parser);
+        $rewriter = new MySqlRewriter($store, $registry);
 
         $plan = $rewriter->rewrite("INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'alice@example.com')");
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());

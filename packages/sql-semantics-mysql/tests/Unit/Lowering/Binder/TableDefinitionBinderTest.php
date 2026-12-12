@@ -17,6 +17,7 @@ use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Span;
 use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
@@ -40,6 +41,27 @@ final class TableDefinitionBinderTest extends TestCase
         self::assertSame(Nullability::NonNull, $cols[0]->nullability);
         self::assertTrue($cols[1]->hasDefault);
         self::assertTrue($cols[2]->generated);
+    }
+
+    public function testExtractColumnsReadsGeneratedColumnsKeysAndNullabilityFromTheirAttributes(): void
+    {
+        $create = DdlBinder::findDescendant(
+            Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('CREATE TABLE t (a INT, b INT AS (a * 2), c INT AS (a + 1) STORED, d INT AUTO_INCREMENT KEY, e INT CHECK (e IS NOT NULL))'),
+            ['create_table_stmt'],
+        );
+        self::assertNotNull($create);
+
+        $cols = TableDefinitionBinder::extractColumns($create);
+        $decl = TableDefinitionBinder::buildTableDeclaration($create, new QualifiedName('(current)', 't'), RelationKind::BaseTable, new Span(0, 100));
+
+        self::assertTrue($cols[1]->generated);
+        self::assertSame('a * 2', $cols[1]->generatedExpression);
+        self::assertSame(GeneratedStorage::Virtual, $cols[1]->generatedStorage);
+        self::assertSame(GeneratedStorage::Stored, $cols[2]->generatedStorage);
+        self::assertTrue($cols[3]->primaryKey);
+        self::assertSame(Nullability::NonNull, $cols[3]->nullability);
+        self::assertSame(['d'], $decl->primaryKey);
+        self::assertSame(Nullability::Nullable, $cols[4]->nullability);
     }
 
     public function testBuildTableDeclarationIncludesConstraintsAndColumns(): void

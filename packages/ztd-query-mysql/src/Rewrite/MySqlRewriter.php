@@ -4,21 +4,17 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite;
 
-use PhpMyAdmin\SqlParser\Statement;
-use PhpMyAdmin\SqlParser\Statements\LoadStatement;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
-use ZtdQuery\Platform\MySql\Rewrite\Cte\MySqlCteShadowComposer;
-use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlTransformer;
+use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
-use ZtdQuery\Platform\MySql\Sql\Diagnostic\MySqlReadOnlyDiagnosticStatement;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\Transaction\MySqlTransactionStatementParser;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Rewrite\MultiRewritePlan;
-use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
+use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
@@ -28,47 +24,62 @@ use ZtdQuery\Sql\TransactionStatement;
 /**
  * MySQL rewrite implementation for ZTD.
  *
- * Orchestrates parsing, classification, transformation, and mutation resolution.
+ * Reads each statement with the MySQL grammar through SQL Semantics, against the relations the session holds, and
+ * rewrites it from that analysis: reads to read shadow CTEs, writes to the SELECT of the rows they leave.
+ *
+ * @visibility public
+ * @example Compose a MySQL rewriter with caller-owned state
+ *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+ *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
 final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter
 {
+    private MySqlStatementAnalyzer $analyzer;
+    private StatementRewriter $statements;
+    private ShadowIdentityAllocator $identities;
+
     /**
-     * Transaction Statement for the supplied MySQL input.
+     * Binds the session state the rewrites read and change, and the analyzer that reads the server's SQL.
+     *
+     * @visibility public
+     * @example Bind schema and shadow data
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $rewriter->rewrite('SELECT 1')->kind() // => \ZtdQuery\Rewrite\QueryKind::READ
+     */
+    public function __construct(
+        ShadowStore $shadowStore,
+        TableDefinitionRegistry $registry,
+        ?ViewDefinitionSet $views = null,
+        ?MySqlStatementAnalyzer $analyzer = null,
+        ?CastRenderer $castRenderer = null,
+    ) {
+        $this->analyzer = $analyzer ?? new MySqlStatementAnalyzer();
+        $castRenderer ??= new MySqlCastRenderer();
+        $this->identities = new ShadowIdentityAllocator();
+        $this->statements = new StatementRewriter(
+            $this->analyzer,
+            new MySqlQueryGuard($this->analyzer),
+            new MySqlMutationResolver($shadowStore, $registry, $this->analyzer, $castRenderer),
+            $registry,
+            $shadowStore,
+            $views ?? new ViewDefinitionSet(),
+            $this->identities,
+            $castRenderer,
+        );
+    }
+
+    /**
+     * Returns the transaction command a statement is, or null for any other statement.
+     *
+     * @visibility public
+     * @example Recognize transaction commands independently of query classification
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $rewriter->transactionStatement('START TRANSACTION') instanceof \ZtdQuery\Sql\TransactionStatement // => true
+     *     $rewriter->transactionStatement('SELECT 1') // => null
      */
     public function transactionStatement(string $sql): ?TransactionStatement
     {
-        return (new MySqlTransactionStatementParser())->parse($sql);
-    }
-
-    private MySqlQueryGuard $guard;
-    private ShadowStore $shadowStore;
-    private TableDefinitionRegistry $registry;
-    private MySqlTransformer $transformer;
-    private MySqlMutationResolver $mutationResolver;
-    private MySqlParser $parser;
-    private MySqlCteShadowComposer $cteComposer;
-    private ViewDefinitionSet $views;
-
-    /**
-     * Configure the dependencies used by this operation.
-     */
-    public function __construct(
-        MySqlQueryGuard $guard,
-        ShadowStore $shadowStore,
-        TableDefinitionRegistry $registry,
-        MySqlTransformer $transformer,
-        MySqlMutationResolver $mutationResolver,
-        MySqlParser $parser,
-        ?ViewDefinitionSet $views = null,
-    ) {
-        $this->guard = $guard;
-        $this->shadowStore = $shadowStore;
-        $this->registry = $registry;
-        $this->transformer = $transformer;
-        $this->mutationResolver = $mutationResolver;
-        $this->parser = $parser;
-        $this->cteComposer = new MySqlCteShadowComposer();
-        $this->views = $views ?? new ViewDefinitionSet();
+        return (new MySqlTransactionStatementParser($this->analyzer))->parse($sql);
     }
 
     /**
@@ -76,30 +87,21 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter
      *
      * @throws UnsupportedSqlException When SQL is empty, unparseable, or multi-statement.
      * @throws UnknownSchemaException When SQL references unknown tables/columns.
+     * @visibility public
+     * @example Reject multiple statements on the single-statement API
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $rewriter->rewrite('SELECT 1; SELECT 2') // throws \ZtdQuery\Exception\UnsupportedSqlException: Multi-statement
      */
     public function rewrite(string $sql): RewritePlan
     {
-        $logicalStatements = $this->parser->splitStatements($sql);
-        if ($logicalStatements === []) {
+        $statements = $this->analyzer->split($sql);
+        if ($statements === []) {
             throw new UnsupportedSqlException($sql, 'Empty or unparseable');
         }
-        if (count($logicalStatements) !== 1) {
+        if (count($statements) !== 1) {
             throw new UnsupportedSqlException($sql, 'Multi-statement');
         }
-        if (MySqlReadOnlyDiagnosticStatement::isSafe($sql)) {
-            return new RewritePlan($sql, QueryKind::READ);
-        }
-
-        $statement = $this->parser->parseSingleLogicalStatement($sql);
-        if ($statement === null) {
-            throw new UnsupportedSqlException($sql, 'Empty or unparseable');
-        }
-
-        if ($statement instanceof LoadStatement) {
-            return $this->rewrite((new MySqlLoadDataProjector($this->registry))->project($sql, $statement));
-        }
-
-        return (new StatementRewriter($this->cteComposer, $this->guard, $this->mutationResolver, $this->parser, $this->registry, $this->shadowStore, $this->transformer, $this->views))->rewriteStatement($statement, $sql);
+        return $this->statements->rewriteStatement($statements[0], $sql);
     }
 
     /**
@@ -107,44 +109,64 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter
      *
      * @throws UnsupportedSqlException When SQL is empty or unparseable.
      * @throws UnknownSchemaException When SQL references unknown tables/columns.
+     * @visibility public
+     * @example Produce an ordered multi-statement plan
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $plans = $rewriter->rewriteMultiple('SELECT 1; SELECT 2');
+     *     $plans->count() // => 2
+     *     $plans->get(1)?->sql() // => 'SELECT 2'
      */
     public function rewriteMultiple(string $sql): MultiRewritePlan
     {
         $statements = $this->splitStatements($sql);
-
         if ($statements === []) {
             throw new UnsupportedSqlException($sql, 'Empty or unparseable');
         }
-
         $plans = [];
         foreach ($statements as $statement) {
-            $plans[] = $this->rewrite($statement);
+            $plans[] = $this->statements->rewriteStatement($statement, $statement);
         }
-
         return new MultiRewritePlan($plans);
     }
 
     /**
      * {@inheritDoc}
+     *
+     * @visibility public
+     * @example Split statements while preserving quoted semicolons
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $rewriter->splitStatements("SELECT ';'; SELECT 2") // => ["SELECT ';'", 'SELECT 2']
      */
     public function splitStatements(string $sql): array
     {
-        return $this->parser->splitStatements($sql);
+        return $this->analyzer->split($sql);
     }
 
     /**
-     * Commit Rewrite State for the supplied MySQL input.
+     * Commits the state a rewrite reserved, such as AUTO_INCREMENT values, after its plan has run.
+     *
+     * @visibility public
+     * @example Commit rewrite state after execution
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $rewriter->rewrite('SELECT 1');
+     *     $rewriter->commitRewriteState();
+     *     $rewriter->rewrite('SELECT 2')->sql() // => 'SELECT 2'
      */
     public function commitRewriteState(): void
     {
-        $this->transformer->commitRewriteState();
+        $this->identities->commitProjection();
     }
 
     /**
-     * Empty Result Select for the supplied MySQL input.
+     * Returns a SELECT that produces no result rows.
+     *
+     * @visibility public
+     * @example Produce a SELECT with no rows
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $rewriter->emptyResultSelect() // => 'SELECT 1 FROM DUAL WHERE FALSE'
      */
     public function emptyResultSelect(): string
     {
-        return 'SELECT 1 WHERE FALSE';
+        return 'SELECT 1 FROM DUAL WHERE FALSE';
     }
 }

@@ -225,16 +225,4 @@ final class TableConstraintBinderTest extends TestCase
 
         self::assertSame('idx_a', TableConstraintBinder::extractIndexAliasName($constraint));
     }
-
-    public function testCollectColumnAttributesReturnsAttributeNodes(): void
-    {
-        $parser = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044));
-        $colDef = DdlBinder::findDescendant(
-            $parser->parse('CREATE TABLE t (id INT NOT NULL AUTO_INCREMENT)'),
-            ['column_def'],
-        );
-        self::assertNotNull($colDef);
-
-        self::assertCount(2, TableConstraintBinder::collectColumnAttributes($colDef));
-    }
 }

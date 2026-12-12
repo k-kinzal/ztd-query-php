@@ -6,17 +6,8 @@ namespace Bench;
 
 use LogicException;
 use PhpBench\Attributes as Bench;
-use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\ReplaceTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\UpdateTransformer;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
-use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\ShadowStore;
 
@@ -37,9 +28,7 @@ final class RewriterBench
      */
     public function setUp(): void
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-        $definition = $schemaParser->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255))');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255))');
         if ($definition === null) {
             throw new LogicException('Failed to parse benchmark schema.');
         }
@@ -47,36 +36,7 @@ final class RewriterBench
         $registry = new TableDefinitionRegistry();
         $registry->register('users', $definition);
 
-        $store = new ShadowStore();
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer(
-            $parser,
-            $selectTransformer,
-            $insertTransformer,
-            $updateTransformer,
-            $deleteTransformer,
-            $replaceTransformer,
-        );
-        $mutationResolver = new MySqlMutationResolver(
-            $store,
-            $registry,
-            $schemaParser,
-            $updateTransformer,
-            $deleteTransformer,
-        );
-
-        $this->rewriter = new MySqlRewriter(
-            new MySqlQueryGuard($parser),
-            $store,
-            $registry,
-            $transformer,
-            $mutationResolver,
-            $parser,
-        );
+        $this->rewriter = new MySqlRewriter(new ShadowStore(), $registry);
     }
 
     /**
