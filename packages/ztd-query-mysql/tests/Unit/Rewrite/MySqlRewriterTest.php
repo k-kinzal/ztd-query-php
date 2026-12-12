@@ -290,6 +290,19 @@ final class MySqlRewriterTest extends TestCase
         $rewriter->rewrite('SELECT id FROM app.users');
     }
 
+    public function testRewriteRefusesAnInsertIntoATableOfAnotherDatabaseThanTheCurrentOne(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry, null, new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, null, 'test'));
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        $rewriter->rewrite('INSERT INTO other.users (id, v) VALUES (1, 2)');
+    }
+
     public function testRegisteredViewIsKnownAndMaterialized(): void
     {
         $store = new ShadowStore();
