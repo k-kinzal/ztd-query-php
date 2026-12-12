@@ -427,13 +427,14 @@ $pdo->query('SELECT * FROM unknown_table WHERE id = 1');
 
 | Operation | Detection | Behavior |
 |-----------|-----------|----------|
-| SELECT unknown_col FROM t | Database | PDOException from database |
-| INSERT INTO t (unknown_col) | Database | PDOException from database |
-| UPDATE t SET unknown_col = 1 | Database | PDOException from database |
-| ALTER TABLE t DROP unknown_col | ZTD | `ColumnNotFoundException` |
-| ALTER TABLE t MODIFY unknown_col | ZTD | `ColumnNotFoundException` |
+| SELECT unknown_col FROM t | Database | Error from the database |
+| INSERT INTO t (unknown_col) | ZTD | `InvalidStatementException` (`unknown_column`) |
+| UPDATE t SET unknown_col = 1 | ZTD | `InvalidStatementException` (`unknown_column`) |
+| DELETE FROM t WHERE unknown_col = 1 | ZTD | `InvalidStatementException` (`unknown_column`) |
+| ALTER TABLE t DROP unknown_col | ZTD | `InvalidStatementException` (`unknown_column`) |
+| ALTER TABLE t MODIFY unknown_col | ZTD | `InvalidStatementException` (`unknown_column`) |
 
-**Design Decision:** For DML operations, column validation is performed by the database when the CTE-rewritten query is executed. The CTE defines all available columns based on the schema, and requesting a non-existent column results in a database error.
+**Design Decision:** A read is sent to the database, so the database reports a column the CTE does not define. A simulated write or schema change never reaches the database, so ZTD binds it against the session's tables and refuses a column the table does not have, as MySQL would with error 1054. The refusal's reason is `unknown_column`.
 
 **Example:**
 ```sql
@@ -446,10 +447,14 @@ WITH users AS (
   SELECT 1 AS id, 'alice@example.com' AS email
 )
 SELECT unknown_col FROM users WHERE id = 1
--- PDOException: Unknown column 'unknown_col'
+-- Error from the database: Unknown column 'unknown_col'
 ```
 
-For DDL operations (ALTER TABLE), ZTD validates against SchemaRegistry directly.
+```php
+// Schema: users (id INT, email VARCHAR)
+$pdo->exec('UPDATE users SET unknown_col = 1');
+// Throws InvalidStatementException before any DB execution
+```
 
 #### Table/Column Already Exists
 
