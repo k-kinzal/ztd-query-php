@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Fake;
 
 use LogicException;
+use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
+use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\AnalysisContext;
 use SqlSemantics\Platform\PostgreSql\Statement;
 use ZtdQuery\Platform\Postgres\Rewrite\Analysis\SessionCatalog;
@@ -87,5 +89,21 @@ final class AnalyzedSql
     public static function statementNode(string $sql): Node
     {
         return (new StatementTokens(self::statement($sql)))->statementNode() ?? throw new LogicException('No statement node: ' . $sql);
+    }
+
+    /**
+     * Returns the first token the PostgreSQL lexer reads from a text.
+     *
+     * @throws LogicException When the text holds no token.
+     */
+    public static function token(string $text): Token
+    {
+        foreach ((new PostgreSqlParser())->tokenize($text) as $token) {
+            if ($token->text !== '') {
+                return $token;
+            }
+        }
+
+        throw new LogicException('No token: ' . $text);
     }
 }

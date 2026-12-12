@@ -38,7 +38,7 @@ final class TokenDecoder
 
         $word = strtoupper($token->text);
 
-        return $token->name === $word || $token->name === $word . '_P';
+        return $word !== '' && ctype_alpha($word[0]) && ($token->name === $word || $token->name === $word . '_P');
     }
 
     /**
