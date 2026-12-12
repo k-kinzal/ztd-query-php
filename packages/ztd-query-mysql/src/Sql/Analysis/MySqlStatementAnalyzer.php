@@ -43,6 +43,8 @@ final class MySqlStatementAnalyzer
 
     private Semantics $semantics;
 
+    private ?string $database;
+
     /**
      * Reads statements with the grammar of the given server release, session mode and current database.
      *
@@ -52,6 +54,7 @@ final class MySqlStatementAnalyzer
     {
         $release = self::release($serverVersion);
         $database = $database === '' ? null : $database;
+        $this->database = $database;
         $key = ($release ?? '') . '|' . ($mode?->toString() ?? '') . '|' . ($database ?? '');
         $this->semantics = self::$shared[$key] ??= new Semantics(
             $release,
@@ -59,6 +62,14 @@ final class MySqlStatementAnalyzer
             ParameterStyle::Named,
             $database === null ? null : new SearchPath($database),
         );
+    }
+
+    /**
+     * Returns the current database the statements are read in, or null when there is none.
+     */
+    public function database(): ?string
+    {
+        return $this->database;
     }
 
     /**

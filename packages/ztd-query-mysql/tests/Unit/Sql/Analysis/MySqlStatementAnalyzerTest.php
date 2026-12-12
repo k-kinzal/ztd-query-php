@@ -16,6 +16,11 @@ use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 #[CoversClass(MySqlStatementAnalyzer::class)]
 final class MySqlStatementAnalyzerTest extends TestCase
 {
+    public function testDatabaseIsTheCurrentDatabaseOrNull(): void
+    {
+        self::assertSame(['app', null, null], [(new MySqlStatementAnalyzer(null, null, 'app'))->database(), (new MySqlStatementAnalyzer(null, null, ''))->database(), (new MySqlStatementAnalyzer())->database()]);
+    }
+
     public function testSemanticsReadsWithTheGrammarModeAndDatabaseOfTheServer(): void
     {
         $semantics = (new MySqlStatementAnalyzer('8.0.36', Mode::fromString('ANSI_QUOTES'), 'app'))->semantics();

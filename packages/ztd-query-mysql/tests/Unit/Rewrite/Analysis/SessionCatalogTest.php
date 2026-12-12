@@ -86,6 +86,62 @@ final class SessionCatalogTest extends TestCase
         self::assertTrue((new SessionCatalog(new MySqlStatementAnalyzer(), new TableDefinitionRegistry(), new ShadowStore(), $views))->knowsRelations());
     }
 
+    public function testContextAlsoDeclaresTheTablesInTheGivenDatabases(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+
+        $context = (new SessionCatalog(new MySqlStatementAnalyzer(), $registry, new ShadowStore(), new ViewDefinitionSet()))->context(['app']);
+
+        self::assertNotNull($context);
+        self::assertSame(
+            [[null, 'users'], ['app', 'users']],
+            array_map(static fn (TableDeclaration $table): array => [$table->name->schema, $table->name->name], $context->catalog->tables),
+        );
+    }
+
+    public function testDatabasesOfAreTheQualifiersOfHeldTablesWithoutACurrentDatabase(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $analyzer = new MySqlStatementAnalyzer();
+        $catalog = new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet());
+        $statement = $analyzer->analyze('SELECT 1 FROM app.users, App.users AS u, app.orders, users', $catalog->context());
+        self::assertNotNull($statement);
+
+        self::assertSame(['app'], $catalog->databasesOf($statement));
+        self::assertSame([], (new SessionCatalog(new MySqlStatementAnalyzer(null, null, 'test'), $registry, new ShadowStore(), new ViewDefinitionSet()))->databasesOf($statement));
+    }
+
+    public function testHoldsATableShadowRowsOrAView(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $shadowStore = new ShadowStore();
+        $shadowStore->set('rows', [['id' => 1]]);
+        $views = new ViewDefinitionSet();
+        $views->register('names', new ViewDefinition('SELECT 1 AS id', []));
+        $catalog = new SessionCatalog(new MySqlStatementAnalyzer(), $registry, $shadowStore, $views);
+
+        self::assertSame([true, true, true, false], [$catalog->holds('users'), $catalog->holds('rows'), $catalog->holds('names'), $catalog->holds('other')]);
+    }
+
+    public function testInDatabaseNamesTheDeclarationInTheDatabase(): void
+    {
+        $table = new TableDeclaration(new \SqlSemantics\QualifiedName(null, 'users'), RelationKind::BaseTable, [new ColumnDeclaration('id', (new TableDeclarations())->type('INT'), Nullability::NonNull)], primaryKey: ['id']);
+
+        $moved = SessionCatalog::inDatabase($table, 'app');
+
+        self::assertSame(['app', 'users', ['id']], [$moved->name->schema, $moved->name->name, $moved->primaryKey]);
+        self::assertSame($table->columns, $moved->columns);
+    }
+
     public function testContextIsNullForAnEmptySession(): void
     {
         self::assertNull((new SessionCatalog(new MySqlStatementAnalyzer(), new TableDefinitionRegistry(), new ShadowStore(), new ViewDefinitionSet()))->context());

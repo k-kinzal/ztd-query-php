@@ -74,6 +74,11 @@ final class StatementRewriter
         $catalog = new SessionCatalog($this->analyzer, $this->registry, $this->shadowStore, $this->views);
         $context = $catalog->context();
         $statement = $this->analyzer->analyze($stmtSql, $context);
+        $databases = $statement === null ? [] : $catalog->databasesOf($statement);
+        if ($databases !== []) {
+            $context = $catalog->context($databases);
+            $statement = $this->analyzer->analyze($stmtSql, $context);
+        }
         if ($statement === null) {
             throw new UnsupportedSqlException($originalSql, 'Cannot analyze', $this->analyzer->failure($stmtSql, $context));
         }
