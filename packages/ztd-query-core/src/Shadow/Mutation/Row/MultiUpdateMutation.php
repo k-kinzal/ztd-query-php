@@ -25,15 +25,23 @@ final class MultiUpdateMutation implements DataMutation
 
     /**
      * @param list<MultiTableMutationTarget> $targets
+     * @param string $sql Statement being simulated, for the refusal
+     * @param UpdateConflictAction $onConflict What to do with a row a table would not accept
      */
-    public function __construct(array $targets)
-    {
+    public function __construct(
+        array $targets,
+        private readonly string $sql = '',
+        private readonly UpdateConflictAction $onConflict = UpdateConflictAction::Abort,
+    ) {
         $this->targets = $targets;
         $this->primaryTable = ($targets[0] ?? null)?->tableName() ?? '';
     }
 
     /**
      * {@inheritDoc}
+     *
+     * Each table's rows are checked against the constraints it declares as
+     * they are written; see {@see RowUpdates}.
      */
     public function apply(ShadowStore $store, array $rows): void
     {
@@ -47,11 +55,13 @@ final class MultiUpdateMutation implements DataMutation
                     $updates[] = ['row' => $values, 'identity' => $identity];
                 }
             }
-            $store->updateIdentified(
+            (new RowUpdates(
                 $target->tableName(),
-                $updates,
                 $target->primaryKeys(),
-            );
+                $target->definition(),
+                $this->sql,
+                $this->onConflict,
+            ))->apply($store, $updates);
         }
     }
 

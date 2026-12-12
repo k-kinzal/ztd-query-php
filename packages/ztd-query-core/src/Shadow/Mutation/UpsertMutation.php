@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Shadow\Mutation;
 
+use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
+use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\RowSet;
@@ -72,6 +75,10 @@ final class UpsertMutation implements DataMutation
      * @param CandidateKeySet|null $candidateKeys Candidate keys used for conflict detection.
      * @param UpsertExpression|null $updatePredicate Condition that controls the conflict update.
      * @param array<string, string> $updateSqlValues Raw expressions used only for database-evaluation diagnostics.
+     * @param TableDefinition|null $tableDefinition What the table declares, for the constraints a written row is checked against.
+     * @param string $sql Statement being simulated, for the refusal.
+     * @param bool $ignore Whether an update that would repeat a key leaves the row as it was (MySQL INSERT IGNORE).
+     * @param bool $touchesEachRowOnce Whether a row the statement already inserted or updated may not be updated again (PostgreSQL).
      */
     public function __construct(
         string $tableName,
@@ -84,6 +91,10 @@ final class UpsertMutation implements DataMutation
         array $updateSqlValues = [],
         ?string $updateSqlPredicate = null,
         ?UpsertExpression $conflictPredicate = null,
+        private readonly ?TableDefinition $tableDefinition = null,
+        private readonly string $sql = '',
+        private readonly bool $ignore = false,
+        private readonly bool $touchesEachRowOnce = false,
     ) {
         $this->resultRows = new RowSet();
         $this->tableName = $tableName;
@@ -112,7 +123,16 @@ final class UpsertMutation implements DataMutation
     /**
      * {@inheritDoc}
      *
+     * Rows are written one at a time, as a database writes them. A row that
+     * conflicts on nothing the statement names is inserted, so it must not
+     * leave null where none is allowed nor repeat any key of the table; a row
+     * that does conflict updates the row it conflicts with, which must then
+     * not repeat a key any other row holds.
+     *
      * @throws UnsupportedSqlException When an assignment is written in a way ZTD cannot work out
+     * @throws NotNullViolationException When a row would leave null in a column that takes none
+     * @throws DuplicateKeyException When a row would repeat a key another row holds
+     * @throws RowAffectedTwiceException When a row would be updated after this statement already wrote it, where that is refused
      */
     public function apply(ShadowStore $store, array $rows): void
     {
@@ -120,10 +140,13 @@ final class UpsertMutation implements DataMutation
         $changedRows = [];
         $resultRows = [];
         $this->resultRows = new RowSet();
+        $constraints = new RowConstraints($this->ignore ? null : $this->tableDefinition, $this->tableName, $this->sql);
         foreach ($rows as $row) {
             $incomingRow = $this->update->incomingRow($row);
+            $constraints->assertNoNullWhereNoneIsAllowed($incomingRow);
             $conflict = $this->conflicts->of($incomingRow, $existingRows);
             if ($conflict === null) {
+                $this->assertNoRepeatedKey($incomingRow, $existingRows);
                 $existingRows[] = $incomingRow;
                 $changedRows[array_key_last($existingRows)] = true;
                 $resultRows[] = $incomingRow;
@@ -133,17 +156,44 @@ final class UpsertMutation implements DataMutation
 
             $index = $conflict->rowIndex;
             $changedEarlier = ($changedRows[$index] ?? false) === true;
+            if ($changedEarlier && $this->touchesEachRowOnce) {
+                throw new RowAffectedTwiceException($this->sql, $this->tableName);
+            }
             if (!$this->update->applies($row, $existingRows[$index], $incomingRow, $changedEarlier)) {
                 continue;
             }
 
-            $existingRows[$index] = $this->update->of($row, $existingRows[$index], $incomingRow, $changedEarlier);
+            $updatedRow = $this->update->of($row, $existingRows[$index], $incomingRow, $changedEarlier);
+            $constraints->assertNoNullWhereNoneIsAllowed($updatedRow);
+            $others = $existingRows;
+            unset($others[$index]);
+            if ($this->ignore && $this->tableDefinition?->candidateKeys()->findConflict($updatedRow, $others) !== null) {
+                continue;
+            }
+            $this->assertNoRepeatedKey($updatedRow, $others);
+            $existingRows[$index] = $updatedRow;
             $changedRows[$index] = true;
             $resultRows[] = $existingRows[$index];
             $this->resultRows = new RowSet($resultRows);
         }
 
         $store->set($this->tableName, $existingRows);
+    }
+
+    /**
+     * Refuses a row that would repeat any key of the table another row holds.
+     *
+     * @param Row $row Row that would be written
+     * @param array<int, Row> $otherRows Every other row the table holds
+     *
+     * @throws DuplicateKeyException When the row repeats one of the table's keys
+     */
+    public function assertNoRepeatedKey(array $row, array $otherRows): void
+    {
+        $conflict = $this->tableDefinition?->candidateKeys()->findConflict($row, $otherRows);
+        if ($conflict !== null) {
+            throw new DuplicateKeyException($this->sql, $this->tableName, $conflict->keyName, $conflict->values);
+        }
     }
 
     /**

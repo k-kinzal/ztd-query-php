@@ -12,6 +12,7 @@ use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiDeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationTarget;
 use ZtdQuery\Shadow\Mutation\Row\MultiUpdateMutation;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ShadowStore;
@@ -36,18 +37,23 @@ final class RowMutationResolver
     /**
      * Resolves an UPDATE of the given tables; more than one makes a multi-table update.
      *
+     * Every row is checked against the constraints its table declares as it is written. With `IGNORE`, a row
+     * that would repeat a key is left as it was instead of refusing the statement.
+     *
      * @param list<TableReference> $targets
      * @throws UnknownSchemaException
      * @throws UnsupportedSqlException
      */
-    public function resolveUpdate(array $targets, string $sql): ShadowMutation
+    public function resolveUpdate(array $targets, string $sql, bool $ignore = false): ShadowMutation
     {
         $targets = self::distinct($targets);
+        $onConflict = $ignore ? UpdateConflictAction::IgnoreDuplicates : UpdateConflictAction::Abort;
         if (count($targets) === 1) {
             $tableName = $this->target($targets[0], $sql);
-            return new UpdateMutation($tableName, $this->registry->get($tableName)->primaryKeys ?? []);
+            $definition = $this->registry->get($tableName);
+            return new UpdateMutation($tableName, $definition->primaryKeys ?? [], $definition, $sql, true, $onConflict);
         }
-        return new MultiUpdateMutation($this->multiTableTargets($targets, $sql));
+        return new MultiUpdateMutation($this->multiTableTargets($targets, $sql), $sql, $onConflict);
     }
 
     /**
@@ -98,7 +104,7 @@ final class RowMutationResolver
             $definition = $this->registry->get($tableName);
             $rows = $this->shadowStore->get($tableName);
             $columns = $definition !== null ? $definition->columns : array_keys($rows[0] ?? []);
-            $resolved[] = new MultiTableMutationTarget($tableName, array_map('strval', $columns), $definition->primaryKeys ?? []);
+            $resolved[] = new MultiTableMutationTarget($tableName, array_map('strval', $columns), $definition->primaryKeys ?? [], $definition);
         }
         return $resolved;
     }

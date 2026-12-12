@@ -25,6 +25,7 @@ use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiDeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiUpdateMutation;
 use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
@@ -1709,5 +1710,36 @@ final class MySqlMutationResolverTest extends TestCase
         self::expectException(UnknownSchemaException::class);
 
         (new MySqlMutationResolver($shadowStore, $registry, $analyzer))->resolveStatement($statement, $sql);
+    }
+
+    public function testIgnoresReadsTheIgnoreModifierOfAWrite(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $resolver = new MySqlMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), $analyzer);
+        $ignoring = $analyzer->analyze('UPDATE LOW_PRIORITY /* x */ IGNORE t SET a = 1');
+        $plain = $analyzer->analyze('UPDATE t SET a = 1');
+        self::assertNotNull($ignoring);
+        self::assertNotNull($plain);
+
+        self::assertTrue($resolver->ignores($ignoring));
+        self::assertFalse($resolver->ignores($plain));
+    }
+
+    public function testResolveUpdateIgnoreLeavesARowThatWouldRepeatAKey(): void
+    {
+        $shadowStore = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'VARCHAR(255)'], ['id'], ['id'], []);
+        $registry->register('users', $definition);
+        $shadowStore->set('users', [['id' => 1, 'name' => 'Alice']]);
+        $analyzer = new MySqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $shadowStore, new ViewDefinitionSet()))->context();
+        $sql = 'UPDATE IGNORE users SET id = 2';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        $mutation = (new MySqlMutationResolver($shadowStore, $registry, $analyzer))->resolveStatement($statement, $sql);
+
+        self::assertEquals(new UpdateMutation('users', ['id'], $definition, $sql, true, UpdateConflictAction::IgnoreDuplicates), $mutation);
     }
 }

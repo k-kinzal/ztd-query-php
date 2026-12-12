@@ -529,8 +529,14 @@ ZTD converts INSERT/UPDATE/DELETE to SELECT queries (Result Select Query). Since
 |----------|-----------|----------|
 | Duplicate key in fixture data | ZTD | `DuplicateKeyException` |
 | INSERT conflicts with existing fixture | ZTD | `DuplicateKeyException` |
+| UPDATE moves a row onto a key another row holds | ZTD | `DuplicateKeyException` |
+| `ON DUPLICATE KEY UPDATE` moves the row onto a key another row holds | ZTD | `DuplicateKeyException` |
+| `UPDATE IGNORE` row that would repeat a key | ZTD | Row left unchanged, not counted |
+| `INSERT IGNORE ... ON DUPLICATE KEY UPDATE` update that would repeat a key | ZTD | Row left unchanged |
 
 **Design Decision:** ZTD checks for duplicates against existing fixture data before Result Select transformation. If a duplicate is found, transformation is aborted and an exception is thrown.
+
+An UPDATE is checked row by row, in the order the rows are read back, as InnoDB checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id + 1 ORDER BY id DESC` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
 
 **Example:**
 ```sql
@@ -566,6 +572,9 @@ INSERT INTO users (id, department_id) VALUES (1, 999)
 |----------|-----------|----------|
 | INSERT with NULL in NOT NULL column | ZTD | `NotNullViolationException` |
 | UPDATE setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
+| `ON DUPLICATE KEY UPDATE` setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
+
+With `IGNORE`, MySQL writes the column's implicit default in place of the NULL and warns; ZTD does not model the implicit default and keeps the NULL.
 
 **Design Decision:** ZTD validates NOT NULL constraints using SchemaRegistry metadata.
 
