@@ -90,7 +90,7 @@ final class RoundTripTarget
         }
         foreach ($statement->ctes() as $cte) {
             $this->assertSpan($cte->span, $length);
-            $this->assertSpan($cte->querySpan, $length);
+            $this->assertSpan($cte->bodySpan, $length);
         }
         foreach ($statement->writeTargets() as $write) {
             $this->assertSpan($write->span, $length);
