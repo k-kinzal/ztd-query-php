@@ -40,12 +40,12 @@ final class StatementExecution implements StatementInterface
     /**
      * Retain a parameter binding and apply it to the current native statement.
      *
-     * @param Closure(NativePdoStatement): bool $binding
+     * @param Closure(NativePdoStatement, int|string): bool $binding Given the placeholder to bind
      */
     public function bindParameter(int|string $parameter, Closure $binding): bool
     {
         $this->bindings->parameter($parameter, $binding);
-        return $binding($this->statement);
+        return $binding($this->statement, $parameter);
     }
 
     /**
@@ -58,11 +58,12 @@ final class StatementExecution implements StatementInterface
         $this->result = null;
         if ($this->prepared !== null) {
             $this->plan = $this->prepared->rewrite();
-            $compiled = $this->executor->platform()->parameterBindingCompiler()?->compile($this->plan->sql(), $params)
+            $compiler = $this->executor->platform()->parameterBindingCompiler();
+            $compiled = $compiler?->compile($this->plan->sql(), $params)
                 ?? ['sql' => $this->plan->sql(), 'params' => $params];
             $this->statement = $this->prepared->prepare($compiled['sql']);
             $params = $compiled['params'];
-            $this->bindings->apply($this->statement);
+            $this->bindings->apply($this->statement, $this->bindings->placeholders($compiler, $this->plan->sql()));
         }
         if ($this->plan !== null && !$this->executor->shouldExecute($this->plan)) {
             return false;

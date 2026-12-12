@@ -80,7 +80,7 @@ final class ZtdPdoStatement extends NativePdoStatement
     #[Override]
     public function bindValue(int|string $param, mixed $value, int $type = PDO::PARAM_STR): bool
     {
-        $this->execution->bindings()->parameter($param, static fn (NativePdoStatement $statement): bool => $statement->bindValue($param, $value, $type));
+        $this->execution->bindings()->parameter($param, static fn (NativePdoStatement $statement, int|string $placeholder): bool => $statement->bindValue($placeholder, $value, $type));
         return $this->execution->native()->bindValue($param, $value, $type);
     }
 
@@ -108,8 +108,8 @@ final class ZtdPdoStatement extends NativePdoStatement
     #[Override]
     public function bindParam(int|string $param, mixed &$var, int $type = PDO::PARAM_STR, int $maxLength = 0, mixed $driverOptions = null): bool
     {
-        return $this->execution->bindParameter($param, static function (NativePdoStatement $statement) use ($param, &$var, $type, $maxLength, $driverOptions): bool {
-            return $statement->bindParam($param, $var, $type, $maxLength, $driverOptions);
+        return $this->execution->bindParameter($param, static function (NativePdoStatement $statement, int|string $placeholder) use (&$var, $type, $maxLength, $driverOptions): bool {
+            return $statement->bindParam($placeholder, $var, $type, $maxLength, $driverOptions);
         });
     }
 
