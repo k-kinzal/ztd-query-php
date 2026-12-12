@@ -16,6 +16,12 @@ ZTD categorizes SQL statements into three handling modes:
 
 > **Note:** SQLite does not have a separate TCL "Ignored" category in the query guard. Transaction statements are classified as unsupported (null from the classifier), not as SKIPPED.
 
+### How Statements Are Read
+
+ZTD reads every statement with [SQL Semantics](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-sqlite/README.md): the official SQLite grammar parses it, and its names are bound against the session schema the way SQLite binds them. Rewrites are built from what that analysis reports — the tables a statement reads, the columns a name resolves to, the spans of its clauses — and never by searching the SQL text. A name that is a column is therefore never mistaken for a table, a string literal is never read as SQL, and a double-quoted identifier that names no column falls back to a string literal exactly as SQLite does.
+
+A statement SQLite would reject against the session schema — an unknown column, an ambiguous name, a `CREATE TABLE` body SQLite cannot build — fails with a database error, whatever `unsupportedBehavior` says, because SQLite itself would reject it. See [Invalid Statements](#invalid-statements).
+
 ---
 
 ## DML (Data Manipulation Language)
@@ -202,7 +208,7 @@ Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, ind
 - `CREATE TABLE ... WITHOUT ROWID` - WITHOUT ROWID table (recognized in parsing, from `table_option` rule)
 
 **Unsupported Syntax:**
-- `CREATE TABLE ... AS SELECT ...` - Not handled (grammar supports it via `create_table_args`, but mutation resolver does not implement it)
+- `CREATE TABLE ... AS SELECT ...` - Refused with `UnsupportedSqlException` and handled as configured by `unsupportedBehavior`. It is never reported as a table that was created.
 
 ### ALTER TABLE (cmd -> ALTER TABLE ...)
 
@@ -498,6 +504,8 @@ SQLite has a simplified type affinity system with five storage classes: NULL, IN
 | `TIMESTAMP` | `TIMESTAMP` |
 | `JSON` | `JSON` |
 
+The native type ZTD records for a column is its declared type exactly as written in `CREATE TABLE`, which is how SQLite records it: `varying CHARACTER (100)` stays `varying CHARACTER (100)`. Matching against the table above ignores case. A column declared without a type has no native type.
+
 ---
 
 ## Error Handling
@@ -534,6 +542,22 @@ SQLite errors are classified using error codes and message patterns:
 |-----------|-----------|----------|
 | CREATE TABLE existing_table | ZTD | `UnsupportedSqlException` (Table already exists) |
 | CREATE TABLE IF NOT EXISTS | ZTD | No action (table already exists) |
+
+### Invalid Statements
+
+A write or schema change that SQLite would reject against the session schema is rejected by ZTD, whatever `unsupportedBehavior` says, because SQLite itself would reject it. The adapters raise it as a database error with the `ZTD Invalid Statement:` prefix:
+
+| Statement | Error |
+|-----------|-------|
+| `UPDATE users SET missing = 1` | Target column 'missing' does not exist on 'users' |
+| `INSERT INTO users (missing) VALUES (1)` | Target column 'missing' does not exist on 'users' |
+| `DELETE FROM users WHERE missing = 1` | Column 'missing' does not exist |
+| `UPDATE users SET name = 1 FROM orders WHERE id = 1` | Column 'id' is ambiguous |
+| `CREATE TABLE t (a, UNIQUE (b))` | No such column: b |
+
+A read that SQLite would reject, such as `SELECT missing FROM users`, reaches SQLite in its rewritten form and fails with SQLite's own error.
+
+The core exception is `ZtdQuery\Exception\InvalidStatementException`; `QueryExecutor` turns it into a `DatabaseException`.
 
 ### Data Type Errors
 
@@ -595,7 +619,7 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 4. **No RETURNING clause** - ZTD uses Result Select Query approach instead.
 5. **No AS MATERIALIZED** - SQLite does not support the `MATERIALIZED` keyword in CTEs (unlike PostgreSQL).
 6. **No VALUES clause in CTEs** - Multi-row CTEs use `UNION ALL` chains instead.
-7. **No CREATE TABLE ... AS SELECT** - Grammar supports it but mutation resolver does not implement it.
+7. **No CREATE TABLE ... AS SELECT** - Refused as unsupported instead of being reported as a created table.
 8. **TCL not ignored** - Unlike MySQL/PostgreSQL, transaction statements are treated as unsupported, not silently ignored.
 9. **Limited ALTER TABLE** - Only ADD COLUMN, DROP COLUMN, RENAME TABLE, and RENAME COLUMN are supported (all 4 grammar alternatives).
 10. **No stored procedures / functions** - SQLite has no server-side programming.

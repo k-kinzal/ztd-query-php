@@ -85,12 +85,12 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | UPDATE and DELETE | Supported, including `UPDATE ... FROM` |
 | `RETURNING` | Supported |
 | TRUNCATE | – |
-| CREATE TABLE, DROP TABLE | Supported |
+| CREATE TABLE, DROP TABLE | Supported, except `CREATE TABLE ... AS SELECT` |
 | ALTER TABLE | Supported |
 | BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN |
 | Views, indexes, routines, triggers, SET, and server or user administration | Unsupported |
 
-Unsupported statements are handled as configured by `unsupportedBehavior`. The full specification is in [docs/spec.md](docs/spec.md).
+Unsupported statements are handled as configured by `unsupportedBehavior`. A statement SQLite would reject against the session schema, such as one naming an unknown column, fails with a database error whatever `unsupportedBehavior` says. The full specification is in [docs/spec.md](docs/spec.md).
 
 ## License
 
