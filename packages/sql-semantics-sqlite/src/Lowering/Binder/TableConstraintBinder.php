@@ -118,7 +118,7 @@ final class TableConstraintBinder
                 $expr = NameCodec::childNode($ccons, 'expr');
                 if ($expr !== null) {
                     $exprSpan = NameCodec::spanOf($expr);
-                    $checks[] = new CheckConstraint($pendingName, trim($exprSpan->slice($sql)), $exprSpan, $span);
+                    $checks[] = new CheckConstraint($pendingName, trim($exprSpan->slice($sql)), $exprSpan, $span, $columnName);
                 }
                 $pendingName = null;
             }

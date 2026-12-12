@@ -116,7 +116,16 @@ final class DdlBinder
             $colName = NameCodec::childNode($cmd, 'columnname');
             $cargList = NameCodec::childNode($cmd, 'carglist');
             $added = $colName !== null ? [TableDefinitionBinder::extractSingleColumn($colName, $cargList, [], $sql)] : [];
-            $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::AlterTable, $qname, addedColumns: $added));
+            $constraints = $added !== [] ? TableConstraintBinder::extractInlineConstraints($added[0]->name, $cargList, $sql) : ['unique' => [], 'foreignKeys' => [], 'checks' => []];
+            $builder->addSchemaEffect(new SchemaEffect(
+                $span,
+                SchemaEffectKind::AlterTable,
+                $qname,
+                addedColumns: $added,
+                addedUniqueConstraints: $constraints['unique'],
+                addedForeignKeys: $constraints['foreignKeys'],
+                addedCheckConstraints: $constraints['checks'],
+            ));
 
             return;
         }

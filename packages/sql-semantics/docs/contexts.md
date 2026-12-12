@@ -103,4 +103,6 @@ $ctx = $semantics->apply($alter, $ctx);
 $stmt = $semantics->analyze('SELECT email FROM users', $ctx);
 ```
 
+Applying `ALTER TABLE` carries the table's constraints along: a renamed column is renamed in the primary key, unique constraints and foreign keys, a check declared on a dropped column is dropped with it, and the constraints the statement adds are added. A foreign key of any declared table that references the altered table follows its new name and its renamed columns.
+
 A context belongs to one `LanguageProfile`. Passing a context or declaring statement from another database or an incompatible profile throws `InvalidArgumentException`.

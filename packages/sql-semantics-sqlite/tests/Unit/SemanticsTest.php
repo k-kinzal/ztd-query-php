@@ -26,6 +26,7 @@ use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Schema\ReferentialAction;
+use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\StatementKind;
 use SqlSemantics\TypeCategory;
 
@@ -285,6 +286,72 @@ final class SemanticsTest extends TestCase
         $codes = array_map(static fn ($d): DiagnosticCode => $d->code, (new Semantics())->inspect($sql)->diagnostics());
 
         self::assertSame([DiagnosticCode::UnknownColumn], $codes);
+    }
+
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function providerAlterations(): array
+    {
+        $create = [
+            'CREATE TABLE parent (id INTEGER PRIMARY KEY, code TEXT, UNIQUE (code, id))',
+            "CREATE TABLE child (pid INTEGER REFERENCES parent(id), c TEXT, d INT CHECK (d > 0), FOREIGN KEY (c, pid) REFERENCES parent(code, id), CHECK (c <> ''))",
+            'CREATE TABLE node (id INTEGER PRIMARY KEY, up INTEGER REFERENCES node(id))',
+        ];
+
+        return [
+            'rename a referenced column' => [[...$create, 'ALTER TABLE parent RENAME COLUMN id TO pk']],
+            'rename a referencing column' => [[...$create, 'ALTER TABLE child RENAME COLUMN pid TO parent_id']],
+            'rename a column a table references in itself' => [[...$create, 'ALTER TABLE node RENAME COLUMN id TO node_id']],
+            'rename a referenced table' => [[...$create, 'ALTER TABLE parent RENAME TO mother']],
+            'rename a table that references itself' => [[...$create, 'ALTER TABLE node RENAME TO tree']],
+            'drop a column with its own check' => [[...$create, 'ALTER TABLE child DROP COLUMN d']],
+            'add a column with constraints' => [[...$create, 'ALTER TABLE child ADD COLUMN e INT REFERENCES parent(id) CHECK (e > 1)']],
+        ];
+    }
+
+    /**
+     * @param list<string> $statements
+     */
+    #[DataProvider('providerAlterations')]
+    public function testApplyKeepsTheConstraintsSqliteKeeps(array $statements): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $s = new Semantics();
+        $context = array_reduce(
+            $statements,
+            static function ($context, string $sql) use ($pdo, $s) {
+                $pdo->exec($sql);
+
+                return $s->apply($s->inspect($sql, $context), $context);
+            },
+            $s->context([]),
+        );
+        $sorted = static function (array $items): array {
+            $items = array_map(static fn ($item): string => (string) json_encode($item), $items);
+            sort($items);
+
+            return $items;
+        };
+        $constraints = static fn (?TableDeclaration $t): array => $t === null ? [] : [
+            'primary key' => $t->primaryKey,
+            'unique' => $sorted(array_map(static fn ($u): array => $u->columns, $t->uniqueConstraints)),
+            'foreign keys' => $sorted(array_map(static fn ($f): array => [$f->columns, $f->referencedTable->name, $f->referencedColumns], $t->foreignKeys)),
+            'checks' => $sorted(array_map(static fn ($c): string => $c->expression, $t->checkConstraints)),
+        ];
+        $stored = $pdo->query("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name");
+        self::assertNotFalse($stored);
+        /** @var array<string, string> $tables */
+        $tables = $stored->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $expected = array_map(static fn (string $sql): array => $constraints($s->inspect($sql)->schemaEffects()[0]->declaration), $tables);
+        $actual = array_map(
+            static fn (string $name): array => $constraints($context->catalog->resolve(new QualifiedName(null, $name))->declaration),
+            array_combine(array_keys($tables), array_keys($tables)),
+        );
+
+        self::assertSame($expected, $actual);
     }
 
     public function testInspectLeavesAColumnOfAnOuterUndeclaredTableOpen(): void

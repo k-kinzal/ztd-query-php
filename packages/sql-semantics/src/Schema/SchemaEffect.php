@@ -24,6 +24,9 @@ final class SchemaEffect
      * @param list<string> $droppedColumns Column names dropped by ALTER TABLE
      * @param array<string, string> $renamedColumns Old-to-new column renames in ALTER TABLE
      * @param ?IndexDeclaration $index Index declaration introduced by CREATE INDEX
+     * @param list<UniqueConstraint> $addedUniqueConstraints Unique constraints added by ALTER TABLE
+     * @param list<ForeignKeyConstraint> $addedForeignKeys Foreign keys added by ALTER TABLE
+     * @param list<CheckConstraint> $addedCheckConstraints Check constraints added by ALTER TABLE
      */
     public function __construct(
         public readonly Span $span,
@@ -36,6 +39,9 @@ final class SchemaEffect
         public readonly array $droppedColumns = [],
         public readonly array $renamedColumns = [],
         public readonly ?IndexDeclaration $index = null,
+        public readonly array $addedUniqueConstraints = [],
+        public readonly array $addedForeignKeys = [],
+        public readonly array $addedCheckConstraints = [],
     ) {
     }
 }
