@@ -12,6 +12,7 @@ use ZtdQuery\Adapter\Pdo\ZtdPdoException;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Platform;
+use ZtdQuery\Platform\SqlPlaceholderEscaper;
 use ZtdQuery\QueryExecutor;
 use ZtdQuery\Rewrite\RewritePlan;
 
@@ -24,13 +25,29 @@ final class ConnectionExecution
 {
     private readonly QueryExecutor $executor;
 
+    private readonly ?SqlPlaceholderEscaper $escaper;
+
     /**
      * Create a shadow session for the supplied native connection.
      */
     public function __construct(private readonly PDO $pdo, ?ZtdConfig $config = null, ?Platform $platform = null)
     {
         $resolvedPlatform = $platform ?? (new DriverPlatform())->forConnection($pdo);
-        $this->executor = new QueryExecutor(new PdoConnection($pdo), $resolvedPlatform, $config ?? ZtdConfig::default());
+        $compiler = $resolvedPlatform->parameterBindingCompiler();
+        $this->escaper = $compiler instanceof SqlPlaceholderEscaper ? $compiler : null;
+        $this->executor = new QueryExecutor(new PdoConnection($pdo, $this->escaper), $resolvedPlatform, $config ?? ZtdConfig::default());
+    }
+
+    /**
+     * Writes SQL that PDO sends as it is written, so that ZTD, which reads PDO placeholders, reads none in it.
+     *
+     * PDO reads placeholders in prepare(), and in a query() it prepares on the server. It sends an emulated
+     * query() and every exec() as written, so a `?` there is the server's. When the platform cannot write
+     * the SQL so, it is left as it is.
+     */
+    public function literal(string $sql): string
+    {
+        return $this->escaper?->escape($sql) ?? $sql;
     }
 
     /**
@@ -93,8 +110,10 @@ final class ConnectionExecution
      */
     public function query(string $query, ?int $fetchMode, array $fetchModeArgs, Closure $prepare): PDOStatement|false
     {
+        $read = $query;
         if ($this->executor->session()->isEnabled()) {
-            $transactionStatement = $this->executor->transactionStatement($query);
+            $read = PdoConnection::emulatesPrepares($this->pdo) ? $this->literal($query) : $query;
+            $transactionStatement = $this->executor->transactionStatement($read);
             if ($transactionStatement !== null) {
                 $statement = $this->pdo->query($query, $fetchMode, ...$fetchModeArgs);
                 if ($statement !== false) {
@@ -105,7 +124,7 @@ final class ConnectionExecution
             }
         }
 
-        $stmt = $prepare($query);
+        $stmt = $prepare($read);
         if ($stmt === false) {
             return false;
         }
@@ -147,7 +166,8 @@ final class ConnectionExecution
             return $affectedRows;
         }
 
-        $transactionStatement = $this->executor->transactionStatement($statement);
+        $read = $this->literal($statement);
+        $transactionStatement = $this->executor->transactionStatement($read);
         if ($transactionStatement !== null) {
             $result = $this->pdo->exec($statement);
             if ($result !== false) {
@@ -158,7 +178,7 @@ final class ConnectionExecution
         }
 
         try {
-            return $this->executor->execStatement($statement);
+            return $this->executor->execStatement($read);
         } catch (DatabaseException $e) {
             throw new ZtdPdoException($e->getMessage(), 0, $e);
         }

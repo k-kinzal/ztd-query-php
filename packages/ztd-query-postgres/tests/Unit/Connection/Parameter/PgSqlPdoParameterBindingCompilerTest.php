@@ -49,4 +49,13 @@ final class PgSqlPdoParameterBindingCompilerTest extends TestCase
             $compiler->compile('SELECT $$ $1 $$, $1', [1]),
         );
     }
+
+    public function testEscapeDoublesTheQuestionMarksOfOperatorsOnly(): void
+    {
+        $compiler = new PgSqlPdoParameterBindingCompiler();
+
+        self::assertSame("SELECT meta ?? 'a', meta ??| b, meta ??&c, '?', \"?\", \$1 -- ?", $compiler->escape("SELECT meta ? 'a', meta ?| b, meta ?&c, '?', \"?\", \$1 -- ?"));
+        self::assertSame('SELECT 1', $compiler->escape('SELECT 1'));
+        self::assertSame("SELECT '?", $compiler->escape("SELECT '?"));
+    }
 }
