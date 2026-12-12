@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite\Analysis;
 
-use ZtdQuery\Exception\UnsupportedSqlException;
-use SqlSemantics\Clause\InsertSourceKind;
-use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Platform\MySql\Statement;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
+use ZtdQuery\Exception\UnsupportedSqlException;
 
 /**
  * ZTD's rule for refusing a statement it simulates.
