@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Fake;
+
+use LogicException;
+use SqlSemantics\Platform\PostgreSql\Statement;
+use ZtdQuery\Platform\Postgres\Rewrite\Analysis\SessionCatalog;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
+use ZtdQuery\Schema\ColumnDeclaration;
+use ZtdQuery\Schema\ColumnTypeFamily;
+use ZtdQuery\Schema\TableDefinition;
+use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Schema\ViewDefinitionSet;
+use ZtdQuery\Shadow\ShadowStore;
+
+/**
+ * Analyzes SQL the way ZTD does before it hands a statement to a rewriter or a resolver.
+ */
+final class AnalyzedSql
+{
+    /**
+     * Returns the analysis of one statement without a session.
+     *
+     * @throws LogicException When the SQL is not one PostgreSQL statement.
+     */
+    public static function statement(string $sql): Statement
+    {
+        return (new PgSqlStatementAnalyzer())->analyze($sql) ?? throw new LogicException('Not one PostgreSQL statement: ' . $sql);
+    }
+
+    /**
+     * Returns the analysis of one statement against the tables a session declares.
+     *
+     * @throws LogicException When the SQL is not one PostgreSQL statement.
+     */
+    public static function against(string $sql, TableDefinitionRegistry $registry, ?ShadowStore $store = null): Statement
+    {
+        $analyzer = new PgSqlStatementAnalyzer();
+        $context = (new SessionCatalog($analyzer, $registry, $store ?? new ShadowStore(), new ViewDefinitionSet()))->context();
+
+        return $analyzer->analyze($sql, $context) ?? throw new LogicException('Not one PostgreSQL statement: ' . $sql);
+    }
+
+    /**
+     * Returns the analysis of one statement against a session holding `users (id INTEGER PRIMARY KEY, name TEXT)`.
+     *
+     * @throws LogicException When the SQL is not one PostgreSQL statement.
+     */
+    public static function onUsers(string $sql): Statement
+    {
+        return self::against($sql, self::users());
+    }
+
+    /**
+     * Returns a registry declaring `users (id INTEGER PRIMARY KEY, name TEXT)`.
+     */
+    public static function users(): TableDefinitionRegistry
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(
+            ['id', 'name'],
+            ['id' => 'INTEGER', 'name' => 'TEXT'],
+            ['id'],
+            ['id'],
+            [],
+            ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'), 'name' => new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT')],
+        ));
+
+        return $registry;
+    }
+}
