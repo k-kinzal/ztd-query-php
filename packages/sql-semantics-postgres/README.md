@@ -77,7 +77,7 @@ $q = $semantics->analyze('SELECT 1 + 2, now(), 42::text');
 
 ### Declared Types
 
-A column's declared type (`TypeHint::$declaredType`) is the type name with its tokens as written, one space between two words, and nothing next to `(`, `)`, `,`, `[`, `]` or `.`: `numeric(10,2)`, `int[]`, `character varying(5)`, `public.my_domain`, however the type was spaced.
+A column's declared type (`TypeHint::$declaredType`) is the type name with its tokens as written, however the type was spaced: one space before a word that follows a word, `)` or `]`, nothing before `(`, `)`, `,`, `[`, `]` or `.`, and nothing after `(`, `,`, `[` or `.`. For example `numeric(10,2)`, `int[]`, `character varying(10)[]`, `timestamp(3) with time zone` and `public.my_domain`.
 
 ```php
 use SqlSemantics\Platform\PostgreSql\Semantics;

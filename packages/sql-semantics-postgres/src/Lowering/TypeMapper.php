@@ -65,21 +65,22 @@ final class TypeMapper
     }
 
     /**
-     * Reads the type name of a `Typename` CST node: tokens keep their text, two
-     * words are separated by one space, and nothing is written next to `(`, `)`,
-     * `,`, `[`, `]` or `.`, however the type was spaced.
+     * Reads the type name of a `Typename` CST node: tokens keep their text, and a
+     * word is separated by one space from a word, `)` or `]` before it. Nothing is
+     * written before `(`, `)`, `,`, `[`, `]` or `.`, nor after `(`, `,`, `[` or `.`,
+     * however the type was spaced.
      */
     public static function typeText(Node $typeNode): string
     {
         $text = '';
-        $previous = null;
+        $spaceAfter = false;
         foreach ($typeNode->tokens() as $token) {
             if ($token->text === '') {
                 continue;
             }
             $punctuation = in_array($token->name, ['(', ')', ',', '[', ']', '.'], true);
-            $text .= ($previous === false && !$punctuation ? ' ' : '') . $token->text;
-            $previous = $punctuation;
+            $text .= ($spaceAfter && !$punctuation ? ' ' : '') . $token->text;
+            $spaceAfter = !$punctuation || $token->name === ')' || $token->name === ']';
         }
 
         return $text;

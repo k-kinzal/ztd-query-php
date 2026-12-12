@@ -51,6 +51,9 @@ final class TypeMapperTest extends TestCase
         yield 'words with modifier' => ['character varying(5)', 'character varying(5)'];
         yield 'qualified' => ['public . my_domain', 'public.my_domain'];
         yield 'quoted' => ['"MyType"', '"MyType"'];
+        yield 'words after a modifier' => ['timestamp(3) with time zone', 'timestamp(3) with time zone'];
+        yield 'words after a spaced modifier' => ['time (6) without time zone', 'time(6) without time zone'];
+        yield 'array of a type with a modifier' => ['character varying(10)[]', 'character varying(10)[]'];
     }
 
     public function testFromConstNodeClassifiesLiterals(): void
