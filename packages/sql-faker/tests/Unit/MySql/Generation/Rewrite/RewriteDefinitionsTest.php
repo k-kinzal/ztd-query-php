@@ -41,6 +41,12 @@ use SqlFaker\MySql\Generation\Rewrite\RewriteDefinitions;
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Alter\OrderByRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Replication\StartRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Replication\CredentialRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Partition\LocalNameRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Name\AccountHostRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Name\ResourceGroupNameRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\SpatialReference\AttributeRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Routine\LoadRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Partition\SubpartitionNameRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\View\IfNotExistsRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Transaction\XidRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Partition\FieldListRule::class)]
@@ -84,6 +90,11 @@ final class RewriteDefinitionsTest extends TestCase
                 \SqlFaker\MySql\Generation\Rewrite\Replication\StartRule::class,
                 \SqlFaker\MySql\Generation\Rewrite\Replication\CredentialRule::class,
                 \SqlFaker\MySql\Generation\Rewrite\Replication\TablePatternRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\SpatialReference\AttributeRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\Name\ResourceGroupNameRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\Name\AccountHostRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\Routine\LoadRule::class,
+                \SqlFaker\MySql\Generation\Rewrite\Partition\SubpartitionNameRule::class,
             ],
             array_map(get_class(...), (new RewriteDefinitions())->statementChecks()),
         );
