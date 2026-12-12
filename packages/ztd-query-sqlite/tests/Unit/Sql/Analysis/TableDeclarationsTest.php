@@ -73,12 +73,4 @@ final class TableDeclarationsTest extends TestCase
         self::assertFalse($open->complete);
         self::assertCount(1, $open->columns);
     }
-
-    public function testSchemaTablesDeclaresTheSchemaTablesUnderEveryName(): void
-    {
-        $tables = (new TableDeclarations())->schemaTables();
-
-        self::assertSame(['sqlite_schema', 'sqlite_master', 'sqlite_temp_schema', 'sqlite_temp_master'], array_map(static fn ($table): string => $table->name->name, $tables));
-        self::assertSame(['type', 'name', 'tbl_name', 'rootpage', 'sql'], array_map(static fn (ColumnDeclaration $column): string => $column->name, $tables[0]->columns));
-    }
 }

@@ -58,9 +58,6 @@ final class SessionCatalog
         foreach ($this->shadowStore->getAll() as $name => $rows) {
             $tables[strtolower($name)] ??= $declarations->fromColumns($name, \ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations::rowColumns($rows));
         }
-        foreach ($declarations->schemaTables() as $schemaTable) {
-            $tables[strtolower($schemaTable->name->name)] ??= $schemaTable;
-        }
         $semantics = $this->analyzer->semantics();
         $context = $semantics->context(array_values($tables));
         foreach ($this->views->orderedDefinitions() as $name => $definition) {

@@ -27,11 +27,6 @@ final class TableDeclarations
     private const ROWID_COLUMNS = ['rowid', '_rowid_', 'oid'];
 
     /**
-     * The columns of the schema tables SQLite keeps in every database.
-     */
-    private const SCHEMA_TABLE_COLUMNS = ['type', 'name', 'tbl_name', 'rootpage', 'sql'];
-
-    /**
      * Declares a table from the definition the session holds for it.
      */
     public function fromDefinition(string $name, TableDefinition $definition): TableDeclaration
@@ -97,20 +92,5 @@ final class TableDeclarations
         }
 
         return new TableDeclaration(new QualifiedName(null, $name), RelationKind::View, $columns, complete: $complete);
-    }
-
-    /**
-     * Declares the schema tables SQLite answers to in every connection, under their current and legacy names.
-     *
-     * @return list<TableDeclaration>
-     */
-    public function schemaTables(): array
-    {
-        $columns = array_map(static fn (string $column): ColumnDeclaration => new ColumnDeclaration($column, TypeHint::unknown()), self::SCHEMA_TABLE_COLUMNS);
-
-        return array_map(
-            static fn (string $name): TableDeclaration => new TableDeclaration(new QualifiedName(null, $name), RelationKind::BaseTable, $columns),
-            ['sqlite_schema', 'sqlite_master', 'sqlite_temp_schema', 'sqlite_temp_master'],
-        );
     }
 }
