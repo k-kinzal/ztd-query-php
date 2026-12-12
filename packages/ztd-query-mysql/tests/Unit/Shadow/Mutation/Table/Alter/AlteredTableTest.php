@@ -189,8 +189,13 @@ final class AlteredTableTest extends TestCase
     #[TestWith([TypeCategory::Boolean, 'BOOLEAN', '0'])]
     #[TestWith([TypeCategory::Text, 'VARCHAR(10)', "''"])]
     #[TestWith([TypeCategory::Blob, 'BLOB', "''"])]
-    #[TestWith([TypeCategory::Json, 'JSON', 'NULL'])]
+    #[TestWith([TypeCategory::Json, 'JSON', "'null'"])]
     #[TestWith([TypeCategory::Unknown, 'GEOMETRY', 'NULL'])]
+    #[TestWith([TypeCategory::Blob, 'POINT', 'NULL'])]
+    #[TestWith([TypeCategory::DateTime, 'TIME', "'00:00:00'"])]
+    #[TestWith([TypeCategory::DateTime, 'TIME(3)', "'00:00:00'"])]
+    #[TestWith([TypeCategory::DateTime, 'DATE', 'NULL'])]
+    #[TestWith([TypeCategory::DateTime, 'DATETIME', 'NULL'])]
     public function testImplicitDefaultIsTheValueMySqlFillsANotNullColumnWith(TypeCategory $category, string $declared, string $expected): void
     {
         $column = new ColumnDeclaration('c', new TypeHint($category, $declared), Nullability::NonNull);
@@ -210,5 +215,36 @@ final class AlteredTableTest extends TestCase
         $column = new ColumnDeclaration('flags', new TypeHint(TypeCategory::Text, "SET('a','b')", enumValues: ['a', 'b']), Nullability::NonNull);
 
         self::assertSame("''", (new AlteredTable(new MySqlCastRenderer()))->implicitDefault($column));
+    }
+
+    #[TestWith(['TIMESTAMP', true])]
+    #[TestWith([' timestamp(6)', true])]
+    #[TestWith(['TIME', false])]
+    #[TestWith(['DATETIME', false])]
+    public function testIsTimestampTellsATimestampColumn(string $declared, bool $expected): void
+    {
+        $column = new ColumnDeclaration('c', new TypeHint(TypeCategory::DateTime, $declared), Nullability::NonNull);
+
+        self::assertSame($expected, (new AlteredTable(new MySqlCastRenderer()))->isTimestamp($column));
+    }
+
+    public function testValueReadsTheZeroTimestampUncastForAnAddedNotNullTimestampColumn(): void
+    {
+        $effect = new SchemaEffect(new Span(0, 0), SchemaEffectKind::AlterTable, new QualifiedName(null, 'users'), addedColumns: [
+            new ColumnDeclaration('at', new TypeHint(TypeCategory::DateTime, 'TIMESTAMP'), Nullability::NonNull),
+        ]);
+        $definition = new TableDefinition(['at'], ['at' => 'TIMESTAMP'], [], ['at'], [], ['at' => new ColumnType(ColumnTypeFamily::TIMESTAMP, 'TIMESTAMP')]);
+
+        self::assertSame("'0000-00-00 00:00:00'", (new AlteredTable(new MySqlCastRenderer()))->value($effect, $effect->addedColumns[0], $definition));
+    }
+
+    public function testValueReadsNullForAnAddedNullableTimestampColumn(): void
+    {
+        $effect = new SchemaEffect(new Span(0, 0), SchemaEffectKind::AlterTable, new QualifiedName(null, 'users'), addedColumns: [
+            new ColumnDeclaration('at', new TypeHint(TypeCategory::DateTime, 'TIMESTAMP')),
+        ]);
+        $definition = new TableDefinition(['at'], ['at' => 'TIMESTAMP'], [], [], [], ['at' => new ColumnType(ColumnTypeFamily::TIMESTAMP, 'TIMESTAMP')]);
+
+        self::assertSame('NULL', (new AlteredTable(new MySqlCastRenderer()))->value($effect, $effect->addedColumns[0], $definition));
     }
 }
