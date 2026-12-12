@@ -120,9 +120,16 @@ final class UpsertExpressions
         if (count($children) === 4 && $first instanceof Token && $first->name === 'VALUES' && $third instanceof Node) {
             return UpsertExpression::column(UpsertColumnSource::Incoming, $this->columnName(StatementTokens::span($third)));
         }
-        if (count($children) !== 3 || !$first instanceof Node && !$first instanceof Token) {
-            return null;
-        }
+        return count($children) === 3 ? $this->ternary($first, $second, $third) : null;
+    }
+
+    /**
+     * Reads a production of three children: a parenthesized expression or a binary operation.
+     *
+     * @throws UnsupportedSqlException
+     */
+    public function ternary(Node|Token|null $first, Node|Token|null $second, Node|Token|null $third): ?UpsertExpression
+    {
         if ($first instanceof Token && $first->name === '(' && $second instanceof Node) {
             return $this->expression($second);
         }
