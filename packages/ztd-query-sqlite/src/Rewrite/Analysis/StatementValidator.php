@@ -18,8 +18,7 @@ use ZtdQuery\Exception\UnknownSchemaException;
  * SQL Semantics reports what in a statement it cannot bind against the relations the session holds; it does not
  * say whether SQLite accepts the statement. That decision is ZTD's. A simulated write or schema change never
  * reaches SQLite, so nothing else would refuse it: when the analysis cannot bind such a statement against the
- * session's relations, ZTD refuses it, because SQLite holding the same tables could not bind it either. The rule
- * rests on the analysis, so a statement the analysis wrongly fails to bind is refused too.
+ * session's relations, ZTD refuses it, because SQLite holding the same tables could not bind it either.
  *
  * A read reaches SQLite, which decides for itself; only a table the session does not know is reported for it,
  * under the unknown-schema policy.

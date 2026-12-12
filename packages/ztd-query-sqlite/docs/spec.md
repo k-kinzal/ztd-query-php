@@ -560,7 +560,7 @@ A simulated write or schema change never reaches SQLite, so ZTD decides whether 
 | `CREATE TABLE t (a, UNIQUE (b))` | `unknown_column` | Constraint column 'b' does not exist |
 | `CREATE TABLE g (id GENERATED ALWAYS AS (1))` | `no_stored_column` | A table needs at least one column that is not generated |
 
-The last row is a rule ZTD checks itself: SQL Semantics analyzes the table without difficulty, but SQLite requires at least one column that is not generated. The others are names SQL Semantics cannot bind. The refusal rests on that analysis, so a statement it wrongly fails to bind would be refused too.
+The last row is a rule ZTD checks itself: SQL Semantics analyzes the table without difficulty, but SQLite requires at least one column that is not generated. The others are names SQL Semantics cannot bind.
 
 A read that SQLite would reject, such as `SELECT missing FROM users`, reaches SQLite in its rewritten form and fails with SQLite's own error.
 
