@@ -223,6 +223,25 @@ ZTD manages DDL virtually within SchemaRegistry. Physical database schema is nev
 Several actions in one statement apply in order, as MySQL applies them. A column that is renamed, redefined or added
 takes its value from the column it replaces, cast to its new type, or its default.
 
+The rows the table already holds are checked against what it declares afterwards, as MySQL checks them when it copies
+the table, and a statement they break is refused and leaves the table and its definition as they were:
+
+- A NULL in a column that has become NOT NULL (`MODIFY`, `CHANGE`, or `ADD PRIMARY KEY` over a nullable column) is
+  refused with `NotNullViolationException`, where MySQL refuses with error 1138 (`Invalid use of NULL value`). An
+  added NOT NULL column without a default holds MySQL's implicit default (0, the empty string, the first ENUM member,
+  the JSON null, midnight for a TIME, the zero timestamp for a TIMESTAMP); a DATE, DATETIME or spatial column has no
+  implicit default a strict server accepts, so adding one to a table that holds a row is refused too.
+- A row repeating another on a primary or unique key the table now has is refused with `DuplicateKeyException`,
+  where MySQL refuses with error 1062. Rows are checked in the order they are held, each for a NULL first, so a
+  statement breaking both is refused for whichever the first offending row breaks. A key with a NULL in it repeats
+  nothing.
+- A foreign key the statement adds is checked against the rows of the table it references, and a row referencing no
+  row is refused with `ForeignKeyViolationException`, where MySQL refuses with error 1452.
+
+ZTD checks as a strict `sql_mode` and `foreign_key_checks = 1` do; it does not model a non-strict mode, which fills
+the implicit default instead of refusing a NULL, nor `SET foreign_key_checks = 0`. Values are compared as PHP compares
+them, so two strings a case-insensitive collation treats as equal are not a repetition to ZTD.
+
 **Unsupported Operations:**
 - Plain, FULLTEXT and SPATIAL index operations (`ADD INDEX`, `ADD KEY`, `DROP INDEX` of an index that is not a unique key, `RENAME INDEX`)
 - `ORDER BY`, `CONVERT TO CHARACTER SET`, `ENGINE = ...` and other table options
