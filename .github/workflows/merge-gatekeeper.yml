@@ -22,7 +22,7 @@ jobs:
       checks: read
       statuses: read
     steps:
-      - uses: upsidr/merge-gatekeeper@v1
+      - uses: upsidr/merge-gatekeeper@b4c7f4e9c642b0f8430923df38afdcb6f34a90f4 # v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           # Mutation jobs may run for 60 minutes; allow their startup and queue time as well.
