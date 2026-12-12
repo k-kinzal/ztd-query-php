@@ -71,8 +71,15 @@ final class KeyColumnBinder
      */
     public function bindKeyColumn(Node $ident, VisibleRelation $table, ?int $scopeId): void
     {
-        $name = NameCodec::ident($ident);
-        $span = NameCodec::spanOf($ident);
+        $this->bindNamedColumn($ident, NameCodec::ident($ident), $table, $scopeId, "Key column '%s' doesn't exist in table.");
+    }
+
+    /**
+     * Binds a column a DDL item names, and reports it with the message `$format` (`%s` is the name) when the complete table lacks it.
+     */
+    public function bindNamedColumn(Node $node, string $name, VisibleRelation $table, ?int $scopeId, string $format): void
+    {
+        $span = NameCodec::spanOf($node);
         $field = Scope::findFieldInRelation($table, $name);
         if ($field !== null) {
             $this->builder->addColumn(new ColumnReference($span, null, $name, $table->resolutionKindFor($name), $table->tableDecl, $field->sourceColumn, $field->type, $field->nullability, $scopeId));
@@ -82,7 +89,7 @@ final class KeyColumnBinder
         $resolution = $table->shape->complete ? ColumnResolutionKind::Missing : ColumnResolutionKind::Undeclared;
         $this->builder->addColumn(new ColumnReference($span, null, $name, $resolution, $table->tableDecl, null, TypeHint::unknown(), Nullability::Unknown, $scopeId));
         if ($table->shape->complete) {
-            $this->builder->addError(DiagnosticCode::UnknownColumn, sprintf("Key column '%s' doesn't exist in table.", $name), $span);
+            $this->builder->addError(DiagnosticCode::UnknownColumn, sprintf($format, $name), $span);
         }
     }
 }

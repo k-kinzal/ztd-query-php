@@ -103,6 +103,8 @@ $ctx = $semantics->apply($alter, $ctx);
 $stmt = $semantics->analyze('SELECT email FROM users', $ctx);
 ```
 
-Applying `ALTER TABLE` carries the table's constraints along: a renamed column is renamed in the primary key, unique constraints and foreign keys, a check declared on a dropped column is dropped with it, and the constraints the statement adds are added. A foreign key of any declared table that references the altered table follows its new name and its renamed columns.
+Applying `ALTER TABLE` carries the table's constraints along: a renamed column is renamed in the primary key, unique constraints and foreign keys, a dropped column leaves the primary key and the unique constraints (a unique constraint left without a column goes), a check declared on a dropped column is dropped with it, the constraints the statement drops by name are dropped, and the constraints the statement adds are added. A foreign key of any declared table that references the altered table follows its new name and its renamed columns.
+
+The columns change in this order: a redefined column (MySQL `MODIFY` and `CHANGE`) takes its new declaration in its place, a renamed column its new name, and a changed default (`ALTER COLUMN ... SET DEFAULT` or `DROP DEFAULT`) applies to the column it names; added columns follow the existing ones, and each `FIRST` or `AFTER` placement then moves the column it names, in the order of the statement. A dropped primary key is gone and an added one replaces it, and when the key changes or a column is redefined, the columns of the resulting key are marked as key columns that cannot be null; a column that leaves the key keeps its nullability, as in MySQL.
 
 A context belongs to one `LanguageProfile`. Passing a context or declaring statement from another database or an incompatible profile throws `InvalidArgumentException`.

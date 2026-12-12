@@ -8,10 +8,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Nullability;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\CatalogReducer;
 use SqlSemantics\Schema\CheckConstraint;
+use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\ConstraintAlteration;
 use SqlSemantics\Schema\ForeignKeyConstraint;
 use SqlSemantics\Schema\SchemaEffect;
@@ -19,6 +21,7 @@ use SqlSemantics\Schema\SchemaEffectKind;
 use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Schema\UniqueConstraint;
 use SqlSemantics\Span;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(ConstraintAlteration::class)]
 #[UsesClass(CatalogReducer::class)]
@@ -78,5 +81,48 @@ final class ConstraintAlterationTest extends TestCase
     public function testRenamedColumnsRenamesEachColumnOfAList(): void
     {
         self::assertSame(['uid', 'name'], ConstraintAlteration::renamedColumns(['ID', 'name'], ['id' => 'uid'], true));
+    }
+
+    public function testAlterPrimaryKeyDropsRenamesAndReplacesTheKey(): void
+    {
+        $renamed = new SchemaEffect(new Span(0, 10), SchemaEffectKind::AlterTable, new QualifiedName(null, 't'), droppedColumns: ['b'], renamedColumns: ['a' => 'c']);
+        $replaced = new SchemaEffect(new Span(0, 10), SchemaEffectKind::AlterTable, new QualifiedName(null, 't'), addedPrimaryKey: ['x', 'y'], droppedPrimaryKey: true);
+        $dropped = new SchemaEffect(new Span(0, 10), SchemaEffectKind::AlterTable, new QualifiedName(null, 't'), droppedPrimaryKey: true);
+
+        self::assertSame(['c'], ConstraintAlteration::alterPrimaryKey(['A', 'b'], $renamed, true));
+        self::assertSame(['x', 'y'], ConstraintAlteration::alterPrimaryKey(['a'], $replaced, true));
+        self::assertSame([], ConstraintAlteration::alterPrimaryKey(['a'], $dropped, true));
+    }
+
+    public function testMarkPrimaryKeyFlagsTheColumnsOfTheKeyAsNotNull(): void
+    {
+        $columns = [
+            new ColumnDeclaration('id', TypeHint::unknown(), Nullability::NonNull, false, false, true),
+            new ColumnDeclaration('value', TypeHint::unknown()),
+            new ColumnDeclaration('label', TypeHint::unknown()),
+        ];
+
+        $marked = ConstraintAlteration::markPrimaryKey($columns, ['VALUE'], true);
+
+        self::assertSame(
+            [[false, Nullability::NonNull], [true, Nullability::NonNull], [false, Nullability::Nullable]],
+            array_map(static fn (ColumnDeclaration $c): array => [$c->primaryKey, $c->nullability], $marked),
+        );
+        self::assertSame($columns[2], $marked[2]);
+    }
+
+    public function testWithoutNamedRemovesTheConstraintsOfTheGivenNames(): void
+    {
+        $kept = new UniqueConstraint(null, ['a']);
+        $constraints = [new UniqueConstraint('uq', ['a']), $kept, new UniqueConstraint('other', ['b'])];
+
+        self::assertSame([$kept, $constraints[2]], ConstraintAlteration::withoutNamed($constraints, ['UQ'], true));
+    }
+
+    public function testWithoutDroppedColumnsRemovesThemFromUniqueConstraints(): void
+    {
+        $altered = ConstraintAlteration::withoutDroppedColumns([new UniqueConstraint('a', ['a']), new UniqueConstraint('ab', ['a', 'b'])], ['A'], true);
+
+        self::assertSame([['ab', ['b']]], array_map(static fn (UniqueConstraint $u): array => [$u->name, $u->columns], $altered));
     }
 }

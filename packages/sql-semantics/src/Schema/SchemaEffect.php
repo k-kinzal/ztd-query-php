@@ -27,6 +27,12 @@ final class SchemaEffect
      * @param list<UniqueConstraint> $addedUniqueConstraints Unique constraints added by ALTER TABLE
      * @param list<ForeignKeyConstraint> $addedForeignKeys Foreign keys added by ALTER TABLE
      * @param list<CheckConstraint> $addedCheckConstraints Check constraints added by ALTER TABLE
+     * @param array<string, ColumnDeclaration> $redefinedColumns Columns ALTER TABLE redefines (MySQL MODIFY and CHANGE): the name before the statement => the new declaration, which carries the new name of a renamed column
+     * @param list<ColumnDefaultChange> $defaultChanges Defaults ALTER TABLE sets or drops (MySQL ALTER COLUMN ... SET DEFAULT / DROP DEFAULT)
+     * @param ?list<string> $addedPrimaryKey Columns of the primary key ALTER TABLE adds, or null when it adds none
+     * @param bool $droppedPrimaryKey Whether ALTER TABLE drops the primary key
+     * @param list<string> $droppedConstraints Names of the unique constraints, indexes, foreign keys and checks ALTER TABLE drops
+     * @param array<string, ?string> $columnPositions Columns ALTER TABLE places (MySQL FIRST and AFTER), in order: the name after the statement => the column it follows, or null for the first position
      */
     public function __construct(
         public readonly Span $span,
@@ -42,6 +48,12 @@ final class SchemaEffect
         public readonly array $addedUniqueConstraints = [],
         public readonly array $addedForeignKeys = [],
         public readonly array $addedCheckConstraints = [],
+        public readonly array $redefinedColumns = [],
+        public readonly array $defaultChanges = [],
+        public readonly ?array $addedPrimaryKey = null,
+        public readonly bool $droppedPrimaryKey = false,
+        public readonly array $droppedConstraints = [],
+        public readonly array $columnPositions = [],
     ) {
     }
 }

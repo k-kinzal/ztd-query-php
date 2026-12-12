@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
@@ -108,24 +109,6 @@ final class DdlBinderTest extends TestCase
         self::assertSame(SchemaEffectKind::AlterTable, $effect->kind);
         self::assertCount(1, $effect->addedColumns);
         self::assertSame(['total'], $effect->droppedColumns);
-    }
-
-    public function testCollectAlterItemHandlesDropColumn(): void
-    {
-        $platform = Platform::shared();
-        $profile = new LanguageProfile(GrammarRelease::MySql8044);
-        $tree = $platform->parser($profile)->parse('ALTER TABLE orders DROP COLUMN total');
-        $item = DdlBinder::findDescendant($tree, ['alter_list_item']);
-        self::assertNotNull($item);
-
-        $added = [];
-        $dropped = [];
-        $renamed = [];
-        $renamedTo = null;
-        $builder = new StatementAnalysisBuilder();
-        (new DdlBinder($builder, new SelectBinder($builder)))->collectAlterItem($item, $added, $dropped, $renamed, $renamedTo);
-
-        self::assertSame(['total'], $dropped);
     }
 
     public function testBindDropRecordsDropTableEffect(): void
@@ -270,5 +253,140 @@ final class DdlBinderTest extends TestCase
         $statement = $semantics->inspect('CREATE TABLE t (id INT, INDEX (a)) AS SELECT 1 AS a', $semantics->context([]));
 
         self::assertSame([], $statement->diagnostics());
+    }
+
+    #[TestWith(['8.4.7'])]
+    #[TestWith(['5.7.44'])]
+    public function testBindAlterTableDescribesEveryColumnAndKeyChange(string $version): void
+    {
+        $semantics = new Semantics($version);
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+        $sql = 'ALTER TABLE items ADD COLUMN (a INT, b INT), MODIFY label VARCHAR(10) NOT NULL AFTER id, ALTER COLUMN value SET DEFAULT 3, ADD CONSTRAINT uq UNIQUE (label), DROP PRIMARY KEY, ADD PRIMARY KEY (id, value)';
+
+        $statement = $semantics->inspect($sql, $context);
+        $effect = $statement->schemaEffects()[0];
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame(['a', 'b'], array_map(static fn ($column): string => $column->name, $effect->addedColumns));
+        self::assertSame(['label'], array_keys($effect->redefinedColumns));
+        self::assertSame(['label', 'VARCHAR(10)', Nullability::NonNull], [$effect->redefinedColumns['label']->name, $effect->redefinedColumns['label']->type->declaredType, $effect->redefinedColumns['label']->nullability]);
+        self::assertSame([['value', '3']], array_map(static fn ($change): array => [$change->column, $change->expression], $effect->defaultChanges));
+        self::assertSame([['uq', ['label']]], array_map(static fn ($unique): array => [$unique->name, $unique->columns], $effect->addedUniqueConstraints));
+        self::assertTrue($effect->droppedPrimaryKey);
+        self::assertSame(['id', 'value'], $effect->addedPrimaryKey);
+        self::assertSame(['label' => 'id'], $effect->columnPositions);
+        self::assertSame(['label', 'value', 'id', 'label', 'id', 'value'], array_map(static fn ($ref): ?string => $ref->column?->name, $statement->columnReferences()));
+    }
+
+    #[TestWith(['8.4.7'])]
+    #[TestWith(['5.7.44'])]
+    public function testBindAlterTableYieldsTheTableMySqlWouldHave(string $version): void
+    {
+        $semantics = new Semantics($version);
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+        $first = $semantics->analyze('ALTER TABLE items ADD COLUMN (a INT, b INT), MODIFY label VARCHAR(10) NOT NULL AFTER id, ALTER COLUMN value SET DEFAULT 3, ADD CONSTRAINT uq UNIQUE (label), DROP PRIMARY KEY, ADD PRIMARY KEY (id, value)', $context);
+        $context = $semantics->apply($first, $context);
+        $second = $semantics->analyze('ALTER TABLE items CHANGE label title VARCHAR(20) FIRST, ALTER COLUMN value DROP DEFAULT, ADD COLUMN z INT FIRST, ADD COLUMN y INT AFTER z', $context);
+
+        $table = $semantics->apply($second, $context)->catalog->tables[0];
+
+        self::assertSame(
+            [
+                ['z', 'INT', Nullability::Nullable, false, null],
+                ['y', 'INT', Nullability::Nullable, false, null],
+                ['title', 'VARCHAR(20)', Nullability::Nullable, false, null],
+                ['id', 'INT', Nullability::NonNull, true, null],
+                ['value', 'INT', Nullability::NonNull, true, null],
+                ['a', 'INT', Nullability::Nullable, false, null],
+                ['b', 'INT', Nullability::Nullable, false, null],
+            ],
+            array_map(static fn ($column): array => [$column->name, $column->type->declaredType, $column->nullability, $column->primaryKey, $column->defaultExpression], $table->columns),
+        );
+        self::assertSame(['id', 'value'], $table->primaryKey);
+        self::assertSame([['uq', ['title']]], array_map(static fn ($unique): array => [$unique->name, $unique->columns], $table->uniqueConstraints));
+        self::assertSame(['label' => 'title'], $second->schemaEffects()[0]->renamedColumns);
+        self::assertSame(['title' => null, 'z' => null, 'y' => 'z'], $second->schemaEffects()[0]->columnPositions);
+        self::assertSame([['value', null, null]], array_map(static fn ($change): array => [$change->column, $change->expression, $change->expressionSpan], $second->schemaEffects()[0]->defaultChanges));
+    }
+
+    public function testBindAlterTableRecordsAddedAndDroppedConstraints(): void
+    {
+        $semantics = new Semantics('8.4.7');
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+        $sql = 'ALTER TABLE items ADD CONSTRAINT fk2 FOREIGN KEY (value) REFERENCES items (id), ADD CONSTRAINT ck CHECK (value > 0), ADD UNIQUE INDEX u2 (label), ADD COLUMN w INT UNIQUE, ADD INDEX (value), ADD FULLTEXT (label), ALTER COLUMN label SET DEFAULT (id + 1), DROP FOREIGN KEY fk1, DROP INDEX uq, DROP KEY k, DROP CHECK ck1, DROP CONSTRAINT c1, ALGORITHM = INPLACE';
+
+        $statement = $semantics->inspect($sql, $context);
+        $effect = $statement->schemaEffects()[0];
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame([['fk2', ['value'], 'items', ['id']]], array_map(static fn ($key): array => [$key->name, $key->columns, $key->referencedTable->name, $key->referencedColumns], $effect->addedForeignKeys));
+        self::assertSame([['ck', 'value > 0']], array_map(static fn ($check): array => [$check->name, $check->expression], $effect->addedCheckConstraints));
+        self::assertSame([['u2', ['label']], [null, ['w']]], array_map(static fn ($unique): array => [$unique->name, $unique->columns], $effect->addedUniqueConstraints));
+        self::assertSame(['w'], array_map(static fn ($column): string => $column->name, $effect->addedColumns));
+        self::assertSame(['fk1', 'uq', 'k', 'ck1', 'c1'], $effect->droppedConstraints);
+        self::assertSame([['label', 'id + 1']], array_map(static fn ($change): array => [$change->column, $change->expression], $effect->defaultChanges));
+        self::assertNull($effect->addedPrimaryKey);
+        self::assertFalse($effect->droppedPrimaryKey);
+    }
+
+    #[TestWith(['ALTER TABLE items MODIFY nosuch INT', "Unknown column 'nosuch' in 'items'."])]
+    #[TestWith(['ALTER TABLE items CHANGE nosuch x INT', "Unknown column 'nosuch' in 'items'."])]
+    #[TestWith(['ALTER TABLE items ALTER COLUMN nosuch SET DEFAULT 1', "Unknown column 'nosuch' in 'items'."])]
+    #[TestWith(['ALTER TABLE items DROP COLUMN nosuch', "Can't DROP 'nosuch'; check that column/key exists."])]
+    #[TestWith(['ALTER TABLE items RENAME COLUMN nosuch TO y', "Unknown column 'nosuch' in 'items'."])]
+    #[TestWith(['ALTER TABLE items MODIFY value INT AFTER nosuch', "Unknown column 'nosuch' in 'items'."])]
+    #[TestWith(['ALTER TABLE items ADD INDEX (nosuch)', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['ALTER TABLE items ADD CONSTRAINT fk9 FOREIGN KEY (nosuch) REFERENCES items (id)', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['ALTER TABLE items DROP COLUMN value, ADD INDEX (value)', "Key column 'value' doesn't exist in table."])]
+    #[TestWith(['ALTER TABLE items CHANGE label title VARCHAR(20), ADD INDEX (label)', "Key column 'label' doesn't exist in table."])]
+    public function testBindAlterTableReportsColumnsTheTableDoesNotHave(string $sql, string $message): void
+    {
+        $semantics = new Semantics('8.4.7');
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+
+        $diagnostics = $semantics->inspect($sql, $context)->diagnostics();
+
+        self::assertSame([['unknown_column', $message]], array_map(static fn ($diagnostic): array => [$diagnostic->code->value, $diagnostic->message], $diagnostics));
+    }
+
+    #[TestWith(['ALTER TABLE items ADD COLUMN value INT'])]
+    #[TestWith(['ALTER TABLE items ADD COLUMN (d INT, VALUE INT)'])]
+    #[TestWith(['ALTER TABLE items CHANGE label value INT'])]
+    public function testBindAlterTableReportsAColumnAddedTwice(string $sql): void
+    {
+        $semantics = new Semantics('8.4.7');
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+
+        $diagnostics = $semantics->inspect($sql, $context)->diagnostics();
+
+        self::assertSame(['duplicate_column'], array_map(static fn ($diagnostic): string => $diagnostic->code->value, $diagnostics));
+    }
+
+    #[TestWith(['8.4.7', 'ALTER TABLE items ADD COLUMN a INT, ADD COLUMN b INT AFTER a'])]
+    #[TestWith(['8.4.7', 'ALTER TABLE items CHANGE label title VARCHAR(20), MODIFY value INT AFTER title'])]
+    #[TestWith(['8.4.7', 'ALTER TABLE items ADD COLUMN c INT, ADD UNIQUE (c)'])]
+    #[TestWith(['8.4.7', 'ALTER TABLE items RENAME COLUMN value TO v3, ADD INDEX (v3)'])]
+    #[TestWith(['8.4.7', 'ALTER TABLE items DROP COLUMN value, ADD COLUMN value INT'])]
+    #[TestWith(['8.4.7', 'ALTER TABLE items ALTER INDEX k INVISIBLE, RENAME INDEX k TO k2, ENGINE = InnoDB'])]
+    #[TestWith(['5.7.44', 'ALTER TABLE items ADD COLUMN a INT, ADD COLUMN b INT AFTER a, ADD INDEX (b)'])]
+    #[TestWith(['5.6.51', 'ALTER TABLE items ADD a INT FIRST, CHANGE label title VARCHAR(20) AFTER a, MODIFY value BIGINT NOT NULL'])]
+    public function testBindAlterTableAcceptsColumnsTheStatementAddsOrRenames(string $version, string $sql): void
+    {
+        $semantics = new Semantics($version);
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY NOT NULL, value INT, label VARCHAR(80))')]);
+
+        self::assertSame([], $semantics->inspect($sql, $context)->diagnostics());
+    }
+
+    public function testBindAlterTableOfAnUndeclaredTableStillDescribesTheChanges(): void
+    {
+        $semantics = new Semantics('8.4.7');
+
+        $statement = $semantics->inspect('ALTER TABLE t MODIFY a INT FIRST, DROP PRIMARY KEY', $semantics->context([], false));
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame(['a'], array_keys($statement->schemaEffects()[0]->redefinedColumns));
+        self::assertSame(['a' => null], $statement->schemaEffects()[0]->columnPositions);
+        self::assertTrue($statement->schemaEffects()[0]->droppedPrimaryKey);
     }
 }

@@ -12,6 +12,7 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\AlterTableBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\KeyColumnBinder;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
@@ -230,67 +231,7 @@ final class DdlBinder
      */
     public function bindAlterTable(Node $node, Scope $scope): void
     {
-        $tableIdent = NameCodec::firstChild($node, ['table_ident']);
-        if ($tableIdent === null) {
-            $this->builder->statementKind = StatementKind::Ddl;
-
-            return;
-        }
-        $this->builder->statementKind = StatementKind::AlterTable;
-        $qname = NameCodec::qualifiedTableName($tableIdent);
-        $this->recordTableLookup($tableIdent, $qname, $scope);
-        $added = [];
-        $dropped = [];
-        $renamed = [];
-        $renamedTo = null;
-        foreach (self::findAllDescendants($node, ['alter_list_item']) as $item) {
-            $this->collectAlterItem($item, $added, $dropped, $renamed, $renamedTo);
-        }
-        $this->builder->addSchemaEffect(new SchemaEffect(
-            NameCodec::spanOf($node),
-            SchemaEffectKind::AlterTable,
-            $qname,
-            null,
-            false,
-            $renamedTo,
-            $added,
-            $dropped,
-            $renamed,
-        ));
-    }
-
-    /**
-     * Extracts column additions, drops, renames, or table renames from one `alter_list_item`.
-     *
-     * @param list<\SqlSemantics\Schema\ColumnDeclaration> $added
-     * @param list<string> $dropped
-     * @param array<string, string> $renamed
-     */
-    public function collectAlterItem(Node $item, array &$added, array &$dropped, array &$renamed, ?\SqlSemantics\QualifiedName &$renamedTo): void
-    {
-        $tokens = NameCodec::tokens($item);
-        $head = $tokens !== [] ? strtoupper($tokens[0]->text) : '';
-        if ($head === 'ADD') {
-            $col = TableDefinitionBinder::extractOneColumn($item, $this->backslashEscapes);
-            if ($col !== null) {
-                $added[] = $col;
-            }
-        } elseif ($head === 'DROP') {
-            $ident = NameCodec::firstChild($item, ['ident']);
-            if ($ident !== null && !NameCodec::hasKeyword($item, 'INDEX') && !NameCodec::hasKeyword($item, 'KEY') && !NameCodec::hasKeyword($item, 'CONSTRAINT')) {
-                $dropped[] = NameCodec::ident($ident);
-            }
-        } elseif ($head === 'RENAME' && NameCodec::hasKeyword($item, 'COLUMN')) {
-            $idents = NameCodec::directChildren($item, ['ident']);
-            if (count($idents) >= 2) {
-                $renamed[NameCodec::ident($idents[0])] = NameCodec::ident($idents[1]);
-            }
-        } elseif ($head === 'RENAME') {
-            $target = NameCodec::firstChild($item, ['table_ident']);
-            if ($target !== null) {
-                $renamedTo = NameCodec::qualifiedTableName($target);
-            }
-        }
+        (new AlterTableBinder($this->builder, $this->selectBinder->exprBinder(), $this, $this->backslashEscapes))->bind($node, $scope);
     }
 
     /**
