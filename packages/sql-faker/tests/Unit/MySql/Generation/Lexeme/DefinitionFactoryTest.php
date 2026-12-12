@@ -443,6 +443,20 @@ final class DefinitionFactoryTest extends TestCase
         self::assertSame([], [...$invalid->sequences()]);
     }
 
+    public function testDollarStringsRefusesAnEmptyBodyTheLexerReadsAsUnterminated(): void
+    {
+        $generator = (new DefinitionFactory())->create('mysql-9.1.0')->lexemes;
+        $empty = $generator->generate(new LexemeInput(TerminalSequence::fromNames(['DOLLAR_QUOTED_STRING_SYM']), 0, new ResolvedOutput(), '$a$$a$'));
+        $untagged = $generator->generate(new LexemeInput(TerminalSequence::fromNames(['DOLLAR_QUOTED_STRING_SYM']), 0, new ResolvedOutput(), '$$$$'));
+        $space = $generator->generate(new LexemeInput(TerminalSequence::fromNames(['DOLLAR_QUOTED_STRING_SYM']), 0, new ResolvedOutput(), '$a$ $a$'));
+        self::assertNotNull($empty);
+        self::assertNotNull($untagged);
+        self::assertNotNull($space);
+        self::assertSame([], [...$empty->sequences()]);
+        self::assertSame([], [...$untagged->sequences()]);
+        self::assertCount(1, [...$space->sequences()]);
+    }
+
     public function testDollarVersionsDoesNotAssumeFutureCompatibility(): void
     {
         $definitions = new DefinitionFactory();
@@ -471,10 +485,10 @@ final class DefinitionFactoryTest extends TestCase
      */
     public static function providerConstructedStringsDollarString(): iterable
     {
-        yield [[1, 0, 0], '$$$$'];
+        yield [[1, 0, 0], '$$猫$$'];
         yield [[], '$' . str_repeat('猫', 16) . '$' . str_repeat('猫', 255) . '$' . str_repeat('猫', 16) . '$'];
         foreach ([...range(1, 35), ...range(37, 127)] as $index => $byte) {
-            yield [[1, 0, 1, $index], '$$' . chr($byte) . '$$'];
+            yield [[1, 0, 0, $index], '$$' . chr($byte) . '$$'];
         }
     }
 
