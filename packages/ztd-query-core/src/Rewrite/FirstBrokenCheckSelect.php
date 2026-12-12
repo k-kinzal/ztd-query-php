@@ -15,8 +15,7 @@ use ZtdQuery\Schema\CheckConstraint;
  *
  * @visibility public
  * @example Ask which of two constraints a table breaks first
- *     (new \ZtdQuery\Rewrite\FirstBrokenCheckSelect())->select('"t"', [1 => new \ZtdQuery\Schema\CheckConstraint('b', 'x < 9'), 0 => new \ZtdQuery\Schema\CheckConstraint('a', 'x > 0')])
- *     // => 'SELECT CASE MIN(CASE WHEN NOT (x < 9) THEN 0 WHEN NOT (x > 0) THEN 1 END) WHEN 0 THEN 1 WHEN 1 THEN 0 END FROM "t"'
+ *     (new \ZtdQuery\Rewrite\FirstBrokenCheckSelect())->select('"t"', [1 => new \ZtdQuery\Schema\CheckConstraint('b', 'x < 9'), 0 => new \ZtdQuery\Schema\CheckConstraint('a', 'x > 0')]) // => 'SELECT CASE MIN(CASE WHEN NOT (x < 9) THEN 0 WHEN NOT (x > 0) THEN 1 END) WHEN 0 THEN 1 WHEN 1 THEN 0 END FROM "t"'
  */
 final class FirstBrokenCheckSelect
 {

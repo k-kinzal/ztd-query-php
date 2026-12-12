@@ -51,8 +51,7 @@ final class DeclaredTable
             $declared = $column->type->declaredType;
             if ($declared !== null && $declared !== '') {
                 $types[$column->name] = $declared;
-                $mapped = (new SqliteColumnTypeMapper())->map($declared);
-                $typed[$column->name] = $strict ? new ColumnDeclaration($mapped->family, $mapped->nativeType, true) : $mapped;
+                $typed[$column->name] = $this->typed($declared, $strict);
             }
             if ($column->nullability === Nullability::NonNull || $this->primaryKeyRejectsNull($declaration, $column->name, $declared, $strict)) {
                 $notNull[] = $column->name;
@@ -81,6 +80,16 @@ final class DeclaredTable
             $this->foreignKeys($declaration->foreignKeys),
             checkConstraints: (new CheckExpressions())->of($declaration, $statement),
         );
+    }
+
+    /**
+     * Maps a declared type to its column declaration, strict when the table is STRICT.
+     */
+    public function typed(string $declared, bool $strict): ColumnDeclaration
+    {
+        $mapped = (new SqliteColumnTypeMapper())->map($declared);
+
+        return $strict ? new ColumnDeclaration($mapped->family, $mapped->nativeType, true) : $mapped;
     }
 
     /**

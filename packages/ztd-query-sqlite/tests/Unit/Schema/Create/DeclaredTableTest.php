@@ -85,6 +85,14 @@ final class DeclaredTableTest extends TestCase
         self::assertTrue(($definition->typedColumns['b'] ?? null)?->strict);
     }
 
+    public function testTypedDeclaresAColumnStrictOnlyInAStrictTable(): void
+    {
+        $table = new DeclaredTable();
+
+        self::assertEquals(new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT', true), $table->typed('INT', true));
+        self::assertFalse($table->typed('INT', false)->strict);
+    }
+
     public function testDefinitionReadsTheCheckConstraints(): void
     {
         $statement = AnalyzedSql::statement('CREATE TABLE t (qty INT CHECK (qty >= 0), CONSTRAINT cap CHECK (qty < 100))');
