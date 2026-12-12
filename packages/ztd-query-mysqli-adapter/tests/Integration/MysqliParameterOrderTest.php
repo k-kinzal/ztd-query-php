@@ -14,9 +14,6 @@ use PHPUnit\Framework\TestCase;
 use Testcontainers\Testcontainers;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 
-/**
- * A positional parameter binds the value written at its place in the statement, wherever the rewrite moves it.
- */
 #[CoversNothing]
 #[Large]
 final class MysqliParameterOrderTest extends TestCase
@@ -40,12 +37,9 @@ final class MysqliParameterOrderTest extends TestCase
             self::assertTrue($statement->bind_param('sii', $name, $score, $id));
             self::assertTrue($statement->execute());
 
-            $result = $ztd->query('SELECT id, name, score FROM accounts');
+            $result = $ztd->query("SELECT CONCAT(id, ':', name, ':', score) AS row_value FROM accounts");
             self::assertInstanceOf(mysqli_result::class, $result);
-            self::assertSame([['id' => '3', 'name' => 'carol', 'score' => '30']], array_map(
-                static fn (array $row): array => array_map(static fn (mixed $value): mixed => is_int($value) ? (string) $value : $value, $row),
-                $result->fetch_all(MYSQLI_ASSOC),
-            ));
+            self::assertSame([['row_value' => '3:carol:30']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
             $raw->query(sprintf('DROP DATABASE IF EXISTS `%s`', $database));
         }

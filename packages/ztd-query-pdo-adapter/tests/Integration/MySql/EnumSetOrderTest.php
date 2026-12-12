@@ -13,9 +13,6 @@ use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Adapter\Pdo\ZtdPdo;
 
-/**
- * ENUM and SET columns sort by their members' order, and compare with strings as strings, as MySQL does.
- */
 #[CoversNothing]
 #[Large]
 final class EnumSetOrderTest extends TestCase
@@ -45,14 +42,17 @@ final class EnumSetOrderTest extends TestCase
         try {
             $raw->exec($schema);
             $raw->exec($rows);
-            $expected = $raw->query($query)?->fetchAll(PDO::FETCH_COLUMN);
+            $native = $raw->query($query);
+            self::assertNotFalse($native);
+            $expected = $native->fetchAll(PDO::FETCH_COLUMN);
             $raw->exec('DELETE FROM tickets');
 
             $ztd = ZtdPdo::fromPdo($raw);
             $ztd->exec($rows);
-            $actual = $ztd->query($query)?->fetchAll(PDO::FETCH_COLUMN);
+            $actual = $ztd->query($query);
+            self::assertNotFalse($actual);
 
-            self::assertSame(array_map('intval', $expected ?: []), array_map('intval', $actual ?: []));
+            self::assertSame($expected, $actual->fetchAll(PDO::FETCH_COLUMN));
         } finally {
             $raw->exec(sprintf('DROP DATABASE IF EXISTS `%s`', $database));
         }
