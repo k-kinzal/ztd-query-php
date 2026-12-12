@@ -13,6 +13,7 @@ use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
@@ -25,6 +26,20 @@ use SqlSemantics\TypeHint;
 #[CoversClass(DmlBinder::class)]
 final class DmlBinderTest extends TestCase
 {
+    public function testOutermostSetListsAnswersEachSetListOnce(): void
+    {
+        $sql = 'MERGE INTO t USING s ON t.id = s.id WHEN MATCHED AND s.a = 1 THEN UPDATE SET a = 1, b = 2, c = 3 WHEN MATCHED THEN UPDATE SET a = 4';
+        $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
+        self::assertNotNull($stmt);
+
+        $lists = array_map(
+            static fn ($list): string => NameCodec::spanOf($list)->slice($sql),
+            DmlBinder::outermostSetLists($stmt),
+        );
+
+        self::assertSame(['a = 1, b = 2, c = 3', 'a = 4'], $lists);
+    }
+
     public function testBindInsertRecordsWriteAndReturningShape(): void
     {
         $decl = new TableDeclaration(

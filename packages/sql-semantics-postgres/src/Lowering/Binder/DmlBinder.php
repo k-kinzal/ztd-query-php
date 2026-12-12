@@ -147,7 +147,7 @@ final class DmlBinder
             foreach ($whenList->find('opt_merge_when_condition') as $cond) {
                 ExprClauseBinder::bindClauseExpressions($cond, $mergeScope, $builder, $sql);
             }
-            foreach ($whenList->find('set_clause_list') as $setList) {
+            foreach (self::outermostSetLists($whenList) as $setList) {
                 foreach (self::bindSetClauseList($setList, $visible, $mergeScope, $builder, $sql) as $col) {
                     $targetCols[] = $col;
                 }
@@ -262,7 +262,31 @@ final class DmlBinder
     }
 
     /**
+     * Answers the `set_clause_list` nodes under a node that no other `set_clause_list` holds: the grammar
+     * nests a list in the list that extends it, so each SET list is bound once, from its outermost node.
+     *
+     * @return list<Node>
+     */
+    public static function outermostSetLists(Node $node): array
+    {
+        $lists = $node->find('set_clause_list');
+        $nested = [];
+        foreach ($lists as $list) {
+            foreach ($list->find('set_clause_list') as $inner) {
+                if ($inner !== $list) {
+                    $nested[spl_object_id($inner)] = true;
+                }
+            }
+        }
+
+        return array_values(array_filter($lists, static fn (Node $list): bool => !isset($nested[spl_object_id($list)])));
+    }
+
+    /**
      * Binds an `opt_on_conflict` clause, exposing the virtual `excluded` relation for `DO UPDATE`.
+     *
+     * The predicate of the conflict target (`ON CONFLICT (col) WHERE ...`) infers a partial unique index,
+     * so it reads the target table alone; `excluded` is visible only to the `SET` list and its `WHERE`.
      */
     public static function bindOnConflict(Node $stmt, VisibleRelation $visible, Scope $targetScope, StatementAnalysisBuilder $builder, string $sql): void
     {
@@ -272,11 +296,15 @@ final class DmlBinder
         }
         $excluded = new VisibleRelation('excluded', $visible->shape, $visible->tableRef, false, $visible->tableDecl);
         $conflictScope = $targetScope->withRelation($excluded);
-        foreach ($conflict->find('set_clause_list') as $setList) {
-            self::bindSetClauseList($setList, $visible, $conflictScope, $builder, $sql);
+        $target = NameCodec::childNode($conflict, 'opt_conf_expr');
+        $targetWhere = $target === null ? null : NameCodec::childNode($target, 'where_clause');
+        if ($targetWhere !== null) {
+            ExprClauseBinder::bindClauseExpressions($targetWhere, $targetScope, $builder, $sql);
         }
-        foreach ($conflict->find('where_clause') as $where) {
-            ExprClauseBinder::bindClauseExpressions($where, $conflictScope, $builder, $sql);
+        self::bindSetClauseList(NameCodec::childNode($conflict, 'set_clause_list'), $visible, $conflictScope, $builder, $sql);
+        $updateWhere = NameCodec::childNode($conflict, 'where_clause');
+        if ($updateWhere !== null) {
+            ExprClauseBinder::bindClauseExpressions($updateWhere, $conflictScope, $builder, $sql);
         }
     }
 

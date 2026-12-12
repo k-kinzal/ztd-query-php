@@ -75,6 +75,17 @@ $q = $semantics->analyze('SELECT 1 + 2, now(), 42::text');
 [$q->fields()[0]->name, $q->fields()[1]->name, $q->fields()[2]->name]; // => ['?column?', 'now', 'text']
 ```
 
+### Declared Types
+
+A column's declared type (`TypeHint::$declaredType`) is the type name with its tokens as written, however the type was spaced: one space before a word that follows a word, `)` or `]`, nothing before `(`, `)`, `,`, `[`, `]` or `.`, and nothing after `(`, `,`, `[` or `.`. For example `numeric(10,2)`, `int[]`, `character varying(10)[]`, `timestamp(3) with time zone` and `public.my_domain`.
+
+```php
+use SqlSemantics\Platform\PostgreSql\Semantics;
+
+$table = (new Semantics())->analyze('CREATE TABLE t (price numeric( 10, 2 ), tags int [])')->declarations()[0];
+[$table->columns[0]->type->declaredType, $table->columns[1]->type->declaredType]; // => ['numeric(10,2)', 'int[]']
+```
+
 ### Search Path
 
 Unqualified relation names are searched in the schemas listed in `SearchPath` (defaulting to `['public']`). Unqualified DDL declarations belong to the first schema in the path; the declaration keeps its name as written.
@@ -123,6 +134,7 @@ $named->analyze('SELECT :id')->parameters()[0]->name; // => 'id'
 - Columns with `GENERATED ALWAYS AS (...) STORED` are marked `ColumnDeclaration::$generated === true`.
 - `Semantics::apply($ddlStatement, $context)` applies DDL `SchemaEffect`s immutably to advance an `AnalysisContext`.
 - In `CREATE TABLE`, `CHECK` and generated-column expressions are bound against the columns of the table being created, and the table named by `REFERENCES` is recorded as a table reference; a referenced table missing from a complete context is reported with `DiagnosticCode::UnknownTable`, as PostgreSQL rejects it.
+- The tables a `CREATE TABLE` takes columns from (`LIKE`, `PARTITION OF`, `INHERITS`) are recorded as table references, and one missing from a complete context is reported with `DiagnosticCode::UnknownTable`. The declared table is incomplete (`TableDeclaration::$complete === false`), because its columns come from those tables.
 - A column name repeated in a `CREATE TABLE`, a view, a materialized view, a `CREATE TABLE ... AS`, an `INSERT` column list, or the assignments of an `UPDATE` or `ON CONFLICT DO UPDATE` is reported with `DiagnosticCode::DuplicateColumn`. Assignments to different subscripts or fields of one column (`arr[1]`, `arr[2]`) are accepted.
 
 ```php

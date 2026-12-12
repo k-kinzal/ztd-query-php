@@ -11,11 +11,17 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Medium;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\StubPlatform;
 use ZtdQuery\Adapter\Pdo\Driver\PdoConnection;
 use ZtdQuery\Adapter\Pdo\Session\ConnectionExecution;
 use ZtdQuery\Adapter\Pdo\Session\DriverPlatform;
 use ZtdQuery\Adapter\Pdo\Session\PreparedQuery;
 use ZtdQuery\Adapter\Pdo\ZtdPdoException;
+use ZtdQuery\Platform\Postgres\Connection\Parameter\PgSqlPdoParameterBindingCompiler;
+use ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter;
+use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
+use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Shadow\ShadowStore;
 
 #[CoversClass(ConnectionExecution::class)]
 #[UsesClass(PdoConnection::class)]
@@ -142,5 +148,14 @@ final class ConnectionExecutionTest extends TestCase
         self::assertSame('7', $execution->lastInsertId('id'));
         $execution->executor()->session()->disable();
         self::assertSame('7', $execution->lastInsertId());
+    }
+
+    public function testLiteralWritesSqlSoNoQuestionMarkReadsAsAPlaceholder(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+        $native = new PDO('sqlite::memory:');
+
+        self::assertSame("SELECT meta ?? 'a', meta ??| b", (new ConnectionExecution($native, null, new StubPlatform($rewriter, compiler: new PgSqlPdoParameterBindingCompiler())))->literal("SELECT meta ? 'a', meta ?| b"));
+        self::assertSame("SELECT meta ? 'a'", (new ConnectionExecution($native, null, new StubPlatform($rewriter)))->literal("SELECT meta ? 'a'"));
     }
 }

@@ -11,6 +11,7 @@ use ZtdQuery\Adapter\Pdo\Driver\PdoConnection;
 use ZtdQuery\Adapter\Pdo\Driver\PdoStatement;
 use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Connection\StatementInterface;
+use ZtdQuery\Platform\SqlPlaceholderEscaper;
 
 #[CoversClass(PdoConnection::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Adapter\Pdo\ZtdPdoException::class)]
@@ -79,5 +80,28 @@ final class PdoConnectionTest extends TestCase
         } catch (\ZtdQuery\Connection\Exception\DatabaseException $e) {
             self::assertSame(1, $e->getDriverErrorCode());
         }
+    }
+
+    public function testEmulatesPreparesReadsTheDriverAttribute(): void
+    {
+        $pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+
+        self::assertFalse(PdoConnection::emulatesPrepares($pdo));
+    }
+
+    public function testQueryWritesTheSqlForADriverThatReadsPlaceholders(): void
+    {
+        $escaper = new class () implements SqlPlaceholderEscaper {
+            public function escape(string $sql): string
+            {
+                return str_replace('1', '2', $sql);
+            }
+        };
+        $connection = new PdoConnection(new PDO('sqlite::memory:'), $escaper);
+
+        $result = $connection->query('SELECT 1 AS n');
+
+        self::assertNotFalse($result);
+        self::assertSame([['n' => 2]], $result->fetchAll());
     }
 }
