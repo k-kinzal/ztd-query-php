@@ -29,4 +29,10 @@ final class ColumnDeclarationTest extends TestCase
         self::assertSame(ColumnTypeFamily::BOOLEAN, $bool->family);
     }
 
+    public function testIsNotStrictUnlessDeclaredSo(): void
+    {
+        self::assertFalse((new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'))->strict);
+        self::assertTrue((new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER', true))->strict);
+    }
+
 }

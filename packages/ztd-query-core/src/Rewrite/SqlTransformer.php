@@ -31,6 +31,7 @@ use ZtdQuery\Schema\TableDefinition;
  *     columns: array<int, string>,
  *     columnTypes: array<string, ColumnDeclaration>,
  *     primaryKeys?: array<int, string>,
+ *     rowKey?: array<int, string>,
  *     candidateKeys?: array<string, array<int, string>>,
  *     partialUniqueIndexes?: array<string, PartialUniqueIndex>,
  *     columnDefaults?: array<string, string>,

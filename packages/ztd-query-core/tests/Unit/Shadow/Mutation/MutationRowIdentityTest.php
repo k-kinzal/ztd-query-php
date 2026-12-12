@@ -87,6 +87,14 @@ final class MutationRowIdentityTest extends TestCase
         );
     }
 
+    public function testExtractTakesOffOldValuesOfColumnsNotAskedFor(): void
+    {
+        self::assertSame(
+            ['row' => ['id' => 1, 'name' => 'b'], 'identity' => ['id' => 1]],
+            (new MutationRowIdentity())->extract(['id' => 1, 'name' => 'b', '__ztd_original_name' => 'a'], ['id']),
+        );
+    }
+
     public function testExtractCarriesNoKeyWhereTheRowHasNoneOfIt(): void
     {
         self::assertSame(

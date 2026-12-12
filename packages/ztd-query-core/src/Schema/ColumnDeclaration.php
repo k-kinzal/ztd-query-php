@@ -12,6 +12,11 @@ namespace ZtdQuery\Schema;
  * what that database actually wrote, kept verbatim because only it can say
  * what precision, width or signedness was asked for.
  *
+ * Most databases convert a value written to a column into the column's type,
+ * or refuse it. A strict declaration says the database refuses any value that
+ * is not of the declared type, as a SQLite STRICT table does, where a column of
+ * an ordinary SQLite table keeps a value it cannot convert as it was written.
+ *
  * @visibility public
  *
  * @example Describe a platform-neutral column type
@@ -24,10 +29,12 @@ final class ColumnDeclaration
     /**
      * @param ColumnTypeFamily $family The family every platform agrees this belongs to
      * @param string $nativeType The platform's own words for the type, verbatim
+     * @param bool $strict Whether the database refuses a value that is not of the declared type
      */
     public function __construct(
         public readonly ColumnTypeFamily $family,
         public readonly string $nativeType,
+        public readonly bool $strict = false,
     ) {
     }
 }
