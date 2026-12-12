@@ -12,7 +12,6 @@ use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
-use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
@@ -280,13 +279,11 @@ final class StatementValidatorTest extends TestCase
         self::assertSame([DiagnosticCode::UnknownTable], array_map(static fn (Diagnostic $error): DiagnosticCode => $error->code, $validator->errors($statement)));
     }
 
-    #[TestWith(['INSERT INTO nosuch (a) VALUES (1)'])]
-    #[TestWith(['INSERT INTO nosuch (a, b) VALUES (1, 2), (3, 4)'])]
     #[TestWith(['INSERT INTO users (id) VALUES (1)'])]
     #[TestWith(['INSERT INTO users VALUES (1)'])]
     #[TestWith(['REPLACE INTO users VALUES (1)'])]
     #[TestWith(['UPDATE nosuch SET a = 1'])]
-    public function testAssertInsertableAcceptsAPlainInsertOrAKnownTarget(string $sql): void
+    public function testAssertInsertableAcceptsAKnownTarget(string $sql): void
     {
         $registry = new TableDefinitionRegistry();
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
@@ -301,13 +298,15 @@ final class StatementValidatorTest extends TestCase
         self::assertNotNull($statement->writeClauses()[0] ?? null);
     }
 
+    #[TestWith(['INSERT INTO nosuch (a) VALUES (1)'])]
+    #[TestWith(['INSERT INTO nosuch (a, b) VALUES (1, 2), (3, 4)'])]
     #[TestWith(['REPLACE INTO nosuch (a) VALUES (1)'])]
     #[TestWith(['INSERT IGNORE INTO nosuch (a) VALUES (1)'])]
     #[TestWith(['INSERT INTO nosuch (a) VALUES (1) ON DUPLICATE KEY UPDATE a = 2'])]
     #[TestWith(['INSERT INTO nosuch VALUES (1)'])]
     #[TestWith(['INSERT INTO nosuch (a) SELECT id FROM users'])]
     #[TestWith(['INSERT INTO nosuch SET a = 1'])]
-    public function testAssertInsertableRejectsAnotherFormIntoAMissingTable(string $sql): void
+    public function testAssertInsertableRejectsEveryFormIntoAMissingTableUnderTheUnknownSchemaPolicy(string $sql): void
     {
         $registry = new TableDefinitionRegistry();
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
@@ -317,10 +316,22 @@ final class StatementValidatorTest extends TestCase
         $statement = $analyzer->analyze($sql, (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context());
         self::assertNotNull($statement);
 
-        $this->expectException(UnsupportedSqlException::class);
-        $this->expectExceptionMessage('Cannot insert into a table the session does not know in this form');
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: nosuch');
 
         (new StatementValidator())->assertInsertable($statement, $sql);
+    }
+
+    public function testAssertInsertableRejectsAnInsertInASessionThatKnowsNoRelation(): void
+    {
+        $sql = 'INSERT INTO users (id) VALUES (1)';
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql, null);
+        self::assertNotNull($statement);
+
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: users');
+
+        (new StatementValidator())->assertInsertable($statement, $sql, false);
     }
 
     public function testMissingTableWrittenOnlyIsEmptyWhenOnlyAReadTableIsMissing(): void

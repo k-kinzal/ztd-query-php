@@ -10,9 +10,11 @@ use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Statement;
 use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\RemovedTables;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
@@ -68,6 +70,7 @@ final class StatementRewriter
      * @throws UnknownSchemaException When the statement names a table the session does not know.
      * @throws UnsupportedSqlException When the statement cannot be simulated.
      * @throws InvalidStatementException When ZTD refuses the statement as invalid against the session's relations.
+     * @throws RemovedTableException When the statement reads or writes a table the session dropped.
      */
     public function rewriteStatement(string $stmtSql, string $originalSql): RewritePlan
     {
@@ -96,6 +99,9 @@ final class StatementRewriter
         if ($this->guard->loadsData($statement)) {
             return $this->rewriteStatement((new MySqlLoadDataProjector($this->registry, $this->analyzer->decoder()))->project($statement, $stmtSql), $originalSql);
         }
+        if ($kind === QueryKind::READ || $kind === QueryKind::WRITE_SIMULATED) {
+            (new RemovedTables($this->registry, $this->shadowStore, $this->views, $this->analyzer->database()))->assertNoneNamed($statement, $originalSql);
+        }
         if ($kind === QueryKind::READ) {
             if ($catalog->knowsRelations()) {
                 $validator->assertKnownTables($statement, $originalSql);
@@ -106,7 +112,7 @@ final class StatementRewriter
             $validator->assertValid($statement, $originalSql);
             return $this->schemaChange($statement, $context, $stmtSql, $originalSql);
         }
-        $validator->assertInsertable($statement, $originalSql);
+        $validator->assertInsertable($statement, $originalSql, $catalog->knowsRelations());
         if ($catalog->knowsRelations()) {
             $validator->assertValid($statement, $originalSql);
         }
