@@ -279,6 +279,27 @@ final class SemanticsTest extends TestCase
         self::assertCount(2, array_filter($union->scopes(), static fn ($s) => $s->kind === QueryScopeKind::SetOperationBranch));
     }
 
+    #[TestWith(['5.7.44', 'SELECT * FROM (users)', 0])]
+    #[TestWith(['8.0.44', 'SELECT * FROM (users)', 0])]
+    #[TestWith(['8.0.44', 'SELECT * FROM ((users))', 0])]
+    #[TestWith(['5.7.44', 'SELECT * FROM { OJ users }', 0])]
+    #[TestWith(['8.0.44', 'SELECT * FROM { OJ users }', 0])]
+    #[TestWith(['8.0.44', 'SELECT * FROM { OJ users LEFT JOIN users v ON 1 }', 0])]
+    #[TestWith(['8.0.44', 'DELETE users FROM (users)', 1])]
+    #[TestWith(['8.0.44', 'DELETE users FROM { OJ users }', 1])]
+    #[TestWith(['8.0.44', 'UPDATE (users) SET age = 1', 1])]
+    #[TestWith(['8.0.44', 'UPDATE { OJ users } SET age = 1', 1])]
+    public function testAnalyzeBindsParenthesizedAndEscapedTableReferences(string $version, string $sql, int $writes): void
+    {
+        $semantics = new Semantics($version);
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, age INT)');
+
+        $statement = $semantics->analyze($sql, [$ddl]);
+
+        self::assertSame('users', $statement->tableReferences()[0]->name->name);
+        self::assertCount($writes, $statement->writeTargets());
+    }
+
     public function testAnalyzeStripsCommentsFromIdentifiersAndFlagsGeneratedColumnWrites(): void
     {
         $semantics = new Semantics('8.0.44');
