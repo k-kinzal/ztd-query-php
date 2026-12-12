@@ -2181,15 +2181,14 @@
             "dist": {
                 "type": "path",
                 "url": "../ztd-query-mysql",
-                "reference": "e55bd113196a8844191cd206a882503cd13b3c65"
+                "reference": "b272bd3c819874957030f5e6daa095434ee68429"
             },
             "require": {
                 "k-kinzal/sql-parser": "dev-main",
                 "k-kinzal/sql-semantics": "dev-main",
                 "k-kinzal/sql-semantics-mysql": "dev-main",
                 "k-kinzal/ztd-query-core": "dev-main",
-                "php": "^8.1",
-                "phpmyadmin/sql-parser": "^5.11"
+                "php": "^8.1"
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
