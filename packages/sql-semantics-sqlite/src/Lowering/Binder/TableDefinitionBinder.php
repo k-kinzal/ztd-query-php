@@ -7,7 +7,6 @@ namespace SqlSemantics\Platform\Sqlite\Lowering\Binder;
 use function array_merge;
 use function count;
 use function in_array;
-use function preg_replace;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Diagnostic\DiagnosticCode;
@@ -27,7 +26,6 @@ use SqlSemantics\Schema\UniqueConstraint;
 use SqlSemantics\Span;
 
 use function strtoupper;
-use function trim;
 
 /**
  * Extracts column definitions, constraints, implicit `rowid`, and table-body expressions from SQLite `CREATE TABLE` nodes.
@@ -66,6 +64,9 @@ final class TableDefinitionBinder
         $inline = self::collectInlineConstraints($colList, $sql);
         $primaryKey = $tableConstraints['primaryKey'] !== [] ? $tableConstraints['primaryKey'] : self::columnPrimaryKeys($columns);
         self::assertKnownTableOptions(NameCodec::childNode($args, 'table_option_set'));
+        TableBodyChecker::assertOnePrimaryKey($qname, $args);
+        TableBodyChecker::assertStoredColumn($columns);
+        TableBodyChecker::reportUnknownColumns($columns, $tableConstraints['primaryKey'], $tableConstraints['unique'], $tableConstraints['foreignKeys'], $builder, $span ?? NameCodec::spanOf($args));
         $withoutRowid = self::hasWithoutRowid(NameCodec::childNode($args, 'table_option_set'));
         $decl = new TableDeclaration(
             $qname,
@@ -184,11 +185,7 @@ final class TableDefinitionBinder
         $rawType = TypeMapper::extractRawType(NameCodec::childNode($colName, 'typetoken'), $sql);
         $flags = self::scanColumnConstraints($cargList, $sql);
         $primaryKey = $flags['primaryKey'] || in_array(NameCodec::normalize($name), $tablePkCols, true);
-        if ($flags['generated'] && $rawType !== null) {
-            $cleaned = trim((string) preg_replace('/\s+GENERATED(?:\s+ALWAYS)?$/i', '', $rawType));
-            $rawType = $cleaned !== '' ? $cleaned : null;
-        }
-        $rawType = $rawType === null ? null : TypeMapper::dequoteDeclaredType($rawType);
+        $rawType = $rawType === null ? null : TypeMapper::declaredTypeText($rawType);
         $type = TypeMapper::fromDeclaredType($rawType);
         $isIntegerPk = $primaryKey && $rawType !== null && strtoupper($rawType) === 'INTEGER';
         $nullability = ($flags['notNull'] || $isIntegerPk) ? Nullability::NonNull : Nullability::Nullable;

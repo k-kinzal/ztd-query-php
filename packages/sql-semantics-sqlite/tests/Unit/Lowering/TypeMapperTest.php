@@ -66,4 +66,12 @@ final class TypeMapperTest extends TestCase
         self::assertSame('""', TypeMapper::dequoteDeclaredType('""'));
         self::assertSame('INTEGER', TypeMapper::dequoteDeclaredType('INTEGER'));
     }
+
+    public function testDeclaredTypeTextTrimsGeneratedAlwaysAsSqliteDoes(): void
+    {
+        self::assertNull(TypeMapper::declaredTypeText('GENERATED ALWAYS'));
+        self::assertSame('INTEGER', TypeMapper::declaredTypeText('INTEGER GENERATED ALWAYS'));
+        self::assertSame('INTEGER GENERATED', TypeMapper::declaredTypeText('INTEGER GENERATED'));
+        self::assertSame('my type', TypeMapper::declaredTypeText('"my type"'));
+    }
 }

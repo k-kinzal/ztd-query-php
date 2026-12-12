@@ -543,4 +543,30 @@ final class SemanticsTest extends TestCase
     {
         self::assertSame(StatementKind::CreateTable, (new Semantics())->inspect('CREATE TABLE t (id INTEGER PRIMARY KEY) without ROWID, Strict')->kind());
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function providerTablesSqliteCannotBuild(): array
+    {
+        return [
+            'two primary keys' => ['CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER, PRIMARY KEY (b))', 'more than one primary key'],
+            'only generated columns' => ['CREATE TABLE t (id GENERATED ALWAYS AS (1))', 'non-generated column'],
+        ];
+    }
+
+    #[DataProvider('providerTablesSqliteCannotBuild')]
+    public function testInspectRejectsTablesSqliteCannotBuild(string $sql, string $message): void
+    {
+        $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage($message);
+        (new Semantics())->inspect($sql);
+    }
+
+    public function testInspectRecordsTheTypeOfAGeneratedColumnAsSqliteDoes(): void
+    {
+        $columns = (new Semantics())->inspect('CREATE TABLE t (x, id GENERATED ALWAYS AS (1), y INTEGER GENERATED AS (2))')->declarations()[0]->columns;
+
+        self::assertSame([null, null, 'INTEGER GENERATED'], array_map(static fn ($column): ?string => $column->type->declaredType, $columns));
+    }
 }

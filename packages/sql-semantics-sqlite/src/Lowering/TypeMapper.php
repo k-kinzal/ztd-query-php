@@ -51,6 +51,26 @@ final class TypeMapper
     }
 
     /**
+     * Returns the type text SQLite records for a column declared with the given type tokens, or null for none.
+     *
+     * As in SQLite's sqlite3AddColumn(), a type of 16 or more bytes ending in `ALWAYS` loses it, and then a
+     * trailing `GENERATED`: the parser reads those keywords of `GENERATED ALWAYS AS` as part of the type name. A
+     * quoted type then loses its quotes.
+     */
+    public static function declaredTypeText(string $raw): ?string
+    {
+        if (strlen($raw) >= 16 && strcasecmp(substr($raw, -6), 'always') === 0) {
+            $raw = rtrim(substr($raw, 0, -6));
+            if (strlen($raw) >= 9 && strcasecmp(substr($raw, -9), 'generated') === 0) {
+                $raw = rtrim(substr($raw, 0, -9));
+            }
+        }
+        $raw = self::dequoteDeclaredType($raw);
+
+        return $raw !== '' ? $raw : null;
+    }
+
+    /**
      * Removes the quotes around a declared column type, as SQLite does before it records the type.
      *
      * Like SQLite's sqlite3DequoteToken(), only a type of three or more bytes that starts with a quote character
