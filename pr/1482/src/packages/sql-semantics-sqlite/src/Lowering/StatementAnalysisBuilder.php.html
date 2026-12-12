@@ -279,29 +279,73 @@
 <span class="src-line" id="L239" data-diff="added"><a class="ln" href="#L239">239</a>    }</span>
 <span class="src-line" id="L240" data-diff="added"><a class="ln" href="#L240">240</a></span>
 <span class="src-line" id="L241" data-diff="added"><a class="ln" href="#L241">241</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L242" data-diff="added"><a class="ln" href="#L242">242</a><span class="tok-com">     * Finalizes and returns the immutable `StatementAnalysis`.</span></span>
-<span class="src-line" id="L243" data-diff="added"><a class="ln" href="#L243">243</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L244" data-diff="added"><a class="ln" href="#L244">244</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">build</span>(): <span class="tok-id">StatementAnalysis</span></span>
-<span class="src-line" id="L245" data-diff="added"><a class="ln" href="#L245">245</a>    {</span>
-<span class="src-line" id="L246" data-diff="added"><a class="ln" href="#L246">246</a>        <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">StatementAnalysis</span>(</span>
-<span class="src-line" id="L247" data-diff="added"><a class="ln" href="#L247">247</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">statementKind</span>,</span>
-<span class="src-line" id="L248" data-diff="added"><a class="ln" href="#L248">248</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">span</span>,</span>
-<span class="src-line" id="L249" data-diff="added"><a class="ln" href="#L249">249</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">declarations</span>,</span>
-<span class="src-line" id="L250" data-diff="added"><a class="ln" href="#L250">250</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">schemaEffects</span>,</span>
-<span class="src-line" id="L251" data-diff="added"><a class="ln" href="#L251">251</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">ctes</span>,</span>
-<span class="src-line" id="L252" data-diff="added"><a class="ln" href="#L252">252</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">tables</span>,</span>
-<span class="src-line" id="L253" data-diff="added"><a class="ln" href="#L253">253</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">columns</span>,</span>
-<span class="src-line" id="L254" data-diff="added"><a class="ln" href="#L254">254</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">writes</span>,</span>
-<span class="src-line" id="L255" data-diff="added"><a class="ln" href="#L255">255</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">parameters</span>,</span>
-<span class="src-line" id="L256" data-diff="added"><a class="ln" href="#L256">256</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">resultShape</span>,</span>
-<span class="src-line" id="L257" data-diff="added"><a class="ln" href="#L257">257</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">diagnostics</span>,</span>
-<span class="src-line" id="L258" data-diff="added"><a class="ln" href="#L258">258</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">scopes</span>,</span>
-<span class="src-line" id="L259" data-diff="added"><a class="ln" href="#L259">259</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">withClauses</span>,</span>
-<span class="src-line" id="L260" data-diff="added"><a class="ln" href="#L260">260</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">writeClauses</span>,</span>
-<span class="src-line" id="L261" data-diff="added"><a class="ln" href="#L261">261</a>        );</span>
-<span class="src-line" id="L262" data-diff="added"><a class="ln" href="#L262">262</a>    }</span>
-<span class="src-line" id="L263" data-diff="added"><a class="ln" href="#L263">263</a>}</span>
-<span class="src-line" id="L264" data-diff="added"><a class="ln" href="#L264">264</a></span>
+<span class="src-line" id="L242" data-diff="added"><a class="ln" href="#L242">242</a><span class="tok-com">     * Downgrades to warnings the diagnostics recorded inside CTEs the statement never reads.</span></span>
+<span class="src-line" id="L243" data-diff="added"><a class="ln" href="#L243">243</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L244" data-diff="added"><a class="ln" href="#L244">244</a><span class="tok-com">     * SQLite resolves a CTE only when the statement reads it, directly or through another CTE it reads, so an</span></span>
+<span class="src-line" id="L245" data-diff="added"><a class="ln" href="#L245">245</a><span class="tok-com">     * error inside an unread CTE does not reject the statement: `WITH c AS (SELECT nosuch FROM nosuch) SELECT 1`</span></span>
+<span class="src-line" id="L246" data-diff="added"><a class="ln" href="#L246">246</a><span class="tok-com">     * runs. The diagnostics stay, as warnings.</span></span>
+<span class="src-line" id="L247" data-diff="added"><a class="ln" href="#L247">247</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L248" data-diff="added"><a class="ln" href="#L248">248</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">downgradeUnreadCteDiagnostics</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L249" data-diff="added"><a class="ln" href="#L249">249</a>    {</span>
+<span class="src-line" id="L250" data-diff="added"><a class="ln" href="#L250">250</a>        <span class="tok-var">$read</span> = [];</span>
+<span class="src-line" id="L251" data-diff="added"><a class="ln" href="#L251">251</a>        <span class="tok-kw">do</span> {</span>
+<span class="src-line" id="L252" data-diff="added"><a class="ln" href="#L252">252</a>            <span class="tok-var">$changed</span> = <span class="tok-id">false</span>;</span>
+<span class="src-line" id="L253" data-diff="added"><a class="ln" href="#L253">253</a>            <span class="tok-kw">foreach</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">tables</span> <span class="tok-kw">as</span> <span class="tok-var">$table</span>) {</span>
+<span class="src-line" id="L254" data-diff="added"><a class="ln" href="#L254">254</a>                <span class="tok-kw">if</span> (<span class="tok-var">$table</span>-&gt;<span class="tok-id">cte</span> !== <span class="tok-id">null</span> &amp;&amp; !<span class="tok-kw">isset</span>(<span class="tok-var">$read</span>[<span class="tok-var">$table</span>-&gt;<span class="tok-id">cte</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">start</span>]) &amp;&amp; !<span class="tok-var">$this</span>-&gt;<span class="tok-id">insideUnreadCte</span>(<span class="tok-var">$table</span>-&gt;<span class="tok-id">span</span>, <span class="tok-var">$read</span>)) {</span>
+<span class="src-line" id="L255" data-diff="added"><a class="ln" href="#L255">255</a>                    <span class="tok-var">$read</span>[<span class="tok-var">$table</span>-&gt;<span class="tok-id">cte</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">start</span>] = <span class="tok-id">true</span>;</span>
+<span class="src-line" id="L256" data-diff="added"><a class="ln" href="#L256">256</a>                    <span class="tok-var">$changed</span> = <span class="tok-id">true</span>;</span>
+<span class="src-line" id="L257" data-diff="added"><a class="ln" href="#L257">257</a>                }</span>
+<span class="src-line" id="L258" data-diff="added"><a class="ln" href="#L258">258</a>            }</span>
+<span class="src-line" id="L259" data-diff="added"><a class="ln" href="#L259">259</a>        } <span class="tok-kw">while</span> (<span class="tok-var">$changed</span>);</span>
+<span class="src-line" id="L260" data-diff="added"><a class="ln" href="#L260">260</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">diagnostics</span> <span class="tok-kw">as</span> <span class="tok-var">$index</span> =&gt; <span class="tok-var">$diagnostic</span>) {</span>
+<span class="src-line" id="L261" data-diff="added"><a class="ln" href="#L261">261</a>            <span class="tok-kw">if</span> (<span class="tok-var">$diagnostic</span>-&gt;<span class="tok-id">severity</span> === <span class="tok-id">DiagnosticSeverity</span>::<span class="tok-id">Error</span> &amp;&amp; <span class="tok-var">$diagnostic</span>-&gt;<span class="tok-id">span</span> !== <span class="tok-id">null</span> &amp;&amp; <span class="tok-var">$this</span>-&gt;<span class="tok-id">insideUnreadCte</span>(<span class="tok-var">$diagnostic</span>-&gt;<span class="tok-id">span</span>, <span class="tok-var">$read</span>)) {</span>
+<span class="src-line" id="L262" data-diff="added"><a class="ln" href="#L262">262</a>                <span class="tok-var">$this</span>-&gt;<span class="tok-id">diagnostics</span>[<span class="tok-var">$index</span>] = <span class="tok-kw">new</span> <span class="tok-id">Diagnostic</span>(<span class="tok-var">$diagnostic</span>-&gt;<span class="tok-id">code</span>, <span class="tok-var">$diagnostic</span>-&gt;<span class="tok-id">message</span>, <span class="tok-var">$diagnostic</span>-&gt;<span class="tok-id">span</span>, <span class="tok-id">DiagnosticSeverity</span>::<span class="tok-id">Warning</span>);</span>
+<span class="src-line" id="L263" data-diff="added"><a class="ln" href="#L263">263</a>            }</span>
+<span class="src-line" id="L264" data-diff="added"><a class="ln" href="#L264">264</a>        }</span>
+<span class="src-line" id="L265" data-diff="added"><a class="ln" href="#L265">265</a>    }</span>
+<span class="src-line" id="L266" data-diff="added"><a class="ln" href="#L266">266</a></span>
+<span class="src-line" id="L267" data-diff="added"><a class="ln" href="#L267">267</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L268" data-diff="added"><a class="ln" href="#L268">268</a><span class="tok-com">     * Answers whether a span lies inside a CTE that is not among the CTEs read so far.</span></span>
+<span class="src-line" id="L269" data-diff="added"><a class="ln" href="#L269">269</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L270" data-diff="added"><a class="ln" href="#L270">270</a><span class="tok-com">     * @param array&lt;int, true&gt; $read Start offsets of the CTEs found to be read</span></span>
+<span class="src-line" id="L271" data-diff="added"><a class="ln" href="#L271">271</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L272" data-diff="added"><a class="ln" href="#L272">272</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">insideUnreadCte</span>(<span class="tok-id">Span</span> <span class="tok-var">$span</span>, <span class="tok-kw">array</span> <span class="tok-var">$read</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L273" data-diff="added"><a class="ln" href="#L273">273</a>    {</span>
+<span class="src-line" id="L274" data-diff="added"><a class="ln" href="#L274">274</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">ctes</span> <span class="tok-kw">as</span> <span class="tok-var">$cte</span>) {</span>
+<span class="src-line" id="L275" data-diff="added"><a class="ln" href="#L275">275</a>            <span class="tok-kw">if</span> (!<span class="tok-kw">isset</span>(<span class="tok-var">$read</span>[<span class="tok-var">$cte</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">start</span>]) &amp;&amp; <span class="tok-var">$cte</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">contains</span>(<span class="tok-var">$span</span>)) {</span>
+<span class="src-line" id="L276" data-diff="added"><a class="ln" href="#L276">276</a>                <span class="tok-kw">return</span> <span class="tok-id">true</span>;</span>
+<span class="src-line" id="L277" data-diff="added"><a class="ln" href="#L277">277</a>            }</span>
+<span class="src-line" id="L278" data-diff="added"><a class="ln" href="#L278">278</a>        }</span>
+<span class="src-line" id="L279" data-diff="added"><a class="ln" href="#L279">279</a></span>
+<span class="src-line" id="L280" data-diff="added"><a class="ln" href="#L280">280</a>        <span class="tok-kw">return</span> <span class="tok-id">false</span>;</span>
+<span class="src-line" id="L281" data-diff="added"><a class="ln" href="#L281">281</a>    }</span>
+<span class="src-line" id="L282" data-diff="added"><a class="ln" href="#L282">282</a></span>
+<span class="src-line" id="L283" data-diff="added"><a class="ln" href="#L283">283</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L284" data-diff="added"><a class="ln" href="#L284">284</a><span class="tok-com">     * Finalizes and returns the immutable `StatementAnalysis`.</span></span>
+<span class="src-line" id="L285" data-diff="added"><a class="ln" href="#L285">285</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L286" data-diff="added"><a class="ln" href="#L286">286</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">build</span>(): <span class="tok-id">StatementAnalysis</span></span>
+<span class="src-line" id="L287" data-diff="added"><a class="ln" href="#L287">287</a>    {</span>
+<span class="src-line" id="L288" data-diff="added"><a class="ln" href="#L288">288</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">downgradeUnreadCteDiagnostics</span>();</span>
+<span class="src-line" id="L289" data-diff="added"><a class="ln" href="#L289">289</a></span>
+<span class="src-line" id="L290" data-diff="added"><a class="ln" href="#L290">290</a>        <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">StatementAnalysis</span>(</span>
+<span class="src-line" id="L291" data-diff="added"><a class="ln" href="#L291">291</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">statementKind</span>,</span>
+<span class="src-line" id="L292" data-diff="added"><a class="ln" href="#L292">292</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">span</span>,</span>
+<span class="src-line" id="L293" data-diff="added"><a class="ln" href="#L293">293</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">declarations</span>,</span>
+<span class="src-line" id="L294" data-diff="added"><a class="ln" href="#L294">294</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">schemaEffects</span>,</span>
+<span class="src-line" id="L295" data-diff="added"><a class="ln" href="#L295">295</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">ctes</span>,</span>
+<span class="src-line" id="L296" data-diff="added"><a class="ln" href="#L296">296</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">tables</span>,</span>
+<span class="src-line" id="L297" data-diff="added"><a class="ln" href="#L297">297</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">columns</span>,</span>
+<span class="src-line" id="L298" data-diff="added"><a class="ln" href="#L298">298</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">writes</span>,</span>
+<span class="src-line" id="L299" data-diff="added"><a class="ln" href="#L299">299</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">parameters</span>,</span>
+<span class="src-line" id="L300" data-diff="added"><a class="ln" href="#L300">300</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">resultShape</span>,</span>
+<span class="src-line" id="L301" data-diff="added"><a class="ln" href="#L301">301</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">diagnostics</span>,</span>
+<span class="src-line" id="L302" data-diff="added"><a class="ln" href="#L302">302</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">scopes</span>,</span>
+<span class="src-line" id="L303" data-diff="added"><a class="ln" href="#L303">303</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">withClauses</span>,</span>
+<span class="src-line" id="L304" data-diff="added"><a class="ln" href="#L304">304</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">writeClauses</span>,</span>
+<span class="src-line" id="L305" data-diff="added"><a class="ln" href="#L305">305</a>        );</span>
+<span class="src-line" id="L306" data-diff="added"><a class="ln" href="#L306">306</a>    }</span>
+<span class="src-line" id="L307" data-diff="added"><a class="ln" href="#L307">307</a>}</span>
+<span class="src-line" id="L308" data-diff="added"><a class="ln" href="#L308">308</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
