@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SqlFaker\MySql\Generation\Rewrite;
 
+use SqlFaker\Generation\Token\RewriteRule;
 use SqlFaker\Generation\Token\TerminalMappingRule;
 use SqlFaker\Generation\Token\TokenRewriter;
 use SqlFaker\MySql\Generation\Rewrite\Alter\OrderByRule;
@@ -23,11 +24,14 @@ use SqlFaker\MySql\Generation\Rewrite\Query\JoinGroupingRule;
 use SqlFaker\MySql\Generation\Rewrite\Query\LegacyDerivedTableRule;
 use SqlFaker\MySql\Generation\Rewrite\Query\QueryContextRule;
 use SqlFaker\MySql\Generation\Rewrite\Query\WindowFrameRule;
+use SqlFaker\MySql\Generation\Rewrite\Replication\CredentialRule;
 use SqlFaker\MySql\Generation\Rewrite\Replication\StartRule;
 use SqlFaker\MySql\Generation\Rewrite\Replication\TablePatternRule;
 use SqlFaker\MySql\Generation\Rewrite\Routine\BinlogRule;
 use SqlFaker\MySql\Generation\Rewrite\Routine\LanguageRule;
 use SqlFaker\MySql\Generation\Rewrite\Routine\ReturnRule;
+use SqlFaker\MySql\Generation\Rewrite\Transaction\XidRule;
+use SqlFaker\MySql\Generation\Rewrite\View\IfNotExistsRule;
 
 /**
  * Declares structural repairs of MySQL parser diagnostic alternatives and ambiguity.
@@ -43,7 +47,7 @@ final class RewriteDefinitions
     {
         $defaultTerminal = in_array($version, ['mysql-5.6.51', 'mysql-5.7.44'], true) ? 'DEFAULT' : 'DEFAULT_SYM';
         $partitionScalar = $defaultTerminal === 'DEFAULT' ? 'part_value_expr_item' : 'part_value_item';
-        return new TokenRewriter(
+        return new TokenRewriter(...[
             new UniqueOptionRule('require_clause', 'require_list_element', [
                 'SUBJECT_SYM' => 'subject', 'ISSUER_SYM' => 'issuer', 'CIPHER_SYM' => 'cipher',
             ], 'AND_SYM', 'sql_yacc.yy:require_list_element'),
@@ -54,9 +58,7 @@ final class RewriteDefinitions
             new SubqueryContextRule(),
             new QuantifiedComparisonRule(),
             new TableValueConstructorRule(),
-            new TransactionCompletionRule(),
-            new StartRule(),
-            new TablePatternRule(),
+            ...$this->statementChecks(),
             new FieldListRule(),
             new DefinitionRule(),
             new TerminalMappingRule('factor', 'NUM', 'AUTH_FACTOR_NUMBER', 'sql/sql_yacc.yy:factor'),
@@ -87,6 +89,22 @@ final class RewriteDefinitions
             new ExpressionGroupingRule(['expr', 'bool_pri', 'predicate', 'bit_expr', 'simple_expr', $partitionScalar], 'sql_yacc.yy:simple_expr:parenthesized-operands'),
             new ListValueRule($partitionScalar),
             new ValueArityRule(),
-        );
+        ]);
+    }
+
+    /**
+     * Checks sql_yacc.yy makes in the actions of whole statements, after the grammar has matched them.
+     * @return list<RewriteRule>
+     */
+    public function statementChecks(): array
+    {
+        return [
+            new TransactionCompletionRule(),
+            new XidRule(),
+            new IfNotExistsRule(),
+            new StartRule(),
+            new CredentialRule(),
+            new TablePatternRule(),
+        ];
     }
 }

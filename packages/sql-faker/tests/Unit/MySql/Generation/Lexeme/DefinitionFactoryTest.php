@@ -122,6 +122,10 @@ final class DefinitionFactoryTest extends TestCase
     {
         return [
 
+            ['XID_TEXT_STRING', "''", true], ['XID_TEXT_STRING', "'a''b'", true],
+            ['XID_TEXT_STRING', "'" . str_repeat('a', 64) . "'", true],
+            ['REPLICATION_PASSWORD_STRING', "''", true], ['REPLICATION_PASSWORD_STRING', "'" . str_repeat('a', 32) . "'", true],
+            ['REPLICATION_USER_STRING', "'a'", true],
             ['WEIGHT_STRING_LENGTH', '0', false], ['WEIGHT_STRING_LENGTH', '1', true],
             ['WEIGHT_STRING_LENGTH', '2147483647', true], ['WEIGHT_STRING_LENGTH', '2147483648', false],
             ['STATS_SAMPLE_PAGES_NUMBER', '0', false], ['STATS_SAMPLE_PAGES_NUMBER', '1', true],

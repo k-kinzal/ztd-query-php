@@ -151,6 +151,9 @@ use SqlFaker\MySql\MySqlProvider;
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\IntoClauseRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\GeneratedColumnRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\TransactionCompletionRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Transaction\XidRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\View\IfNotExistsRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Replication\CredentialRule::class)]
 #[UsesClass(\SqlFaker\PostgreSql\Generation\Rewrite\GeneratedColumnRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Lexeme\WindowNameLexemeGenerator::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Alter\OrderByRule::class)]
@@ -563,6 +566,34 @@ final class MySqlProviderTest extends TestCase
             $tokens,
             static fn (string $token): bool => in_array($token, ['IDENT', 'IDENT_QUOTED'], true),
         )));
+    }
+
+    /**
+     * @return list<array{string, string}>
+     */
+    public static function providerTransactionIdentifierInputs(): array
+    {
+        return [
+            ['mysql-8.4.7', '4b29d6ae4e4b878c5b8c5b298c874e'],
+            ['mysql-9.1.0', '302f8026d48387872c878787c3'],
+            ['mysql-9.1.0', 'ff28ff536085858585852410999999999999999999999999999999999932'],
+            ['mysql-9.1.0', '41d500250c0c7f7f7f7f7f7f007f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f600b61'],
+        ];
+    }
+
+    #[DataProvider('providerTransactionIdentifierInputs')]
+    public function testTransactionIdentifierPartsHoldAtMost64Bytes(string $version, string $input): void
+    {
+        $provider = new MySqlProvider(Factory::create(), $version);
+        $plan = (new \SqlFaker\Generation\Choice\BytePlanCompiler())->compile((string) hex2bin($input), $provider->planner(), GenerationPlan::fromRule('simple_statement_or_begin')->requiringNonEmpty());
+
+        $sql = $provider->generate($plan);
+
+        self::assertStringStartsWith('XA ', $sql);
+        preg_match_all("/'((?:[^'\\\\]|''|\\\\.)*)'/s", $sql, $parts);
+        $lengths = array_map(static fn (string $part): int => strlen(stripcslashes(str_replace("''", "'", $part))), $parts[1]);
+        self::assertNotSame([], $lengths, $sql);
+        self::assertLessThanOrEqual(64, max([0, ...$lengths]), $sql);
     }
 
     public function testCreateTableStatement(): void
