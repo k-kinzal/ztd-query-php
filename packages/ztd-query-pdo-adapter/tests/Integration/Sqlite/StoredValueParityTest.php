@@ -46,6 +46,7 @@ final class StoredValueParityTest extends TestCase
         yield 'identical rows of a table without a key' => ['CREATE TABLE t (a, v, g AS (a * 2))', "INSERT INTO t (a, v) VALUES (1, 'a'), (1, 'a'), (2, 'b'); UPDATE t SET v = 'z' WHERE a = 1; DELETE FROM t WHERE a = 2", 'SELECT a, v, g FROM t ORDER BY a, v'];
         yield 'generated columns of a strict table' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, g INT AS (a || \'0\'), h INT AS (a * 2) STORED) STRICT', "INSERT INTO t (id, a) VALUES (1, '1'); UPDATE t SET a = '2'; INSERT INTO t (id, a) VALUES (1, '5') ON CONFLICT (id) DO UPDATE SET a = '3'", 'SELECT a, g, typeof(g), h, typeof(h) FROM t'];
         yield 'column added to a strict table' => ['CREATE TABLE t (a INT) STRICT', "ALTER TABLE t ADD COLUMN b INT; ALTER TABLE t ADD COLUMN c ANY; INSERT INTO t VALUES (1, '7', '007')", 'SELECT a, b, typeof(b), c, typeof(c) FROM t'];
+        yield 'columns added to a populated strict table' => ['CREATE TABLE t (a INT) STRICT', "INSERT INTO t VALUES (1), (2); ALTER TABLE t ADD COLUMN b INT DEFAULT '7'; ALTER TABLE t ADD COLUMN c INT AS (a * 2); ALTER TABLE t ADD COLUMN d INT NOT NULL DEFAULT 3; INSERT INTO t (a, b) VALUES (5, '8')", 'SELECT a, b, typeof(b), c, typeof(c), d FROM t ORDER BY a'];
         yield 'generated columns' => ['CREATE TABLE t (a INTEGER, g INTEGER GENERATED ALWAYS AS (a || \'0\'), h TEXT AS (a * 2) STORED)', 'INSERT INTO t (a) VALUES (4)', 'SELECT a, g, typeof(g), h, typeof(h) FROM t'];
     }
 
@@ -105,6 +106,11 @@ final class StoredValueParityTest extends TestCase
         yield 'update leaving a generated value a strict column refuses' => ['CREATE TABLE t (a TEXT, g INT AS (a || \'0\')) STRICT', "INSERT INTO t (a) VALUES ('1'); UPDATE t SET a = 'x'", 'cannot store TEXT value in INT column t.g', 'cannot store TEXT value in INT column t.g'];
         yield 'upsert leaving a generated value a strict column refuses' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, g INT AS (a || \'0\')) STRICT', "INSERT INTO t (id, a) VALUES (1, '1'); INSERT INTO t (id, a) VALUES (1, '2') ON CONFLICT (id) DO UPDATE SET a = 'y'", 'cannot store TEXT value in INT column t.g', 'cannot store TEXT value in INT column t.g'];
         yield 'column added to a strict table given text' => ['CREATE TABLE t (a INT) STRICT', "ALTER TABLE t ADD COLUMN b INT; INSERT INTO t VALUES (1, 'x')", 'cannot store TEXT value in INT column t.b', 'cannot store TEXT value in INT column t.b'];
+        yield 'default a populated strict table refuses' => ['CREATE TABLE t (a INT) STRICT', "INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT DEFAULT 'x'", 'type mismatch on DEFAULT', 'type mismatch on DEFAULT'];
+        yield 'generated value a populated strict table refuses' => ['CREATE TABLE t (a INT) STRICT', "INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT AS (a || 'x')", 'constraint failed', 'constraint failed'];
+        yield 'NOT NULL column without default added to a populated strict table' => ['CREATE TABLE t (a INT) STRICT', 'INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT NOT NULL', 'Cannot add a NOT NULL column with default value NULL', 'Cannot add a NOT NULL column with default value NULL'];
+        yield 'STORED column added to a populated strict table' => ['CREATE TABLE t (a INT) STRICT', 'INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT AS (a * 2) STORED', 'cannot add a STORED column', 'cannot add a STORED column'];
+        yield 'UNIQUE column added to a strict table' => ['CREATE TABLE t (a INT) STRICT', 'ALTER TABLE t ADD COLUMN b INT UNIQUE', 'Cannot add a UNIQUE column', 'Cannot add a UNIQUE column'];
         yield 'rowid alias given a fraction' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, v)', "INSERT INTO t VALUES (1.5, 'a')", 'datatype mismatch', 'datatype mismatch'];
     }
 

@@ -11,6 +11,8 @@ use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\Sqlite\Sql\Value\Affinity;
+use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
@@ -76,12 +78,40 @@ final class AddColumnResolver
             $foreignKeys,
         );
         $projection = (new AlteredTableProjection($this->registry))->quotedColumns($existing->columns);
-        $projection[] = ($added->columnDefaults[$columnName] ?? 'NULL')
+        $projection[] = $this->addedValue($existing, $added, $columnName)
             . ' AS ' . (new AlteredTableProjection($this->registry))->quote($columnName);
 
         $populatedRefusal = $restrictions->refusedWhenPopulated($column, $added->foreignKeys !== []);
 
         return (new AlteredTableProjection($this->registry))->alterMutation($sql, $tableName, $tableName, $definition, $projection, $populatedRefusal);
+    }
+
+    /**
+     * Renders the value each existing row takes in the added column: its default, or NULL.
+     *
+     * A column added to a STRICT table is checked against the rows the table holds, as SQLite checks it: a default
+     * the column cannot store fails with `type mismatch on DEFAULT`, and a generated value it cannot store with
+     * `constraint failed`. The check is read off each row, so a table without rows takes any column.
+     */
+    public function addedValue(TableDefinition $existing, TableDefinition $added, string $columnName): string
+    {
+        $default = $added->columnDefaults[$columnName] ?? 'NULL';
+        $type = $added->typedColumns[$columnName] ?? null;
+        $first = $existing->columns[0] ?? null;
+        if ($type === null || !$type->strict || $first === null) {
+            return $default;
+        }
+        $storage = new ColumnStorage();
+        $generated = $added->generatedExpressions[$columnName] ?? null;
+        $value = $storage->converted('+(' . ($generated ?? $default) . ')', Affinity::of($type));
+        $conforms = $storage->conforms($value, $type->nativeType);
+        if ($conforms === null) {
+            return $default;
+        }
+        $row = ' || substr(typeof(' . (new AlteredTableProjection($this->registry))->quote($first) . '), 1, 0)';
+
+        return "CASE WHEN $conforms THEN " . ($generated === null ? $value : 'NULL') . ' ELSE '
+            . $storage->raise(($generated === null ? "'type mismatch on DEFAULT'" : "'constraint failed'") . $row) . ' END';
     }
 
     /**

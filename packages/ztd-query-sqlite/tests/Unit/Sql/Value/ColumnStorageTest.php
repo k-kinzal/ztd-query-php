@@ -216,4 +216,15 @@ final class ColumnStorageTest extends TestCase
 
         self::assertSame([['42', '4.5', '00', null]], $statement->fetchAll(PDO::FETCH_NUM));
     }
+
+    public function testConformsAcceptsNullAndTheDeclaredTypeOnly(): void
+    {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $storage = new ColumnStorage();
+        $statement = $pdo->query('SELECT ' . $storage->conforms('1', 'INT') . ', ' . $storage->conforms('NULL', 'int') . ', ' . $storage->conforms("'1'", 'INTEGER') . ', ' . $storage->conforms('1.5', 'REAL') . ', ' . $storage->conforms("x'00'", 'TEXT'));
+        self::assertNotFalse($statement);
+
+        self::assertSame([[1, 1, 0, 1, 0]], $statement->fetchAll(PDO::FETCH_NUM));
+        self::assertNull($storage->conforms('1', 'ANY'));
+    }
 }

@@ -101,22 +101,37 @@ final class ColumnStorage
      */
     public function strict(string $stored, string $declaredType, string $name): string
     {
+        $conforms = $this->conforms($stored, $declaredType);
+        if ($conforms === null) {
+            return $stored;
+        }
         $type = strtoupper(trim($declaredType));
-        $storage = match ($type) {
+        $refused = "CASE typeof($stored) WHEN 'integer' THEN 'INT' ELSE upper(typeof($stored)) END";
+
+        return "CASE WHEN $conforms THEN $stored ELSE "
+            . $this->raise("'cannot store ' || $refused || " . (new ValueLiteralRenderer())->quoteValue(" value in $type column $name"))
+            . ' END';
+    }
+
+    /**
+     * Renders whether a stored value is NULL or of the type a STRICT table's column declares.
+     *
+     * A column declared ANY, or with a type a STRICT table does not know, takes every value, so there is nothing to
+     * render for it.
+     *
+     * @param string $declaredType The column's type, one of INT, INTEGER, REAL, TEXT, BLOB and ANY
+     */
+    public function conforms(string $stored, string $declaredType): ?string
+    {
+        $storage = match (strtoupper(trim($declaredType))) {
             'INT', 'INTEGER' => 'integer',
             'REAL' => 'real',
             'TEXT' => 'text',
             'BLOB' => 'blob',
             default => null,
         };
-        if ($storage === null) {
-            return $stored;
-        }
-        $refused = "CASE typeof($stored) WHEN 'integer' THEN 'INT' ELSE upper(typeof($stored)) END";
 
-        return "CASE WHEN typeof($stored) IN ('null', '$storage') THEN $stored ELSE "
-            . $this->raise("'cannot store ' || $refused || " . (new ValueLiteralRenderer())->quoteValue(" value in $type column $name"))
-            . ' END';
+        return $storage === null ? null : "typeof($stored) IN ('null', '$storage')";
     }
 
     /**

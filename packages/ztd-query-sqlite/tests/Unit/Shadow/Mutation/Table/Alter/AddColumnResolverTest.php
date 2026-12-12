@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Shadow\Mutation\Table\Alter;
 
+use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -16,6 +18,8 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\ShadowStore;
 
 #[CoversClass(AddColumnResolver::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\Affinity::class)]
 #[UsesClass(AlterTableMutation::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AlteredTableProjection::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup::class)]
@@ -55,6 +59,55 @@ final class AddColumnResolverTest extends TestCase
 
         self::assertTrue($resolver->addedColumn($statement, $strict, 'b')?->typedColumns['b']->strict);
         self::assertFalse($resolver->addedColumn($statement, $loose, 'b')?->typedColumns['b']->strict);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function providerAddedColumns(): iterable
+    {
+        yield 'default the column stores' => ["ALTER TABLE t ADD COLUMN b INT DEFAULT '7'", 'stored'];
+        yield 'default the column refuses' => ["ALTER TABLE t ADD COLUMN b INT DEFAULT 'x'", 'type mismatch on DEFAULT'];
+        yield 'NULL default' => ['ALTER TABLE t ADD COLUMN b TEXT', 'stored'];
+        yield 'default of an ANY column' => ["ALTER TABLE t ADD COLUMN b ANY DEFAULT 'x'", 'stored'];
+        yield 'generated value the column stores' => ['ALTER TABLE t ADD COLUMN b INT AS (a * 2)', 'stored'];
+        yield 'generated value the column refuses' => ["ALTER TABLE t ADD COLUMN b INT AS (a || 'x')", 'constraint failed'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('providerAddedColumns')]
+    public function testAddedValueChecksAColumnAddedToAStrictTableAgainstItsRowsAsSqliteDoes(string $sql, string $outcome): void
+    {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec('CREATE TABLE t (a INT) STRICT; INSERT INTO t VALUES (1)');
+        $existing = new TableDefinition(['a'], ['a' => 'INT'], [], [], [], ['a' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'INT', true)]);
+        $resolver = new AddColumnResolver(new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $added = $resolver->addedColumn(AnalyzedSql::statement($sql), $existing, 'b');
+        self::assertNotNull($added);
+        $native = 'stored';
+        $shadow = 'stored';
+        try {
+            $pdo->exec($sql);
+        } catch (PDOException $exception) {
+            $native = $exception->getMessage();
+        }
+        try {
+            $pdo->query('SELECT ' . $resolver->addedValue($existing, $added, 'b') . ' FROM (SELECT 1 AS "a")');
+        } catch (PDOException $exception) {
+            $shadow = $exception->getMessage();
+        }
+
+        self::assertStringContainsString($outcome, $native);
+        self::assertStringContainsString($outcome, $shadow);
+    }
+
+    public function testAddedValueIsTheDefaultOfAColumnOfATableThatIsNotStrict(): void
+    {
+        $existing = new TableDefinition(['a'], ['a' => 'INT'], [], [], []);
+        $resolver = new AddColumnResolver(new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $added = $resolver->addedColumn(AnalyzedSql::statement("ALTER TABLE t ADD COLUMN b INT DEFAULT 'x'"), $existing, 'b');
+        self::assertNotNull($added);
+
+        self::assertSame("'x'", $resolver->addedValue($existing, $added, 'b'));
     }
 
     public function testResolveAlterAddColumnRejectsDuplicateColumnIgnoringCase(): void
