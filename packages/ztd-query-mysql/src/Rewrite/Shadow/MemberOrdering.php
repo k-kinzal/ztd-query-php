@@ -15,7 +15,8 @@ use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
  *
  * MySQL sorts an ENUM column by the position of its value among the members, and a SET column by the number whose
  * bits are its members. A shadow CTE holds the values as strings, which sort by their text. An ORDER BY item that is
- * such a column is therefore ordered by the position or by the bits instead. Comparisons are left alone: MySQL
+ * such a column, directly or through a derived table or CTE, is therefore ordered by the position or by the bits
+ * instead. Comparisons are left alone: MySQL
  * compares these columns with strings as strings.
  *
  * @visibility ZtdQuery\Platform\MySql
@@ -55,13 +56,16 @@ final class MemberOrdering
     }
 
     /**
-     * Returns the column of a shadowed table the expression at the span is, or null when it is anything else.
+     * Returns the column the expression at the span is, or null when it is anything else.
+     *
+     * The column is one of a shadowed table, or one of a derived table or CTE, whose type carries the members of
+     * the column it selects: every relation of a rewritten statement reads the shadow, where the values are strings.
      */
     public function columnAt(Statement $statement, Span $span): ?ColumnReference
     {
         foreach ($statement->columnReferencesIn($span) as $column) {
             $table = $column->table?->name->name;
-            if ($column->span->equals($span) && $table !== null && $this->relations->columns($table) !== null) {
+            if ($column->span->equals($span) && ($table === null || $this->relations->columns($table) !== null)) {
                 return $column;
             }
         }

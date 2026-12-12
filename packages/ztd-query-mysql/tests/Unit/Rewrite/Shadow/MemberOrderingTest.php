@@ -59,6 +59,26 @@ final class MemberOrderingTest extends TestCase
         self::assertSame([], (new MemberOrdering(new ShadowRelations([])))->edits($statement, SourceText::of($statement), new StatementTokens($statement)));
     }
 
+    public function testEditsOrderAColumnOfADerivedTableByItsMembers(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse("CREATE TABLE items (id INT PRIMARY KEY, size ENUM('small','large'))");
+        self::assertNotNull($definition);
+        $registry->register('items', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze('SELECT size FROM (SELECT size FROM items) AS d ORDER BY size', $context);
+        self::assertNotNull($statement);
+        $source = SourceText::of($statement);
+
+        $edits = (new MemberOrdering(new ShadowRelations(['items' => TableContextBuilder::contextFromDefinition($definition, [])])))->edits($statement, $source, new StatementTokens($statement));
+
+        self::assertSame(
+            "SELECT size FROM (SELECT size FROM items) AS d ORDER BY FIELD(size, X'736d616c6c', X'6c61726765')",
+            $source->withEdits($edits)->slice($statement->span()),
+        );
+    }
+
     public function testColumnAt(): void
     {
         $analyzer = new MySqlStatementAnalyzer();
