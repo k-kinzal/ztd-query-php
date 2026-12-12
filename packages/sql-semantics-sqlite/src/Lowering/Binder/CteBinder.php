@@ -105,11 +105,12 @@ final class CteBinder
      */
     public static function collectWqItems(Node $wqList): array
     {
-        $prev = NameCodec::childNode($wqList, 'wqlist');
-        $items = $prev !== null ? self::collectWqItems($prev) : [];
-        $item = NameCodec::childNode($wqList, 'wqitem');
-        if ($item !== null) {
-            $items[] = $item;
+        $items = [];
+        foreach (NameCodec::unroll($wqList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'wqlist')) as $level) {
+            $item = NameCodec::childNode($level, 'wqitem');
+            if ($item !== null) {
+                $items[] = $item;
+            }
         }
 
         return $items;

@@ -86,18 +86,16 @@ final class ExprClauseBinder
     public static function bindCaseBranches(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases): TypeHint
     {
         $type = TypeHint::unknown();
-        $prev = NameCodec::childNode($node, 'case_exprlist');
-        if ($prev !== null) {
-            $type = self::bindCaseBranches($prev, $scope, $builder, $sql, $extraAliases);
-        }
-        $exprs = NameCodec::childNodes($node, 'expr');
-        if (isset($exprs[0])) {
-            ExprBinder::bindExpr($exprs[0], $scope, $builder, $sql, $extraAliases);
-        }
-        if (isset($exprs[1])) {
-            [$thenType] = ExprBinder::bindExpr($exprs[1], $scope, $builder, $sql, $extraAliases);
-            if ($type->category === TypeCategory::Unknown) {
-                $type = $thenType;
+        foreach (NameCodec::unroll($node, static fn (Node $level): ?Node => NameCodec::childNode($level, 'case_exprlist')) as $level) {
+            $exprs = NameCodec::childNodes($level, 'expr');
+            if (isset($exprs[0])) {
+                ExprBinder::bindExpr($exprs[0], $scope, $builder, $sql, $extraAliases);
+            }
+            if (isset($exprs[1])) {
+                [$thenType] = ExprBinder::bindExpr($exprs[1], $scope, $builder, $sql, $extraAliases);
+                if ($type->category === TypeCategory::Unknown) {
+                    $type = $thenType;
+                }
             }
         }
 
@@ -142,13 +140,11 @@ final class ExprClauseBinder
      */
     public static function bindSortList(Node $sortList, Scope $scope, StatementAnalysisBuilder $builder, string $sql, array $extraAliases = []): void
     {
-        $prev = NameCodec::childNode($sortList, 'sortlist');
-        if ($prev !== null) {
-            self::bindSortList($prev, $scope, $builder, $sql, $extraAliases);
-        }
-        $expr = NameCodec::childNode($sortList, 'expr');
-        if ($expr !== null) {
-            ExprBinder::bindExpr($expr, $scope, $builder, $sql, $extraAliases);
+        foreach (NameCodec::unroll($sortList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'sortlist')) as $level) {
+            $expr = NameCodec::childNode($level, 'expr');
+            if ($expr !== null) {
+                ExprBinder::bindExpr($expr, $scope, $builder, $sql, $extraAliases);
+            }
         }
     }
 

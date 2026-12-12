@@ -191,4 +191,20 @@ final class FromBinderTest extends TestCase
         self::assertTrue(FromBinder::allRelationsComplete($complete));
         self::assertFalse(FromBinder::allRelationsComplete($incomplete));
     }
+
+    public function testBindJoinedTableJoinsTheTableItAddsAsItsJoinSays(): void
+    {
+        $platform = Platform::shared();
+        $a = new TableDeclaration(new QualifiedName('main', 'a'), RelationKind::BaseTable, [new ColumnDeclaration('id', TypeHint::unknown())]);
+        $b = new TableDeclaration(new QualifiedName('main', 'b'), RelationKind::BaseTable, [new ColumnDeclaration('id', TypeHint::unknown())]);
+        $sql = 'SELECT * FROM a LEFT JOIN b ON 1';
+        $lists = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('seltablist');
+        self::assertCount(2, $lists);
+        $builder = new StatementAnalysisBuilder();
+        $scope = FromBinder::bindJoinedTable($lists[1], new Scope(new Catalog([$a, $b], ['main'], true, true, 'main')), $builder, $sql);
+        $scope = FromBinder::bindJoinedTable($lists[0], $scope, $builder, $sql);
+
+        self::assertSame(['a', 'b'], array_map(static fn (VisibleRelation $r): string => $r->alias, $scope->relations));
+        self::assertSame([false, true], array_map(static fn (VisibleRelation $r): bool => $r->nullable, $scope->relations));
+    }
 }

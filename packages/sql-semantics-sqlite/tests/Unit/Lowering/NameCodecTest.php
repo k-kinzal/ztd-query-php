@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlParser\Lexer\Token;
+use SqlParser\Parser\Node;
 use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
@@ -154,5 +155,18 @@ final class NameCodecTest extends TestCase
         self::assertSame('a', NameCodec::nonEmptyName('a'));
         $this->expectException(AnalysisException::class);
         NameCodec::nonEmptyName('');
+    }
+
+    public function testUnrollAnswersTheLevelsOfALeftRecursiveListInTextOrder(): void
+    {
+        $platform = Platform::shared();
+        $sql = 'SELECT 1 ORDER BY a, b, c';
+        $lists = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('sortlist');
+        self::assertCount(3, $lists);
+
+        $levels = NameCodec::unroll($lists[0], static fn (Node $level): ?Node => NameCodec::childNode($level, 'sortlist'));
+
+        self::assertSame([$lists[2], $lists[1], $lists[0]], $levels);
+        self::assertSame([$lists[2]], NameCodec::unroll($lists[2], static fn (Node $level): ?Node => null));
     }
 }

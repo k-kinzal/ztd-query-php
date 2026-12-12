@@ -6,6 +6,9 @@ namespace SqlSemantics\Platform\Sqlite\Lowering;
 
 use function array_filter;
 use function array_values;
+
+use Closure;
+
 use function count;
 
 use SqlParser\Lexer\Token;
@@ -203,6 +206,25 @@ final class NameCodec
         $tokens = $asNode->tokens();
 
         return $tokens !== [] ? self::unquote($tokens[0]->text) : null;
+    }
+
+    /**
+     * Unrolls a list the grammar builds by left recursion, without recursing.
+     *
+     * The grammar nests a list of n items n levels deep, each level holding the list before it and one more item.
+     * Following the nesting by recursion would take a call per item, so the nesting is followed in a loop.
+     *
+     * @param Closure(Node): ?Node $nested Answers the list nested in a level, or null for the innermost level
+     * @return non-empty-list<Node> The levels, innermost first, so their items come in text order
+     */
+    public static function unroll(Node $list, Closure $nested): array
+    {
+        $levels = [$list];
+        for ($level = $nested($list); $level !== null; $level = $nested($level)) {
+            $levels[] = $level;
+        }
+
+        return array_reverse($levels);
     }
 
     /**

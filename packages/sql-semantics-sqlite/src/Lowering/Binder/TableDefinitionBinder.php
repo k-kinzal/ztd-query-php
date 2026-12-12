@@ -139,13 +139,7 @@ final class TableDefinitionBinder
     public static function extractColumns(Node $colList, array $tablePkCols, string $sql = ''): array
     {
         $cols = [];
-        $prev = NameCodec::childNode($colList, 'columnlist');
-        if ($prev !== null) {
-            $cols = self::extractColumns($prev, $tablePkCols, $sql);
-        }
-        $colName = NameCodec::childNode($colList, 'columnname');
-        $cargList = NameCodec::childNode($colList, 'carglist');
-        if ($colName !== null) {
+        foreach (self::collectColumnNodes($colList) as [$colName, $cargList]) {
             $cols[] = self::extractSingleColumn($colName, $cargList, $tablePkCols, $sql);
         }
 
@@ -160,13 +154,11 @@ final class TableDefinitionBinder
     public static function collectColumnNodes(Node $colList): array
     {
         $pairs = [];
-        $prev = NameCodec::childNode($colList, 'columnlist');
-        if ($prev !== null) {
-            $pairs = self::collectColumnNodes($prev);
-        }
-        $colName = NameCodec::childNode($colList, 'columnname');
-        if ($colName !== null) {
-            $pairs[] = [$colName, NameCodec::childNode($colList, 'carglist')];
+        foreach (NameCodec::unroll($colList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'columnlist')) as $level) {
+            $colName = NameCodec::childNode($level, 'columnname');
+            if ($colName !== null) {
+                $pairs[] = [$colName, NameCodec::childNode($level, 'carglist')];
+            }
         }
 
         return $pairs;

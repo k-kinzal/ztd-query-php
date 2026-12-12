@@ -265,23 +265,21 @@ final class DmlBinder
     public static function bindSetList(Node $setList, VisibleRelation $targetRel, Scope $execScope, StatementAnalysisBuilder $builder, string $sql): array
     {
         $cols = [];
-        $prev = NameCodec::childNode($setList, 'setlist');
-        if ($prev !== null) {
-            $cols = self::bindSetList($prev, $targetRel, $execScope, $builder, $sql);
-        }
-        $nm = NameCodec::childNode($setList, 'nm');
-        if ($nm !== null) {
-            $cols[] = self::bindTargetColumnNode($nm, $targetRel, $builder, $execScope->id);
-        }
-        $idList = NameCodec::childNode($setList, 'idlist');
-        if ($idList !== null) {
-            foreach (FromBinder::collectIdList($idList) as $colNode) {
-                $cols[] = self::bindTargetColumnNode($colNode, $targetRel, $builder, $execScope->id);
+        foreach (NameCodec::unroll($setList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'setlist')) as $level) {
+            $nm = NameCodec::childNode($level, 'nm');
+            if ($nm !== null) {
+                $cols[] = self::bindTargetColumnNode($nm, $targetRel, $builder, $execScope->id);
             }
-        }
-        $expr = NameCodec::childNode($setList, 'expr');
-        if ($expr !== null) {
-            ExprBinder::bindExpr($expr, $execScope, $builder, $sql);
+            $idList = NameCodec::childNode($level, 'idlist');
+            if ($idList !== null) {
+                foreach (FromBinder::collectIdList($idList) as $colNode) {
+                    $cols[] = self::bindTargetColumnNode($colNode, $targetRel, $builder, $execScope->id);
+                }
+            }
+            $expr = NameCodec::childNode($level, 'expr');
+            if ($expr !== null) {
+                ExprBinder::bindExpr($expr, $execScope, $builder, $sql);
+            }
         }
 
         return $cols;

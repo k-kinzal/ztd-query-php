@@ -50,19 +50,30 @@ final class FromBinder
      */
     public static function bindSelTabList(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
     {
+        $levels = NameCodec::unroll($node, static function (Node $level): ?Node {
+            $prefix = NameCodec::childNode($level, 'stl_prefix');
+
+            return $prefix !== null ? NameCodec::childNode($prefix, 'seltablist') : null;
+        });
+        foreach ($levels as $level) {
+            $scope = self::bindJoinedTable($level, $scope, $builder, $sql);
+        }
+
+        return $scope;
+    }
+
+    /**
+     * Binds the table a level of a `seltablist` adds, joined to the tables before it as its `joinop` says.
+     */
+    public static function bindJoinedTable(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): Scope
+    {
         $joinKind = 'INNER';
         $natural = false;
         $prefix = NameCodec::childNode($node, 'stl_prefix');
-        if ($prefix !== null) {
-            $prevList = NameCodec::childNode($prefix, 'seltablist');
-            if ($prevList !== null) {
-                $scope = self::bindSelTabList($prevList, $scope, $builder, $sql);
-            }
-            $joinOp = NameCodec::childNode($prefix, 'joinop');
-            if ($joinOp !== null) {
-                $joinKind = self::classifyJoin($joinOp);
-                $natural = self::isNaturalJoin($joinOp);
-            }
+        $joinOp = $prefix !== null ? NameCodec::childNode($prefix, 'joinop') : null;
+        if ($joinOp !== null) {
+            $joinKind = self::classifyJoin($joinOp);
+            $natural = self::isNaturalJoin($joinOp);
         }
         $prevCount = count($scope->relations);
         if ($joinKind === 'RIGHT' || $joinKind === 'FULL') {
@@ -315,16 +326,10 @@ final class FromBinder
     public static function collectIdList(Node $list): array
     {
         $items = [];
-        foreach ($list->children as $child) {
-            if (!$child instanceof Node) {
-                continue;
-            }
-            if ($child->name === 'idlist' || $child->name === 'eidlist') {
-                foreach (self::collectIdList($child) as $nested) {
-                    $items[] = $nested;
-                }
-            } elseif ($child->name === 'nm') {
-                $items[] = $child;
+        $levels = NameCodec::unroll($list, static fn (Node $level): ?Node => NameCodec::childNode($level, 'idlist') ?? NameCodec::childNode($level, 'eidlist'));
+        foreach ($levels as $level) {
+            foreach (NameCodec::childNodes($level, 'nm') as $nm) {
+                $items[] = $nm;
             }
         }
 

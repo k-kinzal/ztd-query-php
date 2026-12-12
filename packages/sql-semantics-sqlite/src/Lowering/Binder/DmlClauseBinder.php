@@ -77,15 +77,16 @@ final class DmlClauseBinder
      */
     public static function extractMultiValuesRows(Node $mvalues): array
     {
-        $prev = NameCodec::childNode($mvalues, 'mvalues') ?? NameCodec::childNode($mvalues, 'values');
-        $rows = [];
-        if ($prev !== null) {
-            $rows = $prev->name === 'mvalues' ? self::extractMultiValuesRows($prev) : self::extractValuesRows($prev);
-        }
-        $list = NameCodec::childNode($mvalues, 'nexprlist');
-        if ($list !== null) {
-            $lp = self::firstToken($mvalues, 'LP');
-            $rp = self::lastToken($mvalues, 'RP');
+        $levels = NameCodec::unroll($mvalues, static fn (Node $level): ?Node => NameCodec::childNode($level, 'mvalues'));
+        $first = NameCodec::childNode($levels[0], 'values');
+        $rows = $first !== null ? self::extractValuesRows($first) : [];
+        foreach ($levels as $level) {
+            $list = NameCodec::childNode($level, 'nexprlist');
+            if ($list === null) {
+                continue;
+            }
+            $lp = self::firstToken($level, 'LP');
+            $rp = self::lastToken($level, 'RP');
             $rowSpan = ($lp !== null && $rp !== null) ? NameCodec::coverSpan([$lp, $rp]) : NameCodec::spanOf($list);
             $rows[] = new ValueRow($rowSpan, self::collectExprSpans($list));
         }
@@ -101,16 +102,9 @@ final class DmlClauseBinder
     public static function collectExprSpans(Node $list): array
     {
         $spans = [];
-        foreach ($list->children as $child) {
-            if (!$child instanceof Node) {
-                continue;
-            }
-            if ($child->name === 'nexprlist') {
-                foreach (self::collectExprSpans($child) as $nested) {
-                    $spans[] = $nested;
-                }
-            } elseif ($child->name === 'expr') {
-                $spans[] = NameCodec::spanOf($child);
+        foreach (NameCodec::unroll($list, static fn (Node $level): ?Node => NameCodec::childNode($level, 'nexprlist')) as $level) {
+            foreach (NameCodec::childNodes($level, 'expr') as $expr) {
+                $spans[] = NameCodec::spanOf($expr);
             }
         }
 
@@ -131,33 +125,44 @@ final class DmlClauseBinder
     ): array {
         $cols = [];
         $assignments = [];
-        $prev = NameCodec::childNode($setList, 'setlist');
-        if ($prev !== null) {
-            [$cols, $assignments] = self::bindAssignments($prev, $targetRel, $execScope, $builder, $sql);
-        }
-        $expr = NameCodec::childNode($setList, 'expr');
-        $valSpan = $expr !== null ? NameCodec::spanOf($expr) : NameCodec::spanOf($setList);
-        $nm = NameCodec::childNode($setList, 'nm');
-        if ($nm !== null) {
-            $colName = DmlBinder::bindTargetColumnNode($nm, $targetRel, $builder, $execScope->id);
-            $cols[] = $colName;
-            $targetSpan = NameCodec::spanOf($nm);
-            $assignments[] = new Assignment($colName, null, $targetSpan, $valSpan, false, new Span($targetSpan->start, $valSpan->end));
-        }
-        $idList = NameCodec::childNode($setList, 'idlist');
-        if ($idList !== null) {
-            foreach (FromBinder::collectIdList($idList) as $colNode) {
-                $colName = DmlBinder::bindTargetColumnNode($colNode, $targetRel, $builder, $execScope->id);
-                $cols[] = $colName;
-                $targetSpan = NameCodec::spanOf($colNode);
-                $assignments[] = new Assignment($colName, null, $targetSpan, $valSpan, false, new Span($targetSpan->start, $valSpan->end));
+        foreach (NameCodec::unroll($setList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'setlist')) as $level) {
+            foreach (self::bindAssignment($level, $targetRel, $execScope, $builder, $sql) as $assignment) {
+                $cols[] = $assignment->column;
+                $assignments[] = $assignment;
             }
+        }
+
+        return [$cols, $assignments];
+    }
+
+    /**
+     * Binds the one assignment a level of a `setlist` adds: a column, or a parenthesized column list, and its value.
+     *
+     * @return list<Assignment>
+     */
+    public static function bindAssignment(
+        Node $level,
+        VisibleRelation $targetRel,
+        Scope $execScope,
+        StatementAnalysisBuilder $builder,
+        string $sql,
+    ): array {
+        $assignments = [];
+        $expr = NameCodec::childNode($level, 'expr');
+        $valSpan = $expr !== null ? NameCodec::spanOf($expr) : NameCodec::spanOf($level);
+        $nm = NameCodec::childNode($level, 'nm');
+        $idList = NameCodec::childNode($level, 'idlist');
+        $targets = $nm !== null ? [$nm] : ($idList !== null ? FromBinder::collectIdList($idList) : []);
+        foreach ($targets as $colNode) {
+            $colName = DmlBinder::bindTargetColumnNode($colNode, $targetRel, $builder, $execScope->id);
+            $targetSpan = NameCodec::spanOf($colNode);
+            $assignments[] = new Assignment($colName, null, $targetSpan, $valSpan, false, new Span($targetSpan->start, $valSpan->end));
         }
         if ($expr !== null) {
             ExprBinder::bindExpr($expr, $execScope, $builder, $sql);
         }
 
-        return [$cols, $assignments];
+        return $assignments;
     }
 
     /**

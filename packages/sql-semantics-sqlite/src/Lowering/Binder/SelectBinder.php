@@ -62,12 +62,22 @@ final class SelectBinder
      */
     public static function bindSelectNoWith(Node $node, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
-        $leftNode = NameCodec::childNode($node, 'selectnowith');
-        $one = NameCodec::childNode($node, 'oneselect');
-        if ($leftNode === null) {
-            return $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql) : new RowShape([], false);
+        $levels = NameCodec::unroll($node, static fn (Node $level): ?Node => NameCodec::childNode($level, 'selectnowith'));
+        $one = NameCodec::childNode($levels[0], 'oneselect');
+        $shape = $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql) : new RowShape([], false);
+        foreach (array_slice($levels, 1) as $level) {
+            $shape = self::bindCompoundTerm($level, $shape, $scope, $builder, $sql);
         }
-        $left = self::bindSelectNoWith($leftNode, $scope, $builder, $sql);
+
+        return $shape;
+    }
+
+    /**
+     * Binds the select a level of a compound `selectnowith` adds, and merges it with the shape of the ones before.
+     */
+    public static function bindCompoundTerm(Node $node, RowShape $left, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
+    {
+        $one = NameCodec::childNode($node, 'oneselect');
         $right = $one !== null ? self::bindOneSelect($one, $scope, $builder, $sql, true) : new RowShape([], false);
         if ($left->complete && $right->complete && $left->count() !== $right->count()) {
             $builder->addError(
@@ -93,11 +103,12 @@ final class SelectBinder
      */
     public static function compoundBranches(Node $node): array
     {
-        $leftNode = NameCodec::childNode($node, 'selectnowith');
-        $branches = $leftNode !== null ? self::compoundBranches($leftNode) : [];
-        $one = NameCodec::childNode($node, 'oneselect');
-        if ($one !== null) {
-            $branches[] = $one;
+        $branches = [];
+        foreach (NameCodec::unroll($node, static fn (Node $level): ?Node => NameCodec::childNode($level, 'selectnowith')) as $level) {
+            $one = NameCodec::childNode($level, 'oneselect');
+            if ($one !== null) {
+                $branches[] = $one;
+            }
         }
 
         return $branches;
@@ -322,17 +333,11 @@ final class SelectBinder
      */
     public static function flattenSelectList(Node $node): array
     {
-        $items = [];
-        $sclp = NameCodec::childNode($node, 'sclp');
-        if ($sclp !== null) {
-            $prev = NameCodec::childNode($sclp, 'selcollist');
-            if ($prev !== null) {
-                $items = self::flattenSelectList($prev);
-            }
-        }
-        $items[] = $node;
+        return NameCodec::unroll($node, static function (Node $level): ?Node {
+            $sclp = NameCodec::childNode($level, 'sclp');
 
-        return $items;
+            return $sclp !== null ? NameCodec::childNode($sclp, 'selcollist') : null;
+        });
     }
 
     /**
@@ -391,15 +396,18 @@ final class SelectBinder
 
     /**
      * Binds a multi-row `VALUES (...), (...)` node and validates uniform row arity.
+     *
      */
     public static function bindMultiValues(Node $mvalues, Scope $scope, StatementAnalysisBuilder $builder, string $sql): RowShape
     {
-        $prev = NameCodec::childNode($mvalues, 'mvalues') ?? NameCodec::childNode($mvalues, 'values');
-        $shape = $prev !== null
-            ? ($prev->name === 'mvalues' ? self::bindMultiValues($prev, $scope, $builder, $sql) : self::bindValues($prev, $scope, $builder, $sql))
-            : new RowShape([], true);
-        $list = NameCodec::childNode($mvalues, 'nexprlist');
-        if ($list !== null) {
+        $levels = NameCodec::unroll($mvalues, static fn (Node $level): ?Node => NameCodec::childNode($level, 'mvalues'));
+        $first = NameCodec::childNode($levels[0], 'values');
+        $shape = $first !== null ? self::bindValues($first, $scope, $builder, $sql) : new RowShape([], true);
+        foreach ($levels as $level) {
+            $list = NameCodec::childNode($level, 'nexprlist');
+            if ($list === null) {
+                continue;
+            }
             $rowTypes = ExprBinder::bindExprList($list, $scope, $builder, $sql);
             if ($shape->complete && count($rowTypes) !== $shape->count()) {
                 $builder->addError(

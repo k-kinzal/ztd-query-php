@@ -284,12 +284,11 @@ final class TableConstraintBinder
     public static function extractSortListNames(Node $sortList, string $sql): array
     {
         $cols = [];
-        $prev = NameCodec::childNode($sortList, 'sortlist');
-        if ($prev !== null) {
-            $cols = self::extractSortListNames($prev, $sql);
-        }
-        $expr = NameCodec::childNode($sortList, 'expr');
-        if ($expr !== null) {
+        foreach (NameCodec::unroll($sortList, static fn (Node $level): ?Node => NameCodec::childNode($level, 'sortlist')) as $level) {
+            $expr = NameCodec::childNode($level, 'expr');
+            if ($expr === null) {
+                continue;
+            }
             $tokens = $expr->tokens();
             $cols[] = count($tokens) === 1
                 ? NameCodec::unquote($tokens[0]->text)

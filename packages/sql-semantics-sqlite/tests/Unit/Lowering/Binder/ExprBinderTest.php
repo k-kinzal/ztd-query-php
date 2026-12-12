@@ -173,4 +173,39 @@ final class ExprBinderTest extends TestCase
 
         self::assertCount(2, $res);
     }
+
+    public function testLeftOperatorOperandFollowsOnlyAChainOfOperators(): void
+    {
+        $platform = Platform::shared();
+        $parser = $platform->parser($platform->profile(null, null, ParameterStyle::Native));
+        $sql = 'SELECT a OR b OR c';
+        $chain = $parser->parse($sql)->find('expr')[0] ?? null;
+        self::assertNotNull($chain);
+        $left = ExprBinder::leftOperatorOperand($chain);
+
+        self::assertNotNull($left);
+        self::assertSame('a OR b', $left->text($sql));
+        self::assertNull(ExprBinder::leftOperatorOperand($left));
+        $negated = $parser->parse('SELECT NOT a OR b')->find('expr')[0] ?? null;
+        self::assertNotNull($negated);
+        self::assertNull(ExprBinder::leftOperatorOperand($negated));
+    }
+
+    public function testBindOperatorLevelTakesTheLeftOperandTheChainBound(): void
+    {
+        $platform = Platform::shared();
+        $sql = "SELECT a || 'x'";
+        $expr = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('expr')[0] ?? null;
+        self::assertNotNull($expr);
+        $scope = new Scope(new Catalog([], ['main'], true, true, 'main'));
+        $bound = new StatementAnalysisBuilder();
+        $unbound = new StatementAnalysisBuilder();
+
+        [$type] = ExprBinder::bindOperatorLevel($expr, [new TypeHint(TypeCategory::Text), Nullability::NonNull], $scope, $bound, $sql, []);
+        ExprBinder::bindOperatorLevel($expr, null, $scope, $unbound, $sql, []);
+
+        self::assertSame(TypeCategory::Text, $type->category);
+        self::assertSame([], $bound->columns);
+        self::assertCount(1, $unbound->columns);
+    }
 }

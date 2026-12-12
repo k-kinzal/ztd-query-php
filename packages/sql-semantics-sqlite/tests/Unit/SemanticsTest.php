@@ -354,6 +354,42 @@ final class SemanticsTest extends TestCase
         self::assertSame($expected, $actual);
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerLongStatements(): array
+    {
+        return [
+            'rows of inserted values' => ['INSERT INTO t (a, b) VALUES ' . implode(', ', array_fill(0, 3000, "(1, 'x')"))],
+            'rows of a values query' => ['VALUES ' . implode(', ', array_fill(0, 3000, '(1)'))],
+            'in list' => ['SELECT a FROM t WHERE a IN (' . implode(', ', range(1, 3000)) . ')'],
+            'result columns' => ['SELECT ' . implode(', ', array_fill(0, 2000, 'a')) . ' FROM t'],
+            'ordering terms' => ['SELECT a FROM t ORDER BY ' . implode(', ', array_fill(0, 1000, 'a'))],
+            'compound terms' => [implode(' UNION ALL ', array_fill(0, 500, 'SELECT 1'))],
+            'case branches' => ['SELECT CASE a ' . str_repeat('WHEN 1 THEN 2 ', 1000) . 'END FROM t'],
+            'assignments' => ['UPDATE t SET ' . implode(', ', array_fill(0, 1000, 'a = 1'))],
+            'common table expressions' => ['WITH ' . implode(', ', array_map(static fn (int $i): string => "c{$i} AS (SELECT 1)", range(1, 600))) . ' SELECT 1'],
+            'columns of a table' => ['CREATE TABLE w (' . implode(', ', array_map(static fn (int $i): string => "c{$i} INT", range(1, 2000))) . ')'],
+            'disjunction' => ['SELECT a FROM t WHERE ' . implode(' OR ', array_fill(0, 999, 'a = 1'))],
+            'concatenation' => ['SELECT ' . implode(' || ', array_fill(0, 999, "'x'"))],
+        ];
+    }
+
+    #[DataProvider('providerLongStatements')]
+    public function testInspectAnalyzesAsLongAStatementAsSqlitePrepares(string $sql): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec('CREATE TABLE t (a INTEGER, b TEXT)');
+        $pdo->prepare($sql);
+        $s = new Semantics();
+
+        $statement = $s->inspect($sql, [$s->analyze('CREATE TABLE t (a INTEGER, b TEXT)')]);
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame($sql, $statement->toString());
+    }
+
     public function testInspectLeavesAColumnOfAnOuterUndeclaredTableOpen(): void
     {
         $statement = (new Semantics())->inspect('SELECT (SELECT id) FROM t');
