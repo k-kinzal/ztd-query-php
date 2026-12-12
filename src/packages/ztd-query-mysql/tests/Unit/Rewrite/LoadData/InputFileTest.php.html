@@ -44,36 +44,36 @@
 <span class="src-line" id="L6"><a class="ln" href="#L6">6</a></span>
 <span class="src-line" id="L7"><a class="ln" href="#L7">7</a><span class="tok-kw">use</span> <span class="tok-id">PHPUnit\Framework\Attributes\CoversClass</span>;</span>
 <span class="src-line" id="L8"><a class="ln" href="#L8">8</a><span class="tok-kw">use</span> <span class="tok-id">PHPUnit\Framework\TestCase</span>;</span>
-<span class="src-line" id="L9"><a class="ln" href="#L9">9</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFile</span>;</span>
-<span class="src-line" id="L10"><a class="ln" href="#L10">10</a></span>
-<span class="src-line" id="L11"><a class="ln" href="#L11">11</a>#[<span class="tok-id">CoversClass</span>(<span class="tok-id">InputFile</span>::<span class="tok-kw">class</span>)]</span>
-<span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">InputFileTest</span> <span class="tok-kw">extends</span> <span class="tok-id">TestCase</span></span>
-<span class="src-line" id="L13"><a class="ln" href="#L13">13</a>{</span>
-<span class="src-line" id="L14"><a class="ln" href="#L14">14</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testRead</span>(): <span class="tok-id">void</span></span>
-<span class="src-line" id="L15"><a class="ln" href="#L15">15</a>    {</span>
-<span class="src-line" id="L16"><a class="ln" href="#L16">16</a>        <span class="tok-var">$path</span> = <span class="tok-id">tempnam</span>(<span class="tok-id">sys_get_temp_dir</span>(), <span class="tok-str">&#039;mysql-load-&#039;</span>);</span>
-<span class="src-line" id="L17"><a class="ln" href="#L17">17</a>        <span class="tok-id">self</span>::<span class="tok-id">assertNotFalse</span>(<span class="tok-var">$path</span>);</span>
-<span class="src-line" id="L18"><a class="ln" href="#L18">18</a>        <span class="tok-kw">try</span> {</span>
-<span class="src-line" id="L19"><a class="ln" href="#L19">19</a>            <span class="tok-id">file_put_contents</span>(<span class="tok-var">$path</span>, <span class="tok-str">&quot;1,hello\n2,world\n&quot;</span>);</span>
-<span class="src-line" id="L20"><a class="ln" href="#L20">20</a>            <span class="tok-var">$sql</span> = <span class="tok-str">&quot;LOAD DATA LOCAL INFILE &#039;&quot;</span> . <span class="tok-var">$path</span> . <span class="tok-str">&quot;&#039; INTO TABLE t&quot;</span>;</span>
-<span class="src-line" id="L21"><a class="ln" href="#L21">21</a>            <span class="tok-var">$statement</span> = (<span class="tok-kw">new</span> <span class="tok-id">\PhpMyAdmin\SqlParser\Parser</span>(<span class="tok-var">$sql</span>))-&gt;<span class="tok-id">statements</span>[<span class="tok-num">0</span>];</span>
-<span class="src-line" id="L22"><a class="ln" href="#L22">22</a>            <span class="tok-id">self</span>::<span class="tok-id">assertInstanceOf</span>(<span class="tok-id">\PhpMyAdmin\SqlParser\Statements\LoadStatement</span>::<span class="tok-kw">class</span>, <span class="tok-var">$statement</span>);</span>
-<span class="src-line" id="L23"><a class="ln" href="#L23">23</a>            <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&quot;1,hello\n2,world\n&quot;</span>, (<span class="tok-kw">new</span> <span class="tok-id">InputFile</span>())-&gt;<span class="tok-id">read</span>(<span class="tok-var">$statement</span>, <span class="tok-var">$sql</span>));</span>
-<span class="src-line" id="L24"><a class="ln" href="#L24">24</a>        } <span class="tok-kw">finally</span> {</span>
-<span class="src-line" id="L25"><a class="ln" href="#L25">25</a>            <span class="tok-id">unlink</span>(<span class="tok-var">$path</span>);</span>
-<span class="src-line" id="L26"><a class="ln" href="#L26">26</a>        }</span>
-<span class="src-line" id="L27"><a class="ln" href="#L27">27</a>    }</span>
-<span class="src-line" id="L28"><a class="ln" href="#L28">28</a></span>
-<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testReadRejectsMissingFile</span>(): <span class="tok-id">void</span></span>
-<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>    {</span>
-<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>        <span class="tok-var">$sql</span> = <span class="tok-str">&quot;LOAD DATA INFILE &#039;input.csv&#039; INTO TABLE t&quot;</span>;</span>
-<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>        <span class="tok-var">$statement</span> = (<span class="tok-kw">new</span> <span class="tok-id">\PhpMyAdmin\SqlParser\Parser</span>(<span class="tok-var">$sql</span>))-&gt;<span class="tok-id">statements</span>[<span class="tok-num">0</span>];</span>
-<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>        <span class="tok-id">self</span>::<span class="tok-id">assertInstanceOf</span>(<span class="tok-id">\PhpMyAdmin\SqlParser\Statements\LoadStatement</span>::<span class="tok-kw">class</span>, <span class="tok-var">$statement</span>);</span>
-<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>        <span class="tok-var">$statement</span>-&gt;<span class="tok-id">file_name</span> = <span class="tok-id">null</span>;</span>
-<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">expectException</span>(<span class="tok-id">\ZtdQuery\Exception\UnsupportedSqlException</span>::<span class="tok-kw">class</span>);</span>
-<span class="src-line" id="L36"><a class="ln" href="#L36">36</a>        (<span class="tok-kw">new</span> <span class="tok-id">InputFile</span>())-&gt;<span class="tok-id">read</span>(<span class="tok-var">$statement</span>, <span class="tok-var">$sql</span>);</span>
-<span class="src-line" id="L37"><a class="ln" href="#L37">37</a>    }</span>
-<span class="src-line" id="L38"><a class="ln" href="#L38">38</a></span>
+<span class="src-line" id="L9"><a class="ln" href="#L9">9</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Exception\UnsupportedSqlException</span>;</span>
+<span class="src-line" id="L10"><a class="ln" href="#L10">10</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFile</span>;</span>
+<span class="src-line" id="L11"><a class="ln" href="#L11">11</a></span>
+<span class="src-line" id="L12"><a class="ln" href="#L12">12</a>#[<span class="tok-id">CoversClass</span>(<span class="tok-id">InputFile</span>::<span class="tok-kw">class</span>)]</span>
+<span class="src-line" id="L13"><a class="ln" href="#L13">13</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">InputFileTest</span> <span class="tok-kw">extends</span> <span class="tok-id">TestCase</span></span>
+<span class="src-line" id="L14"><a class="ln" href="#L14">14</a>{</span>
+<span class="src-line" id="L15"><a class="ln" href="#L15">15</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testRead</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L16"><a class="ln" href="#L16">16</a>    {</span>
+<span class="src-line" id="L17"><a class="ln" href="#L17">17</a>        <span class="tok-var">$stream</span> = <span class="tok-id">tmpfile</span>();</span>
+<span class="src-line" id="L18"><a class="ln" href="#L18">18</a>        <span class="tok-id">self</span>::<span class="tok-id">assertIsResource</span>(<span class="tok-var">$stream</span>);</span>
+<span class="src-line" id="L19"><a class="ln" href="#L19">19</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-num">16</span>, <span class="tok-id">fwrite</span>(<span class="tok-var">$stream</span>, <span class="tok-str">&quot;1,hello\n2,world\n&quot;</span>));</span>
+<span class="src-line" id="L20"><a class="ln" href="#L20">20</a>        <span class="tok-var">$path</span> = <span class="tok-id">stream_get_meta_data</span>(<span class="tok-var">$stream</span>)[<span class="tok-str">&#039;uri&#039;</span>] ?? <span class="tok-id">null</span>;</span>
+<span class="src-line" id="L21"><a class="ln" href="#L21">21</a>        <span class="tok-id">self</span>::<span class="tok-id">assertIsString</span>(<span class="tok-var">$path</span>);</span>
+<span class="src-line" id="L22"><a class="ln" href="#L22">22</a></span>
+<span class="src-line" id="L23"><a class="ln" href="#L23">23</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&quot;1,hello\n2,world\n&quot;</span>, (<span class="tok-kw">new</span> <span class="tok-id">InputFile</span>())-&gt;<span class="tok-id">read</span>(<span class="tok-var">$path</span>, <span class="tok-str">&#039;LOAD DATA&#039;</span>));</span>
+<span class="src-line" id="L24"><a class="ln" href="#L24">24</a>    }</span>
+<span class="src-line" id="L25"><a class="ln" href="#L25">25</a></span>
+<span class="src-line" id="L26"><a class="ln" href="#L26">26</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testReadRejectsMissingFile</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L27"><a class="ln" href="#L27">27</a>    {</span>
+<span class="src-line" id="L28"><a class="ln" href="#L28">28</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">expectException</span>(<span class="tok-id">UnsupportedSqlException</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L29"><a class="ln" href="#L29">29</a></span>
+<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>        (<span class="tok-kw">new</span> <span class="tok-id">InputFile</span>())-&gt;<span class="tok-id">read</span>(<span class="tok-id">sys_get_temp_dir</span>() . <span class="tok-str">&#039;/ztd-missing-load-input.csv&#039;</span>, <span class="tok-str">&#039;LOAD DATA&#039;</span>);</span>
+<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>    }</span>
+<span class="src-line" id="L32"><a class="ln" href="#L32">32</a></span>
+<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testReadRejectsEmptyPath</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>    {</span>
+<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">expectException</span>(<span class="tok-id">UnsupportedSqlException</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L36"><a class="ln" href="#L36">36</a></span>
+<span class="src-line" id="L37"><a class="ln" href="#L37">37</a>        (<span class="tok-kw">new</span> <span class="tok-id">InputFile</span>())-&gt;<span class="tok-id">read</span>(<span class="tok-str">&#039;&#039;</span>, <span class="tok-str">&#039;LOAD DATA&#039;</span>);</span>
+<span class="src-line" id="L38"><a class="ln" href="#L38">38</a>    }</span>
 <span class="src-line" id="L39"><a class="ln" href="#L39">39</a>}</span>
 <span class="src-line" id="L40"><a class="ln" href="#L40">40</a></span>
 </code></pre>
