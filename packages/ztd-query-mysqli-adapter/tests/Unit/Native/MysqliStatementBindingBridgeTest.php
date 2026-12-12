@@ -4,15 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Native;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use mysqli_stmt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliStatementBindingBridge;
 
 #[CoversClass(MysqliStatementBindingBridge::class)]
@@ -21,8 +19,8 @@ final class MysqliStatementBindingBridgeTest extends TestCase
 {
     public function testBind_paramRetainsReferencesAcrossExecutions(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -38,14 +36,14 @@ final class MysqliStatementBindingBridgeTest extends TestCase
             self::assertSame([['value' => 42]], $result->fetch_all(MYSQLI_ASSOC));
             $statement->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testBind_resultWritesBackToCallerVariables(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -62,7 +60,7 @@ final class MysqliStatementBindingBridgeTest extends TestCase
             self::assertNull($statement->fetch());
             $statement->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 }

@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(ZtdMysqli::class)]
@@ -29,8 +27,8 @@ final class MysqliCteShadowingTest extends TestCase
 {
     public function testUpdatesAndDeletesEveryListedTable(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -78,14 +76,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([], $physicalUsers->fetch_all(MYSQLI_ASSOC));
             self::assertSame([], $physicalOrders->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testExecuteQueryReplaceRemovesExistingPrimaryKey(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -103,14 +101,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $rows);
             self::assertSame([['id' => 1, 'name' => 'replaced']], $rows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testExecuteQueryOnDuplicateKeyUpdateReplacesExistingValues(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -128,14 +126,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $rows);
             self::assertSame([['id' => 1, 'name' => 'updated']], $rows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testUpdateReplacesExistingTextWithEmptyString(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -150,14 +148,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['notes' => '']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testUpdatePreservesIntroducedHexLiteral(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -176,14 +174,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testUpdatePreservesIntervalUnit(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -202,14 +200,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testUpdateAndDeleteRestrictRowsWithCaseExpression(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -249,14 +247,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([], $physicalUpdates->fetch_all(MYSQLI_ASSOC));
             self::assertSame([], $physicalDeletes->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testInsertWithoutColumnListIgnoresNamedForeignKeyConstraint(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -277,14 +275,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testSelfReferencingUpsertMatchesNativeMySql(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -308,14 +306,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertEquals($rawRows->fetch_all(MYSQLI_ASSOC), $ztdRows->fetch_all(MYSQLI_ASSOC));
             self::assertSame([], $physicalShadowRows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testAffectedRowsCountsOnlyChangedMySqlRows(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -329,14 +327,14 @@ final class MysqliCteShadowingTest extends TestCase
             $ztdMysqli->query(sprintf('UPDATE `%s` SET score = 11 WHERE id = 1', $table));
             self::assertSame(1, $ztdMysqli->lastAffectedRows());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testTransactionsAndSavepointsRestoreShadowRows(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -369,14 +367,14 @@ final class MysqliCteShadowingTest extends TestCase
                 ['id' => 2, 'name' => 'two'],
             ], $rolledBack->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testRecursiveAndUserOwnedCteNamespacesRemainValid(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -396,14 +394,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $owned);
             self::assertSame([['id' => 9]], $owned->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testCteDefinitionsRemainVisibleToSimulatedDml(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -419,14 +417,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => 2, 'value' => 'changed']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testOrderedLimitedUpdateKeepsOriginalIdentityAndAssignsLeftToRight(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -445,14 +443,14 @@ final class MysqliCteShadowingTest extends TestCase
                 ['id' => 30, 'left_value' => 'b3', 'right_value' => 'b3'],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testInsertSelectPreservesStarJoinsAggregatesDistinctAndRollup(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -497,14 +495,14 @@ final class MysqliCteShadowingTest extends TestCase
             ], $summaryRows->fetch_all(MYSQLI_ASSOC));
             self::assertEquals([['id' => 1, 'name' => 'east'], ['id' => 2, 'name' => 'west']], $regionRows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testGroupedSelfReferencingSubqueryRestrictsUpdate(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -528,14 +526,14 @@ final class MysqliCteShadowingTest extends TestCase
                 ['id' => 5, 'active' => 0],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testGroupedSelfReferencingSubqueryRestrictsDelete(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -557,14 +555,14 @@ final class MysqliCteShadowingTest extends TestCase
                 ['id' => 6, 'customer_id' => 3, 'amount' => '15.00', 'status' => 'completed'],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testAutoIncrementUsesShadowCounterWithoutModifyingPhysicalTable(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -581,14 +579,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertEquals([['id' => 1, 'name' => 'Alice'], ['id' => 2, 'name' => 'Bob']], $ztdRows->fetch_all(MYSQLI_ASSOC));
             self::assertSame([], $rawRows->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testOmittedExplicitAndDefaultOnlyValuesMatchMySql(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -612,14 +610,14 @@ final class MysqliCteShadowingTest extends TestCase
             $ztdRows = $ztd->fetch_all(MYSQLI_ASSOC);
             self::assertEquals($rawRows, $ztdRows);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testEnumOrdersByDeclarationRankAndComparesWithStringsAsStrings(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -636,14 +634,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame(['small', 'medium', 'large'], array_column($ordered->fetch_all(MYSQLI_ASSOC), 'size'));
             self::assertSame([], array_column($compared->fetch_all(MYSQLI_ASSOC), 'size'));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testSetExpressionsRemainSingleStatements(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -671,14 +669,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([['name' => 'Bob']], $except->fetch_all(MYSQLI_ASSOC));
             self::assertSame([['name' => 'Alice']], $intersect->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testSelectOnCleanShadowReturnsEmpty(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -693,14 +691,14 @@ final class MysqliCteShadowingTest extends TestCase
             $rows = $result->fetch_all(MYSQLI_ASSOC);
             self::assertCount(0, $rows);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testInsertDoesNotModifyPhysicalDatabase(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -720,14 +718,14 @@ final class MysqliCteShadowingTest extends TestCase
             $rows = $result->fetch_all(MYSQLI_ASSOC);
             self::assertCount(2, $rows);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testInsertIsVisibleViaZtdSelect(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -753,14 +751,14 @@ final class MysqliCteShadowingTest extends TestCase
             $age = $rows[0]['age'];
             self::assertSame('35', (string) $age);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testMultipleInsertsAccumulate(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -788,14 +786,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertContains('Charlie', $names);
             self::assertContains('Diana', $names);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testSelectWithWhereOnShadowData(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -820,14 +818,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertCount(1, $rows);
             self::assertSame('Charlie', $rows[0]['name']);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testPhysicalDatabaseRemainsUnchangedAfterMutations(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -853,14 +851,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame('Alice', $rows[0]['name']);
             self::assertSame('Bob', $rows[1]['name']);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testEnableDisableToggle(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -876,14 +874,14 @@ final class MysqliCteShadowingTest extends TestCase
             $ztdMysqli->enableZtd();
             self::assertTrue($ztdMysqli->isZtdEnabled());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testDisableZtdBypassesRewriting(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -907,14 +905,14 @@ final class MysqliCteShadowingTest extends TestCase
 
             $rawMysqli->query(sprintf("DELETE FROM `%s` WHERE name = 'Direct'", $table));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testPreparedStatementSelectWithZtd(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -940,14 +938,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertCount(1, $rows);
             self::assertSame('Charlie', $rows[0]['name']);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testPreparedStatementSelectNonExistent(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -972,14 +970,14 @@ final class MysqliCteShadowingTest extends TestCase
             $rows = $result->fetch_all(MYSQLI_ASSOC);
             self::assertCount(0, $rows);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testAffectedRowsAfterInsert(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -994,14 +992,14 @@ final class MysqliCteShadowingTest extends TestCase
 
             self::assertSame(1, $ztdMysqli->lastAffectedRows());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testAffectedRowsAfterMultipleInserts(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -1021,14 +1019,14 @@ final class MysqliCteShadowingTest extends TestCase
             ));
             self::assertSame(1, $ztdMysqli->lastAffectedRows());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testExecuteQuerySelect(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -1052,14 +1050,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertCount(1, $rows);
             self::assertSame('Charlie', $rows[0]['name']);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testRealQueryInsert(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -1080,14 +1078,14 @@ final class MysqliCteShadowingTest extends TestCase
             $rows = $selectResult->fetch_all(MYSQLI_ASSOC);
             self::assertCount(1, $rows);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testPreparedBackslashesRoundTripWithoutMysqlEscapeCorruption(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -1107,14 +1105,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['value' => $value]], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testRangePartitionSelectionMatchesShadowRows(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -1140,13 +1138,13 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['total' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
     public function testYearShorthandMatchesNativeCoercionWithoutPhysicalWrites(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -1161,20 +1159,19 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testNativeConstructorCreatesAnIsolatedDefaultSession(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
-            $database = 'test';
             $native->query('CREATE TABLE users (id INT)');
-            $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $database, $endpoint->port);
+            $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             self::assertTrue($ztd->isZtdEnabled());
             self::assertNotFalse($ztd->query('INSERT INTO users VALUES (42)'));
             $simulated = $ztd->query('SELECT * FROM users');
@@ -1185,7 +1182,7 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
             self::assertTrue($ztd->close());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 

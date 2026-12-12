@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(ZtdMysqli::class)]
@@ -29,8 +27,8 @@ final class MysqliFullTextSearchTest extends TestCase
 {
     public function testMatchAgainstReadsOnlyShadowRows(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -55,7 +53,7 @@ final class MysqliFullTextSearchTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['aggregate' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 }

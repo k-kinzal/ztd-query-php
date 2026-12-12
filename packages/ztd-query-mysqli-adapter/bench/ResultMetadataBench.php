@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Bench;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PhpBench\Attributes as Bench;
 use RuntimeException;
-use Testcontainers\Testcontainers;
+use Tests\MySqlServer;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Platform\MySql\MySqlResultColumnTypeResolver;
 
@@ -35,8 +33,7 @@ final class ResultMetadataBench
      */
     public function setUp(array $params): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $endpoint = MySqlServer::endpoint();
         $this->connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         $this->connection->set_charset('utf8mb4');
         $projection = [];
@@ -58,7 +55,6 @@ final class ResultMetadataBench
     {
         $this->result->free();
         $this->connection->close();
-        Testcontainers::stop();
     }
 
     /**

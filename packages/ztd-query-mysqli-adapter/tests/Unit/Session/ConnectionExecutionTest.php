@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Session;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use mysqli_stmt;
@@ -13,7 +11,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
@@ -32,8 +30,8 @@ final class ConnectionExecutionTest extends TestCase
 {
     public function testNativeReturnsTheProvidedConnection(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -42,14 +40,14 @@ final class ConnectionExecutionTest extends TestCase
 
             self::assertSame($native, $execution->native());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testExecutorKeepsSimulatedWritesOffTheNativeConnection(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -61,14 +59,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame(['0'], $result->fetch_row());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testSimulatedAffectedRowsStartsWithoutAnOverride(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -77,14 +75,14 @@ final class ConnectionExecutionTest extends TestCase
 
             self::assertNull($execution->simulatedAffectedRows());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testPreparePreservesTheWrappingCallback(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -100,14 +98,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_stmt::class, $stmt);
             self::assertTrue($stmt->execute());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testQueryPreservesFacadeDispatch(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -121,14 +119,14 @@ final class ConnectionExecutionTest extends TestCase
             }));
             self::assertSame(['SELECT 7 AS id'], $queries);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testRealQuerySynchronizesTransactionStatements(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -142,14 +140,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testBeginTransactionCreatesAShadowRollbackScope(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -163,14 +161,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testCommitRetainsShadowRowsAcrossRollback(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -186,14 +184,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testRollBackRestoresTheShadowSnapshot(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -207,14 +205,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testAutocommitCommitsShadowRows(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -230,14 +228,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testReleaseSavepointRemovesTheNativeSavepoint(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -249,14 +247,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertTrue($execution->releaseSavepoint('one'));
             self::assertTrue($execution->rollBack());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testSavepointRestoresShadowRowsOnRollbackToSavepoint(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -272,14 +270,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
             self::assertTrue($execution->rollBack());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testExecuteQueryRetainsTheDispatchedAffectedRowCount(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -291,14 +289,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
             self::assertSame(7, $execution->simulatedAffectedRows());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testAffectedRowsUsesTheNativeCountBeforeSimulation(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -308,14 +306,14 @@ final class ConnectionExecutionTest extends TestCase
             $native->query('INSERT INTO items VALUES (1), (2)');
             self::assertSame(2, $execution->affectedRows());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testBeginTransactionDefersTheDefaultSnapshotUntilTheFirstRead(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -335,14 +333,14 @@ final class ConnectionExecutionTest extends TestCase
                 $native->close();
             }
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testCommitEndsTheNativeTransactionWithoutStartingAnother(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -352,14 +350,14 @@ final class ConnectionExecutionTest extends TestCase
             self::assertTrue($native->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED'));
             $native->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testRollBackEndsTheNativeTransactionWithoutStartingAnother(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
@@ -369,7 +367,7 @@ final class ConnectionExecutionTest extends TestCase
             self::assertTrue($native->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED'));
             $native->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 

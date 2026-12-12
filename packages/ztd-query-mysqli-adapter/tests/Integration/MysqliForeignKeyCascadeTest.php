@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 
@@ -30,8 +28,8 @@ final class MysqliForeignKeyCascadeTest extends TestCase
 {
     public function testForeignKeysValidateAndCascadeUpdatesAndDeletes(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $mysqli->set_charset('utf8mb4');
@@ -80,7 +78,7 @@ final class MysqliForeignKeyCascadeTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['row_count' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 }

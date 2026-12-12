@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 use ZtdQuery\Platform\MySql\MySqlPlatform;
 
@@ -30,8 +28,8 @@ final class MysqliPlatformInjectionTest extends TestCase
 {
     public function testExplicitMySqlPlatformInjectionWorks(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -48,14 +46,14 @@ final class MysqliPlatformInjectionTest extends TestCase
             $rows = $result->fetch_all(MYSQLI_ASSOC);
             self::assertCount(0, $rows);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testInjectedPlatformInsertIsVisibleViaSelect(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -78,14 +76,14 @@ final class MysqliPlatformInjectionTest extends TestCase
             self::assertCount(1, $rows);
             self::assertSame('Charlie', $rows[0]['name']);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testInjectedPlatformDoesNotModifyPhysicalDatabase(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -109,14 +107,14 @@ final class MysqliPlatformInjectionTest extends TestCase
             self::assertSame('Alice', $rows[0]['name']);
             self::assertSame('Bob', $rows[1]['name']);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testInjectedPlatformPreparedStatementWorks(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -144,14 +142,14 @@ final class MysqliPlatformInjectionTest extends TestCase
             self::assertCount(1, $rows);
             self::assertSame('Charlie', $rows[0]['name']);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testInjectedPlatformAffectedRowsTracking(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -168,14 +166,14 @@ final class MysqliPlatformInjectionTest extends TestCase
 
             self::assertSame(1, $ztd->lastAffectedRows());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testDefaultPlatformBehaviorMatchesExplicitInjection(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $rawMysqli->set_charset('utf8mb4');
@@ -191,7 +189,7 @@ final class MysqliPlatformInjectionTest extends TestCase
             $rowsDefault = $resultDefault->fetch_all(MYSQLI_ASSOC);
             self::assertCount(0, $rowsDefault);
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 }

@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Driver;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Connection\Exception\DatabaseException;
@@ -23,8 +21,8 @@ final class MysqliConnectionTest extends TestCase
 {
     public function testQueryReturnsTheNativeRows(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $mysqli->set_charset('utf8mb4');
@@ -33,14 +31,14 @@ final class MysqliConnectionTest extends TestCase
             self::assertSame([['id' => '7']], $result->fetchAll());
             self::assertSame(1, $result->rowCount());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testQueryWrapsAnExecutedWrite(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $mysqli->set_charset('utf8mb4');
@@ -50,14 +48,14 @@ final class MysqliConnectionTest extends TestCase
             self::assertSame([], $result->fetchAll());
             self::assertSame(2, $result->rowCount());
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testQueryTranslatesNativeFailureWhenReportingIsDisabled(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $mysqli->set_charset('utf8mb4');
@@ -70,7 +68,7 @@ final class MysqliConnectionTest extends TestCase
                 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
             }
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 }

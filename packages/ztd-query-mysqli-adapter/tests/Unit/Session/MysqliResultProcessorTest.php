@@ -4,15 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Session;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
@@ -49,8 +47,8 @@ final class MysqliResultProcessorTest extends TestCase
 
     public function testProcessUsesNativeRowsForTheShadowMutation(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -65,14 +63,14 @@ final class MysqliResultProcessorTest extends TestCase
             self::assertSame([['id' => '7']], $store->get('items'));
             $connection->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testProcessPreservesTheOriginalDatabaseException(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -95,7 +93,7 @@ final class MysqliResultProcessorTest extends TestCase
                 $connection->close();
             }
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 

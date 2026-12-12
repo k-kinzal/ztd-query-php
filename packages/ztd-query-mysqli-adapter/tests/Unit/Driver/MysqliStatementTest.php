@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Driver;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
 use mysqli_stmt;
@@ -13,7 +11,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliStatement;
 use ZtdQuery\Connection\Exception\DatabaseException;
@@ -28,8 +26,8 @@ final class MysqliStatementTest extends TestCase
 {
     public function testExecutesExplicitParameters(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -40,14 +38,14 @@ final class MysqliStatementTest extends TestCase
             self::assertSame([['value' => 'Alice']], $statement->fetchAll());
             $connection->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testPreservesBindingsWithAnEmptyParameterArray(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -61,14 +59,14 @@ final class MysqliStatementTest extends TestCase
             self::assertSame([['value' => 42]], $statement->fetchAll());
             $connection->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testResultColumnsKeepsTheResultAvailableAfterReadingMetadata(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -87,14 +85,14 @@ final class MysqliStatementTest extends TestCase
             self::assertSame([['Variable_name' => 'Com_stmt_close', 'Value' => '1']], $status->fetch_all(MYSQLI_ASSOC));
             $connection->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testFetchAllReturnsNoRowsOrMetadataForAWrite(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -111,14 +109,14 @@ final class MysqliStatementTest extends TestCase
             self::assertSame([['Variable_name' => 'Com_stmt_close', 'Value' => '1']], $status->fetch_all(MYSQLI_ASSOC));
             $connection->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testReportsNativeExecutionErrorsWithoutParameters(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -136,14 +134,14 @@ final class MysqliStatementTest extends TestCase
                 $connection->close();
             }
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testReportsNativeExecutionErrorsWithParameters(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -161,14 +159,14 @@ final class MysqliStatementTest extends TestCase
                 $connection->close();
             }
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testRowCountReportsNativeAffectedRows(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -180,7 +178,7 @@ final class MysqliStatementTest extends TestCase
             self::assertSame(2, $statement->rowCount());
             $connection->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 }

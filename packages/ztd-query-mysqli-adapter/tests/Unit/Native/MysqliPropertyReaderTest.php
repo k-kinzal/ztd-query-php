@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Native;
 
-use Container\Endpoint;
-use Container\MySqlRelease;
 use mysqli;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Testcontainers\Testcontainers;
+use Tests\MySqlDatabase;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliPropertyReader;
 
 #[CoversClass(MysqliPropertyReader::class)]
@@ -19,8 +17,8 @@ final class MysqliPropertyReaderTest extends TestCase
 {
     public function testReadReturnsNativePropertiesAndNullForUnknownNames(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -46,14 +44,14 @@ final class MysqliPropertyReaderTest extends TestCase
             self::assertNull($reader->read($connection, 'unsupported'));
             $connection->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testReadPreservesFailedConnectionDetails(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             mysqli_report(MYSQLI_REPORT_OFF);
             try {
@@ -69,14 +67,14 @@ final class MysqliPropertyReaderTest extends TestCase
                 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
             }
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
     public function testReadPreservesInformationFromMultipleWrites(): void
     {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
+        $database = new MySqlDatabase();
+        $endpoint = $database->endpoint;
         try {
             $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
@@ -90,7 +88,7 @@ final class MysqliPropertyReaderTest extends TestCase
             self::assertSame(2, $reader->read($connection, 'affected_rows'));
             $connection->close();
         } finally {
-            $container->stop();
+            $database->drop();
         }
     }
 
