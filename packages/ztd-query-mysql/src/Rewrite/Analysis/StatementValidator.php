@@ -50,8 +50,9 @@ final class StatementValidator
     /**
      * Refuses an INSERT or REPLACE into a table the session does not know, unless ZTD can simulate it.
      *
-     * Only a plain INSERT of listed columns from VALUES is simulated into such a table, from the columns it lists;
-     * any other form needs the table's declaration, and is refused as unsupported.
+     * Only a plain INSERT of listed columns from VALUES, into a table named without a database, is simulated into
+     * such a table, from the columns it lists. Any other form needs the table's declaration, and a table of another
+     * database cannot be held apart from the session's table of the same name; both are refused as unsupported.
      *
      * @throws UnsupportedSqlException When the statement inserts into an unknown table in any other form.
      */
@@ -61,7 +62,7 @@ final class StatementValidator
             if (!$clause instanceof InsertClause || $clause->target->resolution !== TableResolutionKind::Missing) {
                 continue;
             }
-            if ($clause->isReplace || $clause->ignore || $clause->upsert !== null || $clause->targetColumns === [] || $clause->sourceKind !== InsertSourceKind::Values) {
+            if ($clause->target->name->schema !== null || $clause->isReplace || $clause->ignore || $clause->upsert !== null || $clause->targetColumns === [] || $clause->sourceKind !== InsertSourceKind::Values) {
                 throw new UnsupportedSqlException($sql, 'Cannot insert into a table the session does not know in this form');
             }
         }
