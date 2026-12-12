@@ -239,4 +239,17 @@ class ShadowStoreTest extends TestCase
         self::assertSame($rows, $store->get('users'));
     }
 
+    public function testUpdateIdentifiedFindsEachRowByTheKeyItHadBeforeAnyUpdate(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b'], ['id' => 3, 'name' => 'c']]);
+
+        $store->updateIdentified('t', [
+            ['row' => ['id' => 2, 'name' => 'a'], 'identity' => ['id' => 1]],
+            ['row' => ['id' => 3, 'name' => 'b'], 'identity' => ['id' => 2]],
+            ['row' => ['id' => 4, 'name' => 'c'], 'identity' => ['id' => 3]],
+        ], ['id']);
+
+        self::assertSame([['id' => 2, 'name' => 'a'], ['id' => 3, 'name' => 'b'], ['id' => 4, 'name' => 'c']], $store->get('t'));
+    }
 }

@@ -109,7 +109,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new UpsertMutation('users', ['id'], ['score'], ['score' => UpsertExpression::literal(7)], $definition->candidateKeys(), databaseEvaluated: true, updateSqlValues: ['score' => '7']),
+            new UpsertMutation('users', ['id'], ['score'], ['score' => UpsertExpression::literal(7)], $definition->candidateKeys(), databaseEvaluated: true, updateSqlValues: ['score' => '7'], tableDefinition: $definition, sql: $sql),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }
@@ -161,6 +161,8 @@ final class InsertMutationResolverTest extends TestCase
                 $definition->candidateKeys(),
                 databaseEvaluated: true,
                 updateSqlValues: ['Score' => 'score + VALUES(score)', 'name' => "CONCAT(name, '!')"],
+                tableDefinition: $definition,
+                sql: $sql,
             ),
             (new InsertMutationResolver($registry))->resolveUpsert($statement, $insert, 'users', $sql),
         );
@@ -188,6 +190,8 @@ final class InsertMutationResolverTest extends TestCase
                 ['score' => UpsertExpression::binary(UpsertExpressionKind::Multiply, UpsertExpression::column(UpsertColumnSource::Existing, 'score'), UpsertExpression::literal(2))],
                 $definition->candidateKeys(),
                 updateSqlValues: ['score' => 'score * 2'],
+                tableDefinition: $definition,
+                sql: $sql,
             ),
             (new InsertMutationResolver($registry))->resolveUpsert($statement, $insert, 'logs', $sql),
         );

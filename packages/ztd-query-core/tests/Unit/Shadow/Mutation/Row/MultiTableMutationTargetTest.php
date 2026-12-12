@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tests\Unit\Shadow\Mutation\Row;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationTarget;
 
 #[CoversClass(MultiTableMutationTarget::class)]
+#[UsesClass(TableDefinition::class)]
 final class MultiTableMutationTargetTest extends TestCase
 {
     public function testTableNameColumnsAndPrimaryKeysAreWhatTheTargetWasWrittenAs(): void
@@ -63,4 +66,11 @@ final class MultiTableMutationTargetTest extends TestCase
         self::assertSame([], $target->primaryKeys());
     }
 
+    public function testDefinitionIsWhatTheTableDeclaresOrNothing(): void
+    {
+        $definition = new TableDefinition(['id'], [], ['id'], ['id'], []);
+
+        self::assertSame($definition, (new MultiTableMutationTarget('users', ['id'], ['id'], $definition))->definition());
+        self::assertNull((new MultiTableMutationTarget('users', ['id'], ['id']))->definition());
+    }
 }

@@ -16,6 +16,7 @@ use ZtdQuery\Shadow\Mutation\MutationRowIdentity;
 use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\Mutation\Table\SynchronizeMutation;
 use ZtdQuery\Shadow\Mutation\Upsert\UpsertOperator;
@@ -56,6 +57,8 @@ use ZtdQuery\Sql\SqlTokenStream;
 #[UsesClass(UpsertOperator::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Upsert\UpsertLiteral::class)]
+#[UsesClass(\ZtdQuery\Shadow\Mutation\Row\RowUpdates::class)]
+#[UsesClass(UpdateConflictAction::class)]
 final class MutationImpactTest extends TestCase
 {
     public function testInsertImpactContainsOnlyRowsActuallyAdded(): void
@@ -257,5 +260,19 @@ final class MutationImpactTest extends TestCase
         $impact = new MutationImpact(new DeleteMutation('users', ['id']), [['id' => 1]], [['id' => 1]], []);
 
         self::assertFalse($impact->isInsertLike());
+    }
+
+    public function testAnUpdateCountsAndReturnsOnlyTheRowsItWrote(): void
+    {
+        $store = new ShadowStore();
+        $store->set('items', [['id' => 1], ['id' => 2]]);
+        $mutation = new UpdateMutation('items', ['id'], new TableDefinition(['id'], [], ['id'], ['id'], []), 'UPDATE OR IGNORE items SET id = 2', true, UpdateConflictAction::Ignore);
+        $input = [['id' => 2, '__ztd_original_id' => 1], ['id' => 3, '__ztd_original_id' => 2]];
+        $mutation->apply($store, $input);
+
+        $impact = new MutationImpact($mutation, [['id' => 1], ['id' => 2]], $input, $store->get('items'));
+
+        self::assertSame(1, $impact->affectedRowCount(AffectedRowsMode::Matched));
+        self::assertSame([1 => ['id' => 3]], $impact->returningRows());
     }
 }

@@ -97,6 +97,9 @@ final class InsertMutation implements DataMutation
     /**
      * {@inheritDoc}
      *
+     * A row that collides only on a key the statement does not ignore, as
+     * `ON CONFLICT (id) DO NOTHING` ignores only `id`, is still refused.
+     *
      * @throws DuplicateKeyException When a row would collide with one already there on a candidate key
      */
     public function apply(ShadowStore $store, array $rows): void
@@ -125,8 +128,11 @@ final class InsertMutation implements DataMutation
                 }
             }
 
-            if ($this->validateConstraints && $this->tableDefinition !== null) {
-                $this->constraints->assertNoDuplicateUniqueKey($row, $existingRows);
+            $repeated = $this->validateConstraints
+                ? $this->tableDefinition?->candidateKeys()->findConflict($row, $existingRows)
+                : null;
+            if ($repeated !== null) {
+                throw new DuplicateKeyException($this->sql, $this->tableName, $repeated->keyName, $repeated->values);
             }
 
             $filteredRows[] = $row;

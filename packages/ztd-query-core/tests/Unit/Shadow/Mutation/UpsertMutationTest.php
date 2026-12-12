@@ -7,6 +7,9 @@ namespace Tests\Unit\Shadow\Mutation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
+use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
 use ZtdQuery\Schema\Key\CandidateKeySet;
@@ -38,6 +41,10 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(UpsertOperator::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Upsert\UpsertLiteral::class)]
+#[UsesClass(DuplicateKeyException::class)]
+#[UsesClass(NotNullViolationException::class)]
+#[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
+#[UsesClass(RowAffectedTwiceException::class)]
 final class UpsertMutationTest extends TestCase
 {
     public function testApplyInsertsNewRowWhenNoDuplicate(): void
@@ -567,4 +574,104 @@ final class UpsertMutationTest extends TestCase
         );
     }
 
+    public function testApplyRefusesAnInsertedRowThatRepeatsAKeyTheConflictTargetDoesNotName(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], ['code_UNIQUE' => ['code']]);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::column(UpsertColumnSource::Incoming, 'code')], CandidateKeySet::fromSchema(['id']), tableDefinition: $definition, sql: 'INSERT INTO t VALUES (3, \'A\') ON CONFLICT (id) DO UPDATE SET code = excluded.code');
+
+        $this->expectException(DuplicateKeyException::class);
+        $this->expectExceptionMessage("Duplicate entry ''A'' for key 'code_UNIQUE' in table 't'.");
+
+        $mutation->apply($store, [['id' => 3, 'code' => 'A']]);
+    }
+
+    public function testApplyRefusesAnUpdateThatRepeatsTheKeyOfAnotherRow(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], ['code_UNIQUE' => ['code']]);
+        $mutation = new UpsertMutation('t', ['id'], ['id'], ['id' => UpsertExpression::literal(2)], $definition->candidateKeys(), tableDefinition: $definition, sql: 'INSERT INTO t VALUES (1, \'N\') ON DUPLICATE KEY UPDATE id = 2');
+
+        try {
+            $mutation->apply($store, [['id' => 1, 'code' => 'N']]);
+            self::fail('The update moves the row onto the key another row holds.');
+        } catch (DuplicateKeyException $refusal) {
+            self::assertSame('PRIMARY', $refusal->getKeyName());
+        }
+        self::assertSame([['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']], $store->get('t'));
+    }
+
+    public function testApplyRefusesAnUpdateThatLeavesNullWhereNoneIsAllowed(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], []);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::literal(null)], $definition->candidateKeys(), tableDefinition: $definition, sql: 'INSERT INTO t VALUES (1, \'N\') ON DUPLICATE KEY UPDATE code = NULL');
+
+        $this->expectException(NotNullViolationException::class);
+        $this->expectExceptionMessage("Column 'code' in table 't' cannot be NULL.");
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'N']]);
+    }
+
+    public function testApplyRefusesAnIncomingRowWithNullWhereNoneIsAllowedEvenWhenItConflicts(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A', 'n' => 0]]);
+        $definition = new TableDefinition(['id', 'code', 'n'], [], ['id'], ['id', 'code'], []);
+        $mutation = new UpsertMutation('t', ['id'], ['n'], ['n' => UpsertExpression::literal(5)], $definition->candidateKeys(), tableDefinition: $definition, sql: 'INSERT INTO t (id, code) VALUES (1, NULL) ON CONFLICT (id) DO UPDATE SET n = 5');
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->apply($store, [['id' => 1, 'code' => null, 'n' => null]]);
+    }
+
+    public function testApplyWithIgnoreLeavesAnUpdateThatRepeatsAKeyAsItWas(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], ['code_UNIQUE' => ['code']]);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::literal('B')], $definition->candidateKeys(), tableDefinition: $definition, sql: 'INSERT IGNORE INTO t VALUES (1, \'N\') ON DUPLICATE KEY UPDATE code = \'B\'', ignore: true);
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'N']]);
+
+        self::assertSame([['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']], $store->get('t'));
+        self::assertSame([], $mutation->resultRows());
+    }
+
+    public function testAssertNoRepeatedKeyAcceptsARowNoOtherRowSharesAKeyWith(): void
+    {
+        $mutation = new UpsertMutation('t', ['id'], tableDefinition: new TableDefinition(['id'], [], ['id'], ['id'], []));
+
+        $mutation->assertNoRepeatedKey(['id' => 3], [['id' => 1], ['id' => 2]]);
+        (new UpsertMutation('t', ['id']))->assertNoRepeatedKey(['id' => 1], [['id' => 1]]);
+
+        $this->expectException(DuplicateKeyException::class);
+
+        $mutation->assertNoRepeatedKey(['id' => 2], [['id' => 1], ['id' => 2]]);
+    }
+
+    public function testApplyRefusesToUpdateARowTwiceWhereEachRowIsTouchedOnce(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::column(UpsertColumnSource::Incoming, 'code')], CandidateKeySet::fromSchema(['id']), sql: 'INSERT INTO t VALUES (1, \'x\'), (1, \'y\') ON CONFLICT (id) DO UPDATE SET code = excluded.code', touchesEachRowOnce: true);
+
+        $this->expectException(RowAffectedTwiceException::class);
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'x'], ['id' => 1, 'code' => 'y']]);
+    }
+
+    public function testApplyUpdatesARowTwiceWhereThatIsAllowed(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::column(UpsertColumnSource::Incoming, 'code')], CandidateKeySet::fromSchema(['id']));
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'x'], ['id' => 1, 'code' => 'y']]);
+
+        self::assertSame([['id' => 1, 'code' => 'y']], $store->get('t'));
+    }
 }

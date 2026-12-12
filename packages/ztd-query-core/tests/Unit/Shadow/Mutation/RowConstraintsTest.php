@@ -143,4 +143,13 @@ final class RowConstraintsTest extends TestCase
 
         self::assertSame(['id' => 1, 'email' => null], $constraints->keyValues(['id' => 1], ['id', 'email']));
     }
+
+    public function testNullColumnAnswersTheFirstColumnThatTakesNoNullAndIsWrittenAsNull(): void
+    {
+        $constraints = new RowConstraints(new TableDefinition(['id', 'a', 'b'], [], ['id'], ['id', 'a', 'b'], []), 't', 'UPDATE t');
+
+        self::assertSame('a', $constraints->nullColumn(['id' => 1, 'b' => null, 'a' => null]));
+        self::assertNull($constraints->nullColumn(['id' => 1, 'a' => 'x']));
+        self::assertNull((new RowConstraints(null, 't', 'UPDATE t'))->nullColumn(['id' => null]));
+    }
 }

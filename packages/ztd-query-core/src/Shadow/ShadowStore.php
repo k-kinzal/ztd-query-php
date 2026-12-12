@@ -236,6 +236,13 @@ class ShadowStore
     }
 
     /**
+     * Writes each new row over the row its old key points at.
+     *
+     * The old keys are looked up among the rows as they were before any of
+     * the updates, and each row is replaced at most once: an update that moves
+     * a row onto a key another row had must not be taken for that other row
+     * by an update later in the list.
+     *
      * @param list<array{row: Row, identity: Row}> $updates
      * @param array<int, string> $primaryKeys
      *
@@ -250,16 +257,16 @@ class ShadowStore
             throw new MissingPrimaryKeyException($tableName);
         }
 
-        $currentRows = $this->fixtures[$tableName]->rows;
+        $originalRows = $this->fixtures[$tableName]->rows;
+        $currentRows = $originalRows;
+        $taken = [];
         foreach ($updates as $update) {
-            foreach ($currentRows as &$currentRow) {
-                if ($this->match->identifies($currentRow, $update['identity'], $primaryKeys)) {
-                    $currentRow = $update['row'];
-                    break;
-                }
+            $position = $this->match->positionOfSameKey($originalRows, $update['identity'], array_values($primaryKeys), $taken);
+            if ($position !== null) {
+                $taken[] = $position;
+                $currentRows[$position] = $update['row'];
             }
         }
-        unset($currentRow);
         $this->fixtures[$tableName] = new RowSet($currentRows);
     }
 }
