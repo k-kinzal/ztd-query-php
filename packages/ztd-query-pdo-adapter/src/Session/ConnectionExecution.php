@@ -112,7 +112,7 @@ final class ConnectionExecution
     {
         $read = $query;
         if ($this->executor->session()->isEnabled()) {
-            $read = PdoConnection::emulatesPrepares($this->pdo) ? $this->literal($query) : $query;
+            $read = $this->escaper !== null && PdoConnection::emulatesPrepares($this->pdo) ? $this->literal($query) : $query;
             $transactionStatement = $this->executor->transactionStatement($read);
             if ($transactionStatement !== null) {
                 $statement = $this->pdo->query($query, $fetchMode, ...$fetchModeArgs);
