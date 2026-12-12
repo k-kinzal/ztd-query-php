@@ -96,6 +96,8 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN |
 | Views, indexes, routines, triggers, SET, and server or user administration | Unsupported |
 
+Statements are read with the MySQL grammar of the connected server's version, under its session `sql_mode` (`ANSI_QUOTES`, for example, makes double-quoted text an identifier), so a statement the server would not parse is not rewritten either.
+
 Unsupported statements are handled as configured by `unsupportedBehavior`. The full specification is in [docs/spec.md](docs/spec.md).
 
 ## License
