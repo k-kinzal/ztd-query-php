@@ -188,12 +188,21 @@ final class TableConstraintBinderTest extends TestCase
         $tree = (new PostgreSqlParser('pg-17.2'))->parse($sql);
         $idx = TableConstraintBinder::extractIndex($tree->find('IndexStmt')[0], new QualifiedName('public', 'users'), $sql);
 
+        self::assertNotNull($idx);
         self::assertSame('idx_active_email', $idx->name->name);
         self::assertTrue($idx->unique);
         self::assertSame(['email', 'tenant_id'], $idx->columns);
         self::assertSame('deleted_at IS NULL', $idx->whereExpression);
         self::assertNotNull($idx->whereSpan);
         self::assertSame('deleted_at IS NULL', $idx->whereSpan->slice($sql));
+    }
+
+    public function testExtractIndexLeavesAnIndexWithoutANameUndeclared(): void
+    {
+        $sql = 'CREATE INDEX ON users USING btree (email)';
+        $tree = (new PostgreSqlParser('pg-17.2'))->parse($sql);
+
+        self::assertNull(TableConstraintBinder::extractIndex($tree->find('IndexStmt')[0], new QualifiedName('public', 'users'), $sql));
     }
 
     public function testSliceSqlUsesSqlWhenPresentAndFallsBackToNode(): void

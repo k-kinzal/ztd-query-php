@@ -104,6 +104,15 @@ final class SemanticsTest extends TestCase
         self::assertSame([], (new Semantics())->inspect('CREATE TABLE t (id int, PRIMARY KEY (id), UNIQUE (id))')->diagnostics());
     }
 
+    public function testCreateIndexWithoutANameRecordsTheIndexedTable(): void
+    {
+        $statement = (new Semantics(grammarVersion: 'pg-17.2'))->inspect('CREATE INDEX ON users USING btree (email)');
+
+        self::assertSame(StatementKind::CreateIndex, $statement->kind());
+        self::assertSame('users', $statement->schemaEffects()[0]->target->name);
+        self::assertNull($statement->schemaEffects()[0]->index);
+    }
+
     public function testContextReturnsEmptyContext(): void
     {
         $context = (new Semantics())->context();
