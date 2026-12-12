@@ -25,7 +25,18 @@ ZTD reads every statement with the PostgreSQL grammar through SQL Semantics, aga
 
 ### PDO Placeholders
 
-ZTD reads `?` as PDO does: every `?` outside strings, quoted identifiers and comments is a positional placeholder, and `??` stands for a literal `?`. Write the jsonb operators `?`, `?|` and `?&` as `??`, `??|` and `??&`, as with PDO itself; `meta ? 'a'` is read as `meta` followed by a placeholder.
+ZTD reads `?` where PDO reads placeholders, and nowhere else:
+
+| Call | PDO reads placeholders | `meta ? 'a'` | `meta ?? 'a'` |
+|------|------------------------|--------------|---------------|
+| `prepare()` and `execute()` with values | Yes | `?` is a placeholder | the `?` operator |
+| `query()`, `ATTR_EMULATE_PREPARES` off | Yes | `?` is a placeholder | the `?` operator |
+| `query()`, `ATTR_EMULATE_PREPARES` on | No | the `?` operator | the `??` operator, which PostgreSQL does not have |
+| `exec()` | No | the `?` operator | the `??` operator, which PostgreSQL does not have |
+
+Where PDO reads placeholders, every `?` outside strings, quoted identifiers and comments is a positional placeholder, so write the jsonb operators `?`, `?|` and `?&` as `??`, `??|` and `??&`, as with PDO itself. Where it does not, write them as PostgreSQL does.
+
+One case differs from PDO. With `ATTR_EMULATE_PREPARES` on, PDO leaves a `?` as it is written when `execute()` is given no values; ZTD reads the statement when it is prepared, before the values are known, and reads `?` as a placeholder.
 
 ---
 
@@ -105,8 +116,7 @@ ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
 -- Resolved as UpsertMutation with conflict columns and EXCLUDED references
 ```
 
-**Unsupported Syntax:**
-- `INSERT ... RETURNING ...` - RETURNING clause is stripped; Result Select approach is used instead
+**RETURNING:** Supported. The rows are taken from the result select; each item must be a column of the written table, optionally qualified or aliased, or a wildcard.
 
 ### UPDATE (UpdateStmt)
 
@@ -139,8 +149,9 @@ SELECT 'Bob' AS "name", "users"."id" FROM "users" WHERE id = 1
 - `UPDATE ... SET (col1, col2) = (val1, val2)` - Multi-column assignment
 - `UPDATE ... SET (col1, col2) = (SELECT ...)` - Subquery assignment
 
+**RETURNING:** Supported. The rows are taken from the result select; each item must be a column of the written table, optionally qualified or aliased, or a wildcard.
+
 **Unsupported Syntax:**
-- `UPDATE ... RETURNING ...` - RETURNING clause is stripped; Result Select approach is used instead
 - `UPDATE ... WHERE CURRENT OF cursor` - Cursor-based update
 
 ### DELETE (DeleteStmt)
@@ -172,19 +183,23 @@ SELECT "users"."id" AS "id", "users"."name" AS "name" FROM "users" WHERE id = 1
 - `DELETE FROM ... USING ...` - Join delete (PostgreSQL extension)
 - `WITH ... DELETE ...` - CTE with DELETE
 
+**RETURNING:** Supported. The rows are taken from the result select; each item must be a column of the written table, optionally qualified or aliased, or a wildcard.
+
 **Unsupported Syntax:**
-- `DELETE ... RETURNING ...` - RETURNING clause is stripped; Result Select approach is used instead
 - `DELETE ... WHERE CURRENT OF cursor` - Cursor-based delete
 
 ### MERGE (MergeStmt)
 
 | Mode | Behavior |
 |------|----------|
-| Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception) |
+| Rewrite | Transform into a result select of every row the target holds afterwards |
 
 **Grammar:** `MergeStmt` -> `opt_with_clause MERGE INTO ...`
 
-**Reason:** MERGE combines INSERT, UPDATE, and DELETE semantics in a single statement. Simulating all WHEN MATCHED / WHEN NOT MATCHED branches requires complex conditional logic beyond the current mutation resolver.
+Each source row takes the first `WHEN MATCHED` or `WHEN NOT MATCHED` clause whose condition holds, and its `UPDATE`, `DELETE`, `INSERT` or `DO NOTHING` action is applied to the target's virtual rows. The source may be a table, a subquery, `VALUES` or a CTE, and may carry prepared parameters.
+
+**Unsupported Syntax:**
+- `WHEN NOT MATCHED BY SOURCE` - Follows Unsupported SQL behavior
 
 ### TRUNCATE (TruncateStmt)
 
@@ -834,8 +849,8 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 ## Limitations
 
 1. **ALTER TABLE** - Not yet supported for PostgreSQL. Follows Unsupported SQL behavior.
-2. **MERGE** - Not supported. Complex multi-branch conditional mutation is beyond current scope.
-3. **RETURNING clause** - Stripped from INSERT/UPDATE/DELETE. ZTD uses Result Select Query approach instead.
+2. **MERGE** - `WHEN NOT MATCHED BY SOURCE` is not supported.
+3. **RETURNING clause** - Each item must be a column of the written table, optionally qualified or aliased, or a wildcard; an expression such as `upper(name)` is not supported.
 4. **Data-modifying WITH** - A statement with more than one write, such as `WITH d AS (DELETE ...) UPDATE ...`, is not supported.
 5. **Schema-qualified names** - A name qualified with a schema on the search path reads the session's table (e.g., `public.users` reads `users`); a schema off the search path is not resolved.
 6. **Inheritance (ONLY)** - The `ONLY` keyword is accepted but inheritance semantics are not simulated.
@@ -856,4 +871,4 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 4. **CTE-Based Isolation** - Tables are shadowed with CTEs using `AS MATERIALIZED`, not mocked
 5. **Simplicity** - Complex features (stored procedures, triggers, views) are out of scope
 6. **Type Conversion via CAST** - Schema metadata used to apply appropriate type casts
-7. **Result Select over RETURNING** - Consistent cross-platform approach; does not rely on PostgreSQL-specific `RETURNING`
+7. **Result Select over RETURNING** - A `RETURNING` clause is answered from the rows the result select computes; the SQL sent to PostgreSQL carries no `RETURNING`
