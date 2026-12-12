@@ -232,7 +232,7 @@
 <span class="src-line" id="L194"><a class="ln" href="#L194">194</a>        <span class="tok-var">$matches</span> = [];</span>
 <span class="src-line" id="L195"><a class="ln" href="#L195">195</a>        <span class="tok-var">$hasIncomplete</span> = <span class="tok-id">false</span>;</span>
 <span class="src-line" id="L196"><a class="ln" href="#L196">196</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">relations</span> <span class="tok-kw">as</span> <span class="tok-var">$rel</span>) {</span>
-<span class="src-line" id="L197"><a class="ln" href="#L197">197</a>            <span class="tok-kw">if</span> (<span class="tok-var">$rel</span>-&gt;<span class="tok-id">isHiddenColumn</span>(<span class="tok-var">$name</span>)) {</span>
+<span class="src-line" id="L197"><a class="ln" href="#L197">197</a>            <span class="tok-kw">if</span> (<span class="tok-var">$rel</span>-&gt;<span class="tok-id">qualifiedOnly</span> || <span class="tok-var">$rel</span>-&gt;<span class="tok-id">isHiddenColumn</span>(<span class="tok-var">$name</span>)) {</span>
 <span class="src-line" id="L198"><a class="ln" href="#L198">198</a>                <span class="tok-kw">continue</span>;</span>
 <span class="src-line" id="L199"><a class="ln" href="#L199">199</a>            }</span>
 <span class="src-line" id="L200"><a class="ln" href="#L200">200</a>            <span class="tok-var">$field</span> = <span class="tok-id">self</span>::<span class="tok-id">findFieldInRelation</span>(<span class="tok-var">$rel</span>, <span class="tok-var">$name</span>);</span>

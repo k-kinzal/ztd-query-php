@@ -42,46 +42,66 @@
 <span class="src-line" id="L4"><a class="ln" href="#L4">4</a></span>
 <span class="src-line" id="L5"><a class="ln" href="#L5">5</a><span class="tok-kw">namespace</span> <span class="tok-id">ZtdQuery\Platform\Postgres\Schema</span>;</span>
 <span class="src-line" id="L6"><a class="ln" href="#L6">6</a></span>
-<span class="src-line" id="L7"><a class="ln" href="#L7">7</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Platform\Postgres\Schema\Key\PgSqlForeignKeyDefinitionParser</span>;</span>
-<span class="src-line" id="L8"><a class="ln" href="#L8">8</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Platform\SchemaParser</span>;</span>
-<span class="src-line" id="L9"><a class="ln" href="#L9">9</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Schema\TableDefinition</span>;</span>
-<span class="src-line" id="L10"><a class="ln" href="#L10">10</a></span>
-<span class="src-line" id="L11"><a class="ln" href="#L11">11</a><span class="tok-com">/**</span></span>
-<span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-com"> * PostgreSQL implementation of SchemaParser.</span></span>
-<span class="src-line" id="L13"><a class="ln" href="#L13">13</a><span class="tok-com"> *</span></span>
-<span class="src-line" id="L14"><a class="ln" href="#L14">14</a><span class="tok-com"> * Parses CREATE TABLE statements into structured schema metadata.</span></span>
+<span class="src-line" id="L7"><a class="ln" href="#L7">7</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\PostgreSql\Statement</span>;</span>
+<span class="src-line" id="L8"><a class="ln" href="#L8">8</a><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\StatementKind</span>;</span>
+<span class="src-line" id="L9"><a class="ln" href="#L9">9</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer</span>;</span>
+<span class="src-line" id="L10"><a class="ln" href="#L10">10</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Platform\SchemaParser</span>;</span>
+<span class="src-line" id="L11"><a class="ln" href="#L11">11</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Schema\TableDefinition</span>;</span>
+<span class="src-line" id="L12"><a class="ln" href="#L12">12</a></span>
+<span class="src-line" id="L13"><a class="ln" href="#L13">13</a><span class="tok-com">/**</span></span>
+<span class="src-line" id="L14"><a class="ln" href="#L14">14</a><span class="tok-com"> * PostgreSQL implementation of SchemaParser.</span></span>
 <span class="src-line" id="L15"><a class="ln" href="#L15">15</a><span class="tok-com"> *</span></span>
-<span class="src-line" id="L16"><a class="ln" href="#L16">16</a><span class="tok-com"> * @visibility public</span></span>
-<span class="src-line" id="L17"><a class="ln" href="#L17">17</a><span class="tok-com"> * @example Read primary keys from table DDL</span></span>
-<span class="src-line" id="L18"><a class="ln" href="#L18">18</a><span class="tok-com"> *     (new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser())-&gt;parse(&#039;CREATE TABLE users (id INTEGER PRIMARY KEY)&#039;)?-&gt;primaryKeys // =&gt; [&#039;id&#039;]</span></span>
-<span class="src-line" id="L19"><a class="ln" href="#L19">19</a><span class="tok-com"> */</span></span>
-<span class="src-line" id="L20"><a class="ln" href="#L20">20</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">PgSqlSchemaParser</span> <span class="tok-kw">implements</span> <span class="tok-id">SchemaParser</span></span>
-<span class="src-line" id="L21"><a class="ln" href="#L21">21</a>{</span>
-<span class="src-line" id="L22"><a class="ln" href="#L22">22</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L23"><a class="ln" href="#L23">23</a><span class="tok-com">     * {@inheritDoc}</span></span>
-<span class="src-line" id="L24"><a class="ln" href="#L24">24</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L25"><a class="ln" href="#L25">25</a><span class="tok-com">     * @visibility public</span></span>
-<span class="src-line" id="L26"><a class="ln" href="#L26">26</a><span class="tok-com">     * @example Read columns and the primary key from a table definition</span></span>
-<span class="src-line" id="L27"><a class="ln" href="#L27">27</a><span class="tok-com">     *     $definition = (new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser())-&gt;parse(&#039;CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)&#039;);</span></span>
-<span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-com">     *     $definition?-&gt;columns // =&gt; [&#039;id&#039;, &#039;name&#039;]</span></span>
-<span class="src-line" id="L29"><a class="ln" href="#L29">29</a><span class="tok-com">     *     $definition?-&gt;primaryKeys // =&gt; [&#039;id&#039;]</span></span>
-<span class="src-line" id="L30"><a class="ln" href="#L30">30</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">parse</span>(<span class="tok-id">string</span> <span class="tok-var">$createTableSql</span>): ?<span class="tok-id">TableDefinition</span></span>
-<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>    {</span>
-<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>        <span class="tok-var">$body</span> = (<span class="tok-kw">new</span> <span class="tok-id">Definition\TableBody</span>())-&gt;<span class="tok-id">tableBody</span>(<span class="tok-var">$createTableSql</span>);</span>
-<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>        <span class="tok-kw">if</span> (<span class="tok-var">$body</span> === <span class="tok-id">null</span>) {</span>
-<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>            <span class="tok-kw">return</span> <span class="tok-id">null</span>;</span>
-<span class="src-line" id="L36"><a class="ln" href="#L36">36</a>        }</span>
-<span class="src-line" id="L37"><a class="ln" href="#L37">37</a></span>
-<span class="src-line" id="L38"><a class="ln" href="#L38">38</a>        <span class="tok-var">$fields</span> = <span class="tok-kw">new</span> <span class="tok-id">Definition\TableFields</span>();</span>
-<span class="src-line" id="L39"><a class="ln" href="#L39">39</a>        <span class="tok-var">$foreignKeys</span> = (<span class="tok-kw">new</span> <span class="tok-id">PgSqlForeignKeyDefinitionParser</span>())-&gt;<span class="tok-id">parseCreateTable</span>(<span class="tok-var">$createTableSql</span>);</span>
-<span class="src-line" id="L40"><a class="ln" href="#L40">40</a>        <span class="tok-kw">foreach</span> ((<span class="tok-kw">new</span> <span class="tok-id">Definition\TableBody</span>())-&gt;<span class="tok-id">splitTableBody</span>(<span class="tok-var">$body</span>) <span class="tok-kw">as</span> <span class="tok-var">$entry</span>) {</span>
-<span class="src-line" id="L41"><a class="ln" href="#L41">41</a>            <span class="tok-var">$fields</span>-&gt;<span class="tok-id">appendEntry</span>(<span class="tok-var">$entry</span>);</span>
-<span class="src-line" id="L42"><a class="ln" href="#L42">42</a>        }</span>
-<span class="src-line" id="L43"><a class="ln" href="#L43">43</a>        <span class="tok-kw">return</span> <span class="tok-var">$fields</span>-&gt;<span class="tok-id">definition</span>(<span class="tok-var">$createTableSql</span>, <span class="tok-var">$foreignKeys</span>);</span>
-<span class="src-line" id="L44"><a class="ln" href="#L44">44</a>    }</span>
-<span class="src-line" id="L45"><a class="ln" href="#L45">45</a>}</span>
+<span class="src-line" id="L16"><a class="ln" href="#L16">16</a><span class="tok-com"> * Builds table definitions from `CREATE TABLE` statements, as SQL Semantics reads them.</span></span>
+<span class="src-line" id="L17"><a class="ln" href="#L17">17</a><span class="tok-com"> *</span></span>
+<span class="src-line" id="L18"><a class="ln" href="#L18">18</a><span class="tok-com"> * @visibility public</span></span>
+<span class="src-line" id="L19"><a class="ln" href="#L19">19</a><span class="tok-com"> * @example Read primary keys from table DDL</span></span>
+<span class="src-line" id="L20"><a class="ln" href="#L20">20</a><span class="tok-com"> *     (new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser())-&gt;parse(&#039;CREATE TABLE users (id INTEGER PRIMARY KEY)&#039;)?-&gt;primaryKeys // =&gt; [&#039;id&#039;]</span></span>
+<span class="src-line" id="L21"><a class="ln" href="#L21">21</a><span class="tok-com"> */</span></span>
+<span class="src-line" id="L22"><a class="ln" href="#L22">22</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">PgSqlSchemaParser</span> <span class="tok-kw">implements</span> <span class="tok-id">SchemaParser</span></span>
+<span class="src-line" id="L23"><a class="ln" href="#L23">23</a>{</span>
+<span class="src-line" id="L24"><a class="ln" href="#L24">24</a>    <span class="tok-kw">private</span> <span class="tok-id">PgSqlStatementAnalyzer</span> <span class="tok-var">$analyzer</span>;</span>
+<span class="src-line" id="L25"><a class="ln" href="#L25">25</a></span>
+<span class="src-line" id="L26"><a class="ln" href="#L26">26</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L27"><a class="ln" href="#L27">27</a><span class="tok-com">     * Creates a parser that reads CREATE TABLE statements with the analyzer, or with one for the newest supported PostgreSQL release when none is given.</span></span>
+<span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(?<span class="tok-id">PgSqlStatementAnalyzer</span> <span class="tok-var">$analyzer</span> = <span class="tok-id">null</span>)</span>
+<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>    {</span>
+<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">analyzer</span> = <span class="tok-var">$analyzer</span> ?? <span class="tok-kw">new</span> <span class="tok-id">PgSqlStatementAnalyzer</span>();</span>
+<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>    }</span>
+<span class="src-line" id="L33"><a class="ln" href="#L33">33</a></span>
+<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L35"><a class="ln" href="#L35">35</a><span class="tok-com">     * Returns the definition a `CREATE TABLE` declares, or null when the SQL declares no table ZTD can hold.</span></span>
+<span class="src-line" id="L36"><a class="ln" href="#L36">36</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L37"><a class="ln" href="#L37">37</a><span class="tok-com">     * @visibility public</span></span>
+<span class="src-line" id="L38"><a class="ln" href="#L38">38</a><span class="tok-com">     * @example Read columns and the primary key from a table definition</span></span>
+<span class="src-line" id="L39"><a class="ln" href="#L39">39</a><span class="tok-com">     *     $definition = (new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser())-&gt;parse(&#039;CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)&#039;);</span></span>
+<span class="src-line" id="L40"><a class="ln" href="#L40">40</a><span class="tok-com">     *     $definition?-&gt;columns // =&gt; [&#039;id&#039;, &#039;name&#039;]</span></span>
+<span class="src-line" id="L41"><a class="ln" href="#L41">41</a><span class="tok-com">     *     $definition?-&gt;primaryKeys // =&gt; [&#039;id&#039;]</span></span>
+<span class="src-line" id="L42"><a class="ln" href="#L42">42</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L43"><a class="ln" href="#L43">43</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">parse</span>(<span class="tok-id">string</span> <span class="tok-var">$createTableSql</span>): ?<span class="tok-id">TableDefinition</span></span>
+<span class="src-line" id="L44"><a class="ln" href="#L44">44</a>    {</span>
+<span class="src-line" id="L45"><a class="ln" href="#L45">45</a>        <span class="tok-var">$statement</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">analyzer</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-var">$createTableSql</span>);</span>
 <span class="src-line" id="L46"><a class="ln" href="#L46">46</a></span>
+<span class="src-line" id="L47"><a class="ln" href="#L47">47</a>        <span class="tok-kw">return</span> <span class="tok-var">$statement</span> === <span class="tok-id">null</span> ? <span class="tok-id">null</span> : <span class="tok-var">$this</span>-&gt;<span class="tok-id">fromStatement</span>(<span class="tok-var">$statement</span>);</span>
+<span class="src-line" id="L48"><a class="ln" href="#L48">48</a>    }</span>
+<span class="src-line" id="L49"><a class="ln" href="#L49">49</a></span>
+<span class="src-line" id="L50"><a class="ln" href="#L50">50</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L51"><a class="ln" href="#L51">51</a><span class="tok-com">     * Returns the definition an analyzed `CREATE TABLE` declares, or null when it is not one or PostgreSQL would refuse it.</span></span>
+<span class="src-line" id="L52"><a class="ln" href="#L52">52</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L53"><a class="ln" href="#L53">53</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">fromStatement</span>(<span class="tok-id">Statement</span> <span class="tok-var">$statement</span>): ?<span class="tok-id">TableDefinition</span></span>
+<span class="src-line" id="L54"><a class="ln" href="#L54">54</a>    {</span>
+<span class="src-line" id="L55"><a class="ln" href="#L55">55</a>        <span class="tok-kw">if</span> (<span class="tok-var">$statement</span>-&gt;<span class="tok-id">kind</span>() !== <span class="tok-id">StatementKind</span>::<span class="tok-id">CreateTable</span> || <span class="tok-var">$statement</span>-&gt;<span class="tok-id">hasErrors</span>()) {</span>
+<span class="src-line" id="L56"><a class="ln" href="#L56">56</a>            <span class="tok-kw">return</span> <span class="tok-id">null</span>;</span>
+<span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        }</span>
+<span class="src-line" id="L58"><a class="ln" href="#L58">58</a>        <span class="tok-var">$declaration</span> = <span class="tok-var">$statement</span>-&gt;<span class="tok-id">declarations</span>()[<span class="tok-num">0</span>] ?? <span class="tok-id">null</span>;</span>
+<span class="src-line" id="L59"><a class="ln" href="#L59">59</a>        <span class="tok-kw">if</span> (<span class="tok-var">$declaration</span> === <span class="tok-id">null</span> || <span class="tok-var">$declaration</span>-&gt;<span class="tok-id">querySpan</span> !== <span class="tok-id">null</span>) {</span>
+<span class="src-line" id="L60"><a class="ln" href="#L60">60</a>            <span class="tok-kw">return</span> <span class="tok-id">null</span>;</span>
+<span class="src-line" id="L61"><a class="ln" href="#L61">61</a>        }</span>
+<span class="src-line" id="L62"><a class="ln" href="#L62">62</a></span>
+<span class="src-line" id="L63"><a class="ln" href="#L63">63</a>        <span class="tok-kw">return</span> (<span class="tok-kw">new</span> <span class="tok-id">Create\DeclaredTable</span>())-&gt;<span class="tok-id">definition</span>(<span class="tok-var">$declaration</span>, <span class="tok-var">$statement</span>);</span>
+<span class="src-line" id="L64"><a class="ln" href="#L64">64</a>    }</span>
+<span class="src-line" id="L65"><a class="ln" href="#L65">65</a>}</span>
+<span class="src-line" id="L66"><a class="ln" href="#L66">66</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

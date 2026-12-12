@@ -156,7 +156,7 @@
 <span class="src-line" id="L118"><a class="ln" href="#L118">118</a>                <span class="tok-var">$expr</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">childNode</span>(<span class="tok-var">$ccons</span>, <span class="tok-str">&#039;expr&#039;</span>);</span>
 <span class="src-line" id="L119"><a class="ln" href="#L119">119</a>                <span class="tok-kw">if</span> (<span class="tok-var">$expr</span> !== <span class="tok-id">null</span>) {</span>
 <span class="src-line" id="L120"><a class="ln" href="#L120">120</a>                    <span class="tok-var">$exprSpan</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">spanOf</span>(<span class="tok-var">$expr</span>);</span>
-<span class="src-line" id="L121"><a class="ln" href="#L121">121</a>                    <span class="tok-var">$checks</span>[] = <span class="tok-kw">new</span> <span class="tok-id">CheckConstraint</span>(<span class="tok-var">$pendingName</span>, <span class="tok-id">trim</span>(<span class="tok-var">$exprSpan</span>-&gt;<span class="tok-id">slice</span>(<span class="tok-var">$sql</span>)), <span class="tok-var">$exprSpan</span>, <span class="tok-var">$span</span>);</span>
+<span class="src-line" id="L121"><a class="ln" href="#L121">121</a>                    <span class="tok-var">$checks</span>[] = <span class="tok-kw">new</span> <span class="tok-id">CheckConstraint</span>(<span class="tok-var">$pendingName</span>, <span class="tok-id">trim</span>(<span class="tok-var">$exprSpan</span>-&gt;<span class="tok-id">slice</span>(<span class="tok-var">$sql</span>)), <span class="tok-var">$exprSpan</span>, <span class="tok-var">$span</span>, <span class="tok-var">$columnName</span>);</span>
 <span class="src-line" id="L122"><a class="ln" href="#L122">122</a>                }</span>
 <span class="src-line" id="L123"><a class="ln" href="#L123">123</a>                <span class="tok-var">$pendingName</span> = <span class="tok-id">null</span>;</span>
 <span class="src-line" id="L124"><a class="ln" href="#L124">124</a>            }</span>
@@ -256,7 +256,7 @@
 <span class="src-line" id="L218"><a class="ln" href="#L218">218</a>        <span class="tok-kw">if</span> (<span class="tok-var">$refNm</span> === <span class="tok-id">null</span>) {</span>
 <span class="src-line" id="L219"><a class="ln" href="#L219">219</a>            <span class="tok-kw">return</span> <span class="tok-id">null</span>;</span>
 <span class="src-line" id="L220"><a class="ln" href="#L220">220</a>        }</span>
-<span class="src-line" id="L221"><a class="ln" href="#L221">221</a>        <span class="tok-var">$target</span> = <span class="tok-kw">new</span> <span class="tok-id">QualifiedName</span>(<span class="tok-id">null</span>, <span class="tok-id">NameCodec</span>::<span class="tok-id">extractName</span>(<span class="tok-var">$refNm</span>));</span>
+<span class="src-line" id="L221"><a class="ln" href="#L221">221</a>        <span class="tok-var">$target</span> = <span class="tok-kw">new</span> <span class="tok-id">QualifiedName</span>(<span class="tok-id">null</span>, <span class="tok-id">NameCodec</span>::<span class="tok-id">requiredName</span>(<span class="tok-var">$refNm</span>));</span>
 <span class="src-line" id="L222"><a class="ln" href="#L222">222</a>        <span class="tok-var">$refCols</span> = <span class="tok-id">CteBinder</span>::<span class="tok-id">extractEidListNames</span>(<span class="tok-id">NameCodec</span>::<span class="tok-id">childNode</span>(<span class="tok-var">$node</span>, <span class="tok-str">&#039;eidlist_opt&#039;</span>));</span>
 <span class="src-line" id="L223"><a class="ln" href="#L223">223</a>        [<span class="tok-var">$onDelete</span>, <span class="tok-var">$onUpdate</span>] = <span class="tok-id">self</span>::<span class="tok-id">extractReferentialActions</span>(<span class="tok-id">NameCodec</span>::<span class="tok-id">childNode</span>(<span class="tok-var">$node</span>, <span class="tok-str">&#039;refargs&#039;</span>));</span>
 <span class="src-line" id="L224"><a class="ln" href="#L224">224</a></span>
@@ -322,22 +322,21 @@
 <span class="src-line" id="L284"><a class="ln" href="#L284">284</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">extractSortListNames</span>(<span class="tok-id">Node</span> <span class="tok-var">$sortList</span>, <span class="tok-id">string</span> <span class="tok-var">$sql</span>): <span class="tok-kw">array</span></span>
 <span class="src-line" id="L285"><a class="ln" href="#L285">285</a>    {</span>
 <span class="src-line" id="L286"><a class="ln" href="#L286">286</a>        <span class="tok-var">$cols</span> = [];</span>
-<span class="src-line" id="L287"><a class="ln" href="#L287">287</a>        <span class="tok-var">$prev</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">childNode</span>(<span class="tok-var">$sortList</span>, <span class="tok-str">&#039;sortlist&#039;</span>);</span>
-<span class="src-line" id="L288"><a class="ln" href="#L288">288</a>        <span class="tok-kw">if</span> (<span class="tok-var">$prev</span> !== <span class="tok-id">null</span>) {</span>
-<span class="src-line" id="L289"><a class="ln" href="#L289">289</a>            <span class="tok-var">$cols</span> = <span class="tok-id">self</span>::<span class="tok-id">extractSortListNames</span>(<span class="tok-var">$prev</span>, <span class="tok-var">$sql</span>);</span>
-<span class="src-line" id="L290"><a class="ln" href="#L290">290</a>        }</span>
-<span class="src-line" id="L291"><a class="ln" href="#L291">291</a>        <span class="tok-var">$expr</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">childNode</span>(<span class="tok-var">$sortList</span>, <span class="tok-str">&#039;expr&#039;</span>);</span>
-<span class="src-line" id="L292"><a class="ln" href="#L292">292</a>        <span class="tok-kw">if</span> (<span class="tok-var">$expr</span> !== <span class="tok-id">null</span>) {</span>
-<span class="src-line" id="L293"><a class="ln" href="#L293">293</a>            <span class="tok-var">$tokens</span> = <span class="tok-var">$expr</span>-&gt;<span class="tok-id">tokens</span>();</span>
-<span class="src-line" id="L294"><a class="ln" href="#L294">294</a>            <span class="tok-var">$cols</span>[] = <span class="tok-id">count</span>(<span class="tok-var">$tokens</span>) === <span class="tok-num">1</span></span>
-<span class="src-line" id="L295"><a class="ln" href="#L295">295</a>                ? <span class="tok-id">NameCodec</span>::<span class="tok-id">unquote</span>(<span class="tok-var">$tokens</span>[<span class="tok-num">0</span>]-&gt;<span class="tok-id">text</span>)</span>
-<span class="src-line" id="L296"><a class="ln" href="#L296">296</a>                : <span class="tok-id">trim</span>(<span class="tok-id">NameCodec</span>::<span class="tok-id">spanOf</span>(<span class="tok-var">$expr</span>)-&gt;<span class="tok-id">slice</span>(<span class="tok-var">$sql</span>));</span>
-<span class="src-line" id="L297"><a class="ln" href="#L297">297</a>        }</span>
-<span class="src-line" id="L298"><a class="ln" href="#L298">298</a></span>
-<span class="src-line" id="L299"><a class="ln" href="#L299">299</a>        <span class="tok-kw">return</span> <span class="tok-var">$cols</span>;</span>
-<span class="src-line" id="L300"><a class="ln" href="#L300">300</a>    }</span>
-<span class="src-line" id="L301"><a class="ln" href="#L301">301</a>}</span>
-<span class="src-line" id="L302"><a class="ln" href="#L302">302</a></span>
+<span class="src-line" id="L287"><a class="ln" href="#L287">287</a>        <span class="tok-kw">foreach</span> (<span class="tok-id">NameCodec</span>::<span class="tok-id">unroll</span>(<span class="tok-var">$sortList</span>, <span class="tok-kw">static</span> <span class="tok-kw">fn</span> (<span class="tok-id">Node</span> <span class="tok-var">$level</span>): ?<span class="tok-id">Node</span> =&gt; <span class="tok-id">NameCodec</span>::<span class="tok-id">childNode</span>(<span class="tok-var">$level</span>, <span class="tok-str">&#039;sortlist&#039;</span>)) <span class="tok-kw">as</span> <span class="tok-var">$level</span>) {</span>
+<span class="src-line" id="L288"><a class="ln" href="#L288">288</a>            <span class="tok-var">$expr</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">childNode</span>(<span class="tok-var">$level</span>, <span class="tok-str">&#039;expr&#039;</span>);</span>
+<span class="src-line" id="L289"><a class="ln" href="#L289">289</a>            <span class="tok-kw">if</span> (<span class="tok-var">$expr</span> === <span class="tok-id">null</span>) {</span>
+<span class="src-line" id="L290"><a class="ln" href="#L290">290</a>                <span class="tok-kw">continue</span>;</span>
+<span class="src-line" id="L291"><a class="ln" href="#L291">291</a>            }</span>
+<span class="src-line" id="L292"><a class="ln" href="#L292">292</a>            <span class="tok-var">$tokens</span> = <span class="tok-var">$expr</span>-&gt;<span class="tok-id">tokens</span>();</span>
+<span class="src-line" id="L293"><a class="ln" href="#L293">293</a>            <span class="tok-var">$cols</span>[] = <span class="tok-id">count</span>(<span class="tok-var">$tokens</span>) === <span class="tok-num">1</span></span>
+<span class="src-line" id="L294"><a class="ln" href="#L294">294</a>                ? <span class="tok-id">NameCodec</span>::<span class="tok-id">unquote</span>(<span class="tok-var">$tokens</span>[<span class="tok-num">0</span>]-&gt;<span class="tok-id">text</span>)</span>
+<span class="src-line" id="L295"><a class="ln" href="#L295">295</a>                : <span class="tok-id">trim</span>(<span class="tok-id">NameCodec</span>::<span class="tok-id">spanOf</span>(<span class="tok-var">$expr</span>)-&gt;<span class="tok-id">slice</span>(<span class="tok-var">$sql</span>));</span>
+<span class="src-line" id="L296"><a class="ln" href="#L296">296</a>        }</span>
+<span class="src-line" id="L297"><a class="ln" href="#L297">297</a></span>
+<span class="src-line" id="L298"><a class="ln" href="#L298">298</a>        <span class="tok-kw">return</span> <span class="tok-var">$cols</span>;</span>
+<span class="src-line" id="L299"><a class="ln" href="#L299">299</a>    }</span>
+<span class="src-line" id="L300"><a class="ln" href="#L300">300</a>}</span>
+<span class="src-line" id="L301"><a class="ln" href="#L301">301</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
