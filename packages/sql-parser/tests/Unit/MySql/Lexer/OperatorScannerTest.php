@@ -6,6 +6,7 @@ namespace Tests\Unit\MySql\Lexer;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\Lexer\Cursor;
@@ -70,6 +71,31 @@ final class OperatorScannerTest extends TestCase
         self::assertSame('!', $scanner->scan($scan('!x'))->name);
     }
 
+    #[TestWith(['<=> 1', 'EQUAL_SYM', '<=>'])]
+    #[TestWith(['< 1', 'LT', '<'])]
+    #[TestWith(['<<1', 'SHIFT_LEFT', '<<'])]
+    #[TestWith(['>>!1', 'SHIFT_RIGHT', '>>'])]
+    #[TestWith(['>=!1', 'GE', '>='])]
+    #[TestWith(['!=!1', 'NE', '!='])]
+    #[TestWith(['!x', '!', '!'])]
+    #[TestWith(['!!1', '!', '!!'])]
+    #[TestWith(['!<1', '!', '!<'])]
+    #[TestWith(['>!1', '>', '>!'])]
+    #[TestWith(['=!1', '=', '=!'])]
+    #[TestWith(['<!1', '<', '<!'])]
+    #[TestWith(['<<!1', '<', '<<!'])]
+    #[TestWith(['<>!1', '<', '<>!'])]
+    #[TestWith(['<=!1', '<', '<=!'])]
+    public function testComparisonReadsARunOfComparisonCharactersAsMySqlDoes(string $sql, string $name, string $text): void
+    {
+        $keywords = new KeywordTable(['<=>' => 'EQUAL_SYM', '<=' => 'LE', '<' => 'LT', '<<' => 'SHIFT_LEFT', '<>' => 'NE', '>' => 'GT_SYM', '>=' => 'GE', '>>' => 'SHIFT_RIGHT', '!=' => 'NE', '=' => 'EQ'], []);
+
+        $lexeme = (new OperatorScanner())->comparison(new Scan(new Cursor($sql), $keywords, new SqlMode(), MySqlVersion::resolve()));
+
+        self::assertSame($name, $lexeme->name);
+        self::assertSame($text, $lexeme->text);
+    }
+
     public function testScanRejectsAParameterMarkerGluedToAName(): void
     {
         $this->expectException(LexicalException::class);
@@ -87,14 +113,15 @@ final class OperatorScannerTest extends TestCase
     public function testMultiCharacter(): void
     {
         $scanner = new OperatorScanner();
-        $keywords = new KeywordTable(['<<' => 'SHIFT_LEFT'], []);
+        $keywords = new KeywordTable(['<<' => 'SHIFT_LEFT', '&&' => 'AND_AND_SYM'], []);
         $modern = new Scan(new Cursor(''), $keywords, new SqlMode(), MySqlVersion::resolve('mysql-8.4.7'));
         $legacy = new Scan(new Cursor(''), $keywords, new SqlMode(), MySqlVersion::resolve('mysql-5.6.51'));
 
         self::assertSame('SET_VAR', $scanner->multiCharacter($modern, ':='));
         self::assertSame('JSON_SEPARATOR_SYM', $scanner->multiCharacter($modern, '->'));
         self::assertNull($scanner->multiCharacter($legacy, '->'));
-        self::assertSame('SHIFT_LEFT', $scanner->multiCharacter($modern, '<<'));
+        self::assertSame('AND_AND_SYM', $scanner->multiCharacter($modern, '&&'));
+        self::assertNull($scanner->multiCharacter($modern, '<<'));
         self::assertNull($scanner->multiCharacter($modern, '<-'));
         self::assertNull($scanner->multiCharacter($modern, 'ab'));
     }
