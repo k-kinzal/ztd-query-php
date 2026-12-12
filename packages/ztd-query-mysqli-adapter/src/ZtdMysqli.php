@@ -14,6 +14,7 @@ use ReflectionClass;
 use ReturnTypeWillChange;
 use SensitiveParameter;
 use ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution;
+use ZtdQuery\Adapter\Mysqli\Session\MultiQueryExecution;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Platform;
 use ZtdQuery\QueryExecutor;
@@ -53,11 +54,18 @@ class ZtdMysqli extends mysqli
 {
     private ConnectionExecution $execution;
 
+    private MultiQueryExecution $multiQuery;
+
     /**
      * Configure a new ZTD-enabled mysqli wrapper.
      *
      * If $platform is provided, its database semantics are used by the core executor.
      * If $platform is null, MySqlPlatform is used by default.
+     *
+     * Without any connection argument the wrapped connection is only initialized, as
+     * new mysqli() and mysqli_init() leave it: set options() and connect it with
+     * real_connect(). The schema is then read the first time ZTD is used; with connection
+     * arguments it is read when the connection is made.
      */
     public function __construct(
         ?string $hostname = null,
@@ -69,11 +77,14 @@ class ZtdMysqli extends mysqli
         ?ZtdConfig $config = null,
         ?Platform $platform = null
     ) {
-        /**
-         * Parent is initialized without connection; innerMysqli handles the real connection
-         */
+        /** Parent is initialized without connection; the wrapped mysqli handles the real connection. */
         parent::__construct();
-        $this->execution = new ConnectionExecution(new mysqli($hostname, $username, $password, $database, $port ?? 3306, $socket), $config, $platform);
+        $initialized = [$hostname, $username, $password, $database, $port, $socket] === [null, null, null, null, null, null];
+        $this->execution = new ConnectionExecution($initialized ? new mysqli() : new mysqli($hostname, $username, $password, $database, $port ?? 3306, $socket), $config, $platform);
+        $this->multiQuery = new MultiQueryExecution($this->execution);
+        if (!$initialized) {
+            $this->execution->executor();
+        }
     }
 
     /**
@@ -92,6 +103,8 @@ class ZtdMysqli extends mysqli
          */
         $instance = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
         $instance->execution = new ConnectionExecution($mysqli, $config, $platform);
+        $instance->multiQuery = new MultiQueryExecution($instance->execution);
+        $instance->execution->executor();
 
         return $instance;
     }
@@ -178,6 +191,8 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function query(string $query, int $resultMode = MYSQLI_STORE_RESULT): mysqli_result|bool
     {
+        $this->multiQuery->stop();
+
         return $this->execution->query($query, $resultMode);
     }
 
@@ -195,11 +210,18 @@ class ZtdMysqli extends mysqli
 
     /**
      * {@inheritDoc}
+     *
+     * The statements run one at a time: the first now, and each of the rest when
+     * next_result() moves to it, so each is rewritten with the writes of the ones
+     * before it applied. Take a read's result with store_result() or use_result().
+     *
+     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function multi_query(string $query): bool
     {
-        return $this->execution->native()->multi_query($query);
+        return $this->multiQuery->multiQuery($query);
     }
 
     /**
@@ -428,16 +450,19 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function more_results(): bool
     {
-        return $this->execution->native()->more_results();
+        return $this->multiQuery->moreResults();
     }
 
     /**
      * {@inheritDoc}
+     *
+     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function next_result(): bool
     {
-        return $this->execution->native()->next_result();
+        return $this->multiQuery->nextResult();
     }
 
     /**
@@ -528,11 +553,13 @@ class ZtdMysqli extends mysqli
 
     /**
      * {@inheritDoc}
+     *
+     * The statement applies ZTD to the SQL its prepare() is given.
      */
     #[Override]
     public function stmt_init(): mysqli_stmt
     {
-        return $this->execution->native()->stmt_init();
+        return new ZtdMysqliStatement($this->execution->native()->stmt_init(), $this->execution->executor(), null);
     }
 
     /**
