@@ -17,7 +17,9 @@ use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
 use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\QualifiedName;
@@ -126,5 +128,38 @@ final class StatementAnalysisBuilderTest extends TestCase
         $b->addWriteClause(new DeleteClause(new Span(0, 17), [$ref]));
 
         self::assertCount(1, $b->build()->writeClauses);
+    }
+
+    public function testDowngradeUnreadCteDiagnosticsFollowsReadsThroughOtherCtes(): void
+    {
+        $builder = new StatementAnalysisBuilder(new Span(0, 90));
+        $unread = new CteDefinition(new Span(5, 20), new Span(10, 19), 'a', false, [], new RowShape([], false));
+        $readThroughC = new CteDefinition(new Span(22, 40), new Span(27, 39), 'b', false, [], new RowShape([], false));
+        $read = new CteDefinition(new Span(42, 60), new Span(47, 59), 'c', false, [], new RowShape([], false));
+        $builder->addCte($unread);
+        $builder->addCte($readThroughC);
+        $builder->addCte($read);
+        $builder->addTable(new TableReference(new Span(50, 51), new QualifiedName(null, 'b'), null, TableResolutionKind::CommonTable, null, $readThroughC));
+        $builder->addTable(new TableReference(new Span(80, 81), new QualifiedName(null, 'c'), null, TableResolutionKind::CommonTable, null, $read));
+        $builder->addError(DiagnosticCode::UnknownTable, 'in a', new Span(12, 15));
+        $builder->addError(DiagnosticCode::UnknownTable, 'in b', new Span(30, 33));
+        $builder->addError(DiagnosticCode::UnknownTable, 'outside', new Span(70, 75));
+
+        $builder->downgradeUnreadCteDiagnostics();
+
+        self::assertSame(
+            [DiagnosticSeverity::Warning, DiagnosticSeverity::Error, DiagnosticSeverity::Error],
+            array_map(static fn (Diagnostic $diagnostic): DiagnosticSeverity => $diagnostic->severity, $builder->diagnostics),
+        );
+    }
+
+    public function testInsideUnreadCteAnswersForSpansInsideCtesNotYetRead(): void
+    {
+        $builder = new StatementAnalysisBuilder(new Span(0, 40));
+        $builder->addCte(new CteDefinition(new Span(5, 20), new Span(10, 19), 'a', false, [], new RowShape([], false)));
+
+        self::assertTrue($builder->insideUnreadCte(new Span(12, 15), []));
+        self::assertFalse($builder->insideUnreadCte(new Span(12, 15), [5 => true]));
+        self::assertFalse($builder->insideUnreadCte(new Span(25, 30), []));
     }
 }

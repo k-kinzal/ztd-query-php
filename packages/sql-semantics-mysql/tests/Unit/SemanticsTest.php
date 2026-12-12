@@ -14,6 +14,9 @@ use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Diagnostic\DiagnosticSeverity;
+use SqlSemantics\Platform\MySql\Contract\ParameterStyle;
+use SqlSemantics\Platform\MySql\Contract\SearchPath;
 use SqlSemantics\Platform\MySql\Mode;
 use SqlSemantics\Platform\MySql\Semantics;
 use SqlSemantics\Schema\GeneratedStorage;
@@ -340,5 +343,108 @@ final class SemanticsTest extends TestCase
         $noBsSemantics = new Semantics('8.0.44', Mode::fromString('NO_BACKSLASH_ESCAPES'));
         $withoutBackslash = $noBsSemantics->analyze("CREATE TABLE t (s ENUM('a\\\\b', 'in''active'))");
         self::assertSame(['a\\\\b', "in'active"], $withoutBackslash->declarations()[0]->columns[0]->type->enumValues);
+    }
+
+    #[TestWith(["WITH u AS (SELECT id, name FROM users) UPDATE u SET name = 'x'", 'The target table u of the UPDATE is not updatable.'])]
+    #[TestWith(['WITH c AS (SELECT id FROM users) DELETE FROM c', 'The target table c of the DELETE is not updatable.'])]
+    #[TestWith(['WITH c AS (SELECT id FROM users) DELETE c FROM c JOIN users ON c.id = users.id', 'The target table c of the DELETE is not updatable.'])]
+    #[TestWith(['UPDATE (SELECT id FROM users) d SET d.id = 3', 'The target table d of the UPDATE is not updatable.'])]
+    public function testInspectReportsCteAndDerivedWriteTargetsAsNotUpdatable(string $sql, string $message): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(10))');
+
+        $stmt = $semantics->inspect($sql, [$ddl]);
+
+        self::assertSame([$message], array_map(static fn ($d) => $d->message, $stmt->diagnostics()));
+        self::assertSame(DiagnosticCode::NonUpdatableTarget, $stmt->diagnostics()[0]->code);
+        self::assertSame([], $stmt->writeTargets());
+    }
+
+    #[TestWith(['DELETE u FROM users u JOIN orders o ON u.id = o.user_id'])]
+    #[TestWith(["UPDATE users u JOIN orders o ON u.id = o.user_id SET u.name = 'x'"])]
+    public function testAnalyzeMarksOnlyTheWrittenTablesOfMultiTableWrites(string $sql): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(10))');
+        $orders = $semantics->analyze('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)', [$users]);
+
+        $stmt = $semantics->analyze($sql, [$users, $orders]);
+
+        self::assertSame([['u', true], ['o', false]], array_map(static fn ($t) => [$t->alias, $t->writeTarget], $stmt->tableReferences()));
+        self::assertSame([$stmt->tableReferences()[0]], array_map(static fn ($w) => $w->table, $stmt->writeTargets()));
+    }
+
+    /**
+     * @param list<DiagnosticCode> $cteCodes
+     */
+    #[TestWith(['8.0.44', []])]
+    #[TestWith(['9.0.1', []])]
+    #[TestWith(['9.1.0', [DiagnosticCode::UnknownTable]])]
+    public function testAnalyzeComparesTheDatabaseOfThreePartColumnReferences(string $version, array $cteCodes): void
+    {
+        $semantics = new Semantics($version, null, ParameterStyle::Native, new SearchPath('shop'));
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY)');
+
+        self::assertSame([], $semantics->analyze('SELECT shop.users.id FROM users', [$ddl])->diagnostics());
+        self::assertSame([], $semantics->analyze('SELECT shop.u.id FROM users u', [$ddl])->diagnostics());
+        $cte = $semantics->inspect('WITH c AS (SELECT 1 AS a) SELECT other.c.a FROM c', [$ddl]);
+        self::assertSame($cteCodes, array_map(static fn ($d) => $d->code, $cte->diagnostics()));
+        $other = $semantics->inspect('SELECT other.users.id FROM users', [$ddl]);
+        self::assertSame(["Unknown table qualifier 'other.users'."], array_map(static fn ($d) => $d->message, $other->diagnostics()));
+        $star = $semantics->inspect('SELECT other.users.* FROM users', [$ddl]);
+        self::assertSame([DiagnosticCode::UnknownTable], array_map(static fn ($d) => $d->code, $star->diagnostics()));
+    }
+
+    #[TestWith(['CREATE TABLE bad (id INT, ID INT)', "Duplicate column name 'ID'."])]
+    #[TestWith(['CREATE TABLE bad AS SELECT 1 AS a, 2 AS a', "Duplicate column name 'a'."])]
+    #[TestWith(['CREATE VIEW v (a, a) AS SELECT 1, 2', "Duplicate column name 'a'."])]
+    #[TestWith(['CREATE VIEW v AS SELECT id, id FROM users', "Duplicate column name 'id'."])]
+    #[TestWith(['SELECT * FROM (SELECT 1, 1) d', "Duplicate column name '1'."])]
+    #[TestWith(['WITH c (a, a) AS (SELECT 1, 2) SELECT * FROM c', "Duplicate column name 'a'."])]
+    #[TestWith(['INSERT INTO users (id, id) VALUES (1, 2)', "Column 'id' specified twice."])]
+    #[TestWith(['INSERT INTO users SET id = 1, id = 2', "Column 'id' specified twice."])]
+    public function testInspectReportsDuplicateColumns(string $sql, string $message): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(10))');
+
+        $stmt = $semantics->inspect($sql, [$ddl]);
+
+        self::assertSame([$message], array_map(static fn ($d) => $d->message, $stmt->diagnostics()));
+        self::assertSame(DiagnosticCode::DuplicateColumn, $stmt->diagnostics()[0]->code);
+        self::assertSame([], $semantics->analyze("UPDATE users SET name = 'a', name = 'b'", [$ddl])->diagnostics());
+        self::assertSame([], $semantics->analyze('CREATE TABLE t (a INT) AS SELECT 1 AS a', [$ddl])->diagnostics());
+    }
+
+    /**
+     * @param list<string> $columns
+     * @param list<DiagnosticCode> $codes
+     */
+    #[TestWith(['5.7.44', ['id'], []])]
+    #[TestWith(['8.0.44', ['id', 'owner'], [DiagnosticCode::UnknownColumn]])]
+    #[TestWith(['9.1.0', ['id', 'owner'], [DiagnosticCode::UnknownColumn]])]
+    public function testInspectBindsCreateTableReferencesChecksAndGeneratedColumns(string $version, array $columns, array $codes): void
+    {
+        $semantics = new Semantics($version);
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY)');
+
+        $child = $semantics->analyze('CREATE TABLE child (id INT, owner INT, g INT AS (id * 2), CHECK (owner > 0), FOREIGN KEY (owner) REFERENCES users (id))', [$users]);
+        $unknown = $semantics->inspect('CREATE TABLE child (id INT, CHECK (nosuch > 0))', [$users]);
+
+        self::assertSame(['users'], array_map(static fn ($t) => $t->name->name, $child->tableReferences()));
+        self::assertEqualsCanonicalizing($columns, array_map(static fn ($c) => $c->name, $child->columnReferences()));
+        self::assertSame($codes, array_map(static fn ($d) => $d->code, $unknown->diagnostics()));
+    }
+
+    public function testAnalyzeDowngradesDiagnosticsOfCtesTheStatementNeverReads(): void
+    {
+        $semantics = new Semantics('8.0.44');
+
+        $unread = $semantics->analyze('WITH a AS (SELECT nosuch FROM nosuch), b AS (SELECT * FROM a) SELECT 1', $semantics->context([]));
+        $read = $semantics->inspect('WITH a AS (SELECT nosuch FROM nosuch), b AS (SELECT * FROM a) SELECT * FROM b', $semantics->context([]));
+
+        self::assertSame([DiagnosticSeverity::Warning], array_map(static fn ($d) => $d->severity, $unread->diagnostics()));
+        self::assertSame([DiagnosticSeverity::Error], array_map(static fn ($d) => $d->severity, $read->diagnostics()));
     }
 }

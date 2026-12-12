@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
 use function count;
+use function sprintf;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\CteDefinition;
@@ -105,6 +106,7 @@ final class CteBinder
             );
         }
         $finalShape = $this->applyColumnAliases($shape, $colAliases);
+        $this->checkDuplicateColumns($finalShape, $span);
         $cte = new CteDefinition($span, $bodySpan, $name, $recursive, $colAliases, $finalShape, StatementKind::Select, $cteScopeId);
         $this->builder->addCte($cte);
 
@@ -158,5 +160,25 @@ final class CteBinder
         }
 
         return new RowShape($fields, count($aliases) >= count($shape->fields) && $shape->complete);
+    }
+
+    /**
+     * Reports a column name that a derived table, CTE, or view would carry twice.
+     *
+     * MySQL rejects such a relation with error 1060 ("Duplicate column name"); names compare ignoring case, and only
+     * the first repeated name is reported, as the server does.
+     */
+    public function checkDuplicateColumns(RowShape $shape, \SqlSemantics\Span $span): void
+    {
+        $names = [];
+        foreach ($shape->fields as $field) {
+            if ($field->name !== null) {
+                $names[] = $field->name;
+            }
+        }
+        $duplicate = NameCodec::firstDuplicate($names);
+        if ($duplicate !== null) {
+            $this->builder->addError(DiagnosticCode::DuplicateColumn, sprintf("Duplicate column name '%s'.", $duplicate), $span);
+        }
     }
 }

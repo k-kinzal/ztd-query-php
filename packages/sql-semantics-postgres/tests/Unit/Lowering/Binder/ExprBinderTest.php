@@ -92,6 +92,21 @@ final class ExprBinderTest extends TestCase
         self::assertSame(Nullability::NonNull, $nullability);
     }
 
+    public function testBindFuncExprTypesCatalogFunctionsByTheirArguments(): void
+    {
+        $sql = "SELECT upper('a'), upper(1), pg_catalog.length('a'), app.length('a'), to_char(1, $1)";
+        $exprs = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('func_expr');
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
+
+        self::assertSame('text', ExprBinder::bindFuncExpr($exprs[0], $scope, $builder, $sql, null)[0]->declaredType);
+        self::assertSame(TypeCategory::Unknown, ExprBinder::bindFuncExpr($exprs[1], $scope, $builder, $sql, null)[0]->category);
+        self::assertSame('integer', ExprBinder::bindFuncExpr($exprs[2], $scope, $builder, $sql, null)[0]->declaredType);
+        self::assertSame(TypeCategory::Unknown, ExprBinder::bindFuncExpr($exprs[3], $scope, $builder, $sql, null)[0]->category);
+        self::assertSame('text', ExprBinder::bindFuncExpr($exprs[4], $scope, $builder, $sql, null)[0]->declaredType);
+        self::assertCount(1, $builder->build()->parameters);
+    }
+
     public function testBindColumnRefBindsQualifiedColumn(): void
     {
         $decl = new TableDeclaration(

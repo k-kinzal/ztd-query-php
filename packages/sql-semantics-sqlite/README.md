@@ -21,6 +21,8 @@ The following grammar release is supported. Pass the version tag as the first ar
 |---------|-------------|---------|
 | 3.47.2 | `sqlite-3.47.2` | Yes |
 
+A version may be written with or without the `sqlite-` prefix (`3.47.2` or `sqlite-3.47.2`).
+
 ## Installation
 
 ```bash
@@ -39,9 +41,9 @@ $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT)');
 $insert = $semantics->analyze("insert or replace into users (id, name) values (1, 'Alice') returning id", [$users]);
 
-$insert->kind();                  // => StatementKind::Insert
+$insert->kind();                  // => StatementKind::Replace
 $insert->toString();              // => "insert or replace into users (id, name) values (1, 'Alice') returning id"
-$insert->writeTargets()[0]->kind; // => WriteKind::Insert
+$insert->writeTargets()[0]->kind; // => WriteKind::Replace
 $insert->field('id')?->nullability; // => Nullability::NonNull
 $semantics->analyze('INSERT INTO users (id) VALUES (1, 2)', [$users]); // throws SemanticException
 ```
@@ -82,9 +84,25 @@ $stmt->columnReferences()[0]->resolution; // => ColumnResolutionKind::Implicit
 $stmt->field('name')?->sourceColumn === $users->declarations()[0]->columns[1]; // => true
 ```
 
+- A bare `TRUE` or `FALSE` names a column only when a visible relation declares a column of that name; otherwise it is a boolean literal, even when a table of an open context could have such a column.
+- A column reference may name the schema too (`main.users.id`). It names a table, aliased or not, in the schema the table belongs to; a CTE or a derived table cannot be named with a schema.
+- A column name repeated in a `CREATE TABLE` column list is reported with `DiagnosticCode::DuplicateColumn`. SQLite accepts repeated names in views, derived tables, CTEs, `INSERT` column lists, and `UPDATE` assignments, and so does the analysis.
+- SQLite resolves a CTE only when the statement reads it, so the diagnostics inside a CTE the statement never reads are warnings.
+
+```php
+use SqlSemantics\Platform\Sqlite\Semantics;
+
+$semantics = new Semantics();
+$users = $semantics->analyze('CREATE TABLE users (id INTEGER PRIMARY KEY)');
+
+$semantics->analyze('SELECT main.u.id FROM users u', [$users])->hasErrors(); // => false
+$semantics->inspect('SELECT temp.users.id FROM users', [$users])->hasErrors(); // => true
+$semantics->analyze('SELECT TRUE FROM unknown_table')->columnReferences(); // => []
+```
+
 ### Search Path
 
-SQLite searches unqualified table names in `main` followed by any attached schemas supplied in `SearchPath` (a `SearchPath` must start with `main`).
+SQLite searches unqualified table names in `temp`, then `main`, then any attached schemas supplied in `SearchPath` (a `SearchPath` must start with `main`).
 
 ```php
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
@@ -92,7 +110,7 @@ use SqlSemantics\Platform\Sqlite\Contract\SearchPath;
 use SqlSemantics\Platform\Sqlite\Semantics;
 
 $semantics = new Semantics(null, null, ParameterStyle::Native, new SearchPath('main', 'archive'));
-$semantics->context()->catalog->searchPath; // => ['main', 'archive']
+$semantics->context()->catalog->searchPath; // => ['temp', 'main', 'archive']
 ```
 
 ### Parameters

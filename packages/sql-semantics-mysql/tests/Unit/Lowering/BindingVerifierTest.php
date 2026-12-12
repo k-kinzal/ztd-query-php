@@ -13,6 +13,9 @@ use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Diagnostic\Diagnostic;
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Platform\MySql\Lowering\BindingVerifier;
 use SqlSemantics\Platform\MySql\Semantics;
 use SqlSemantics\QualifiedName;
@@ -108,5 +111,28 @@ final class BindingVerifierTest extends TestCase
         $tree = (new Semantics())->inspect('INSERT INTO t (a) SELECT a FROM s JOIN u ON 1 = 1')->tree();
 
         self::assertSame(['s', 'u'], array_map(static fn ($n) => trim($n->toString()), BindingVerifier::factorTables($tree)));
+    }
+
+    public function testReportsNonUpdatableTargetAnswersFromDiagnostics(): void
+    {
+        $reported = new StatementAnalysis(
+            kind: StatementKind::Update,
+            span: new Span(0, 20),
+            diagnostics: [new Diagnostic(DiagnosticCode::NonUpdatableTarget, 'The target table c of the UPDATE is not updatable.', new Span(0, 1), DiagnosticSeverity::Error)],
+        );
+
+        self::assertTrue(BindingVerifier::reportsNonUpdatableTarget($reported));
+        self::assertFalse(BindingVerifier::reportsNonUpdatableTarget(new StatementAnalysis(kind: StatementKind::Update, span: new Span(0, 20))));
+    }
+
+    public function testVerifyCstAccountabilityAcceptsDmlWhoseOnlyTargetIsNotUpdatable(): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT, name VARCHAR(10))');
+
+        $update = $semantics->inspect("WITH c AS (SELECT id, name FROM users) UPDATE c SET name = 'x'", [$ddl]);
+
+        self::assertSame([DiagnosticCode::NonUpdatableTarget], array_map(static fn (Diagnostic $diagnostic): DiagnosticCode => $diagnostic->code, $update->diagnostics()));
+        self::assertSame([], $update->writeClauses());
     }
 }

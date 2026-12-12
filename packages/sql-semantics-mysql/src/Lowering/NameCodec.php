@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering;
 
+use function mb_strtolower;
+
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
 use SqlSemantics\QualifiedName;
@@ -314,5 +316,24 @@ final class NameCodec
         }
 
         return $trimmed;
+    }
+
+    /**
+     * Answers the first name that repeats an earlier one, compared as MySQL compares column names (ignoring case), or null.
+     *
+     * @param list<string> $names
+     */
+    public static function firstDuplicate(array $names): ?string
+    {
+        $seen = [];
+        foreach ($names as $name) {
+            $key = mb_strtolower($name);
+            if (isset($seen[$key])) {
+                return $name;
+            }
+            $seen[$key] = true;
+        }
+
+        return null;
     }
 }

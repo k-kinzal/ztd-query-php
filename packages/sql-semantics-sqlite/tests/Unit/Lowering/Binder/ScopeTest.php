@@ -9,10 +9,15 @@ use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Span;
 use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
@@ -134,5 +139,20 @@ final class ScopeTest extends TestCase
             ->hideColumnsFrom(1, ['id']);
 
         self::assertSame('unique', $scope->resolveUnqualifiedColumn('id')['status']);
+    }
+
+    public function testInSchemaMatchesTablesAndAliasesOfTheSchema(): void
+    {
+        $scope = new Scope(new Catalog([], ['temp', 'main'], true, true, 'main'));
+        $declared = new TableDeclaration(new QualifiedName('main', 'users'), RelationKind::BaseTable, [], true);
+        $aliased = new VisibleRelation('u', new RowShape([], true), new TableReference(new Span(0, 7), new QualifiedName(null, 'users'), 'u', TableResolutionKind::Declared, $declared));
+        $unknown = new VisibleRelation('t', new RowShape([], false), new TableReference(new Span(0, 1), new QualifiedName(null, 't'), null, TableResolutionKind::Undeclared));
+        $cte = new VisibleRelation('c', new RowShape([], false), new TableReference(new Span(0, 1), new QualifiedName(null, 'c'), null, TableResolutionKind::CommonTable));
+
+        self::assertTrue($scope->inSchema($aliased, 'MAIN'));
+        self::assertFalse($scope->inSchema($aliased, 'temp'));
+        self::assertTrue($scope->inSchema($unknown, 'aux'));
+        self::assertFalse($scope->inSchema($cte, 'main'));
+        self::assertFalse($scope->inSchema(new VisibleRelation('d', new RowShape([], false)), 'main'));
     }
 }

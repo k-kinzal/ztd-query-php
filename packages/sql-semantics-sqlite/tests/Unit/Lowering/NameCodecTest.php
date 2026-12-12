@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
@@ -127,5 +128,15 @@ final class NameCodecTest extends TestCase
         self::assertNotNull($cmd);
         self::assertTrue(NameCodec::hasToken($cmd, 'BEGIN'));
         self::assertFalse(NameCodec::hasToken($cmd, 'COMMIT'));
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    #[TestWith([['id', 'name', 'ID'], 'ID'])]
+    #[TestWith([['id', 'name'], null])]
+    public function testFirstDuplicateComparesNamesIgnoringAsciiCase(array $names, ?string $expected): void
+    {
+        self::assertSame($expected, NameCodec::firstDuplicate($names));
     }
 }

@@ -14,8 +14,10 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
+use SqlSemantics\Platform\MySql\Semantics;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\SchemaEffectKind;
+use SqlSemantics\Span;
 
 #[CoversClass(DdlBinder::class)]
 final class DdlBinderTest extends TestCase
@@ -190,5 +192,37 @@ final class DdlBinderTest extends TestCase
         $tree = $platform->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('SELECT 1, 2');
 
         self::assertCount(2, DdlBinder::findAllDescendants($tree, ['select_item']));
+    }
+
+    public function testCheckDuplicateDeclaredColumnsReportsRepeatedColumn(): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $duplicated = $semantics->inspect('CREATE TABLE t (a INT, b INT, A INT)')->declarations()[0];
+        $distinct = $semantics->analyze('CREATE TABLE t (a INT, b INT)')->declarations()[0];
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DdlBinder($builder, new SelectBinder($builder));
+
+        $binder->checkDuplicateDeclaredColumns($duplicated, new Span(0, 10));
+        $binder->checkDuplicateDeclaredColumns($distinct, new Span(0, 10));
+
+        self::assertSame(["Duplicate column name 'A'."], array_map(static fn ($diagnostic): string => $diagnostic->message, $builder->diagnostics));
+    }
+
+    public function testBindTableExpressionsBindsChecksGeneratedColumnsAndReferences(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $sql = 'CREATE TABLE child (id INT, parent INT REFERENCES child(id), owner INT, g INT AS (id * 2), CHECK (owner > 0), FOREIGN KEY (owner) REFERENCES users(id))';
+        $stmt = DdlBinder::findDescendant($platform->parser($profile)->parse($sql), ['create_table_stmt']);
+        self::assertNotNull($stmt);
+        $decl = (new Semantics('8.0.44'))->analyze($sql)->declarations()[0];
+        $builder = new StatementAnalysisBuilder();
+
+        (new DdlBinder($builder, new SelectBinder($builder)))->bindTableExpressions($stmt, $decl, new Scope($platform->context($profile, null, [], true)->catalog));
+
+        self::assertSame(['owner', 'id'], array_map(static fn ($column): string => $column->name, $builder->columns));
+        self::assertSame(['child', 'users'], array_map(static fn ($table): string => $table->name->name, $builder->tables));
+        self::assertSame([TableResolutionKind::Declared, TableResolutionKind::Missing], array_map(static fn ($table): TableResolutionKind => $table->resolution, $builder->tables));
+        self::assertSame([], $builder->diagnostics);
     }
 }

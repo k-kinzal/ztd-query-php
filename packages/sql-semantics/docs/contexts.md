@@ -73,7 +73,7 @@ A table whose column list is only partially known can be declared with `complete
 
 ## Identity and Conflicts
 
-Resolved `TableReference::$declaration` and `ColumnReference::$column` hold the exact `TableDeclaration` and `ColumnDeclaration` objects supplied in the context without copying. When two distinct declarations conflict in the same schema or search-path position, catalog lookup returns `CatalogLookupKind::Conflicting`, producing `TableResolutionKind::Conflicting` and `DiagnosticCode::AmbiguousTable`.
+Resolved `TableReference::$declaration` and `ColumnReference::$column` hold the exact `TableDeclaration` and `ColumnDeclaration` objects supplied in the context without copying. When two distinct declarations conflict in the same schema or search-path position, catalog lookup returns a `CatalogLookup` of kind `TableResolutionKind::Ambiguous`, and the reference reports `DiagnosticCode::AmbiguousTable`.
 
 ## Search Paths and Name Comparison
 

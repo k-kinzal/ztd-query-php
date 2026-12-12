@@ -7,8 +7,16 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
+use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
 use SqlSemantics\TypeCategory;
 
 #[CoversClass(TableDefinitionBinder::class)]
@@ -78,5 +86,19 @@ final class TableDefinitionBinderTest extends TestCase
         self::assertTrue($col->primaryKey);
         self::assertTrue($col->autoIncrement);
         self::assertSame(Nullability::NonNull, $col->nullability);
+    }
+
+    public function testBindTableExpressionsBindsChecksGeneratedColumnsAndReferences(): void
+    {
+        $sql = 'CREATE TABLE child (id INT, parent INT REFERENCES child (id), owner INT REFERENCES users (id), g INT GENERATED ALWAYS AS (id * 2) STORED, CHECK (owner > 0))';
+        $create = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('CreateStmt')[0];
+        $decl = new TableDeclaration(new QualifiedName(null, 'child'), RelationKind::BaseTable, TableDefinitionBinder::extractColumns($create, $sql), true);
+        $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
+
+        TableDefinitionBinder::bindTableExpressions($create, $decl, new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public')), $builder, $sql);
+
+        self::assertSame([['child', TableResolutionKind::Declared], ['users', TableResolutionKind::Missing]], array_map(static fn ($t): array => [$t->name->name, $t->resolution], $builder->tables));
+        self::assertEqualsCanonicalizing(['id', 'owner'], array_map(static fn ($c): string => $c->name, $builder->columns));
+        self::assertSame(['Relation "users" does not exist'], array_map(static fn ($d): string => $d->message, $builder->diagnostics));
     }
 }

@@ -6,6 +6,9 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
@@ -17,6 +20,8 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\Span;
 
 #[CoversClass(DmlBinder::class)]
 final class DmlBinderTest extends TestCase
@@ -200,12 +205,12 @@ final class DmlBinderTest extends TestCase
 
         $builder = new StatementAnalysisBuilder();
         $binder = new DmlBinder($builder, new SelectBinder($builder));
-        $binder->checkGeneratedColumnWrite($rel, 'gen', new \SqlSemantics\Span(0, 3), true);
+        $binder->checkGeneratedColumnWrite($rel, 'gen', new Span(0, 3), true);
         self::assertSame([], $builder->build()->diagnostics);
 
         $builder2 = new StatementAnalysisBuilder();
         $binder2 = new DmlBinder($builder2, new SelectBinder($builder2));
-        $binder2->checkGeneratedColumnWrite($rel, 'gen', new \SqlSemantics\Span(0, 3), false);
+        $binder2->checkGeneratedColumnWrite($rel, 'gen', new Span(0, 3), false);
         self::assertCount(1, $builder2->build()->diagnostics);
         self::assertSame(DiagnosticCode::GeneratedColumnWrite, $builder2->build()->diagnostics[0]->code);
     }
@@ -239,8 +244,38 @@ final class DmlBinderTest extends TestCase
 
         $builder = new StatementAnalysisBuilder();
         $binder = new DmlBinder($builder, new SelectBinder($builder));
-        $binder->checkGeneratedColumnList(['id', 'gen'], $rel, new \SqlSemantics\Span(0, 10));
+        $binder->checkGeneratedColumnList(['id', 'gen'], $rel, new Span(0, 10));
         self::assertCount(1, $builder->build()->diagnostics);
         self::assertSame(DiagnosticCode::GeneratedColumnWrite, $builder->build()->diagnostics[0]->code);
+    }
+
+    public function testBindWriteTargetsReportsCteAndDerivedTargetsAsNotUpdatable(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $catalog = $platform->context($profile, null, [], true)->catalog;
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DmlBinder($builder, new SelectBinder($builder));
+        $stmt = DdlBinder::findDescendant($platform->parser($profile)->parse('UPDATE t SET a = 1'), ['update_stmt']);
+        self::assertNotNull($stmt);
+        $table = new TableReference(new Span(7, 8), new QualifiedName(null, 't'), null, TableResolutionKind::Undeclared);
+        $cte = new TableReference(new Span(9, 10), new QualifiedName(null, 'c'), null, TableResolutionKind::CommonTable);
+        $builder->addTable($table);
+        $builder->addTable($cte);
+        $scope = (new Scope($catalog))
+            ->withRelation(new VisibleRelation('t', new RowShape([], false), $table))
+            ->withRelation(new VisibleRelation('c', new RowShape([], false), $cte))
+            ->withRelation(new VisibleRelation('d', new RowShape([], false)));
+
+        $targets = $binder->bindWriteTargets($stmt, $scope, [0 => ['a'], 1 => [], 2 => []], WriteKind::Update);
+
+        self::assertCount(1, $targets);
+        self::assertTrue($targets[0]->writeTarget);
+        self::assertSame(['a'], $builder->writes[0]->targetColumns);
+        self::assertSame(
+            ['The target table c of the UPDATE is not updatable.', 'The target table d of the UPDATE is not updatable.'],
+            array_map(static fn ($diagnostic): string => $diagnostic->message, $builder->diagnostics),
+        );
+        self::assertSame([true, false], array_map(static fn ($ref): bool => $ref->writeTarget, $builder->tables));
     }
 }

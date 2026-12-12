@@ -139,10 +139,12 @@ final class SelectItemBinder
         $parts = NameCodec::identParts($wildNode);
         $span = NameCodec::spanOf($wildNode);
         $qualifier = $parts !== [] ? $parts[count($parts) - 1] : '';
-        $found = $scope->findQualifier($qualifier);
+        $schema = count($parts) > 1 && $parts[0] !== '' ? $parts[0] : null;
+        $found = $scope->findQualifier($qualifier, $schema);
         if ($found === null) {
             $complete = false;
-            $this->builder->addError(DiagnosticCode::UnknownTable, sprintf("Unknown table '%s' in %s.*.", $qualifier, $qualifier), $span);
+            $name = $schema !== null ? $schema . '.' . $qualifier : $qualifier;
+            $this->builder->addError(DiagnosticCode::UnknownTable, sprintf("Unknown table '%s' in %s.*.", $name, $name), $span);
 
             return;
         }

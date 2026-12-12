@@ -100,6 +100,20 @@ $stmt->tableReferences()[0]->resolution; // => TableResolutionKind::Declared
 new Semantics(null, null, ParameterStyle::Native, new SearchPath('shop', 'other')); // throws InvalidArgumentException
 ```
 
+A column reference may name the database too (`shop.users.id`). The database must be the one the table belongs to: its own qualifier, else the current database. For a CTE or a derived table, releases before 9.1 ignore the database, and 9.1 rejects any.
+
+```php
+use SqlSemantics\Platform\MySql\Contract\ParameterStyle;
+use SqlSemantics\Platform\MySql\Contract\SearchPath;
+use SqlSemantics\Platform\MySql\Semantics;
+
+$semantics = new Semantics('9.1.0', null, ParameterStyle::Native, new SearchPath('shop'));
+$users = $semantics->analyze('CREATE TABLE users (id INT)');
+
+$semantics->analyze('SELECT shop.u.id FROM users u', [$users])->hasErrors(); // => false
+$semantics->inspect('SELECT other.users.id FROM users', [$users])->hasErrors(); // => true
+```
+
 ### Parameters
 
 `ParameterStyle::Native` reads `?` markers. `ParameterStyle::Named` also accepts `:name` markers (as used by PDO). Every placeholder is recorded in `$statement->parameters()` with its exact source `Span`.
@@ -119,6 +133,23 @@ $named->analyze('SELECT :id, ?')->parameters()[0]->name; // => 'id'
 - Unaliased select items preserve MySQL's column naming (column name for bare/qualified column references; exact expression text otherwise).
 - MySQL 8.0+ constructs — including `WITH` / `WITH RECURSIVE` CTEs, `LATERAL` derived tables, `VALUES ROW(...)` (`column_0`, `column_1`, ...), `TABLE t`, `JSON_TABLE(...) COLUMNS(...)`, window clauses, `INSERT ... ON DUPLICATE KEY UPDATE`, `REPLACE`, and multi-table `UPDATE`/`DELETE` — are bound with exact source spans.
 - `CREATE TABLE` and `CREATE VIEW` produce `TableDeclaration`s (marking `GENERATED ALWAYS AS (...)` columns with `$generated === true`), and `Semantics::apply($ddlStatement, $context)` applies DDL `SchemaEffect`s immutably.
+- In `CREATE TABLE`, generated-column expressions and `CHECK` constraints are bound against the columns of the table being created. MySQL 5.6 and 5.7 parse `CHECK` and ignore it, so it is not bound there. The table named by `REFERENCES` is recorded as a table reference without a diagnostic, because whether a missing one is an error depends on the session's `foreign_key_checks`.
+- In a multi-table `UPDATE` or `DELETE`, only the tables the statement writes are write targets, and only their `TableReference::$writeTarget` is `true`.
+- A CTE or derived table named as the target of an `UPDATE` or `DELETE` is reported with `DiagnosticCode::NonUpdatableTarget`, as MySQL rejects it (error 1288), and is not a write target.
+- A column name repeated in a `CREATE TABLE`, a view, a derived table, a CTE, or an `INSERT` column list is reported with `DiagnosticCode::DuplicateColumn`. Assigning one column twice in an `UPDATE` is accepted, as MySQL does.
+- MySQL resolves a CTE only when the statement reads it, so the diagnostics inside a CTE the statement never reads are warnings.
+
+```php
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Platform\MySql\Semantics;
+
+$semantics = new Semantics();
+$users = $semantics->analyze('CREATE TABLE users (id INT, name VARCHAR(10))');
+
+$semantics->inspect("WITH c AS (SELECT id, name FROM users) UPDATE c SET name = 'x'", [$users])->diagnostics()[0]->code; // => DiagnosticCode::NonUpdatableTarget
+$semantics->inspect('INSERT INTO users (id, id) VALUES (1, 2)', [$users])->diagnostics()[0]->code; // => DiagnosticCode::DuplicateColumn
+$semantics->analyze('WITH c AS (SELECT nosuch FROM users) SELECT 1', [$users])->hasErrors(); // => false
+```
 
 ## Limitations
 

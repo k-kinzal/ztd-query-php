@@ -56,7 +56,10 @@ See the [SQL Semantics documentation](https://github.com/k-kinzal/ztd-query-php/
 use SqlSemantics\Platform\PostgreSql\Semantics;
 
 (new Semantics('pg-16.6'))->profile()->grammar->value; // => 'pg-16.6'
+(new Semantics('17.2'))->profile()->grammar->value; // => 'pg-17.2'
 ```
+
+A version may be written with or without the `pg-` prefix.
 
 ### Names and System Columns
 
@@ -74,9 +77,10 @@ $q = $semantics->analyze('SELECT 1 + 2, now(), 42::text');
 
 ### Search Path
 
-Unqualified relation names are searched in the schemas listed in `SearchPath` (defaulting to `['public']`). Unqualified DDL declarations belong to the first schema in the path.
+Unqualified relation names are searched in the schemas listed in `SearchPath` (defaulting to `['public']`). Unqualified DDL declarations belong to the first schema in the path; the declaration keeps its name as written.
 
 ```php
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
 use SqlSemantics\Platform\PostgreSql\Contract\SearchPath;
 use SqlSemantics\Platform\PostgreSql\Semantics;
@@ -84,7 +88,20 @@ use SqlSemantics\Platform\PostgreSql\Semantics;
 $app = new Semantics(null, null, ParameterStyle::Native, new SearchPath('app', 'public'));
 $users = $app->analyze('CREATE TABLE users (id integer)');
 $query = $app->analyze('SELECT id FROM app.users', [$users]);
-$query->field('id')?->sourceTable?->name->schema; // => 'app'
+$query->tableReferences()[0]->resolution; // => TableResolutionKind::Declared
+$app->inspect('SELECT id FROM public.users', [$users])->hasErrors(); // => true
+```
+
+A column reference may name the schema too (`app.users.id`). As in PostgreSQL, it names only a table written without an alias, in the schema the table belongs to; a CTE, a derived table, or an aliased table cannot be named with a schema.
+
+```php
+use SqlSemantics\Platform\PostgreSql\Semantics;
+
+$semantics = new Semantics();
+$users = $semantics->analyze('CREATE TABLE users (id integer)');
+
+$semantics->analyze('SELECT public.users.id FROM users', [$users])->hasErrors(); // => false
+$semantics->inspect('SELECT public.u.id FROM users u', [$users])->hasErrors(); // => true
 ```
 
 ### Parameters
@@ -105,13 +122,26 @@ $named->analyze('SELECT :id')->parameters()[0]->name; // => 'id'
 - `CREATE VIEW` declares `RelationKind::View` and `CREATE MATERIALIZED VIEW` declares `RelationKind::MaterializedView`, deriving output columns from their defining queries.
 - Columns with `GENERATED ALWAYS AS (...) STORED` are marked `ColumnDeclaration::$generated === true`.
 - `Semantics::apply($ddlStatement, $context)` applies DDL `SchemaEffect`s immutably to advance an `AnalysisContext`.
+- In `CREATE TABLE`, `CHECK` and generated-column expressions are bound against the columns of the table being created, and the table named by `REFERENCES` is recorded as a table reference; a referenced table missing from a complete context is reported with `DiagnosticCode::UnknownTable`, as PostgreSQL rejects it.
+- A column name repeated in a `CREATE TABLE`, a view, a materialized view, a `CREATE TABLE ... AS`, an `INSERT` column list, or the assignments of an `UPDATE` or `ON CONFLICT DO UPDATE` is reported with `DiagnosticCode::DuplicateColumn`. Assignments to different subscripts or fields of one column (`arr[1]`, `arr[2]`) are accepted.
+
+```php
+use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Platform\PostgreSql\Semantics;
+
+$semantics = new Semantics();
+$users = $semantics->analyze('CREATE TABLE users (id integer PRIMARY KEY, name text)');
+
+$child = $semantics->analyze('CREATE TABLE child (id integer REFERENCES users (id), CHECK (id > 0))', [$users]);
+$child->tableReferences()[0]->name->name; // => 'users'
+$semantics->inspect("UPDATE users SET name = 'a', name = 'b'", [$users])->diagnostics()[0]->code; // => DiagnosticCode::DuplicateColumn
+```
 
 ## Limitations
 
 - Standard conforming strings (`standard_conforming_strings = on`) and UTF-8 encoding are assumed.
 - Built-in system schemas (`pg_catalog`, `information_schema`) and user-defined functions/types are not preloaded unless declared in the context.
 - Partitioned table constraints, triggers, foreign-data wrapper writability, and row-lock pushdown checks are outside static analysis.
-- Version tags must be written in full (`pg-16.6`, `pg-17.2`).
 
 See [Guarantees](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/docs/guarantees.md) for limitations that apply to all databases.
 

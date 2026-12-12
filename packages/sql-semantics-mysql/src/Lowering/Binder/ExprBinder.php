@@ -81,8 +81,9 @@ final class ExprBinder
         }
         $column = $parts[count($parts) - 1];
         $qualifier = $parts[count($parts) - 2];
+        $schema = count($parts) > 2 && $parts[0] !== '' ? $parts[0] : null;
 
-        return $this->bindQualifiedColumn($qualifier, $column, $span, $scope);
+        return $this->bindQualifiedColumn($qualifier, $column, $span, $scope, $schema);
     }
 
     /**
@@ -135,16 +136,16 @@ final class ExprBinder
     }
 
     /**
-     * Resolves a qualified column reference (`qualifier.column`).
+     * Resolves a qualified column reference (`qualifier.column`, or `db.qualifier.column` when `$schema` names the database).
      *
      * @return array{type: TypeHint, nullability: Nullability, sourceTable: ?\SqlSemantics\Schema\TableDeclaration, sourceColumn: ?\SqlSemantics\Schema\ColumnDeclaration}
      */
-    public function bindQualifiedColumn(string $qualifier, string $column, \SqlSemantics\Span $span, Scope $scope): array
+    public function bindQualifiedColumn(string $qualifier, string $column, \SqlSemantics\Span $span, Scope $scope, ?string $schema = null): array
     {
-        $found = $scope->findQualifier($qualifier);
+        $found = $scope->findQualifier($qualifier, $schema);
         if ($found === null) {
             $this->builder->addColumn(new ColumnReference($span, $qualifier, $column, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->scopeId));
-            $this->builder->addError(DiagnosticCode::UnknownTable, sprintf("Unknown table qualifier '%s'.", $qualifier), $span);
+            $this->builder->addError(DiagnosticCode::UnknownTable, sprintf("Unknown table qualifier '%s'.", $schema !== null ? $schema . '.' . $qualifier : $qualifier), $span);
 
             return $this->unknownResult();
         }

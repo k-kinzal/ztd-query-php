@@ -244,4 +244,22 @@ final class NameCodec
 
         return false;
     }
+
+    /**
+     * Answers the first name that repeats an earlier one, or null; names compare exactly, as PostgreSQL compares identifiers after folding unquoted ones to lower case.
+     *
+     * @param list<string> $names
+     */
+    public static function firstDuplicate(array $names): ?string
+    {
+        $seen = [];
+        foreach ($names as $name) {
+            if (isset($seen[$name])) {
+                return $name;
+            }
+            $seen[$name] = true;
+        }
+
+        return null;
+    }
 }

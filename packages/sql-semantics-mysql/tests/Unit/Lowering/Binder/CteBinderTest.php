@@ -74,4 +74,17 @@ final class CteBinderTest extends TestCase
 
         self::assertSame('renamed', $renamed->fields[0]->name);
     }
+
+    public function testCheckDuplicateColumnsReportsTheFirstRepeatedName(): void
+    {
+        $builder = new StatementAnalysisBuilder();
+        $binder = (new SelectBinder($builder))->cteBinder();
+        $field = static fn (string $name): Field => new Field($name, new Span(0, 1), TypeHint::unknown(), Nullability::Unknown);
+
+        $binder->checkDuplicateColumns(new RowShape([$field('a'), $field('b'), $field('A'), $field('b')], true), new Span(0, 5));
+        $binder->checkDuplicateColumns(new RowShape([$field('a'), $field('b')], true), new Span(0, 5));
+
+        self::assertSame(["Duplicate column name 'A'."], array_map(static fn ($diagnostic): string => $diagnostic->message, $builder->diagnostics));
+        self::assertSame(DiagnosticCode::DuplicateColumn, $builder->diagnostics[0]->code);
+    }
 }

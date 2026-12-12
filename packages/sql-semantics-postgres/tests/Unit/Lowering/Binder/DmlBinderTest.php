@@ -261,4 +261,12 @@ final class DmlBinderTest extends TestCase
         self::assertFalse(DmlBinder::isDefaultNode($items[0]));
         self::assertTrue(DmlBinder::isDefaultNode($items[1]));
     }
+
+    public function testWholeColumnTargetsSkipsSubscriptAndFieldTargets(): void
+    {
+        $tree = (new PostgreSqlParser('pg-17.2'))->parse('UPDATE t SET a = 1, arr[1] = 2, (b, "A") = (3, 4)');
+        $setList = $tree->find('set_clause_list')[0];
+
+        self::assertSame(['a', 'b', 'A'], DmlBinder::wholeColumnTargets($setList, 'set_target'));
+    }
 }

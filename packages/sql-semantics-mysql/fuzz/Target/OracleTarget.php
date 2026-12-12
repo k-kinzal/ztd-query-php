@@ -24,6 +24,7 @@ final class OracleTarget
         private readonly Semantics $semantics,
         private readonly bool $supportsMySql8Features,
         private readonly bool $supportsGeneratedColumns,
+        private readonly bool $rejectsDatabaseOfDerivedRelations = false,
     ) {
     }
 
@@ -38,7 +39,7 @@ final class OracleTarget
         $grammar = $semantics->profile()->grammar;
         $supports8 = $grammar !== GrammarRelease::MySql5651 && $grammar !== GrammarRelease::MySql5744;
 
-        return new self($pdo, $semantics, $supports8, $grammar !== GrammarRelease::MySql5651);
+        return new self($pdo, $semantics, $supports8, $grammar !== GrammarRelease::MySql5651, $grammar === GrammarRelease::MySql910);
     }
 
     private static function matchRelease(string $serverVersion): ?string
@@ -151,6 +152,9 @@ final class OracleTarget
         if ($this->supportsGeneratedColumns) {
             $queries['select generated column'] = 'SELECT id, doubled FROM gen_items';
         }
+        if ($this->supportsMySql8Features && !$this->rejectsDatabaseOfDerivedRelations) {
+            $queries['database-qualified cte column'] = 'WITH c AS (SELECT 1 AS a) SELECT other_db.c.a FROM c';
+        }
         if ($this->supportsMySql8Features) {
             $queries['cte with column aliases'] = 'WITH top_users(uid, uname) AS (SELECT id, name FROM users WHERE age > 10) SELECT uid, uname FROM top_users';
             $queries['window function'] = 'SELECT id, COUNT(*) OVER (PARTITION BY name) AS cnt FROM users';
@@ -174,6 +178,8 @@ final class OracleTarget
             'update simple' => 'UPDATE users SET age = age + 1 WHERE id = 1',
             'multi-table update' => "UPDATE users u JOIN orders o ON u.id = o.user_id SET u.name = 'Buyer'",
             'delete simple' => 'DELETE FROM orders WHERE id = 10',
+            'multi-table delete of one table' => 'DELETE o FROM orders o JOIN users u ON u.id = o.user_id',
+            'update assigning a column twice' => "UPDATE users SET name = 'a', name = 'b' WHERE id = 1",
         ];
 
         if ($this->supportsMySql8Features) {
@@ -195,10 +201,24 @@ final class OracleTarget
             'ambiguous column' => 'SELECT id FROM users JOIN orders ON users.id = orders.user_id',
             'unknown insert column' => 'INSERT INTO users (id, nope) VALUES (9, 1)',
             'non-lateral sibling derived table' => 'SELECT * FROM users u, (SELECT u.id) d',
+            'column of a table in another database' => 'SELECT other_db.users.id FROM users',
+            'derived table as update target' => 'UPDATE (SELECT id FROM users) d SET d.id = 3',
+            'duplicate insert column' => 'INSERT INTO users (id, id) VALUES (9, 9)',
+            'duplicate derived table column' => 'SELECT * FROM (SELECT 1 AS a, 2 AS a) d',
+            'duplicate create table column' => 'CREATE TABLE dup_t (id INT, ID INT)',
         ];
         if ($this->supportsGeneratedColumns) {
             $queries['generated column update'] = 'UPDATE gen_items SET doubled = 20 WHERE id = 1';
             $queries['generated column insert'] = 'INSERT INTO gen_items (id, base, doubled) VALUES (2, 3, 6)';
+            $queries['generated column over an unknown column'] = 'CREATE TABLE gen_t (id INT, g INT AS (nosuch * 2))';
+        }
+        if ($this->rejectsDatabaseOfDerivedRelations) {
+            $queries['database-qualified cte column'] = 'WITH c AS (SELECT 1 AS a) SELECT other_db.c.a FROM c';
+        }
+        if ($this->supportsMySql8Features) {
+            $queries['cte as update target'] = "WITH c AS (SELECT id, name FROM users) UPDATE c SET name = 'x'";
+            $queries['cte as delete target'] = 'WITH c AS (SELECT id FROM users) DELETE FROM c';
+            $queries['check on an unknown column'] = 'CREATE TABLE chk_t (id INT, CHECK (nosuch > 0))';
         }
 
         return $queries;

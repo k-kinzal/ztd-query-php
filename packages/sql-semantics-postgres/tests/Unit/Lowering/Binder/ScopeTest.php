@@ -9,6 +9,8 @@ use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
@@ -144,5 +146,22 @@ final class ScopeTest extends TestCase
         self::assertSame(4, $isolated->scopeId);
         self::assertNull($isolated->findQualifier('s'));
         self::assertNotNull($isolated->findQualifier('o'));
+    }
+
+    public function testInSchemaMatchesOnlyUnaliasedTablesOfTheSchema(): void
+    {
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
+        $declared = new TableDeclaration(new QualifiedName(null, 'users'), RelationKind::BaseTable, [], true);
+        $plain = new VisibleRelation('users', new RowShape([], true), new TableReference(new Span(0, 5), new QualifiedName(null, 'users'), null, TableResolutionKind::Declared, $declared));
+        $aliased = new VisibleRelation('u', new RowShape([], true), new TableReference(new Span(0, 7), new QualifiedName(null, 'users'), 'u', TableResolutionKind::Declared, $declared));
+        $unknown = new VisibleRelation('t', new RowShape([], false), new TableReference(new Span(0, 1), new QualifiedName(null, 't'), null, TableResolutionKind::Undeclared));
+        $cte = new VisibleRelation('c', new RowShape([], false), new TableReference(new Span(0, 1), new QualifiedName(null, 'c'), null, TableResolutionKind::CommonTable));
+
+        self::assertTrue($scope->inSchema($plain, 'public'));
+        self::assertFalse($scope->inSchema($plain, 'other'));
+        self::assertFalse($scope->inSchema($aliased, 'public'));
+        self::assertTrue($scope->inSchema($unknown, 'other'));
+        self::assertFalse($scope->inSchema($cte, 'public'));
+        self::assertFalse($scope->inSchema(new VisibleRelation('d', new RowShape([], false)), 'public'));
     }
 }

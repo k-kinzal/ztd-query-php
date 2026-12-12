@@ -10,6 +10,7 @@ use function in_array;
 use function preg_replace;
 
 use SqlParser\Parser\Node;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
@@ -53,6 +54,14 @@ final class TableDefinitionBinder
         }
         $colList = NameCodec::childNode($args, 'columnlist');
         $columns = $colList !== null ? self::extractColumns($colList, $tablePkCols, $sql) : [];
+        $names = [];
+        foreach ($columns as $column) {
+            $names[] = $column->name;
+        }
+        $duplicate = NameCodec::firstDuplicate($names);
+        if ($duplicate !== null) {
+            $builder->addError(DiagnosticCode::DuplicateColumn, "Duplicate column name: {$duplicate}.", $span ?? NameCodec::spanOf($args));
+        }
         $inline = self::collectInlineConstraints($colList, $sql);
         $primaryKey = $tableConstraints['primaryKey'] !== [] ? $tableConstraints['primaryKey'] : self::columnPrimaryKeys($columns);
         $withoutRowid = self::hasWithoutRowid(NameCodec::childNode($args, 'table_option_set'));

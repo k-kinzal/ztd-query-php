@@ -32,8 +32,9 @@ final class DdlBinderTest extends TestCase
         $stmt = Analyzer::firstStmt((new PostgreSqlParser('pg-17.2'))->parse($sql));
         self::assertNotNull($stmt);
         $builder = new StatementAnalysisBuilder(new Span(0, strlen($sql)));
+        $scope = new Scope(new Catalog([], ['pg_temp', 'public'], false, true, 'public'));
 
-        DdlBinder::bindCreateTable($stmt, $builder);
+        DdlBinder::bindCreateTable($stmt, $scope, $builder, $sql);
         $analysis = $builder->build();
 
         self::assertCount(1, $analysis->schemaEffects);
@@ -162,5 +163,16 @@ final class DdlBinderTest extends TestCase
 
         self::assertCount(1, $cols);
         self::assertSame('a', $cols[0]->name);
+    }
+
+    public function testCheckDuplicateColumnsReportsTheFirstRepeatedColumn(): void
+    {
+        $builder = new StatementAnalysisBuilder(new Span(0, 10));
+        $column = static fn (string $name): ColumnDeclaration => new ColumnDeclaration($name, TypeHint::unknown(), Nullability::Unknown);
+
+        DdlBinder::checkDuplicateColumns([$column('a'), $column('b'), $column('a')], new Span(0, 10), $builder);
+        DdlBinder::checkDuplicateColumns([$column('A'), $column('a')], new Span(0, 10), $builder);
+
+        self::assertSame(['Column "a" specified more than once'], array_map(static fn ($diagnostic): string => $diagnostic->message, $builder->diagnostics));
     }
 }

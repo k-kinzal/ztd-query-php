@@ -6,6 +6,7 @@ namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
 use function count;
 use function in_array;
+use function sprintf;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\TableReference;
@@ -17,6 +18,7 @@ use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\SchemaEffect;
 use SqlSemantics\Schema\SchemaEffectKind;
 use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\Span;
 use SqlSemantics\StatementKind;
 
 /**
@@ -81,10 +83,13 @@ final class DdlBinder
         $queryNode = self::findDescendant($node, ['query_expression', 'select_init']);
         $querySpan = $queryNode !== null ? NameCodec::spanOf($queryNode) : null;
         $decl = TableDefinitionBinder::buildTableDeclaration($node, $qname, $kind, $span, true, $querySpan, $this->backslashEscapes);
+        $this->checkDuplicateDeclaredColumns($decl, $span);
+        $this->bindTableExpressions($node, $decl, $scope);
         if ($queryNode !== null) {
             $shape = $this->selectBinder->bindQuery($queryNode, $scope);
             if ($decl->columns === [] && $shape !== null) {
                 $decl = TableDefinitionBinder::fromRowShape($qname, $kind, $shape, [], $span, $querySpan);
+                $this->checkDuplicateDeclaredColumns($decl, $span);
                 $this->builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, $conditional));
 
                 return;
@@ -109,6 +114,60 @@ final class DdlBinder
     }
 
     /**
+     * Reports a column a created table or view would declare twice; MySQL rejects it with error 1060 ("Duplicate column name").
+     */
+    public function checkDuplicateDeclaredColumns(TableDeclaration $decl, Span $span): void
+    {
+        $names = [];
+        foreach ($decl->columns as $column) {
+            $names[] = $column->name;
+        }
+        $duplicate = NameCodec::firstDuplicate($names);
+        if ($duplicate !== null) {
+            $this->builder->addError(DiagnosticCode::DuplicateColumn, sprintf("Duplicate column name '%s'.", $duplicate), $span);
+        }
+    }
+
+    /**
+     * Binds what a `CREATE TABLE` body refers to.
+     *
+     * Generated-column expressions and the `CHECK` constraints MySQL 8.0.16 and later enforce name columns of the
+     * table being created and are bound against it; MySQL 5.6 and 5.7 parse `CHECK` and ignore it, and their
+     * grammars place it outside `column_attribute` and `table_constraint_def`, so it is left unbound there. The
+     * table named by each `REFERENCES` is recorded without a diagnostic: whether a missing one is an error depends
+     * on the session's `foreign_key_checks`.
+     */
+    public function bindTableExpressions(Node $node, TableDeclaration $decl, Scope $scope): void
+    {
+        if ($decl->columns === []) {
+            return;
+        }
+        $selfScope = $scope->withRelation(new VisibleRelation($decl->name->name, VisibleRelation::shapeOf($decl), null, false, $decl));
+        $exprBinder = $this->selectBinder->exprBinder();
+        foreach (self::findAllDescendants($node, ['column_attribute', 'table_constraint_def']) as $owner) {
+            $check = NameCodec::firstChild($owner, ['check_constraint']);
+            $expr = $check !== null ? NameCodec::firstChild($check, ['expr']) : null;
+            if ($expr !== null) {
+                $exprBinder->bind($expr, $selfScope);
+            }
+        }
+        foreach (self::findAllDescendants($node, ['field_def']) as $fieldDef) {
+            $expr = NameCodec::firstChild(NameCodec::firstChild($fieldDef, ['generated_column_func']) ?? $fieldDef, ['expr']);
+            if ($expr !== null) {
+                $exprBinder->bind($expr, $selfScope);
+            }
+        }
+        $catalog = $scope->catalog->resolve($decl->name)->declaration === null ? $scope->catalog->with($decl) : $scope->catalog;
+        $catalogScope = new Scope($catalog, $scope->ctes, [], null, $scope->scopeId, $scope->derivedIgnoresDatabase);
+        foreach (self::findAllDescendants($node, ['references']) as $references) {
+            $tableIdent = NameCodec::firstChild($references, ['table_ident']);
+            if ($tableIdent !== null) {
+                $this->recordTableLookup($tableIdent, NameCodec::qualifiedTableName($tableIdent), $catalogScope, true);
+            }
+        }
+    }
+
+    /**
      * Binds a `CREATE [OR REPLACE] VIEW` statement from its `view_tail` node.
      */
     public function bindCreateView(Node $viewTail, Node $stmtNode, Scope $scope): void
@@ -127,6 +186,7 @@ final class DdlBinder
         $decl = $shape !== null
             ? TableDefinitionBinder::fromRowShape($qname, RelationKind::View, $shape, $colAliases, $span, $querySpan)
             : new TableDeclaration($qname, RelationKind::View, [], false, $span, [], [], [], [], [], $querySpan);
+        $this->checkDuplicateDeclaredColumns($decl, $span);
         $this->builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateView, $qname, $decl, NameCodec::hasKeyword($stmtNode, 'REPLACE')));
     }
 

@@ -7,12 +7,16 @@ namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 use function in_array;
 
 use SqlParser\Parser\Node;
+use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
 use SqlSemantics\Schema\CheckConstraint;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\ForeignKeyConstraint;
+use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Schema\UniqueConstraint;
 use SqlSemantics\TypeHint;
 
@@ -150,5 +154,34 @@ final class TableDefinitionBinder
             $colState['generatedStorage'],
             $colState['unique'],
         );
+    }
+
+    /**
+     * Binds what a `CREATE TABLE` body refers to.
+     *
+     * The table named by each `REFERENCES` is recorded, resolving to the table being created when it refers to
+     * itself; PostgreSQL rejects a referenced table that does not exist. `CHECK` and generated-column expressions
+     * name columns of the table being created and are bound against it.
+     */
+    public static function bindTableExpressions(Node $stmt, TableDeclaration $decl, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
+    {
+        $selfScope = $scope->withRelation(new VisibleRelation($decl->name->name, VisibleRelation::shapeOf($decl), null, false, $decl));
+        $catalog = $scope->catalog->resolve($decl->name)->declaration === null ? $scope->catalog->with($decl) : $scope->catalog;
+        $catalogScope = new Scope($catalog, $scope->ctes, [], null, $scope->scopeId);
+        foreach ([...$stmt->find('ColConstraintElem'), ...$stmt->find('ConstraintElem')] as $elem) {
+            $target = NameCodec::childNode($elem, 'qualified_name');
+            if ($target !== null && NameCodec::hasToken($elem, 'REFERENCES')) {
+                $qname = NameCodec::qualifiedName($target);
+                $span = NameCodec::spanOf($target);
+                DdlBinder::recordObjectRef($qname, $span, $catalogScope, $builder);
+                if ($catalogScope->catalog->resolve($qname)->kind === TableResolutionKind::Missing) {
+                    $builder->addError(DiagnosticCode::UnknownTable, 'Relation "' . $qname->toString() . '" does not exist', $span);
+                }
+            }
+            $expr = NameCodec::childNode($elem, 'a_expr');
+            if ($expr !== null) {
+                ExprBinder::bind($expr, $selfScope, $builder, $sql);
+            }
+        }
     }
 }

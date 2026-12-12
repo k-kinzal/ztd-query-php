@@ -6,6 +6,7 @@ namespace SqlSemantics\Platform\PostgreSql;
 
 use function dirname;
 use function hash_file;
+use function in_array;
 
 use InvalidArgumentException;
 use SqlParser\Lexer\ParameterSyntax;
@@ -21,6 +22,8 @@ use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
 use SqlSemantics\Platform\PostgreSql\Lowering\Productions;
 use SqlSemantics\Schema\Catalog;
 use SqlSemantics\Schema\TableDeclaration;
+
+use function str_starts_with;
 
 /**
  * Wires the PostgreSQL grammar releases, parser instances, and production tables into semantic analysis.
@@ -59,11 +62,13 @@ final class Platform
         if ($mode !== null) {
             throw new InvalidArgumentException('PostgreSQL reads SQL under no session mode; ' . $mode::class . ' given.');
         }
-        $release = GrammarRelease::tryFrom((new PostgreSqlParser($version))->version());
-        if ($release === null) {
+        $registry = new VersionRegistry();
+        $name = $version ?? $registry->resolve(PostgreSqlVersion::DIALECT)->name;
+        $release = GrammarRelease::tryFrom(str_starts_with($name, 'pg-') ? $name : 'pg-' . $name);
+        if ($release === null || !in_array($release->value, $registry->names(PostgreSqlVersion::DIALECT), true)) {
             throw new InvalidArgumentException('No semantic profile exists for the selected grammar release.');
         }
-        $artifact = (new VersionRegistry())->resolve(PostgreSqlVersion::DIALECT, $release->value);
+        $artifact = $registry->resolve(PostgreSqlVersion::DIALECT, $release->value);
         if (hash_file('sha256', $artifact->tablePath) !== $release->grammarDigest() || hash_file('sha256', $artifact->keywordPath) !== $release->keywordDigest()) {
             throw new InvalidArgumentException('The installed grammar artifacts do not match the fixed semantic profile.');
         }

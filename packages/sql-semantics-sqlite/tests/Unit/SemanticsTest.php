@@ -19,6 +19,7 @@ use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Platform\Sqlite\Contract\SemanticException;
 use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\QualifiedName;
@@ -135,6 +136,8 @@ final class SemanticsTest extends TestCase
         yield 'update returning' => ['UPDATE users SET age = age + 1 WHERE id = 1 RETURNING id, age'];
         yield 'delete returning' => ['DELETE FROM orders WHERE id = 10 RETURNING id'];
         yield 'select generated column' => ['SELECT id, doubled FROM gen_items'];
+        yield 'schema-qualified columns of a table and its alias' => ['SELECT main.users.id, MAIN.u.age FROM users, users u'];
+        yield 'boolean literals' => ['SELECT TRUE, FALSE FROM users'];
     }
 
     #[DataProvider('providerValidOracleQueries')]
@@ -198,6 +201,9 @@ final class SemanticsTest extends TestCase
         yield 'generated column update' => ['UPDATE gen_items SET doubled = 20 WHERE id = 1'];
         yield 'generated column insert' => ['INSERT INTO gen_items (id, base, doubled) VALUES (2, 3, 6)'];
         yield 'non-lateral sibling derived table' => ['SELECT * FROM users u, (SELECT u.id) d'];
+        yield 'column of a table in another schema' => ['SELECT temp.users.id FROM users'];
+        yield 'schema-qualified cte column' => ['WITH c AS (SELECT 1 AS a) SELECT main.c.a FROM c'];
+        yield 'duplicate column in create table' => ['CREATE TABLE bad (id INT, ID INT)'];
     }
 
     #[DataProvider('providerInvalidOracleQueries')]
@@ -427,5 +433,36 @@ final class SemanticsTest extends TestCase
         self::assertFalse($fwdCte->hasErrors());
         self::assertSame(['v'], array_map(static fn ($f): ?string => $f->name, $fwdCte->fields()));
         self::assertFalse($omittedUpsert->hasErrors());
+    }
+
+    public function testProfileAcceptsVersionWithOrWithoutTagPrefix(): void
+    {
+        self::assertSame('sqlite-3.47.2', (new Semantics('3.47.2'))->profile()->grammar->value);
+        self::assertSame('sqlite-3.47.2', (new Semantics('sqlite-3.47.2'))->profile()->grammar->value);
+    }
+
+    public function testReadsBareTrueAndFalseAsLiteralsWhenNoDeclaredColumnHasTheirName(): void
+    {
+        $semantics = new Semantics();
+
+        $open = $semantics->analyze('SELECT TRUE, FALSE, "true" FROM unknown_tbl');
+        $declared = $semantics->analyze('CREATE TABLE flags ("true" INT)');
+        $column = $semantics->analyze('SELECT TRUE FROM flags', [$declared]);
+
+        self::assertSame(['true'], array_map(static fn ($c): string => $c->name, $open->columnReferences()));
+        self::assertSame([ColumnResolutionKind::Declared], array_map(static fn ($c): ColumnResolutionKind => $c->resolution, $column->columnReferences()));
+    }
+
+    public function testDowngradesDiagnosticsOfCtesTheStatementNeverReads(): void
+    {
+        $semantics = new Semantics();
+        $sql = 'WITH a AS (SELECT nosuch FROM nosuch), b AS (SELECT * FROM a) SELECT 1';
+
+        $unread = $semantics->analyze($sql, $semantics->context([]));
+        $read = $semantics->inspect('WITH a AS (SELECT nosuch FROM nosuch), b AS (SELECT * FROM a) SELECT * FROM b', $semantics->context([]));
+
+        self::assertSame([DiagnosticSeverity::Warning], array_map(static fn ($d): DiagnosticSeverity => $d->severity, $unread->diagnostics()));
+        self::assertSame([DiagnosticSeverity::Error], array_map(static fn ($d): DiagnosticSeverity => $d->severity, $read->diagnostics()));
+        self::assertSame(['a AS (SELECT nosuch FROM nosuch)', 'b AS (SELECT * FROM a)'], array_map(static fn ($c): string => $c->span->slice($sql), $unread->ctes()));
     }
 }

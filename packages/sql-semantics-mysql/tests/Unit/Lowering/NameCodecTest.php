@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
@@ -156,5 +157,16 @@ final class NameCodecTest extends TestCase
 
         $body = NameCodec::unwrapQueryBody($subquery);
         self::assertSame('SELECT 1', NameCodec::spanOf($body)->slice($sql));
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    #[TestWith([['id', 'name', 'ID'], 'ID'])]
+    #[TestWith([['id', 'name'], null])]
+    #[TestWith([['Ä', 'ä'], 'ä'])]
+    public function testFirstDuplicateComparesNamesIgnoringCase(array $names, ?string $expected): void
+    {
+        self::assertSame($expected, NameCodec::firstDuplicate($names));
     }
 }

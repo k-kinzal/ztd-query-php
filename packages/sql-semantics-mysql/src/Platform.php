@@ -123,6 +123,7 @@ final class Platform
             $context->catalog,
             !$context->profile->lexical->noBackslashEscapes,
             $this->productions($context->profile),
+            $context->profile->grammar !== GrammarRelease::MySql910,
         ))->analyze($tree);
     }
 }

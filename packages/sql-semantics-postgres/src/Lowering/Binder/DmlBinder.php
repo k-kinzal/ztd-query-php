@@ -184,6 +184,10 @@ final class DmlBinder
                     $targetSpans[] = $colSpan;
                 }
             }
+            $duplicate = NameCodec::firstDuplicate(self::wholeColumnTargets($colList, 'insert_column_item'));
+            if ($duplicate !== null) {
+                $builder->addError(DiagnosticCode::DuplicateColumn, 'Column "' . $duplicate . '" specified more than once', NameCodec::spanOf($colList));
+            }
         }
         $select = NameCodec::childNode($rest, 'SelectStmt');
         if ($select !== null) {
@@ -300,8 +304,35 @@ final class DmlBinder
                 ExprBinder::bind($rhs, $scope, $builder, $sql);
             }
         }
+        $duplicate = NameCodec::firstDuplicate(self::wholeColumnTargets($setList, 'set_target'));
+        if ($duplicate !== null) {
+            $builder->addError(DiagnosticCode::DuplicateColumn, 'Multiple assignments to same column "' . $duplicate . '"', NameCodec::spanOf($setList));
+        }
 
         return $cols;
+    }
+
+    /**
+     * Answers the columns a target list writes whole, in order.
+     *
+     * A target with a subscript or a field (`arr[1]`, `point.x`) writes part of a column, and PostgreSQL accepts
+     * several of them on one column, so only targets without indirection are answered.
+     *
+     * @param string $itemName `insert_column_item` or `set_target`
+     * @return list<string>
+     */
+    public static function wholeColumnTargets(Node $list, string $itemName): array
+    {
+        $names = [];
+        foreach ($list->find($itemName) as $item) {
+            $colId = NameCodec::childNode($item, 'ColId');
+            $indirection = NameCodec::childNode($item, 'opt_indirection');
+            if ($colId !== null && ($indirection === null || $indirection->tokens() === [])) {
+                $names[] = NameCodec::extractName($colId);
+            }
+        }
+
+        return $names;
     }
 
     /**

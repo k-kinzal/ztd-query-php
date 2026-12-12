@@ -217,4 +217,23 @@ final class NameCodec
 
         return false;
     }
+
+    /**
+     * Answers the first name that repeats an earlier one, compared as SQLite compares identifiers (ignoring ASCII case), or null.
+     *
+     * @param list<string> $names
+     */
+    public static function firstDuplicate(array $names): ?string
+    {
+        $seen = [];
+        foreach ($names as $name) {
+            $key = self::normalize($name);
+            if (isset($seen[$key])) {
+                return $name;
+            }
+            $seen[$key] = true;
+        }
+
+        return null;
+    }
 }

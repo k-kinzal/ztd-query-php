@@ -182,6 +182,7 @@ final class FromBinder
         $shape = $subquery !== null ? ($this->selectBinder->bindQuery($subquery, $subScope) ?? new RowShape([], false)) : new RowShape([], false);
         $colAliases = $this->cteBinder->extractDerivedColumns($node);
         $finalShape = $this->cteBinder->applyColumnAliases($shape, $colAliases);
+        $this->cteBinder->checkDuplicateColumns($finalShape, NameCodec::spanOf($node));
         if ($alias !== '' && $scope->hasLocalAlias($alias)) {
             $this->builder->addError(DiagnosticCode::DuplicateAlias, sprintf("Not unique table/alias: '%s'.", $alias), NameCodec::spanOf($node));
         }
@@ -234,7 +235,7 @@ final class FromBinder
         if ($rightJoin) {
             $leftScope = $leftScope->withAllRelationsNullable();
         }
-        $rightOnly = $this->bindTableItem($operands[1], new Scope($scope->catalog, $scope->ctes, [], $scope->parent, $scope->scopeId), $writeTargets);
+        $rightOnly = $this->bindTableItem($operands[1], new Scope($scope->catalog, $scope->ctes, [], $scope->parent, $scope->scopeId, $scope->derivedIgnoresDatabase), $writeTargets);
         if ($leftJoin) {
             $rightOnly = $rightOnly->withAllRelationsNullable();
         }

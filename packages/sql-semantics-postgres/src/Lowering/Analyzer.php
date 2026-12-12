@@ -110,7 +110,7 @@ final class Analyzer
     public static function dispatchDdlOrControl(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql): void
     {
         match ($stmt->name) {
-            'CreateStmt' => DdlBinder::bindCreateTable($stmt, $builder, $sql),
+            'CreateStmt' => DdlBinder::bindCreateTable($stmt, $scope, $builder, $sql),
             'CreateAsStmt' => DdlBinder::bindCreateTableAs($stmt, $scope, $builder, $sql),
             'ViewStmt' => DdlBinder::bindCreateView($stmt, $scope, $builder, $sql, false),
             'CreateMatViewStmt' => DdlBinder::bindCreateView($stmt, $scope, $builder, $sql, true),

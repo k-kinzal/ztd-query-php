@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\QueryScopeKind;
@@ -322,5 +323,69 @@ final class SemanticsTest extends TestCase
         $renameConstraint = $semantics->analyze('ALTER TABLE users RENAME CONSTRAINT users_pkey TO pk_users', [$u]);
         self::assertCount(1, $renameConstraint->schemaEffects());
         self::assertSame([], $renameConstraint->schemaEffects()[0]->renamedColumns);
+    }
+
+    #[TestWith(['17.2', 'pg-17.2'])]
+    #[TestWith(['pg-16.6', 'pg-16.6'])]
+    #[TestWith(['16.6', 'pg-16.6'])]
+    public function testProfileAcceptsVersionWithOrWithoutTagPrefix(string $version, string $grammar): void
+    {
+        self::assertSame($grammar, (new Semantics($version))->profile()->grammar->value);
+    }
+
+    public function testSchemaQualifiedColumnReferencesNameOnlyUnaliasedTablesOfThatSchema(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY)');
+
+        self::assertSame([], $semantics->analyze('SELECT public.users.id FROM users', [$users])->diagnostics());
+        self::assertSame([], $semantics->analyze('SELECT public.users.id FROM public.users', [$users])->diagnostics());
+        $other = $semantics->inspect('SELECT other.users.id FROM users', [$users]);
+        self::assertSame(['Unknown table qualifier "other.users"'], array_map(static fn ($d): string => $d->message, $other->diagnostics()));
+        $aliased = $semantics->inspect('SELECT public.u.id FROM users u', [$users]);
+        self::assertSame([DiagnosticCode::UnknownTable], array_map(static fn ($d): DiagnosticCode => $d->code, $aliased->diagnostics()));
+        $cte = $semantics->inspect('WITH c AS (SELECT 1 AS a) SELECT public.c.a FROM c', [$users]);
+        self::assertSame([DiagnosticCode::UnknownTable], array_map(static fn ($d): DiagnosticCode => $d->code, $cte->diagnostics()));
+    }
+
+    #[TestWith(['CREATE TABLE bad (id INT, ID INT)', 'Column "id" specified more than once'])]
+    #[TestWith(['CREATE TABLE bad AS SELECT 1 AS a, 2 AS a', 'Column "a" specified more than once'])]
+    #[TestWith(['CREATE VIEW v AS SELECT 1, 2', 'Column "?column?" specified more than once'])]
+    #[TestWith(['CREATE MATERIALIZED VIEW v (a, a) AS SELECT 1, 2', 'Column "a" specified more than once'])]
+    #[TestWith(['INSERT INTO users (id, "id") VALUES (1, 2)', 'Column "id" specified more than once'])]
+    #[TestWith(["UPDATE users SET name = 'a', name = 'b'", 'Multiple assignments to same column "name"'])]
+    #[TestWith(['UPDATE users SET (id, id) = (1, 2)', 'Multiple assignments to same column "id"'])]
+    #[TestWith(["INSERT INTO users (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET name = 'a', name = 'b'", 'Multiple assignments to same column "name"'])]
+    public function testDuplicateColumnDiagnostics(string $sql, string $message): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name TEXT)');
+
+        $stmt = $semantics->inspect($sql, [$users]);
+
+        self::assertSame([$message], array_map(static fn ($d): string => $d->message, $stmt->diagnostics()));
+        self::assertSame(DiagnosticCode::DuplicateColumn, $stmt->diagnostics()[0]->code);
+        self::assertSame([], $semantics->analyze('CREATE TABLE ok ("A" INT, a INT)')->diagnostics());
+        self::assertSame([], $semantics->analyze('SELECT * FROM (SELECT 1 AS a, 2 AS a) d')->diagnostics());
+    }
+
+    public function testCreateTableBindsReferencesChecksAndGeneratedColumns(): void
+    {
+        $semantics = new Semantics();
+        $users = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY)');
+
+        $child = $semantics->analyze('CREATE TABLE child (id INT, uid INT REFERENCES users (id), g INT GENERATED ALWAYS AS (id * 2) STORED, CHECK (id > 0))', [$users]);
+        $missing = $semantics->inspect('CREATE TABLE child (uid INT REFERENCES nosuch (id), CHECK (other > 0))', [$users]);
+
+        self::assertSame(['users'], array_map(static fn ($t): string => $t->name->name, $child->tableReferences()));
+        self::assertSame(['id', 'id'], array_map(static fn ($c): string => $c->name, $child->columnReferences()));
+        self::assertSame([DiagnosticCode::UnknownTable, DiagnosticCode::UnknownColumn], array_map(static fn ($d): DiagnosticCode => $d->code, $missing->diagnostics()));
+    }
+
+    public function testMaterializedViewTakesItsColumnList(): void
+    {
+        $view = (new Semantics())->analyze('CREATE MATERIALIZED VIEW v (x, y) AS SELECT 1, 2');
+
+        self::assertSame(['x', 'y'], array_map(static fn ($c): string => $c->name, $view->declarations()[0]->columns));
     }
 }

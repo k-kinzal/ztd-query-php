@@ -171,14 +171,27 @@ final class ExprBinder
      */
     public static function bindFuncExpr(Node $expr, Scope $scope, StatementAnalysisBuilder $builder, string $sql, ?RowShape $outputShape): array
     {
+        $argTypes = [];
+        $app = null;
         foreach ($expr->children as $child) {
-            if ($child instanceof Node && $child->name !== 'func_name' && $child->name !== 'Typename') {
-                self::bind($child, $scope, $builder, $sql, $outputShape);
+            if (!$child instanceof Node || $child->name === 'func_name' || $child->name === 'Typename') {
+                continue;
             }
+            if ($child->name !== 'func_application') {
+                self::bind($child, $scope, $builder, $sql, $outputShape);
+                continue;
+            }
+            $app = $child;
+            $argTypes = FunctionCallBinder::bindApplication($child, $scope, $builder, $sql, $outputShape);
         }
         $funcName = self::topLevelFuncName($expr);
         if ($funcName === 'count') {
             return [new TypeHint(TypeCategory::Integer, 'bigint'), Nullability::NonNull];
+        }
+        $catalogName = $app !== null ? FunctionCallBinder::catalogName($app) : null;
+        $type = $catalogName !== null ? TypeMapper::fromFunctionCall($catalogName, $argTypes) : TypeHint::unknown();
+        if ($type->category !== TypeCategory::Unknown) {
+            return [$type, Nullability::Unknown];
         }
         if ($funcName === 'cast' || $funcName === 'treat') {
             $typeNode = NameCodec::childNode($expr, 'Typename');
@@ -206,24 +219,30 @@ final class ExprBinder
             return [TypeHint::unknown(), Nullability::Unknown];
         }
         $span = NameCodec::spanOf($colRef);
-        if (count($parts) >= 2) {
-            return self::bindQualifiedColumn($parts[count($parts) - 2], $parts[count($parts) - 1], $span, $scope, $builder);
+        $count = count($parts);
+        if ($count === 3 && $scope->findQualifier($parts[1], $parts[0]) === null && $scope->findQualifier($parts[0]) !== null) {
+            self::bindQualifiedColumn($parts[0], $parts[1], $span, $scope, $builder);
+
+            return [TypeHint::unknown(), Nullability::Unknown];
+        }
+        if ($count >= 2) {
+            return self::bindQualifiedColumn($parts[$count - 2], $parts[$count - 1], $span, $scope, $builder, $count === 3 ? $parts[0] : null);
         }
 
         return self::bindUnqualifiedColumn($parts[0], $span, $scope, $builder, $outputShape);
     }
 
     /**
-     * Resolves a qualified `qualifier.column` reference and records it in `$builder`.
+     * Resolves a qualified `qualifier.column` reference (`schema.qualifier.column` when `$schema` is given) and records it in `$builder`.
      *
      * @return array{TypeHint, Nullability}
      */
-    public static function bindQualifiedColumn(string $qualifier, string $colName, \SqlSemantics\Span $span, Scope $scope, StatementAnalysisBuilder $builder): array
+    public static function bindQualifiedColumn(string $qualifier, string $colName, \SqlSemantics\Span $span, Scope $scope, StatementAnalysisBuilder $builder, ?string $schema = null): array
     {
-        $found = $scope->findQualifier($qualifier);
+        $found = $scope->findQualifier($qualifier, $schema);
         if ($found === null) {
             $builder->addColumn(new ColumnReference($span, $qualifier, $colName, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->scopeId));
-            $builder->addError(DiagnosticCode::UnknownTable, 'Unknown table qualifier "' . $qualifier . '"', $span);
+            $builder->addError(DiagnosticCode::UnknownTable, 'Unknown table qualifier "' . ($schema !== null ? $schema . '.' . $qualifier : $qualifier) . '"', $span);
 
             return [TypeHint::unknown(), Nullability::Unknown];
         }

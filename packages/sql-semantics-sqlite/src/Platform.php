@@ -7,6 +7,7 @@ namespace SqlSemantics\Platform\Sqlite;
 use function array_shift;
 use function dirname;
 use function hash_file;
+use function in_array;
 
 use InvalidArgumentException;
 use SqlParser\Parser\SqlParser;
@@ -21,6 +22,7 @@ use SqlSemantics\Platform\Sqlite\Lowering\Productions;
 use SqlSemantics\Schema\Catalog;
 use SqlSemantics\Schema\TableDeclaration;
 
+use function str_starts_with;
 use function strcasecmp;
 
 /**
@@ -60,11 +62,13 @@ final class Platform
         if ($mode !== null) {
             throw new InvalidArgumentException('SQLite reads SQL under no session mode; ' . $mode::class . ' given.');
         }
-        $release = GrammarRelease::tryFrom((new SqliteParser($version))->version());
-        if ($release === null) {
+        $registry = new VersionRegistry();
+        $name = $version ?? $registry->resolve('sqlite')->name;
+        $release = GrammarRelease::tryFrom(str_starts_with($name, 'sqlite-') ? $name : 'sqlite-' . $name);
+        if ($release === null || !in_array($release->value, $registry->names('sqlite'), true)) {
             throw new InvalidArgumentException('No semantic profile exists for the selected grammar release.');
         }
-        $artifact = (new VersionRegistry())->resolve('sqlite', $release->value);
+        $artifact = $registry->resolve('sqlite', $release->value);
         if (hash_file('sha256', $artifact->tablePath) !== $release->grammarDigest() || hash_file('sha256', $artifact->keywordPath) !== $release->keywordDigest()) {
             throw new InvalidArgumentException('The installed grammar artifacts do not match the fixed semantic profile.');
         }

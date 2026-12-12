@@ -9,9 +9,12 @@ use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\Catalog;
 use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
@@ -131,5 +134,34 @@ final class ScopeTest extends TestCase
         self::assertSame(99, $derived->scopeId);
         self::assertNull($derived->findQualifier('s'));
         self::assertNotNull($derived->findQualifier('o'));
+    }
+
+    public function testInSchemaComparesTheDatabaseOfBaseTablesOnly(): void
+    {
+        $scope = new Scope(new Catalog([], ['shop'], false, true, 'shop'));
+        $current = new VisibleRelation('u', new RowShape([], false), new TableReference(new Span(0, 5), new QualifiedName(null, 'users'), 'u', TableResolutionKind::Undeclared));
+        $qualified = new VisibleRelation('users', new RowShape([], false), new TableReference(new Span(0, 9), new QualifiedName('app', 'users'), null, TableResolutionKind::Undeclared));
+        $cte = new VisibleRelation('c', new RowShape([], false), new TableReference(new Span(0, 1), new QualifiedName(null, 'c'), null, TableResolutionKind::CommonTable));
+        $derived = new VisibleRelation('d', new RowShape([], false));
+
+        self::assertTrue($scope->inSchema($current, 'shop'));
+        self::assertFalse($scope->inSchema($current, 'other'));
+        self::assertTrue($scope->inSchema($qualified, 'app'));
+        self::assertFalse($scope->inSchema($qualified, 'shop'));
+        self::assertTrue($scope->inSchema($cte, 'other'));
+        self::assertTrue($scope->inSchema($derived, 'other'));
+        $strict = new Scope(new Catalog([], ['shop'], false, true, 'shop'), [], [], null, null, false);
+        self::assertFalse($strict->inSchema($cte, 'shop'));
+        self::assertFalse($strict->inSchema($derived, 'shop'));
+        self::assertTrue($strict->inSchema($current, 'shop'));
+    }
+
+    public function testFindQualifierWithSchemaSkipsTablesOfOtherDatabases(): void
+    {
+        $rel = new VisibleRelation('users', new RowShape([], false), new TableReference(new Span(0, 5), new QualifiedName(null, 'users'), null, TableResolutionKind::Undeclared));
+        $scope = (new Scope(new Catalog([], ['shop'], false, true, 'shop')))->withRelation($rel);
+
+        self::assertSame([$rel, false], $scope->findQualifier('users', 'shop'));
+        self::assertNull($scope->findQualifier('users', 'other'));
     }
 }

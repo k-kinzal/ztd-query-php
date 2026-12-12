@@ -10,6 +10,8 @@ use RuntimeException;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
+use SqlSemantics\Platform\PostgreSql\Contract\SearchPath;
 use SqlSemantics\Platform\PostgreSql\Semantics;
 
 /**
@@ -25,7 +27,7 @@ final class OracleTarget
 
     public static function forVersion(PDO $pdo, ?string $version = null): self
     {
-        return new self($pdo, new Semantics($version));
+        return new self($pdo, new Semantics($version, null, ParameterStyle::Native, new SearchPath('oracle_pg_test')));
     }
 
     /**
@@ -121,6 +123,7 @@ final class OracleTarget
             'delete returning' => 'DELETE FROM orders WHERE id = 10 RETURNING id',
             'data modifying cte' => 'WITH moved AS (DELETE FROM orders WHERE id = 10 RETURNING id, amount) SELECT id, amount FROM moved',
             'select generated column' => 'SELECT id, doubled FROM gen_items',
+            'schema-qualified column of an unaliased table' => 'SELECT oracle_pg_test.users.id FROM users',
         ];
     }
 
@@ -139,6 +142,14 @@ final class OracleTarget
             'generated column insert' => 'INSERT INTO gen_items (id, base, doubled) VALUES (2, 3, 6)',
             'non-lateral sibling derived table' => 'SELECT * FROM users u, (SELECT u.id) d',
             'non-recursive cte forward reference' => 'WITH a AS (SELECT id FROM b), b AS (SELECT id FROM users) SELECT id FROM a',
+            'column of a table in another schema' => 'SELECT other.users.id FROM users',
+            'schema-qualified column of an aliased table' => 'SELECT oracle_pg_test.u.id FROM users u',
+            'duplicate insert column' => 'INSERT INTO users (id, id) VALUES (9, 9)',
+            'update assigning a column twice' => "UPDATE users SET name = 'a', name = 'b'",
+            'duplicate create table column' => 'CREATE TABLE dup_t (id INT, ID INT)',
+            'duplicate view column' => 'CREATE VIEW dup_v AS SELECT 1, 2',
+            'check on an unknown column' => 'CREATE TABLE chk_t (id INT, CHECK (nosuch > 0))',
+            'reference to a missing table' => 'CREATE TABLE ref_t (id INT REFERENCES nosuch (id))',
         ];
     }
 

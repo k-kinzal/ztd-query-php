@@ -9,6 +9,7 @@ use function count;
 
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Nullability;
 use SqlSemantics\Schema\Catalog;
 
@@ -29,6 +30,7 @@ final class Scope
      *
      * @param array<string, CteDefinition> $ctes
      * @param list<VisibleRelation> $relations
+     * @param bool $derivedIgnoresDatabase Whether a database named before a CTE or derived table is ignored (MySQL before 9.1) rather than rejected (9.1 and later)
      */
     public function __construct(
         public readonly Catalog $catalog,
@@ -36,6 +38,7 @@ final class Scope
         public readonly array $relations = [],
         public readonly ?self $parent = null,
         public readonly ?int $scopeId = null,
+        public readonly bool $derivedIgnoresDatabase = true,
     ) {
     }
 
@@ -44,7 +47,7 @@ final class Scope
      */
     public function withScopeId(int $scopeId): self
     {
-        return new self($this->catalog, $this->ctes, $this->relations, $this->parent, $scopeId);
+        return new self($this->catalog, $this->ctes, $this->relations, $this->parent, $scopeId, $this->derivedIgnoresDatabase);
     }
 
     /**
@@ -55,7 +58,7 @@ final class Scope
         $ctes = $this->ctes;
         $ctes[strtolower($cte->name)] = $cte;
 
-        return new self($this->catalog, $ctes, $this->relations, $this->parent, $this->scopeId);
+        return new self($this->catalog, $ctes, $this->relations, $this->parent, $this->scopeId, $this->derivedIgnoresDatabase);
     }
 
     /**
@@ -66,7 +69,7 @@ final class Scope
         $relations = $this->relations;
         $relations[] = $relation;
 
-        return new self($this->catalog, $this->ctes, $relations, $this->parent, $this->scopeId);
+        return new self($this->catalog, $this->ctes, $relations, $this->parent, $this->scopeId, $this->derivedIgnoresDatabase);
     }
 
     /**
@@ -80,6 +83,7 @@ final class Scope
             array_map(static fn (VisibleRelation $rel): VisibleRelation => $rel->asNullable(), $this->relations),
             $this->parent,
             $this->scopeId,
+            $this->derivedIgnoresDatabase,
         );
     }
 
@@ -88,7 +92,7 @@ final class Scope
      */
     public function child(?int $scopeId = null): self
     {
-        return new self($this->catalog, $this->ctes, [], $this, $scopeId);
+        return new self($this->catalog, $this->ctes, [], $this, $scopeId, $this->derivedIgnoresDatabase);
     }
 
     /**
@@ -96,7 +100,7 @@ final class Scope
      */
     public function withoutSiblings(?int $scopeId = null): self
     {
-        return new self($this->catalog, $this->ctes, [], $this->parent, $scopeId ?? $this->scopeId);
+        return new self($this->catalog, $this->ctes, [], $this->parent, $scopeId ?? $this->scopeId, $this->derivedIgnoresDatabase);
     }
 
     /**
@@ -122,25 +126,44 @@ final class Scope
     }
 
     /**
-     * Resolves a qualifier (`t` in `t.col`) in this scope or enclosing correlated scopes.
+     * Resolves a qualifier (`t` in `t.col`, or `db.t` in `db.t.col`) in this scope or enclosing correlated scopes.
      *
+     * @param string|null $schema Database named before the qualifier, or null when the reference names none
      * @return array{VisibleRelation, bool}|null `[relation, isOuter]`
      */
-    public function findQualifier(string $qualifier): ?array
+    public function findQualifier(string $qualifier, ?string $schema = null): ?array
     {
         foreach ($this->relations as $rel) {
-            if ($rel->alias === $qualifier) {
+            if ($rel->alias === $qualifier && ($schema === null || $this->inSchema($rel, $schema))) {
                 return [$rel, false];
             }
         }
         if ($this->parent !== null) {
-            $outer = $this->parent->findQualifier($qualifier);
+            $outer = $this->parent->findQualifier($qualifier, $schema);
             if ($outer !== null) {
                 return [$outer[0], true];
             }
         }
 
         return null;
+    }
+
+    /**
+     * Answers whether a database-qualified reference (`db.t.col`) can name a relation.
+     *
+     * MySQL compares the database with the one the base table belongs to (the table's own qualifier, else the
+     * current database): with `users` in database `shop`, `shop.users.id` names the column and `other.users.id` is
+     * an unknown column. For a CTE or a derived table, releases before 9.1 ignore the database and 9.1 rejects any.
+     */
+    public function inSchema(VisibleRelation $rel, string $schema): bool
+    {
+        $ref = $rel->tableRef;
+        if ($ref === null || $ref->resolution === TableResolutionKind::CommonTable) {
+            return $this->derivedIgnoresDatabase;
+        }
+        $relSchema = $ref->name->schema ?? $ref->declaration?->name->schema ?? $this->catalog->defaultSchema;
+
+        return $relSchema === null || $relSchema === $schema;
     }
 
     /**

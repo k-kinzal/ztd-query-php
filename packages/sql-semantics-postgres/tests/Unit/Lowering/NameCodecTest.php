@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
@@ -113,5 +114,15 @@ final class NameCodecTest extends TestCase
         $body = NameCodec::unwrapSelectBody($sub);
 
         self::assertSame('SELECT id FROM users', NameCodec::spanOf($body)->slice($sql));
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    #[TestWith([['id', 'name', 'id'], 'id'])]
+    #[TestWith([['A', 'a'], null])]
+    public function testFirstDuplicateComparesFoldedNamesExactly(array $names, ?string $expected): void
+    {
+        self::assertSame($expected, NameCodec::firstDuplicate($names));
     }
 }

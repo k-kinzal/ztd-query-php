@@ -239,10 +239,54 @@ final class StatementAnalysisBuilder
     }
 
     /**
+     * Downgrades to warnings the diagnostics recorded inside CTEs the statement never reads.
+     *
+     * SQLite resolves a CTE only when the statement reads it, directly or through another CTE it reads, so an
+     * error inside an unread CTE does not reject the statement: `WITH c AS (SELECT nosuch FROM nosuch) SELECT 1`
+     * runs. The diagnostics stay, as warnings.
+     */
+    public function downgradeUnreadCteDiagnostics(): void
+    {
+        $read = [];
+        do {
+            $changed = false;
+            foreach ($this->tables as $table) {
+                if ($table->cte !== null && !isset($read[$table->cte->span->start]) && !$this->insideUnreadCte($table->span, $read)) {
+                    $read[$table->cte->span->start] = true;
+                    $changed = true;
+                }
+            }
+        } while ($changed);
+        foreach ($this->diagnostics as $index => $diagnostic) {
+            if ($diagnostic->severity === DiagnosticSeverity::Error && $diagnostic->span !== null && $this->insideUnreadCte($diagnostic->span, $read)) {
+                $this->diagnostics[$index] = new Diagnostic($diagnostic->code, $diagnostic->message, $diagnostic->span, DiagnosticSeverity::Warning);
+            }
+        }
+    }
+
+    /**
+     * Answers whether a span lies inside a CTE that is not among the CTEs read so far.
+     *
+     * @param array<int, true> $read Start offsets of the CTEs found to be read
+     */
+    public function insideUnreadCte(Span $span, array $read): bool
+    {
+        foreach ($this->ctes as $cte) {
+            if (!isset($read[$cte->span->start]) && $cte->span->contains($span)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Finalizes and returns the immutable `StatementAnalysis`.
      */
     public function build(): StatementAnalysis
     {
+        $this->downgradeUnreadCteDiagnostics();
+
         return new StatementAnalysis(
             $this->statementKind,
             $this->span,

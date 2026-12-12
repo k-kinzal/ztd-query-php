@@ -32,11 +32,13 @@ final class Analyzer
      * @param Catalog          $catalog          Read-only catalog of declared tables and views.
      * @param bool             $backslashEscapes Whether backslash escapes are active in string literals.
      * @param Productions|null $productions      Optional grammar production table for runtime ledger verification.
+     * @param bool             $derivedIgnoresDatabase Whether a database named before a CTE or derived table is ignored (MySQL before 9.1) rather than rejected (9.1 and later).
      */
     public function __construct(
         private readonly Catalog $catalog,
         private readonly bool $backslashEscapes = true,
         private readonly ?Productions $productions = null,
+        private readonly bool $derivedIgnoresDatabase = true,
     ) {
     }
 
@@ -56,7 +58,7 @@ final class Analyzer
             return $builder->build();
         }
         $rootScopeId = $builder->openScope(QueryScopeKind::Root, NameCodec::spanOf($stmt));
-        $scope = new Scope($this->catalog, [], [], null, $rootScopeId);
+        $scope = new Scope($this->catalog, [], [], null, $rootScopeId, $this->derivedIgnoresDatabase);
         $selectBinder = new SelectBinder($builder);
         $dmlBinder = new DmlBinder($builder, $selectBinder);
         $ddlBinder = new DdlBinder($builder, $selectBinder, $this->backslashEscapes);

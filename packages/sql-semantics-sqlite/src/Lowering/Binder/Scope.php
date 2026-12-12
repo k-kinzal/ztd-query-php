@@ -10,6 +10,7 @@ use function count;
 
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Schema\Catalog;
@@ -141,26 +142,46 @@ final class Scope
     }
 
     /**
-     * Resolves a qualifier (`t` in `t.col`) in this scope or enclosing correlated scopes.
+     * Resolves a qualifier (`t` in `t.col`, or `s.t` in `s.t.col`) in this scope or enclosing correlated scopes.
      *
+     * @param string|null $schema Schema named before the qualifier, or null when the reference names none
      * @return array{VisibleRelation, bool}|null `[relation, isOuter]`
      */
-    public function findQualifier(string $qualifier): ?array
+    public function findQualifier(string $qualifier, ?string $schema = null): ?array
     {
         $key = NameCodec::normalize($qualifier);
         foreach ($this->relations as $rel) {
-            if (NameCodec::normalize($rel->alias) === $key) {
+            if (NameCodec::normalize($rel->alias) === $key && ($schema === null || $this->inSchema($rel, $schema))) {
                 return [$rel, false];
             }
         }
         if ($this->parent !== null) {
-            $outer = $this->parent->findQualifier($qualifier);
+            $outer = $this->parent->findQualifier($qualifier, $schema);
             if ($outer !== null) {
                 return [$outer[0], true];
             }
         }
 
         return null;
+    }
+
+    /**
+     * Answers whether a schema-qualified reference (`s.t.col`) can name a relation.
+     *
+     * SQLite matches a table, aliased or not, in the schema it belongs to (its own qualifier, else the schema its
+     * declaration lives in), comparing names case-insensitively: `main.users.id` and `main.u.id` name
+     * `FROM users u`, while a CTE or a derived table cannot be named with a schema. A table whose schema is not
+     * known is accepted.
+     */
+    public function inSchema(VisibleRelation $rel, string $schema): bool
+    {
+        $ref = $rel->tableRef;
+        if ($ref === null || $ref->resolution === TableResolutionKind::CommonTable) {
+            return false;
+        }
+        $relSchema = $ref->name->schema ?? $ref->declaration?->name->schema ?? ($ref->declaration !== null ? $this->catalog->defaultSchema : null);
+
+        return $relSchema === null || NameCodec::normalize($relSchema) === NameCodec::normalize($schema);
     }
 
     /**

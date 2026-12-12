@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\PostgreSql\Lowering;
 
+use function count;
 use function implode;
 use function in_array;
 use function preg_replace;
@@ -95,6 +96,41 @@ final class TypeMapper
             'NULL_P' => new TypeHint(TypeCategory::Null),
             default => TypeHint::unknown(),
         };
+    }
+
+    /**
+     * Returns the result type of a call of a `pg_catalog` function, given the types of its arguments.
+     *
+     * Only functions whose result type is fixed are listed: every overload of the name returns the same type, or,
+     * for `upper` and `lower`, which also take ranges, the single argument is text. Any other call is unknown.
+     * Source: https://www.postgresql.org/docs/17/functions-string.html, https://www.postgresql.org/docs/17/functions-math.html,
+     * https://www.postgresql.org/docs/17/functions-datetime.html, https://www.postgresql.org/docs/17/functions-json.html,
+     * https://www.postgresql.org/docs/17/functions-aggregate.html, https://www.postgresql.org/docs/17/functions-window.html.
+     *
+     * @param list<TypeHint> $args
+     */
+    public static function fromFunctionCall(string $name, array $args): TypeHint
+    {
+        if ($name === 'upper' || $name === 'lower') {
+            return count($args) === 1 && $args[0]->category === TypeCategory::Text ? self::fromDeclaredType('text') : TypeHint::unknown();
+        }
+        $type = match ($name) {
+            'initcap', 'replace', 'repeat', 'lpad', 'rpad', 'left', 'right', 'concat', 'concat_ws', 'format', 'md5', 'to_char',
+            'split_part', 'translate', 'quote_ident', 'quote_literal', 'quote_nullable', 'chr', 'version' => 'text',
+            'current_database', 'current_schema' => 'name',
+            'length', 'char_length', 'character_length', 'octet_length', 'bit_length', 'strpos', 'ascii', 'ntile' => 'integer',
+            'row_number', 'rank', 'dense_rank' => 'bigint',
+            'random', 'pi', 'percent_rank', 'cume_dist' => 'double precision',
+            'now', 'clock_timestamp', 'statement_timestamp', 'transaction_timestamp', 'to_timestamp' => 'timestamp with time zone',
+            'to_date' => 'date',
+            'to_json', 'row_to_json', 'array_to_json', 'json_build_object', 'json_build_array', 'json_agg', 'json_object_agg' => 'json',
+            'to_jsonb', 'jsonb_build_object', 'jsonb_build_array', 'jsonb_agg', 'jsonb_object_agg' => 'jsonb',
+            'bool_and', 'bool_or', 'every' => 'boolean',
+            'gen_random_uuid' => 'uuid',
+            default => null,
+        };
+
+        return $type !== null ? self::fromDeclaredType($type) : TypeHint::unknown();
     }
 
     /**

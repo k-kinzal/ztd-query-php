@@ -12,6 +12,7 @@ use function sprintf;
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
@@ -59,6 +60,10 @@ final class DmlBinder
         $targetRel = $targetScope->relations[count($targetScope->relations) - 1] ?? null;
         $targetRef = $targetRel?->tableRef;
         $targetCols = $this->bindInsertBody($node, $scope, $targetScope, $targetRel);
+        $duplicate = NameCodec::firstDuplicate($targetCols);
+        if ($duplicate !== null) {
+            $this->builder->addError(DiagnosticCode::DuplicateColumn, sprintf("Column '%s' specified twice.", $duplicate), NameCodec::spanOf($node));
+        }
         $onDup = NameCodec::firstChild($node, ['opt_insert_update_list', 'opt_insert_update', 'insert_update_list']);
         if ($onDup !== null) {
             $dupList = in_array($onDup->name, ['opt_insert_update_list', 'opt_insert_update'], true)
@@ -130,23 +135,18 @@ final class DmlBinder
         $withNode = NameCodec::firstChild($node, ['opt_with_clause', 'with_clause']);
         $activeScope = $withNode !== null ? $this->selectBinder->cteBinder()->bindWithClause($withNode, $scope) : $scope;
         $tableList = NameCodec::firstChild($node, ['table_reference_list', 'join_table_list']);
-        $updateScope = $tableList !== null ? $this->selectBinder->fromBinder()->bindFromClause($tableList, $activeScope, true) : $activeScope;
+        $updateScope = $tableList !== null ? $this->selectBinder->fromBinder()->bindFromClause($tableList, $activeScope) : $activeScope;
         $setList = NameCodec::firstChild($node, ['update_list']);
         $assignedByRelation = $setList !== null ? $this->bindUpdateListByRelation($setList, $updateScope) : [];
         $this->selectBinder->clauseBinder()->bindClauses($node, $updateScope);
-        $span = NameCodec::spanOf($node);
-        $targetRefs = [];
+        $targets = [];
         foreach ($updateScope->relations as $idx => $rel) {
-            if ($rel->tableRef === null || $rel->tableRef->resolution === TableResolutionKind::CommonTable) {
-                continue;
-            }
             $cols = $assignedByRelation[$idx] ?? null;
-            if ($cols === null && count($updateScope->relations) > 1) {
-                continue;
+            if ($cols !== null || count($updateScope->relations) === 1) {
+                $targets[$idx] = $cols ?? [];
             }
-            $targetRefs[] = $rel->tableRef;
-            $this->builder->addWrite(new WriteTarget($span, WriteKind::Update, $rel->tableRef, $cols ?? []));
         }
+        $targetRefs = $this->bindWriteTargets($node, $updateScope, $targets, WriteKind::Update);
         if ($targetRefs !== []) {
             $this->builder->addWriteClause(DmlClauseBinder::buildUpdateClause($node, $targetRefs, $activeScope->scopeId));
         }
@@ -164,30 +164,56 @@ final class DmlBinder
         $tableList = NameCodec::firstChild($body, ['table_reference_list', 'join_table_list']);
         $singleTable = NameCodec::firstChild($body, ['table_ident']);
         if ($tableList !== null) {
-            $deleteScope = $this->selectBinder->fromBinder()->bindFromClause($tableList, $activeScope, true);
+            $deleteScope = $this->selectBinder->fromBinder()->bindFromClause($tableList, $activeScope);
         } elseif ($singleTable !== null) {
             $aliasNode = NameCodec::firstChild($body, ['opt_table_alias', 'table_alias']);
             $alias = $aliasNode !== null ? NameCodec::alias($aliasNode) : null;
-            $deleteScope = $this->selectBinder->fromBinder()->bindBareTableIdent($singleTable, $activeScope, $alias, true);
+            $deleteScope = $this->selectBinder->fromBinder()->bindBareTableIdent($singleTable, $activeScope, $alias, false);
         } else {
             $deleteScope = $activeScope;
         }
         $this->selectBinder->clauseBinder()->bindClauses($body, $deleteScope);
-        $span = NameCodec::spanOf($node);
         $targetAliases = $this->extractDeleteTargetAliases($body);
-        $targetRefs = [];
-        foreach ($deleteScope->relations as $rel) {
-            if ($rel->tableRef === null || $rel->tableRef->resolution === TableResolutionKind::CommonTable) {
-                continue;
-            }
+        $targets = [];
+        foreach ($deleteScope->relations as $idx => $rel) {
             if ($targetAliases === [] || in_array($rel->alias, $targetAliases, true)) {
-                $targetRefs[] = $rel->tableRef;
-                $this->builder->addWrite(new WriteTarget($span, WriteKind::Delete, $rel->tableRef));
+                $targets[$idx] = [];
             }
         }
+        $targetRefs = $this->bindWriteTargets($node, $deleteScope, $targets, WriteKind::Delete);
         if ($targetRefs !== []) {
             $this->builder->addWriteClause(DmlClauseBinder::buildDeleteClause($node, $targetRefs, $activeScope->scopeId));
         }
+    }
+
+    /**
+     * Records the relations an `UPDATE` or `DELETE` writes and answers their table references.
+     *
+     * Each target becomes a write target and its table reference is marked as written. MySQL rejects a CTE or a
+     * derived table named as a target with error 1288 ("The target table ... is not updatable"), even when its query
+     * could be merged; such a target is reported with `NonUpdatableTarget` and is not a write target.
+     *
+     * @param array<int, list<string>> $targets Assigned column names of each target, keyed by its index in the scope
+     * @return list<TableReference>
+     */
+    public function bindWriteTargets(Node $node, Scope $scope, array $targets, WriteKind $kind): array
+    {
+        $span = NameCodec::spanOf($node);
+        $targetRefs = [];
+        foreach ($targets as $idx => $cols) {
+            $rel = $scope->relations[$idx];
+            if ($rel->tableRef === null || $rel->tableRef->resolution === TableResolutionKind::CommonTable) {
+                $message = sprintf('The target table %s of the %s is not updatable.', $rel->alias, strtoupper($kind->value));
+                $this->builder->addError(DiagnosticCode::NonUpdatableTarget, $message, $rel->tableRef !== null ? $rel->tableRef->span : $span);
+
+                continue;
+            }
+            $ref = $this->builder->markWriteTarget($rel->tableRef);
+            $targetRefs[] = $ref;
+            $this->builder->addWrite(new WriteTarget($span, $kind, $ref, $cols));
+        }
+
+        return $targetRefs;
     }
 
     /**

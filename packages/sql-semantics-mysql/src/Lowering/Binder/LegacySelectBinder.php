@@ -157,6 +157,7 @@ final class LegacySelectBinder
         $alias = $aliasNode !== null ? (NameCodec::alias($aliasNode) ?? '') : '';
         $derivedScopeId = $this->builder->openScope(QueryScopeKind::DerivedTable, NameCodec::spanOf($union), $scope->scopeId, $alias !== '' ? $alias : null);
         $shape = $this->bindDerivedUnion($union, $scope->withoutSiblings($derivedScopeId)) ?? new RowShape([], false);
+        $this->selectBinder->cteBinder()->checkDuplicateColumns($shape, NameCodec::spanOf($factor));
         if ($alias !== '' && $scope->hasLocalAlias($alias)) {
             $this->builder->addError(DiagnosticCode::DuplicateAlias, sprintf("Not unique table/alias: '%s'.", $alias), NameCodec::spanOf($factor));
         }

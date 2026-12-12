@@ -118,7 +118,7 @@ final class CteBinder
             foreach ($colAliases as $alias) {
                 $fields[] = new Field($alias, $nameSpan, TypeHint::unknown(), Nullability::Unknown);
             }
-            $seeded = $seeded->withCte(new CteDefinition($nameSpan, $bodySpan, $name, $recursive, $colAliases, new RowShape($fields, $colAliases !== []), StatementKind::Select, $scope->id));
+            $seeded = $seeded->withCte(new CteDefinition(NameCodec::spanOf($item), $bodySpan, $name, $recursive, $colAliases, new RowShape($fields, $colAliases !== []), StatementKind::Select, $scope->id));
         }
         $scratch = new StatementAnalysisBuilder();
         for ($i = count($items) - 1; $i >= 0; --$i) {
@@ -151,11 +151,11 @@ final class CteBinder
                 $seedFields[] = new Field($alias, $nameSpan, TypeHint::unknown(), Nullability::Unknown);
             }
             $seedShape = new RowShape($seedFields, $colAliases !== []);
-            $bodyScope = $bodyScope->withCte(new CteDefinition($nameSpan, $bodySpan, $name, true, $colAliases, $seedShape, StatementKind::Select, $scope->id));
+            $bodyScope = $bodyScope->withCte(new CteDefinition(NameCodec::spanOf($item), $bodySpan, $name, true, $colAliases, $seedShape, StatementKind::Select, $scope->id));
         }
         $shape = $subSelect !== null ? SelectBinder::bindSelect($subSelect, $bodyScope, $builder, $sql) : new RowShape([], false);
         $shape = self::applyColumnAliases($shape, $colAliases, $nameSpan, $builder, "CTE '{$name}'");
-        $cte = new CteDefinition($nameSpan, $bodySpan, $name, $recursive, $colAliases, $shape, StatementKind::Select, $scope->id);
+        $cte = new CteDefinition(NameCodec::spanOf($item), $bodySpan, $name, $recursive, $colAliases, $shape, StatementKind::Select, $scope->id);
         $builder->addCte($cte);
 
         return $scope->withCte($cte);

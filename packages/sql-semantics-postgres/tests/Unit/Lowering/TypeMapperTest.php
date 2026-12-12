@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
 use SqlSemantics\TypeCategory;
+use SqlSemantics\TypeHint;
 
 #[CoversClass(TypeMapper::class)]
 final class TypeMapperTest extends TestCase
@@ -43,6 +44,18 @@ final class TypeMapperTest extends TestCase
     {
         self::assertSame(TypeCategory::Integer, TypeMapper::systemColumnType('tableoid')->category);
         self::assertSame(TypeCategory::Text, TypeMapper::systemColumnType('ctid')->category);
+    }
+
+    public function testFromFunctionCallTypesFunctionsWithAFixedResult(): void
+    {
+        $text = new TypeHint(TypeCategory::Text, 'text');
+        self::assertSame('text', TypeMapper::fromFunctionCall('upper', [$text])->declaredType);
+        self::assertSame(TypeCategory::Unknown, TypeMapper::fromFunctionCall('upper', [TypeHint::unknown()])->category);
+        self::assertSame(TypeCategory::Unknown, TypeMapper::fromFunctionCall('lower', [$text, $text])->category);
+        self::assertSame(TypeCategory::Integer, TypeMapper::fromFunctionCall('length', [])->category);
+        self::assertSame(TypeCategory::DateTime, TypeMapper::fromFunctionCall('now', [])->category);
+        self::assertSame(TypeCategory::Json, TypeMapper::fromFunctionCall('jsonb_agg', [])->category);
+        self::assertSame(TypeCategory::Unknown, TypeMapper::fromFunctionCall('substr', [$text])->category);
     }
 
     public function testClassifyBaseHandlesKnownAndUnknown(): void

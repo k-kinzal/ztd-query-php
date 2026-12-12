@@ -10,6 +10,7 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
@@ -32,7 +33,7 @@ final class DdlBinder
     /**
      * Binds a PostgreSQL `CreateStmt` (`CREATE [TEMP] TABLE ...`).
      */
-    public static function bindCreateTable(Node $stmt, StatementAnalysisBuilder $builder, string $sql = ''): void
+    public static function bindCreateTable(Node $stmt, Scope $scope, StatementAnalysisBuilder $builder, string $sql = ''): void
     {
         $builder->statementKind = StatementKind::CreateTable;
         $qnameNode = NameCodec::childNode($stmt, 'qualified_name');
@@ -58,6 +59,8 @@ final class DdlBinder
             $def['foreignKeys'],
             $def['checks'],
         );
+        self::checkDuplicateColumns($decl->columns, $span, $builder);
+        TableDefinitionBinder::bindTableExpressions($stmt, $decl, $scope, $builder, $sql);
         $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, $conditional));
     }
 
@@ -79,6 +82,7 @@ final class DdlBinder
         $bodyScope = $select !== null ? $scope->withScopeId($builder->openScope(QueryScopeKind::ViewBody, $scope->scopeId, $querySpan ?? $span)) : $scope;
         $shape = $select !== null ? SelectBinder::bindSelect($select, $bodyScope, $builder, $sql) : new RowShape([], false);
         $columns = self::columnsFromShape($shape, $target);
+        self::checkDuplicateColumns($columns, $span, $builder);
         $optTemp = NameCodec::childNode($stmt, 'OptTemp');
         $isTemp = $optTemp !== null && (NameCodec::containsToken($optTemp, 'TEMP') || NameCodec::containsToken($optTemp, 'TEMPORARY'));
         $kind = $isTemp ? RelationKind::TemporaryTable : RelationKind::BaseTable;
@@ -102,7 +106,8 @@ final class DdlBinder
         $querySpan = $select !== null ? NameCodec::spanOf($select) : null;
         $bodyScope = $select !== null ? $scope->withScopeId($builder->openScope(QueryScopeKind::ViewBody, $scope->scopeId, $querySpan ?? $span)) : $scope;
         $shape = $select !== null ? SelectBinder::bindSelect($select, $bodyScope, $builder, $sql) : new RowShape([], false);
-        $columns = self::columnsFromShape($shape, $stmt);
+        $columns = self::columnsFromShape($shape, NameCodec::childNode($stmt, 'create_mv_target') ?? $stmt);
+        self::checkDuplicateColumns($columns, $span, $builder);
         $kind = $materialized ? RelationKind::MaterializedView : RelationKind::View;
         $implicit = $materialized ? TypeMapper::SYSTEM_COLUMNS : [];
         $decl = new TableDeclaration($qname, $kind, $columns, $shape->complete, $span, $implicit, [], [], [], [], $querySpan);
@@ -225,6 +230,24 @@ final class DdlBinder
         self::recordObjectRef($qname, NameCodec::spanOf($relExpr), $scope, $builder);
         $index = TableConstraintBinder::extractIndex($stmt, $qname, $sql);
         $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateIndex, $qname, null, NameCodec::hasToken($stmt, 'IF_P'), null, [], [], [], $index));
+    }
+
+    /**
+     * Reports a column that a created table, view, or materialized view would declare twice; PostgreSQL rejects it
+     * ("column ... specified more than once").
+     *
+     * @param list<ColumnDeclaration> $columns
+     */
+    public static function checkDuplicateColumns(array $columns, Span $span, StatementAnalysisBuilder $builder): void
+    {
+        $names = [];
+        foreach ($columns as $column) {
+            $names[] = $column->name;
+        }
+        $duplicate = NameCodec::firstDuplicate($names);
+        if ($duplicate !== null) {
+            $builder->addError(DiagnosticCode::DuplicateColumn, 'Column "' . $duplicate . '" specified more than once', $span);
+        }
     }
 
     /**

@@ -78,14 +78,14 @@ Each `TableReference` anchors a relation occurrence in `FROM`, `JOIN`, DML write
 
 - `span: Span`, `name: QualifiedName`, `alias: ?string`, `effectiveName(): string` (`$alias ?? $name->name`).
 - `declaration: ?TableDeclaration` when bound to the catalog; `cte: ?CteDefinition` when bound to a CTE.
-- `writeTarget: bool` — `true` when targeted by a DML write.
+- `writeTarget: bool` — `true` when the statement writes the table. In a multi-table `UPDATE` or `DELETE`, only the tables it writes are `true`; the tables it only reads stay `false`, so the flag agrees with `writeTargets()`.
 - `resolution: TableResolutionKind`:
   - `Declared` — resolved to a `TableDeclaration` in the `Catalog`.
   - `CommonTable` — resolved to an in-scope `CteDefinition`.
   - `Derived` — subquery, `VALUES`, or table function in `FROM`.
   - `Undeclared` — not found in an open or partial (`complete: false`) context.
   - `Missing` — not found in a complete (`complete: true`) context (with `DiagnosticCode::UnknownTable`).
-  - `Conflicting` — matched conflicting declarations in the catalog (with `DiagnosticCode::AmbiguousTable`).
+  - `Ambiguous` — matched conflicting declarations in the catalog (with `DiagnosticCode::AmbiguousTable`).
 
 ## ColumnReference
 
@@ -109,7 +109,7 @@ Each `ColumnReference` anchors a column identifier in `SELECT`, `WHERE`, `JOIN O
 - **`WriteTarget`**: `span`, `kind` (`WriteKind::Insert`, `Update`, `Delete`, `Replace`, `Merge`), `table: TableReference`, `targetColumns: list<string>`, `returning: ?RowShape`.
 - **`QueryScope`**: `id: int` (numbered from 1 in the order scopes open), `parentId: ?int`, `kind: QueryScopeKind` (`Root`, `CommonTable`, `DerivedTable`, `Subquery`, `SetOperationBranch`, `ViewBody`), `span: Span`, `label: ?string` (the CTE name or the derived table alias). Each query of a `UNION`, `INTERSECT`, or `EXCEPT` opens its own `SetOperationBranch` scope. Every `TableReference`, `ColumnReference`, `CteDefinition`, `WithClause`, and `WriteClause` carries a `?int` `scopeId` linking it to its lexical scope.
 - **`WithClause`**: `span`, `recursive: bool`, `ctes: list<CteDefinition>`, `scopeId: ?int`.
-- **`CteDefinition`**: `span`, `bodySpan`, `name`, `recursive: bool`, `columnAliases: list<string>`, `shape: RowShape`, `scopeId: ?int`, `writeTargets: list<WriteTarget>` (populated for data-modifying CTEs such as `WITH moved AS (DELETE ... RETURNING *)`).
+- **`CteDefinition`**: `span`, `bodySpan`, `name`, `recursive: bool`, `columnAliases: list<string>`, `shape: RowShape`, `bodyKind: StatementKind` (`Select`, or `Insert`, `Update`, `Delete`, or `Merge` for data-modifying CTEs such as `WITH moved AS (DELETE ... RETURNING *)`), `scopeId: ?int`. `span` covers the whole definition, `c (a) AS (SELECT 1)`, and `bodySpan` the query inside the parentheses.
 - **`ParameterReference`**: `span`, `kind` (`ParameterKind::Positional`, `Numbered`, `Named`), `raw` (`?`, `$1`, `:id`, `@name`), `position: ?int` (1-based), `name: ?string`.
 
 ## DML Clauses
@@ -148,9 +148,17 @@ Each `Diagnostic` records:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `code` | `DiagnosticCode` | `UnknownTable`, `AmbiguousTable`, `UnknownColumn`, `AmbiguousColumn`, `DuplicateColumn`, `ColumnCountMismatch`, `InvalidOrdinal`, `DuplicateAlias`, `UnknownSchema`, or `GeneratedColumnWrite` (an `INSERT` or `UPDATE` assigns a value other than `DEFAULT` to a generated column) |
+| `code` | `DiagnosticCode` | `UnknownTable`, `AmbiguousTable`, `UnknownColumn`, `AmbiguousColumn`, `DuplicateColumn`, `ColumnCountMismatch`, `InvalidOrdinal`, `DuplicateAlias`, `GeneratedColumnWrite` (an `INSERT` or `UPDATE` assigns a value other than `DEFAULT` to a generated column), or `NonUpdatableTarget` (an `UPDATE` or `DELETE` names a CTE or derived table as its target, which MySQL rejects) |
 | `message` | `string` | Human-readable description |
 | `span` | `?Span` | Source byte span of the offending token or clause |
 | `severity` | `DiagnosticSeverity` | `Error` or `Warning` |
 
 `Semantics::analyze()` throws `SemanticException` when any `Error`-severity diagnostic is present. `Semantics::inspect()` returns the `Statement` with all diagnostics intact.
+
+A `Warning` reports a problem the server does not reject. MySQL and SQLite resolve a CTE only when the statement reads it, directly or through another CTE it reads, so the diagnostics inside a CTE the statement never reads are warnings: `WITH c AS (SELECT nosuch FROM nosuch) SELECT 1` runs. PostgreSQL resolves every CTE, so there they stay errors.
+
+`DuplicateColumn` follows each server: a `CREATE TABLE` column list repeating a name is rejected by all three; a repeated `INSERT` target column by MySQL and PostgreSQL; a repeated `UPDATE` assignment by PostgreSQL only; a view, `CREATE TABLE ... AS`, derived table, or CTE whose result repeats a column name by MySQL, and a view or `CREATE TABLE ... AS` by PostgreSQL.
+
+An `UPDATE` or `DELETE` whose target is reported with `NonUpdatableTarget` has no write target or write clause for that relation.
+
+A context lists tables, not schemas, and a schema can exist without tables, so a name in a schema the context does not know is reported as an unknown table, never as an unknown schema.

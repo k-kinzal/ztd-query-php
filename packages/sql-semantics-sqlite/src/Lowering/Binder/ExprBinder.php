@@ -260,7 +260,7 @@ final class ExprBinder
             return [$aliasField->type, $aliasField->nullability];
         }
         $upper = strtoupper($token->text);
-        if ($resolved['status'] === 'missing' && ($upper === 'TRUE' || $upper === 'FALSE')) {
+        if (($resolved['status'] === 'missing' || $resolved['status'] === 'open') && ($upper === 'TRUE' || $upper === 'FALSE')) {
             return [new TypeHint(TypeCategory::Boolean), Nullability::NonNull];
         }
 
@@ -310,10 +310,12 @@ final class ExprBinder
         }
         $colName = NameCodec::extractName($nms[count($nms) - 1]);
         $qualifier = NameCodec::extractName($nms[count($nms) - 2]);
-        $found = $scope->findQualifier($qualifier);
+        $schema = count($nms) > 2 ? NameCodec::extractName($nms[0]) : null;
+        $found = $scope->findQualifier($qualifier, $schema);
         if ($found === null) {
+            $name = $schema !== null ? $schema . '.' . $qualifier : $qualifier;
             $builder->addColumn(new ColumnReference($span, $qualifier, $colName, ColumnResolutionKind::Missing, null, null, TypeHint::unknown(), Nullability::Unknown, $scope->id));
-            $builder->addError(DiagnosticCode::UnknownTable, "Unknown qualifier '{$qualifier}'.", $span);
+            $builder->addError(DiagnosticCode::UnknownTable, "Unknown qualifier '{$name}'.", $span);
 
             return [TypeHint::unknown(), Nullability::Unknown];
         }
