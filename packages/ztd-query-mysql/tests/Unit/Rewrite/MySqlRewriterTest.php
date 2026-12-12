@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
@@ -196,6 +197,7 @@ final class MySqlRewriterTest extends TestCase
         self::assertStringContainsString('nosuch', $plan->sql());
     }
 
+    #[TestWith(['INSERT INTO nosuch (a, b) VALUES (1, 2), (3, 4)'])]
     #[TestWith(['INSERT INTO nosuch VALUES (1)'])]
     #[TestWith(['INSERT INTO nosuch SET a = 1'])]
     #[TestWith(['INSERT INTO nosuch (a) SELECT id FROM t'])]
@@ -203,7 +205,7 @@ final class MySqlRewriterTest extends TestCase
     #[TestWith(['INSERT IGNORE INTO nosuch (a) VALUES (1)'])]
     #[TestWith(['REPLACE INTO nosuch (a) VALUES (1)'])]
     #[TestWith(['REPLACE INTO nosuch VALUES (1)'])]
-    public function testRewriteRefusesAsUnsupportedAnInsertIntoAnUnknownTableItCannotSimulate(string $sql): void
+    public function testRewriteRefusesAnInsertIntoAnUnknownTableUnderTheUnknownSchemaPolicy(string $sql): void
     {
         $registry = new TableDefinitionRegistry();
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
@@ -211,23 +213,52 @@ final class MySqlRewriterTest extends TestCase
         $registry->register('t', $definition);
         $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
 
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: nosuch');
 
         $rewriter->rewrite($sql);
     }
 
-    public function testRewriteSimulatesAnInsertOfListedColumnsIntoAnUnknownTable(): void
+    #[TestWith(['SELECT * FROM t', 't'])]
+    #[TestWith(['SELECT * FROM T', 'T'])]
+    #[TestWith(['SELECT * FROM test.t', 't'])]
+    #[TestWith(['SELECT k.id FROM k JOIN t ON t.id = k.id', 't'])]
+    #[TestWith(['INSERT INTO t (id, v) VALUES (1, 2)', 't'])]
+    #[TestWith(['INSERT INTO k SELECT id FROM t', 't'])]
+    #[TestWith(['UPDATE t SET v = 1', 't'])]
+    #[TestWith(['DELETE FROM t', 't'])]
+    #[TestWith(['TRUNCATE TABLE t', 't'])]
+    public function testRewriteRefusesATableTheSessionDroppedAsMySqlRefusesAMissingTable(string $sql, string $table): void
     {
         $registry = new TableDefinitionRegistry();
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
         self::assertNotNull($definition);
         $registry->register('t', $definition);
+        $kept = (new MySqlSchemaParser())->parse('CREATE TABLE k (id INT PRIMARY KEY)');
+        self::assertNotNull($kept);
+        $registry->register('k', $kept);
+        $registry->markRemoved('t');
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry, null, new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, null, 'test'));
+
+        $this->expectException(RemovedTableException::class);
+        $this->expectExceptionMessage(sprintf("Table 'test.%s' doesn't exist", $table));
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testRewriteReadsATableCreatedAgainAfterItWasDropped(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $registry->markRemoved('t');
+        $registry->register('t', $definition);
         $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
 
-        $plan = $rewriter->rewrite('INSERT INTO nosuch (a, b) VALUES (1, 2), (3, 4)');
+        $plan = $rewriter->rewrite('SELECT * FROM t');
 
-        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
-        self::assertInstanceOf(InsertMutation::class, $plan->mutation());
+        self::assertSame(QueryKind::READ, $plan->kind());
     }
 
     public function testRewriteRefusesAnAssignmentOfAColumnTheWrittenTableDoesNotHave(): void
@@ -298,7 +329,7 @@ final class MySqlRewriterTest extends TestCase
         $registry->register('users', $definition);
         $rewriter = new MySqlRewriter(new ShadowStore(), $registry, null, new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, null, 'test'));
 
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(UnknownSchemaException::class);
 
         $rewriter->rewrite('INSERT INTO other.users (id, v) VALUES (1, 2)');
     }
@@ -1588,7 +1619,7 @@ SQL);
         self::assertStringNotContainsString('SELECT 1 WHERE FALSE', $plan->sql());
     }
 
-    public function testRewriteReplaceWithoutColumnsThrowsWhenNoContext(): void
+    public function testRewriteReplaceWithoutColumnsWithoutContextIsAnUnknownTable(): void
     {
         $shadowStore = new ShadowStore();
         $schemaParser = new MySqlSchemaParser();
@@ -1596,8 +1627,7 @@ SQL);
 
         $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
-        self::expectExceptionMessage('Cannot determine columns');
+        self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite("REPLACE INTO users VALUES (1, 'Alice')");
     }
 
@@ -2245,7 +2275,7 @@ SQL);
         self::assertNotNull($plan->mutation());
     }
 
-    public function testRewriteReplaceWithNoColumnsAndNoStoreOrRegistryThrows(): void
+    public function testRewriteReplaceIntoATableOfASessionThatKnowsNoRelationIsAnUnknownTable(): void
     {
         $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
@@ -2253,8 +2283,7 @@ SQL);
 
         $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
-        self::expectExceptionMessage('Cannot determine columns');
+        self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite("REPLACE INTO users VALUES (1, 'Bob')");
     }
 
@@ -2316,7 +2345,7 @@ SQL);
         self::assertNotNull($plan->mutation());
     }
 
-    public function testRewriteReplaceWithoutColumnsOrContextThrows(): void
+    public function testRewriteReplaceWithoutColumnsIntoASessionThatKnowsNoRelationIsAnUnknownTable(): void
     {
         $schemaParser = new MySqlSchemaParser();
         $shadowStore = new ShadowStore();
@@ -2324,21 +2353,18 @@ SQL);
 
         $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
-        self::expectExceptionMessage('Cannot determine columns');
+        self::expectException(UnknownSchemaException::class);
         $rewriter->rewrite("REPLACE INTO t VALUES (1, 'Alice')");
     }
 
-    public function testRewriteReplaceWithColumnsSpecifiedDoesNotThrow(): void
+    public function testRewriteReplaceWithColumnsIntoASessionThatKnowsNoRelationIsAnUnknownTable(): void
     {
-        $schemaParser = new MySqlSchemaParser();
-        $shadowStore = new ShadowStore();
-        $registry = new TableDefinitionRegistry();
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
 
-        $rewriter = new MySqlRewriter($shadowStore, $registry);
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: t');
 
-        $plan = $rewriter->rewrite("REPLACE INTO t (id, name) VALUES (1, 'Alice')");
-        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        $rewriter->rewrite("REPLACE INTO t (id, name) VALUES (1, 'Alice')");
     }
 
     public function testRewriteReplaceWithStoreContextDoesNotThrow(): void

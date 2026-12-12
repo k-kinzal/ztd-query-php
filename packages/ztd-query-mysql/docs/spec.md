@@ -414,6 +414,12 @@ ZTD manages both virtual schema (SchemaRegistry) and virtual data (ShadowStore).
 | DROP TABLE unknown_table | ZTD | `SchemaNotFoundException` |
 | ALTER TABLE unknown_table | ZTD | `SchemaNotFoundException` |
 
+An `INSERT` or `REPLACE` into a table the session does not know, in any form, is reported as `UnknownSchemaException` and handled as configured by `unknownSchemaBehavior`: passed through, MySQL refuses it itself (`42S02`, error 1146). ZTD never simulates rows into a table nothing declared.
+
+#### Dropped Table
+
+A table dropped in the session is gone for the session, whatever the physical database still holds under its name. A statement that reads or writes it (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, also through a join or a subquery) is refused whatever `unknownSchemaBehavior` says, as MySQL refuses a table that does not exist: `Table '<database>.<table>' doesn't exist` (SQLSTATE `42S02`, error 1146), or `No database selected` (`3D000`, error 1046) without a current database. The refusal is a `RemovedTableException`, which carries the SQLSTATE and the error code. A later `CREATE TABLE` of the name creates an empty table.
+
 **Design Decision:** ZTD requires all referenced tables to be registered in SchemaRegistry. If a table schema is not found, ZTD throws `SchemaNotFoundException` before query execution.
 
 **Example:**

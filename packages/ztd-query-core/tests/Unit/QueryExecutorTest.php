@@ -18,6 +18,7 @@ use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Exception\ForeignKeyViolationException;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\MissingPrimaryKeyException;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Platform\CopySupport;
 use ZtdQuery\Platform\CopyTarget;
 use ZtdQuery\Platform\MissingResultColumnTypeResolver;
@@ -43,6 +44,7 @@ use ZtdQuery\Sql\TransactionStatement;
 
 #[CoversClass(QueryExecutor::class)]
 #[UsesClass(InvalidStatementException::class)]
+#[UsesClass(RemovedTableException::class)]
 #[UsesClass(\ZtdQuery\Schema\ColumnDeclaration::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(ZtdConfig::class)]
@@ -523,6 +525,27 @@ final class QueryExecutorTest extends TestCase
         } catch (DatabaseException $exception) {
             self::assertSame($rejection, $exception->getPrevious());
             self::assertSame($rejection->getMessage(), $exception->getMessage());
+        }
+    }
+
+    public function testRewriteRejectsADroppedTableWithTheDatabaseErrorWhateverTheUnknownSchemaPolicy(): void
+    {
+        $rejection = new RemovedTableException('SELECT * FROM items', 'items', "Table 'app.items' doesn't exist", '42S02', 1146);
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\ExceptionThrowingRewriter($rejection),
+            new ShadowStore(),
+            new ResultSelectRunner(),
+            new ZtdConfig(UnsupportedSqlBehavior::Ignore, UnknownSchemaBehavior::Passthrough),
+            new FakeConnection(),
+        );
+
+        try {
+            $executor->rewrite('SELECT * FROM items');
+            self::fail('The dropped table was read.');
+        } catch (DatabaseException $exception) {
+            self::assertSame($rejection, $exception->getPrevious());
+            self::assertSame("Table 'app.items' doesn't exist", $exception->getMessage());
+            self::assertSame(1146, $exception->getDriverErrorCode());
         }
     }
 
