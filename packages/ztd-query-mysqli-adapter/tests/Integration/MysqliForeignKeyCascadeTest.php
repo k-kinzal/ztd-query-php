@@ -20,6 +20,7 @@ use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Session\StatementExecution::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Native\MysqliStatementBindingBridge::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(ZtdMysqliException::class)]
@@ -57,13 +58,13 @@ final class MysqliForeignKeyCascadeTest extends TestCase
             }
             $employees = $ztdMysqli->query('SELECT id, department_id FROM employees ORDER BY id');
             self::assertInstanceOf(mysqli_result::class, $employees);
-            self::assertSame([['id' => 10, 'department_id' => 1]], $employees->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '10', 'department_id' => '1']], $employees->fetch_all(MYSQLI_ASSOC));
 
             self::assertNotFalse($ztdMysqli->query('UPDATE departments SET id = 2 WHERE id = 1'));
             self::assertNotFalse($ztdMysqli->query('UPDATE employees SET id = 20 WHERE id = 10'));
             $task = $ztdMysqli->query('SELECT employee_id FROM tasks WHERE id = 100');
             self::assertInstanceOf(mysqli_result::class, $task);
-            self::assertSame([['employee_id' => 20]], $task->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['employee_id' => '20']], $task->fetch_all(MYSQLI_ASSOC));
 
             self::assertNotFalse($ztdMysqli->query('DELETE FROM departments WHERE id = 2'));
             $employees = $ztdMysqli->query('SELECT id FROM employees');

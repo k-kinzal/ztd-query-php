@@ -26,6 +26,7 @@ use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 #[Large]
 #[UsesClass(MysqliConnection::class)]
 #[UsesClass(MysqliResultStatement::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 #[UsesClass(MysqliResultColumnExtractor::class)]
 #[UsesClass(MysqliResultProcessor::class)]
 #[UsesClass(ZtdMysqliException::class)]
@@ -137,6 +138,28 @@ final class StatementExecutionTest extends TestCase
             $result = $execution->getResult();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => 7]], $result->fetch_all(MYSQLI_ASSOC));
+        } finally {
+            $container->stop();
+        }
+    }
+
+    public function testGetResultAnswersFalseAfterASimulatedWrite(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $native->set_charset('utf8mb4');
+            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
+            $executor = (new ConnectionExecution($native))->executor();
+            $plan = $executor->rewrite('INSERT INTO items VALUES (1)');
+            $statement = $native->prepare($plan->sql());
+            self::assertInstanceOf(mysqli_stmt::class, $statement);
+            $execution = new StatementExecution($statement, $executor, $plan);
+
+            self::assertTrue($execution->execute());
+            self::assertFalse($execution->getResult());
+            self::assertSame([['id' => 1]], $executor->session()->store()->get('items'));
         } finally {
             $container->stop();
         }
