@@ -36,6 +36,23 @@ final class SemanticsTest extends TestCase
         self::assertSame('pg-16.6', $semantics->profile()->grammar->value);
     }
 
+    #[TestWith(['CREATE TABLE copy (LIKE items INCLUDING ALL)'])]
+    #[TestWith(['CREATE TABLE part PARTITION OF items FOR VALUES IN (1)'])]
+    #[TestWith(['CREATE TABLE child (extra int) INHERITS (items)'])]
+    public function testCreateTableRecordsTheTablesItTakesColumnsFrom(string $sql): void
+    {
+        $semantics = new Semantics();
+        $items = $semantics->analyze('CREATE TABLE items (id int)');
+
+        $statement = $semantics->inspect($sql, [$items]);
+        $missing = $semantics->inspect(str_replace('items', 'nope', $sql), [$items]);
+
+        self::assertSame(['items'], array_map(static fn ($reference): string => $reference->name->name, $statement->tableReferences()));
+        self::assertSame(TableResolutionKind::Declared, $statement->tableReferences()[0]->resolution);
+        self::assertFalse($statement->declarations()[0]->complete);
+        self::assertSame(DiagnosticCode::UnknownTable, $missing->diagnostics()[0]->code ?? null);
+    }
+
     public function testContextReturnsEmptyContext(): void
     {
         $context = (new Semantics())->context();

@@ -134,6 +134,7 @@ $named->analyze('SELECT :id')->parameters()[0]->name; // => 'id'
 - Columns with `GENERATED ALWAYS AS (...) STORED` are marked `ColumnDeclaration::$generated === true`.
 - `Semantics::apply($ddlStatement, $context)` applies DDL `SchemaEffect`s immutably to advance an `AnalysisContext`.
 - In `CREATE TABLE`, `CHECK` and generated-column expressions are bound against the columns of the table being created, and the table named by `REFERENCES` is recorded as a table reference; a referenced table missing from a complete context is reported with `DiagnosticCode::UnknownTable`, as PostgreSQL rejects it.
+- The tables a `CREATE TABLE` takes columns from (`LIKE`, `PARTITION OF`, `INHERITS`) are recorded as table references, and one missing from a complete context is reported with `DiagnosticCode::UnknownTable`. The declared table is incomplete (`TableDeclaration::$complete === false`), because its columns come from those tables.
 - A column name repeated in a `CREATE TABLE`, a view, a materialized view, a `CREATE TABLE ... AS`, an `INSERT` column list, or the assignments of an `UPDATE` or `ON CONFLICT DO UPDATE` is reported with `DiagnosticCode::DuplicateColumn`. Assignments to different subscripts or fields of one column (`arr[1]`, `arr[2]`) are accepted.
 
 ```php

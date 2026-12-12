@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Lowering\Binder;
 
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
@@ -13,6 +14,7 @@ use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
@@ -39,6 +41,20 @@ final class DdlBinderTest extends TestCase
 
         self::assertCount(1, $analysis->schemaEffects);
         self::assertSame(SchemaEffectKind::CreateTable, $analysis->schemaEffects[0]->kind);
+    }
+
+    public function testColumnSourcesListsLikeSourcesPartitionParentsAndInheritedTables(): void
+    {
+        $parser = new PostgreSqlParser('pg-17.2');
+        $names = static fn (string $sql): array => array_map(
+            static fn ($node): string => NameCodec::qualifiedName($node)->toString(),
+            DdlBinder::columnSources(Analyzer::firstStmt($parser->parse($sql)) ?? throw new LogicException($sql)),
+        );
+
+        self::assertSame(['a', 'b'], $names('CREATE TABLE t (LIKE a, x int, LIKE b)'));
+        self::assertSame(['app.p'], $names('CREATE TABLE t PARTITION OF app.p DEFAULT'));
+        self::assertSame(['a', 'b'], $names('CREATE TABLE t (x int) INHERITS (a, b)'));
+        self::assertSame([], $names('CREATE TABLE t (x int)'));
     }
 
     public function testBindCreateTableAsRecordsEffectFromQueryShape(): void
