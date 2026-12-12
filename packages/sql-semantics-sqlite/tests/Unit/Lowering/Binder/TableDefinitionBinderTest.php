@@ -6,6 +6,7 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableDefinitionBinder;
@@ -81,6 +82,20 @@ final class TableDefinitionBinderTest extends TestCase
 
         self::assertTrue(TableDefinitionBinder::hasWithoutRowid($with));
         self::assertFalse(TableDefinitionBinder::hasWithoutRowid($without));
+    }
+
+    public function testAssertKnownTableOptionsRejectsAnOptionSqliteDoesNotKnow(): void
+    {
+        $platform = Platform::shared();
+        $profile = $platform->profile(null, null, ParameterStyle::Native);
+        $known = $platform->parser($profile)->parse('CREATE TABLE t (id INT PRIMARY KEY) WITHOUT ROWID, STRICT')->find('table_option_set')[0] ?? null;
+        $unknown = $platform->parser($profile)->parse('CREATE TABLE t (id INT PRIMARY KEY) STRICT, bogus')->find('table_option_set')[0] ?? null;
+        TableDefinitionBinder::assertKnownTableOptions($known);
+        TableDefinitionBinder::assertKnownTableOptions(null);
+
+        $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage('unknown table option: bogus');
+        TableDefinitionBinder::assertKnownTableOptions($unknown);
     }
 
     public function testBuildImplicitColumnsOmitsRowidWhenRequestedOrShadowed(): void

@@ -162,7 +162,10 @@ final class Semantics implements Analyzer
      *
      * @param list<TableDeclaration|Statement>|Context|null $context
      *
-     * @throws AnalysisException When the grammar rejects the SQL
+     * A statement the grammar accepts but the model cannot represent, such as one naming a table or column with a
+     * zero-length name, is reported as an AnalysisException too.
+     *
+     * @throws AnalysisException When the grammar rejects the SQL, or the model cannot represent the statement
      * @throws InvalidArgumentException When the context belongs to another dialect or profile
      */
     public function inspect(string $sql, array|Context|null $context = null): Statement

@@ -218,7 +218,7 @@ final class TableConstraintBinder
         if ($refNm === null) {
             return null;
         }
-        $target = new QualifiedName(null, NameCodec::extractName($refNm));
+        $target = new QualifiedName(null, NameCodec::requiredName($refNm));
         $refCols = CteBinder::extractEidListNames(NameCodec::childNode($node, 'eidlist_opt'));
         [$onDelete, $onUpdate] = self::extractReferentialActions(NameCodec::childNode($node, 'refargs'));
 

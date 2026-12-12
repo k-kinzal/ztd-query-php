@@ -12,6 +12,7 @@ use function preg_replace;
 use SqlParser\Parser\Node;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
@@ -64,6 +65,7 @@ final class TableDefinitionBinder
         }
         $inline = self::collectInlineConstraints($colList, $sql);
         $primaryKey = $tableConstraints['primaryKey'] !== [] ? $tableConstraints['primaryKey'] : self::columnPrimaryKeys($columns);
+        self::assertKnownTableOptions(NameCodec::childNode($args, 'table_option_set'));
         $withoutRowid = self::hasWithoutRowid(NameCodec::childNode($args, 'table_option_set'));
         $decl = new TableDeclaration(
             $qname,
@@ -178,14 +180,15 @@ final class TableDefinitionBinder
     public static function extractSingleColumn(Node $colName, ?Node $cargList, array $tablePkCols, string $sql = ''): ColumnDeclaration
     {
         $nm = NameCodec::childNode($colName, 'nm');
-        $name = $nm !== null ? NameCodec::extractName($nm) : '';
-        $rawType = TypeMapper::extractRawType(NameCodec::childNode($colName, 'typetoken'));
+        $name = $nm !== null ? NameCodec::requiredName($nm) : '';
+        $rawType = TypeMapper::extractRawType(NameCodec::childNode($colName, 'typetoken'), $sql);
         $flags = self::scanColumnConstraints($cargList, $sql);
         $primaryKey = $flags['primaryKey'] || in_array(NameCodec::normalize($name), $tablePkCols, true);
         if ($flags['generated'] && $rawType !== null) {
             $cleaned = trim((string) preg_replace('/\s+GENERATED(?:\s+ALWAYS)?$/i', '', $rawType));
             $rawType = $cleaned !== '' ? $cleaned : null;
         }
+        $rawType = $rawType === null ? null : TypeMapper::dequoteDeclaredType($rawType);
         $type = TypeMapper::fromDeclaredType($rawType);
         $isIntegerPk = $primaryKey && $rawType !== null && strtoupper($rawType) === 'INTEGER';
         $nullability = ($flags['notNull'] || $isIntegerPk) ? Nullability::NonNull : Nullability::Nullable;
@@ -290,6 +293,25 @@ final class TableDefinitionBinder
     }
 
     /**
+     * Rejects a table option other than `WITHOUT ROWID` and `STRICT`, as SQLite's grammar does.
+     *
+     * Like SQLite, the option is compared as written: a quoted `"rowid"` or `"strict"` is unknown too.
+     *
+     * @throws AnalysisException When an option is unknown
+     */
+    public static function assertKnownTableOptions(?Node $optionSet): void
+    {
+        foreach ($optionSet?->find('table_option') ?? [] as $option) {
+            $nm = NameCodec::childNode($option, 'nm');
+            $text = $nm?->tokens()[0]->text ?? '';
+            $known = NameCodec::hasToken($option, 'WITHOUT') ? 'rowid' : 'strict';
+            if (strcasecmp($text, $known) !== 0) {
+                throw new AnalysisException('unknown table option: ' . $text);
+            }
+        }
+    }
+
+    /**
      * Checks whether `table_option_set` specifies `WITHOUT ROWID`.
      */
     public static function hasWithoutRowid(?Node $optionSet): bool
@@ -343,7 +365,7 @@ final class TableDefinitionBinder
             if (NameCodec::hasToken($ccons, 'REFERENCES')) {
                 $refNm = NameCodec::childNode($ccons, 'nm');
                 if ($refNm !== null) {
-                    DdlBinder::recordObjectRef(new QualifiedName(null, NameCodec::extractName($refNm)), NameCodec::spanOf($refNm), $selfScope, $builder);
+                    DdlBinder::recordObjectRef(new QualifiedName(null, NameCodec::requiredName($refNm)), NameCodec::spanOf($refNm), $selfScope, $builder);
                 }
             }
             $expr = NameCodec::childNode($ccons, 'expr');
@@ -362,7 +384,7 @@ final class TableDefinitionBinder
             if (NameCodec::hasToken($tcons, 'REFERENCES')) {
                 $refNm = NameCodec::childNode($tcons, 'nm');
                 if ($refNm !== null) {
-                    DdlBinder::recordObjectRef(new QualifiedName(null, NameCodec::extractName($refNm)), NameCodec::spanOf($refNm), $selfScope, $builder);
+                    DdlBinder::recordObjectRef(new QualifiedName(null, NameCodec::requiredName($refNm)), NameCodec::spanOf($refNm), $selfScope, $builder);
                 }
             }
             $expr = NameCodec::childNode($tcons, 'expr');

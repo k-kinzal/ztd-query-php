@@ -9,6 +9,7 @@ use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\AnalysisException;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\QueryScopeKind;
@@ -477,5 +478,69 @@ final class SemanticsTest extends TestCase
         self::assertSame([DiagnosticSeverity::Warning], array_map(static fn ($d): DiagnosticSeverity => $d->severity, $unread->diagnostics()));
         self::assertSame([DiagnosticSeverity::Error], array_map(static fn ($d): DiagnosticSeverity => $d->severity, $read->diagnostics()));
         self::assertSame(['a AS (SELECT nosuch FROM nosuch)', 'b AS (SELECT * FROM a)'], array_map(static fn ($c): string => $c->span->slice($sql), $unread->ctes()));
+    }
+
+    public function testInspectRecordsDeclaredTypesAsSqliteDoes(): void
+    {
+        $columns = (new Semantics())->inspect('CREATE TABLE t (a VARCHAR(255), b decimal  ( 10 ,2 ), c "my type", d INTEGER)')->declarations()[0]->columns;
+
+        self::assertSame(
+            ['VARCHAR(255)', 'decimal  ( 10 ,2 )', 'my type', 'INTEGER'],
+            array_map(static fn ($column): ?string => $column->type->declaredType, $columns),
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerZeroLengthNames(): array
+    {
+        return [
+            'column' => ['CREATE TABLE t ("" INTEGER)'],
+            'table' => ['CREATE TABLE "" (a)'],
+            'added column' => ['ALTER TABLE t ADD COLUMN "" INTEGER'],
+            'index' => ['CREATE INDEX "" ON t (a)'],
+            'common table expression' => ['WITH ""(a) AS (SELECT 1) SELECT * FROM ""'],
+            'view column' => ['CREATE VIEW v AS SELECT 1 AS ""'],
+        ];
+    }
+
+    #[DataProvider('providerZeroLengthNames')]
+    public function testInspectReportsZeroLengthNamesAsAnalysisFailures(string $sql): void
+    {
+        $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage('zero-length name');
+        (new Semantics())->inspect($sql);
+    }
+
+    public function testInspectAcceptsZeroLengthAliases(): void
+    {
+        self::assertSame(StatementKind::Select, (new Semantics())->inspect('SELECT "" FROM (SELECT 1 AS "") AS ""')->kind());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerUnknownTableOptions(): array
+    {
+        return [
+            'unknown word' => ['CREATE TABLE t (id INTEGER PRIMARY KEY) bogus'],
+            'unknown WITHOUT' => ['CREATE TABLE t (id INTEGER PRIMARY KEY) WITHOUT oid'],
+            'quoted rowid' => ['CREATE TABLE t (id INTEGER PRIMARY KEY) WITHOUT "rowid"'],
+            'quoted strict' => ['CREATE TABLE t (id INTEGER) "strict"'],
+        ];
+    }
+
+    #[DataProvider('providerUnknownTableOptions')]
+    public function testInspectRejectsUnknownTableOptionsAsSqliteDoes(string $sql): void
+    {
+        $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage('unknown table option');
+        (new Semantics())->inspect($sql);
+    }
+
+    public function testInspectAcceptsTheTableOptionsSqliteKnows(): void
+    {
+        self::assertSame(StatementKind::CreateTable, (new Semantics())->inspect('CREATE TABLE t (id INTEGER PRIMARY KEY) without ROWID, Strict')->kind());
     }
 }

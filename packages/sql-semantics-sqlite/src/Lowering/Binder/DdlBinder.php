@@ -132,7 +132,7 @@ final class DdlBinder
             return;
         }
         if (isset($nms[0])) {
-            $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::AlterTable, $qname, renamedTo: new QualifiedName($qname->schema, NameCodec::extractName($nms[0]))));
+            $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::AlterTable, $qname, renamedTo: new QualifiedName($qname->schema, NameCodec::requiredName($nms[0]))));
         }
     }
 
@@ -183,7 +183,7 @@ final class DdlBinder
             return;
         }
         $idxName = NameCodec::fromNmAndDbnm($nms[0], $dbnm);
-        $tableQName = new QualifiedName($idxName->schema, NameCodec::extractName($nms[1]));
+        $tableQName = new QualifiedName($idxName->schema, NameCodec::requiredName($nms[1]));
         $rel = FromBinder::resolveRelation($tableQName, null, NameCodec::spanOf($nms[1]), $scope, $builder, false);
         $idxScope = $scope->withRelation($rel);
         $sortList = NameCodec::childNode($cmd, 'sortlist');
@@ -280,7 +280,7 @@ final class DdlBinder
     ): TableDeclaration {
         $cols = [];
         foreach ($shape->fields as $i => $field) {
-            $cols[] = new ColumnDeclaration($field->name ?? 'column' . ($i + 1), $field->type, $field->nullability, span: $field->span);
+            $cols[] = new ColumnDeclaration(NameCodec::nonEmptyName($field->name ?? 'column' . ($i + 1)), $field->type, $field->nullability, span: $field->span);
         }
         $implicit = $withRowid ? TableDefinitionBinder::buildImplicitColumns($cols, false) : [];
 

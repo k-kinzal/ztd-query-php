@@ -7,6 +7,8 @@ namespace Tests\Unit\Lowering;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use SqlParser\Lexer\Token;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Platform;
@@ -138,5 +140,19 @@ final class NameCodecTest extends TestCase
     public function testFirstDuplicateComparesNamesIgnoringAsciiCase(array $names, ?string $expected): void
     {
         self::assertSame($expected, NameCodec::firstDuplicate($names));
+    }
+
+    public function testRequiredNameDecodesANameAndRefusesAZeroLengthOne(): void
+    {
+        self::assertSame('users', NameCodec::requiredName(new Token(0, 'ID', '"users"', 0)));
+        $this->expectException(AnalysisException::class);
+        NameCodec::requiredName(new Token(0, 'ID', '""', 0));
+    }
+
+    public function testNonEmptyNameRefusesAZeroLengthName(): void
+    {
+        self::assertSame('a', NameCodec::nonEmptyName('a'));
+        $this->expectException(AnalysisException::class);
+        NameCodec::nonEmptyName('');
     }
 }
