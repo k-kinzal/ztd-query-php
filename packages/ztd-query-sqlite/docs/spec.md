@@ -20,7 +20,11 @@ ZTD categorizes SQL statements into three handling modes:
 
 ZTD reads every statement with [SQL Semantics](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics-sqlite/README.md): the official SQLite grammar parses it, and its names are bound against the session schema the way SQLite binds them. Rewrites are built from what that analysis reports — the tables a statement reads, the columns a name resolves to, the spans of its clauses — and never by searching the SQL text. A name that is a column is therefore never mistaken for a table, a string literal is never read as SQL, and a double-quoted identifier that names no column falls back to a string literal exactly as SQLite does.
 
-A statement SQLite would reject against the session schema — an unknown column, an ambiguous name, a `CREATE TABLE` body SQLite cannot build — fails with a database error, whatever `unsupportedBehavior` says, because SQLite itself would reject it. See [Invalid Statements](#invalid-statements).
+SQL Semantics reports what a statement means and what in it cannot be bound; it does not decide whether SQLite accepts the statement. That decision is ZTD's:
+
+- A statement SQL Semantics cannot analyze at all — a syntax error, or something with no meaning it can bind, such as a second primary key or an unknown table option — is refused as unsupported (`Cannot analyze`) and handled as configured by `unsupportedBehavior`. The reason SQL Semantics gives is kept as the exception's previous exception.
+- A simulated write or schema change that SQL Semantics analyzes, but cannot bind against the session's tables, is refused as invalid whatever `unsupportedBehavior` says. So is one that breaks a rule ZTD checks on SQLite's behalf. See [Invalid Statements](#invalid-statements).
+- A read reaches SQLite, which decides for itself.
 
 ---
 
@@ -545,15 +549,18 @@ SQLite errors are classified using error codes and message patterns:
 
 ### Invalid Statements
 
-A write or schema change that SQLite would reject against the session schema is rejected by ZTD, whatever `unsupportedBehavior` says, because SQLite itself would reject it. The adapters raise it as a database error with the `ZTD Invalid Statement:` prefix:
+A simulated write or schema change never reaches SQLite, so ZTD decides whether to refuse it. It refuses one, whatever `unsupportedBehavior` says, when SQL Semantics cannot bind it against the session's tables, or when it breaks a rule ZTD checks on SQLite's behalf. The adapters raise the refusal as a database error with the `ZTD Invalid Statement:` prefix:
 
-| Statement | Error |
-|-----------|-------|
-| `UPDATE users SET missing = 1` | Target column 'missing' does not exist on 'users' |
-| `INSERT INTO users (missing) VALUES (1)` | Target column 'missing' does not exist on 'users' |
-| `DELETE FROM users WHERE missing = 1` | Column 'missing' does not exist |
-| `UPDATE users SET name = 1 FROM orders WHERE id = 1` | Column 'id' is ambiguous |
-| `CREATE TABLE t (a, UNIQUE (b))` | No such column: b |
+| Statement | Reason | Error |
+|-----------|--------|-------|
+| `UPDATE users SET missing = 1` | `unknown_column` | Target column 'missing' does not exist on 'users' |
+| `INSERT INTO users (missing) VALUES (1)` | `unknown_column` | Target column 'missing' does not exist on 'users' |
+| `DELETE FROM users WHERE missing = 1` | `unknown_column` | Column 'missing' does not exist |
+| `UPDATE users SET name = 1 FROM orders WHERE id = 1` | `ambiguous_column` | Column 'id' is ambiguous |
+| `CREATE TABLE t (a, UNIQUE (b))` | `unknown_column` | Constraint column 'b' does not exist |
+| `CREATE TABLE g (id GENERATED ALWAYS AS (1))` | `no_stored_column` | A table needs at least one column that is not generated |
+
+The last row is a rule ZTD checks itself: SQL Semantics analyzes the table without difficulty, but SQLite requires at least one column that is not generated. The others are names SQL Semantics cannot bind. The refusal rests on that analysis, so a statement it wrongly fails to bind would be refused too.
 
 A read that SQLite would reject, such as `SELECT missing FROM users`, reaches SQLite in its rewritten form and fails with SQLite's own error.
 

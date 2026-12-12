@@ -61,14 +61,14 @@ final class StatementRewriter
      *
      * @throws UnknownSchemaException When the statement names a table the session does not know.
      * @throws UnsupportedSqlException When the statement cannot be simulated.
-     * @throws InvalidStatementException When the database would reject the statement.
+     * @throws InvalidStatementException When ZTD refuses the statement as invalid against the session's relations.
      */
     public function rewriteStatement(string $stmtSql, string $originalSql): RewritePlan
     {
         $catalog = new SessionCatalog($this->analyzer, $this->registry, $this->shadowStore, $this->views);
         $statement = $this->analyzer->analyze($stmtSql, $catalog->context());
         if ($statement === null) {
-            throw new UnsupportedSqlException($originalSql, 'Empty or unparseable');
+            throw new UnsupportedSqlException($originalSql, 'Cannot analyze', $this->analyzer->failure($stmtSql, $catalog->context()));
         }
         $kind = $this->guard->kindOf($statement);
         $validator = new StatementValidator();

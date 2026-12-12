@@ -164,10 +164,10 @@ final class QueryExecutor
      * Rewrite SQL using the configured rewriter.
      *
      * Applies the configured refusal policy to unsupported SQL and unknown schemas.
-     * A statement the database would reject against the session schema is rejected
-     * whatever the policy, as the database itself would reject it.
+     * A statement the platform refuses as invalid is refused whatever the policy:
+     * ignoring it would let a write the database cannot carry out pass unnoticed.
      *
-     * @throws DatabaseException When config is Exception mode and rewrite fails, or the statement is invalid.
+     * @throws DatabaseException When config is Exception mode and rewrite fails, or the platform refuses the statement as invalid.
      */
     public function rewrite(string $sql): RewritePlan
     {

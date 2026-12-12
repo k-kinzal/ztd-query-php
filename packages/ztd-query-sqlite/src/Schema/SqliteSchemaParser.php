@@ -55,7 +55,7 @@ final class SqliteSchemaParser implements SchemaParser
 
     /**
      * Returns the definition a CREATE TABLE statement declares, or null for any other statement and for one
-     * SQLite would reject.
+     * whose analysis reports an error.
      *
      * @visibility public
      * @example Read the definition of an analyzed statement

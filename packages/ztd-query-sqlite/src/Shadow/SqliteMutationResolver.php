@@ -50,7 +50,7 @@ final class SqliteMutationResolver
             return null;
         }
         if ($statement === null) {
-            throw new UnsupportedSqlException($sql, 'Cannot parse statement');
+            throw new UnsupportedSqlException($sql, 'Cannot analyze', $this->analyzer->failure($sql));
         }
 
         return $this->resolveStatement($statement, $sql);

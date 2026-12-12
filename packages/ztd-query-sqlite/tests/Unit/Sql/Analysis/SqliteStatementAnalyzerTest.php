@@ -79,4 +79,12 @@ final class SqliteStatementAnalyzerTest extends TestCase
         self::assertTrue($analyzer->hasTokens('SELECT 1'));
         self::assertTrue($analyzer->hasTokens('SELECT FROM WHERE'));
     }
+
+    public function testFailureReturnsWhyTheAnalysisStopped(): void
+    {
+        $analyzer = new SqliteStatementAnalyzer();
+
+        self::assertStringContainsString('second primary key', $analyzer->failure('CREATE TABLE t (a PRIMARY KEY, b PRIMARY KEY)')?->getMessage() ?? '');
+        self::assertNull($analyzer->failure('SELECT 1'));
+    }
 }

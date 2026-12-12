@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Sqlite\Shadow\Resolution;
 
 use SqlSemantics\Platform\Sqlite\Statement;
+use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\SchemaEffect;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\SchemaParser;
@@ -36,10 +38,19 @@ final class TableMutationResolver
     /**
      * Resolves CREATE TABLE.
      *
+     * A table needs at least one column that is not generated
+     * (https://www.sqlite.org/gencol.html, "Every table must have at least one non-generated column"). The analysis
+     * binds such a table without difficulty; whether SQLite builds it is ZTD's question, so ZTD refuses it here.
+     *
      * @throws UnsupportedSqlException When the table exists and the statement does not say IF NOT EXISTS.
+     * @throws InvalidStatementException When every column of the table is generated.
      */
     public function resolveCreateTable(SchemaEffect $effect, string $sql): ShadowMutation
     {
+        $columns = $effect->declaration->columns ?? [];
+        if ($columns !== [] && array_filter($columns, static fn (ColumnDeclaration $column): bool => !$column->generated) === []) {
+            throw new InvalidStatementException($sql, 'no_stored_column', 'A table needs at least one column that is not generated.');
+        }
         $tableName = (new MutationTableLookup($this->registry))->tableName($effect->target->name);
         if (!$effect->conditional && $this->registry->has($tableName)) {
             throw new UnsupportedSqlException($sql, 'Table already exists');

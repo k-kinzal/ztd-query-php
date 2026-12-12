@@ -171,6 +171,7 @@ final class SqlitePlatformTest extends TestCase
     public static function providerFuzzFindings(): iterable
     {
         yield 'standalone VALUES with an unbound parameter' => ['VALUES ( ?1 )'];
+        yield 'CREATE TABLE of only generated columns' => ['CREATE TABLE g ( id GENERATED ALWAYS AS ( 1 ) )'];
         yield 'standalone VALUES with literals' => ["VALUES ( 1 , 'a' ) , ( 2 , NULL )"];
         yield 'standalone VALUES reading an unknown column' => ['VALUES ( id )'];
         yield 'compound VALUES' => ['VALUES ( label ) UNION VALUES ( label )'];

@@ -13,11 +13,16 @@ use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 
 /**
- * Rejects a statement the database would reject against the relations the session holds.
+ * ZTD's rule for refusing a statement it simulates.
  *
- * The database never sees a simulated write, so the errors it would raise are raised here, from the first error
- * the analysis reports, in the order SQLite checks them. A read reaches the database, which raises its own errors;
- * only a table the session does not know is reported for it, under the unknown-schema policy.
+ * SQL Semantics reports what in a statement it cannot bind against the relations the session holds; it does not
+ * say whether SQLite accepts the statement. That decision is ZTD's. A simulated write or schema change never
+ * reaches SQLite, so nothing else would refuse it: when the analysis cannot bind such a statement against the
+ * session's relations, ZTD refuses it, because SQLite holding the same tables could not bind it either. The rule
+ * rests on the analysis, so a statement the analysis wrongly fails to bind is refused too.
+ *
+ * A read reaches SQLite, which decides for itself; only a table the session does not know is reported for it,
+ * under the unknown-schema policy.
  *
  * @visibility ZtdQuery\Platform\Sqlite
  */
@@ -38,7 +43,9 @@ final class StatementValidator
     }
 
     /**
-     * Rejects a simulated write or schema change at the first error the database would raise.
+     * Refuses a simulated write or schema change at the first error the analysis reports.
+     *
+     * Every kind of error is listed, so that a kind SQL Semantics adds is a decision ZTD has to make.
      *
      * @throws UnknownSchemaException When the first error is a table the session does not hold.
      * @throws InvalidStatementException When the first error is any other.
@@ -49,11 +56,19 @@ final class StatementValidator
         if ($error === null) {
             return;
         }
-        if ($error->code === DiagnosticCode::UnknownTable) {
-            throw new UnknownSchemaException($sql, $this->missingTable($statement), 'table');
-        }
 
-        throw new InvalidStatementException($sql, $error->code->value, $error->message);
+        throw match ($error->code) {
+            DiagnosticCode::UnknownTable => new UnknownSchemaException($sql, $this->missingTable($statement), 'table'),
+            DiagnosticCode::AmbiguousTable,
+            DiagnosticCode::UnknownColumn,
+            DiagnosticCode::AmbiguousColumn,
+            DiagnosticCode::DuplicateColumn,
+            DiagnosticCode::ColumnCountMismatch,
+            DiagnosticCode::InvalidOrdinal,
+            DiagnosticCode::DuplicateAlias,
+            DiagnosticCode::GeneratedColumnWrite,
+            DiagnosticCode::NonUpdatableTarget => new InvalidStatementException($sql, $error->code->value, $error->message),
+        };
     }
 
     /**

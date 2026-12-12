@@ -61,6 +61,23 @@ final class SqliteStatementAnalyzer
     }
 
     /**
+     * Returns why the analysis of a text stopped, or null when it did not stop.
+     *
+     * The reason is SQL Semantics' own: a syntax error, or something in the statement it cannot bind. ZTD passes it
+     * on without reading it.
+     */
+    public function failure(string $sql, ?AnalysisContext $context = null): ?AnalysisException
+    {
+        try {
+            $this->semantics->inspect($sql, $context);
+        } catch (AnalysisException $exception) {
+            return $exception;
+        }
+
+        return null;
+    }
+
+    /**
      * Splits a script into its statements, each without the semicolon that ends it.
      *
      * Empty statements are dropped. A script the grammar cannot split is returned whole, so that reading it

@@ -59,7 +59,7 @@ interface SqlRewriter
      *
      * @throws UnsupportedSqlException When ZTD cannot simulate the statement
      * @throws UnknownSchemaException When the statement names a table nothing has described
-     * @throws InvalidStatementException When the database would reject the statement against the session schema
+     * @throws InvalidStatementException When the platform refuses the statement as invalid against the session schema
      */
     public function rewrite(string $sql): RewritePlan;
 
@@ -72,7 +72,7 @@ interface SqlRewriter
      *
      * @throws UnsupportedSqlException When ZTD cannot simulate one of the statements
      * @throws UnknownSchemaException When one of them names a table nothing has described
-     * @throws InvalidStatementException When the database would reject one of them against the session schema
+     * @throws InvalidStatementException When the platform refuses one of them as invalid against the session schema
      */
     public function rewriteMultiple(string $sql): MultiRewritePlan;
 }

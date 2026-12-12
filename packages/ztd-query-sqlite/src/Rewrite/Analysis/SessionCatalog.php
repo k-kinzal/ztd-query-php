@@ -15,8 +15,8 @@ use ZtdQuery\Shadow\ShadowStore;
 /**
  * The analysis context of the relations a ZTD session holds.
  *
- * When the session knows any relation, the context is complete: a statement naming a table or column the
- * session does not hold is reported as the database would report it. A session that knows no relation yet
+ * When the session knows any relation, the context is complete: a table or column the session does not hold
+ * is reported as a name that resolves to nothing. A session that knows no relation yet
  * gives an open context, in which every name is taken to exist.
  *
  * @visibility ZtdQuery\Platform\Sqlite

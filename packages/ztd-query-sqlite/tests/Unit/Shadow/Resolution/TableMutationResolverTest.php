@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Tests\Fake\AnalyzedSql;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser;
@@ -802,5 +803,24 @@ final class TableMutationResolverTest extends TestCase
         $resolver = new TableMutationResolver($registry, new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         AnalyzedSql::resolveCreateTable($resolver, 'CREATE TABLE t (id INTEGER PRIMARY KEY)');
+    }
+
+    public function testResolveCreateTableRefusesATableOfOnlyGeneratedColumns(): void
+    {
+        $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new SqliteSchemaParser());
+
+        try {
+            AnalyzedSql::resolveCreateTable($resolver, 'CREATE TABLE g (id GENERATED ALWAYS AS (1))');
+            self::fail('A table of only generated columns was accepted.');
+        } catch (InvalidStatementException $exception) {
+            self::assertSame('no_stored_column', $exception->getReason());
+        }
+    }
+
+    public function testResolveCreateTableAcceptsAGeneratedColumnBesideAStoredOne(): void
+    {
+        $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new SqliteSchemaParser());
+
+        self::assertInstanceOf(CreateTableMutation::class, AnalyzedSql::resolveCreateTable($resolver, 'CREATE TABLE g (a, id GENERATED ALWAYS AS (1))'));
     }
 }

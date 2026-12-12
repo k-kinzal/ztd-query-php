@@ -8,6 +8,7 @@ use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\AnalysisException;
 use SqlSemantics\Clause\InsertClause;
 use Tests\Fake\SeededRewriter;
 use ZtdQuery\Exception\InvalidStatementException;
@@ -202,5 +203,19 @@ final class StatementRewriterTest extends TestCase
         self::assertTrue($relations->has('USERS'));
         self::assertSame([], $shadowed->declaredNames());
         self::assertSame('SELECT users.id FROM users', $shadowed->read([]));
+    }
+
+    public function testRewriteStatementRefusesAStatementItCannotAnalyzeAndKeepsWhy(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = 'CREATE TABLE t (a PRIMARY KEY, b PRIMARY KEY)';
+
+        try {
+            $rewriter->rewriteStatement($sql, $sql);
+            self::fail('A statement the analysis could not bind was rewritten.');
+        } catch (UnsupportedSqlException $exception) {
+            self::assertSame('Cannot analyze', $exception->getCategory());
+            self::assertInstanceOf(AnalysisException::class, $exception->getPrevious());
+        }
     }
 }

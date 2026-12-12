@@ -11,6 +11,7 @@ use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Platform\Sqlite\Statement;
 use SqlSemantics\Schema\SchemaEffect;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Platform\Sqlite\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\Sqlite\Shadow\Resolution\InsertMutationResolver;
 use ZtdQuery\Platform\Sqlite\Shadow\Resolution\RowMutationResolver;
@@ -111,6 +112,8 @@ final class AnalyzedSql
 
     /**
      * Resolves a CREATE TABLE as the mutation resolver receives it.
+     *
+     * @throws InvalidStatementException When the resolver refuses the table.
      */
     public static function resolveCreateTable(TableMutationResolver $resolver, string $sql): ShadowMutation
     {

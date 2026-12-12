@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace ZtdQuery\Exception;
 
 /**
- * Rejects a statement the database would reject against the session schema.
+ * Refuses a statement ZTD simulates and will not let through.
  *
- * ZTD reads a statement against the tables and columns the session holds
- * before it simulates the statement. A write the database would refuse, such
- * as an UPDATE of a column the table does not have, is refused here, because
- * the database never sees the statement that would have failed.
+ * A simulated write or schema change never reaches the database, so ZTD
+ * decides itself whether to refuse it, holding the session's tables. A
+ * platform raises this when the statement cannot be bound against those
+ * tables, such as an UPDATE of a column the table does not have, or breaks a
+ * rule the platform checks on the database's behalf, such as a table with no
+ * stored column. The refusal is ZTD's judgment modeled on the database, not
+ * an answer from the database.
  *
  * The reason is a stable code naming the rule the statement breaks, such as
  * `unknown_column` or `duplicate_alias`, so that callers can tell rejections

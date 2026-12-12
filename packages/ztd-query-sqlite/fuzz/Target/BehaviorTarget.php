@@ -199,6 +199,7 @@ final class BehaviorTarget implements ConnectionInterface
                     'unknown_table' => 'missing-table',
                     'unknown_column' => 'missing-column',
                     'duplicate_alias' => 'duplicate-name',
+                    'no_stored_column' => 'no-stored-column',
                     default => 'invalid:' . $cause->getReason(),
                 };
             }
@@ -226,6 +227,9 @@ final class BehaviorTarget implements ConnectionInterface
                 }
                 if (str_starts_with($message, 'duplicate WITH table name:')) {
                     return 'duplicate-name';
+                }
+                if ($message === 'must have at least one non-generated column') {
+                    return 'no-stored-column';
                 }
                 return $state . ':' . (is_scalar($code) ? (string) $code : '') . ':' . $message;
             }
