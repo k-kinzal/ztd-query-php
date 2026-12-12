@@ -7,6 +7,7 @@ namespace ZtdQuery\Adapter\Mysqli\Session;
 use mysqli_result;
 use mysqli_stmt;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
+use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\ExecuteResult;
 use ZtdQuery\QueryExecutor;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -24,7 +25,7 @@ final class StatementExecution
     /**
      * Retain the native statement and its shadow execution plan.
      */
-    public function __construct(private readonly mysqli_stmt $delegate, private readonly QueryExecutor $executor, private readonly ?RewritePlan $plan)
+    public function __construct(private readonly mysqli_stmt $delegate, private readonly QueryExecutor $executor, private ?RewritePlan $plan)
     {
     }
 
@@ -116,6 +117,31 @@ final class StatementExecution
         }
 
         return $this->delegate->fetch();
+    }
+
+    /**
+     * Prepare a statement, as mysqli_stmt::prepare() does, with the SQL ZTD rewrites it to.
+     *
+     * @throws ZtdMysqliException When ZTD cannot rewrite the statement.
+     */
+    public function prepare(string $query): bool
+    {
+        $this->result = null;
+        $this->plan = null;
+        if (!$this->executor->session()->isEnabled()) {
+            return $this->delegate->prepare($query);
+        }
+        try {
+            $plan = $this->executor->rewrite($query);
+        } catch (DatabaseException $e) {
+            throw new ZtdMysqliException($e->getMessage(), 0, $e);
+        }
+        if (!$this->delegate->prepare($plan->sql())) {
+            return false;
+        }
+        $this->plan = $plan;
+
+        return true;
     }
 
     /**

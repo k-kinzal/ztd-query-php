@@ -650,4 +650,25 @@ final class ConnectionExecutionTest extends TestCase
         }
     }
 
+    public function testExecutorIsCreatedWhenFirstUsedOnAConnectionConnectedLater(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        try {
+            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+            $native->set_charset('utf8mb4');
+            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
+            $execution = new ConnectionExecution($native);
+
+            $later = new mysqli();
+            $deferred = new ConnectionExecution($later);
+            self::assertTrue($later->real_connect($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port));
+            self::assertTrue($deferred->query('INSERT INTO items VALUES (7)', MYSQLI_STORE_RESULT));
+            $result = $deferred->query('SELECT id FROM items', MYSQLI_STORE_RESULT);
+            self::assertInstanceOf(mysqli_result::class, $result);
+            self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
+        } finally {
+            $container->stop();
+        }
+    }
 }

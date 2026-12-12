@@ -25,7 +25,7 @@ use ZtdQuery\Sql\TransactionStatement;
  */
 final class ConnectionExecution
 {
-    private readonly QueryExecutor $executor;
+    private ?QueryExecutor $executor = null;
 
     private ?int $ztdAffectedRowCount = null;
 
@@ -33,11 +33,12 @@ final class ConnectionExecution
 
     /**
      * Create a shadow session for the supplied native connection.
+     *
+     * The session reads the schema the first time it is used, so the native
+     * connection may still be connected after this, as with mysqli_init().
      */
-    public function __construct(private readonly mysqli $mysqli, ?ZtdConfig $config = null, ?Platform $platform = null)
+    public function __construct(private readonly mysqli $mysqli, private readonly ?ZtdConfig $config = null, private readonly ?Platform $platform = null)
     {
-        $resolvedPlatform = $platform ?? new MySqlPlatform();
-        $this->executor = new QueryExecutor(new MysqliConnection($mysqli), $resolvedPlatform, $config ?? ZtdConfig::default());
     }
 
     /**
@@ -53,7 +54,7 @@ final class ConnectionExecution
      */
     public function executor(): QueryExecutor
     {
-        return $this->executor;
+        return $this->executor ??= new QueryExecutor(new MysqliConnection($this->mysqli), $this->platform ?? new MySqlPlatform(), $this->config ?? ZtdConfig::default());
     }
 
     /**
@@ -73,12 +74,12 @@ final class ConnectionExecution
      */
     public function prepare(string $query, Closure $wrap): mysqli_stmt|false
     {
-        if (!$this->executor->session()->isEnabled()) {
+        if (!$this->executor()->session()->isEnabled()) {
             return $this->mysqli->prepare($query);
         }
 
         try {
-            $plan = $this->executor->rewrite($query);
+            $plan = $this->executor()->rewrite($query);
         } catch (DatabaseException $e) {
             throw new ZtdMysqliException($e->getMessage(), 0, $e);
         }
@@ -88,7 +89,7 @@ final class ConnectionExecution
             return false;
         }
 
-        return $wrap($stmt, $this->executor, $plan);
+        return $wrap($stmt, $this->executor(), $plan);
     }
 
     /**
@@ -109,10 +110,10 @@ final class ConnectionExecution
         if (!$plan instanceof RewritePlan) {
             return $this->passthrough($plan, $this->mysqli->query($query, $resultMode));
         }
-        if (!$this->executor->shouldExecute($plan)) {
+        if (!$this->executor()->shouldExecute($plan)) {
             return false;
         }
-        if (!$this->executor->needsPostProcessing($plan)) {
+        if (!$this->executor()->needsPostProcessing($plan)) {
             return $this->mysqli->query($plan->sql(), $resultMode);
         }
         if (($resultMode & MYSQLI_ASYNC) !== 0) {
@@ -142,10 +143,10 @@ final class ConnectionExecution
         if (!$plan instanceof RewritePlan) {
             return $this->passthrough($plan, $this->mysqli->real_query($query)) !== false;
         }
-        if (!$this->executor->shouldExecute($plan)) {
+        if (!$this->executor()->shouldExecute($plan)) {
             return false;
         }
-        if (!$this->executor->needsPostProcessing($plan)) {
+        if (!$this->executor()->needsPostProcessing($plan)) {
             return $this->mysqli->real_query($plan->sql());
         }
 
@@ -179,15 +180,15 @@ final class ConnectionExecution
      */
     public function plan(string $query): RewritePlan|TransactionStatement|null
     {
-        if (!$this->executor->session()->isEnabled()) {
+        if (!$this->executor()->session()->isEnabled()) {
             return null;
         }
-        $transactionStatement = $this->executor->transactionStatement($query);
+        $transactionStatement = $this->executor()->transactionStatement($query);
         if ($transactionStatement !== null) {
             return $transactionStatement;
         }
         try {
-            return $this->executor->rewrite($query);
+            return $this->executor()->rewrite($query);
         } catch (DatabaseException $e) {
             throw new ZtdMysqliException($e->getMessage(), 0, $e);
         }
@@ -199,7 +200,7 @@ final class ConnectionExecution
     public function passthrough(?TransactionStatement $transactionStatement, mysqli_result|bool $result): mysqli_result|bool
     {
         if ($transactionStatement !== null && $result !== false) {
-            $this->executor->session()->applyTransactionStatement($transactionStatement);
+            $this->executor()->session()->applyTransactionStatement($transactionStatement);
         }
 
         return $result;
@@ -219,7 +220,7 @@ final class ConnectionExecution
             return false;
         }
         $native = $result instanceof mysqli_result ? $result : false;
-        $processed = (new MysqliResultProcessor())->process($this->executor, $plan, $native, $this->mysqli->affected_rows);
+        $processed = (new MysqliResultProcessor())->process($this->executor(), $plan, $native, $this->mysqli->affected_rows);
         if ($native !== false) {
             $native->free();
         }
@@ -229,13 +230,14 @@ final class ConnectionExecution
     }
 
     /**
-     * Synchronize native execution with shadow transaction state.
+     * Synchronize native execution with shadow transaction state; the session reads the schema first.
      */
     public function beginTransaction(int $flags = 0, ?string $name = null): bool
     {
+        $session = $this->executor()->session();
         $result = $this->mysqli->begin_transaction($flags, $name);
         if ($result) {
-            $this->executor->session()->beginTransaction();
+            $session->beginTransaction();
         }
 
         return $result;
@@ -246,9 +248,10 @@ final class ConnectionExecution
      */
     public function commit(int $flags = 0, ?string $name = null): bool
     {
+        $session = $this->executor()->session();
         $result = $this->mysqli->commit($flags, $name);
         if ($result) {
-            $this->executor->session()->commitTransaction();
+            $session->commitTransaction();
         }
 
         return $result;
@@ -259,9 +262,10 @@ final class ConnectionExecution
      */
     public function rollBack(int $flags = 0, ?string $name = null): bool
     {
+        $session = $this->executor()->session();
         $result = $this->mysqli->rollback($flags, $name);
         if ($result) {
-            $this->executor->session()->rollBackTransaction();
+            $session->rollBackTransaction();
         }
 
         return $result;
@@ -272,12 +276,13 @@ final class ConnectionExecution
      */
     public function autocommit(bool $enable): bool
     {
+        $session = $this->executor()->session();
         $result = $this->mysqli->autocommit($enable);
         if ($result) {
             if ($enable) {
-                $this->executor->session()->commitTransaction();
+                $session->commitTransaction();
             } else {
-                $this->executor->session()->beginTransaction();
+                $session->beginTransaction();
             }
         }
 
@@ -289,9 +294,10 @@ final class ConnectionExecution
      */
     public function releaseSavepoint(string $name): bool
     {
+        $session = $this->executor()->session();
         $result = $this->mysqli->release_savepoint($name);
         if ($result) {
-            $this->executor->session()->applyTransactionStatement(TransactionStatement::release($name));
+            $session->applyTransactionStatement(TransactionStatement::release($name));
         }
 
         return $result;
@@ -302,9 +308,10 @@ final class ConnectionExecution
      */
     public function savepoint(string $name): bool
     {
+        $session = $this->executor()->session();
         $result = $this->mysqli->savepoint($name);
         if ($result) {
-            $this->executor->session()->applyTransactionStatement(TransactionStatement::savepoint($name));
+            $session->applyTransactionStatement(TransactionStatement::savepoint($name));
         }
 
         return $result;
