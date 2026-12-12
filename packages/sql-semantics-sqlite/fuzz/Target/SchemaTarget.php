@@ -12,6 +12,7 @@ use Error;
 use function serialize;
 
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\StatementKind;
 
@@ -27,6 +28,12 @@ use Throwable;
 final class SchemaTarget
 {
     /**
+     * The refusal SQLite Semantics documents for a statement naming a table, view, index, common table expression or
+     * column with a zero-length name: SQLite accepts it, the model cannot represent it, so it is not a finding.
+     */
+    public const ZERO_LENGTH_NAME = 'The semantic model cannot represent a table, view, index or column with a zero-length name.';
+
+    /**
      * Creates a schema fuzz verification target for a SQLite grammar release.
      */
     public function __construct(private readonly Semantics $semantics, private readonly string $grammarVersion)
@@ -39,7 +46,15 @@ final class SchemaTarget
     public function verify(string $sql, string $input): void
     {
         try {
-            $statement = $this->semantics->inspect($sql, []);
+            try {
+                $statement = $this->semantics->inspect($sql, []);
+            } catch (AnalysisException $refusal) {
+                if ($refusal->getMessage() === self::ZERO_LENGTH_NAME) {
+                    return;
+                }
+
+                throw $refusal;
+            }
             if ($statement->kind() !== StatementKind::CreateTable || count($statement->declarations()) !== 1) {
                 throw new Error('A table definition must declare exactly one table; ' . count($statement->declarations()) . ' declared.');
             }

@@ -17,6 +17,7 @@ use SqlSemantics\Clause\DeleteClause;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\MergeClause;
 use SqlSemantics\Clause\UpdateClause;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\Span;
 use SqlSemantics\Statement;
@@ -31,6 +32,12 @@ use Throwable;
  */
 final class RoundTripTarget
 {
+    /**
+     * The refusal SQLite Semantics documents for a statement naming a table, view, index, common table expression or
+     * column with a zero-length name: SQLite accepts it, the model cannot represent it, so it is not a finding.
+     */
+    public const ZERO_LENGTH_NAME = 'The semantic model cannot represent a table, view, index or column with a zero-length name.';
+
     /**
      * Creates a round-trip fuzz verification target for a SQLite grammar release.
      */
@@ -48,7 +55,15 @@ final class RoundTripTarget
             throw new Error("Statement generation returned an empty string\n{$context}");
         }
         try {
-            $statement = $this->semantics->inspect($sql);
+            try {
+                $statement = $this->semantics->inspect($sql);
+            } catch (AnalysisException $refusal) {
+                if ($refusal->getMessage() === self::ZERO_LENGTH_NAME) {
+                    return;
+                }
+
+                throw $refusal;
+            }
             if ($statement->toString() !== $sql) {
                 throw new Error('Lossless CST round-trip mismatch: ' . $statement->toString());
             }

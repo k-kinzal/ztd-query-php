@@ -154,6 +154,7 @@ final class NameCodecTest extends TestCase
     {
         self::assertSame('a', NameCodec::nonEmptyName('a'));
         $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage('The semantic model cannot represent a table, view, index or column with a zero-length name.');
         NameCodec::nonEmptyName('');
     }
 
