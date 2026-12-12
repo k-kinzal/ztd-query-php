@@ -12,7 +12,7 @@ use ZtdQuery\Platform\Postgres\Sql\Analysis\PdoPlaceholders;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\Postgres\Sql\Transaction\PgSqlTransactionStatementParser;
 use ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer;
-use ZtdQuery\Platform\SchemaParser;
+use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
 use ZtdQuery\Rewrite\MultiRewritePlan;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
@@ -47,7 +47,7 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter
     public function __construct(
         ShadowStore $shadowStore,
         TableDefinitionRegistry $registry,
-        SchemaParser $schemaParser,
+        PgSqlSchemaParser $schemaParser,
         ?ViewDefinitionSet $views = null,
         ?PgSqlStatementAnalyzer $analyzer = null,
         ?CastRenderer $castRenderer = null,
@@ -147,6 +147,13 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter
      * {@inheritDoc}
      *
      * @visibility public
+     * @example Keep the sequence values a committed statement drew
+     *     $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
+     *     $registry->register('users', (new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser())->parse('CREATE TABLE users (id SERIAL PRIMARY KEY, name TEXT)'));
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
+     *     $rewriter->rewrite("INSERT INTO users (name) VALUES ('Ada')");
+     *     $rewriter->commitRewriteState();
+     *     str_contains($rewriter->rewrite("INSERT INTO users (name) VALUES ('Bob')")->sql(), 'CAST(2 AS INTEGER) AS "id"') // => true
      */
     public function commitRewriteState(): void
     {

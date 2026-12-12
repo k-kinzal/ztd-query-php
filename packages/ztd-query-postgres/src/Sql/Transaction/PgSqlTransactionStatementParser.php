@@ -17,13 +17,14 @@ use ZtdQuery\Sql\TransactionStatementParser;
  * `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`, `ROLLBACK TO` and `RELEASE`.
  *
  * A statement with transaction modes or `AND CHAIN`, and two-phase commit, are not read.
- *
- * @visibility ZtdQuery\Platform\Postgres
  */
 final class PgSqlTransactionStatementParser implements TransactionStatementParser
 {
     private PgSqlStatementAnalyzer $analyzer;
 
+    /**
+     * Creates a parser that reads transaction statements with the analyzer, or with one for the newest supported PostgreSQL release when none is given.
+     */
     public function __construct(?PgSqlStatementAnalyzer $analyzer = null)
     {
         $this->analyzer = $analyzer ?? new PgSqlStatementAnalyzer();

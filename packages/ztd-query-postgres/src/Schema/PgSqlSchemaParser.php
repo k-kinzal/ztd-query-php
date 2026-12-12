@@ -23,6 +23,9 @@ final class PgSqlSchemaParser implements SchemaParser
 {
     private PgSqlStatementAnalyzer $analyzer;
 
+    /**
+     * Creates a parser that reads CREATE TABLE statements with the analyzer, or with one for the newest supported PostgreSQL release when none is given.
+     */
     public function __construct(?PgSqlStatementAnalyzer $analyzer = null)
     {
         $this->analyzer = $analyzer ?? new PgSqlStatementAnalyzer();
@@ -45,11 +48,11 @@ final class PgSqlSchemaParser implements SchemaParser
     }
 
     /**
-     * Returns the definition an analyzed `CREATE TABLE` declares, or null.
+     * Returns the definition an analyzed `CREATE TABLE` declares, or null when it is not one or PostgreSQL would refuse it.
      */
     public function fromStatement(Statement $statement): ?TableDefinition
     {
-        if ($statement->kind() !== StatementKind::CreateTable) {
+        if ($statement->kind() !== StatementKind::CreateTable || $statement->hasErrors()) {
             return null;
         }
         $declaration = $statement->declarations()[0] ?? null;

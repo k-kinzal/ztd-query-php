@@ -25,6 +25,7 @@ final class TargetColumns
      * Returns the components of a table name: the table, or the schema and the table.
      *
      * @return non-empty-list<string>
+     * @throws ValueError
      */
     public function relationParts(string $tableName): array
     {
@@ -43,6 +44,7 @@ final class TargetColumns
      * Returns the columns COPY fills: the listed fields, or every column that is not generated.
      *
      * @return list<string>
+     * @throws ValueError
      */
     public function columns(?string $fields, TableDefinition $definition): array
     {
@@ -74,13 +76,14 @@ final class TargetColumns
      * Reads names separated by a punctuation token.
      *
      * @return list<string>
+     * @throws ValueError
      */
-    private function names(string $text, string $separator, string $subject): array
+    public function names(string $text, string $separator, string $subject): array
     {
         try {
             $tokens = (self::$lexer ??= new PostgreSqlParser())->tokenize($text);
-        } catch (SourceException) {
-            throw new ValueError(sprintf('PostgreSQL COPY %s must be a valid identifier.', $subject));
+        } catch (SourceException $failure) {
+            throw new ValueError(sprintf('PostgreSQL COPY %s must be a valid identifier.', $subject), 0, $failure);
         }
         $tokens = array_values(array_filter($tokens, static fn (Token $token): bool => $token->text !== ''));
         $names = [];

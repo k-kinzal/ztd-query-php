@@ -30,6 +30,9 @@ final class ShadowCtes
 
     private ShadowCteRenderer $renderer;
 
+    /**
+     * Creates the renderer of the CTEs that shadow the session's tables.
+     */
     public function __construct(
         private ShadowRelations $relations,
         private PgSqlStatementAnalyzer $analyzer,
@@ -70,7 +73,7 @@ final class ShadowCtes
      *
      * @param array<string, string|null> $definitions
      */
-    private function resolve(string $name, array &$definitions): void
+    public function resolve(string $name, array &$definitions): void
     {
         if (array_key_exists($name, $definitions)) {
             return;
@@ -88,7 +91,7 @@ final class ShadowCtes
     /**
      * @return list<string>
      */
-    private function referencedNames(Statement $statement): array
+    public function referencedNames(Statement $statement): array
     {
         return array_map(
             static fn ($reference): string => $reference->name->name,
@@ -99,7 +102,7 @@ final class ShadowCtes
     /**
      * @param list<string> $pending
      */
-    private function definition(string $name, array &$pending): ?string
+    public function definition(string $name, array &$pending): ?string
     {
         $relation = $this->relations->get($name);
         if ($relation === null) {
@@ -128,7 +131,7 @@ final class ShadowCtes
      *
      * @param list<string> $pending
      */
-    private function body(string $query, array &$pending): string
+    public function body(string $query, array &$pending): string
     {
         $view = $this->analyzer->analyze($query);
         if ($view === null) {

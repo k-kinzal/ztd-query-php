@@ -21,6 +21,9 @@ final class UpdateProjection
 {
     private PgSqlIdentifierQuoter $quoter;
 
+    /**
+     * Creates the projection of the rows an UPDATE changes.
+     */
     public function __construct(private ShadowRelations $relations, private StatementTokens $tokens)
     {
         $this->quoter = new PgSqlIdentifierQuoter();
@@ -35,7 +38,7 @@ final class UpdateProjection
         $table = $target->name->name;
         $columns = $this->relations->columns($table) ?? [];
         $qualifier = $this->quoter->quote($target->alias ?? $table);
-        $assigned = (new AssignedValues($this->relations, $this->tokens))->of($update->assignments, $table, $source, $sql);
+        $assigned = (new AssignmentSelects($this->relations, $this->tokens))->of($update->assignments, $table, $source, $sql);
         $selects = [];
         foreach ($assigned as $column => $expression) {
             $selects[] = $expression . ' AS ' . $this->quoter->quote($column);
@@ -62,7 +65,7 @@ final class UpdateProjection
     /**
      * @return list<string>
      */
-    private function primaryKeys(string $table): array
+    public function primaryKeys(string $table): array
     {
         $relation = $this->relations->get($table);
 

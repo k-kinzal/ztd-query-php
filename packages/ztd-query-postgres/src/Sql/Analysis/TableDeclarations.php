@@ -21,7 +21,9 @@ use ZtdQuery\Schema\TableDefinition;
  */
 final class TableDeclarations
 {
-    /** The system columns every PostgreSQL table has. */
+    /**
+     * The system columns every PostgreSQL table has.
+     */
     public const SYSTEM_COLUMNS = ['tableoid', 'xmin', 'cmin', 'xmax', 'cmax', 'ctid'];
 
     /**

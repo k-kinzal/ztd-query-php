@@ -16,8 +16,6 @@ use ZtdQuery\Platform\ParameterBindingCompiler;
  * `$n` becomes the named placeholder `:__ztd_pdo_n` bound to the n-th positional value, and each `?` of
  * an operator is written `??`, which PDO sends to the server as `?`. Strings, quoted identifiers,
  * dollar-quoted bodies and comments are left as they are.
- *
- * @visibility ZtdQuery\Platform\Postgres
  */
 final class PgSqlPdoParameterBindingCompiler implements ParameterBindingCompiler
 {

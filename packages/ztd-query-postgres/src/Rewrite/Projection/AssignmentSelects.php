@@ -20,12 +20,15 @@ use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
  *
  * @visibility ZtdQuery\Platform\Postgres
  */
-final class AssignedValues
+final class AssignmentSelects
 {
     private const ROW = '__ztd_row';
 
     private PgSqlIdentifierQuoter $quoter;
 
+    /**
+     * Creates the renderer of SET assignments over the statement's source text.
+     */
     public function __construct(private ShadowRelations $relations, private StatementTokens $tokens)
     {
         $this->quoter = new PgSqlIdentifierQuoter();
@@ -37,6 +40,7 @@ final class AssignedValues
      * @param list<Assignment> $assignments
      *
      * @return array<string, string>
+     * @throws UnsupportedSqlException
      */
     public function of(array $assignments, string $table, SourceText $source, string $sql): array
     {
@@ -68,7 +72,7 @@ final class AssignedValues
      *
      * @param list<string> $columns
      */
-    private function field(string $subSelect, array $columns, string $column): string
+    public function field(string $subSelect, array $columns, string $column): string
     {
         $row = $this->quoter->quote(self::ROW);
         $names = array_map(fn (int $index): string => $this->quoter->quote(self::ROW . '_' . $index), array_keys($columns));

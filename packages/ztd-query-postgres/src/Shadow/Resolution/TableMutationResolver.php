@@ -29,6 +29,9 @@ use ZtdQuery\Shadow\Mutation\Table\DropTableMutation;
  */
 final class TableMutationResolver
 {
+    /**
+     * Creates the resolver of the mutations CREATE TABLE, DROP TABLE and ALTER TABLE make.
+     */
     public function __construct(
         private TableDefinitionRegistry $registry,
         private PgSqlSchemaParser $schemaParser,
@@ -37,6 +40,9 @@ final class TableMutationResolver
 
     /**
      * Resolves a `CREATE TABLE`.
+     *
+     * @throws UnknownSchemaException
+     * @throws UnsupportedSqlException
      */
     public function resolveCreateTable(Statement $statement, SchemaEffect $effect, string $sql): ShadowMutation
     {
@@ -78,6 +84,7 @@ final class TableMutationResolver
      * Resolves a `DROP TABLE` of one or more tables.
      *
      * @param non-empty-list<SchemaEffect> $effects
+     * @throws UnknownSchemaException
      */
     public function resolveDropTable(array $effects, string $sql): ShadowMutation
     {
@@ -95,6 +102,9 @@ final class TableMutationResolver
 
     /**
      * Refuses `ALTER TABLE` of a known table; an unknown one is reported as unknown.
+     *
+     * @throws UnknownSchemaException
+     * @throws UnsupportedSqlException
      */
     public function resolveAlterTable(SchemaEffect $effect, string $sql): never
     {
@@ -108,7 +118,7 @@ final class TableMutationResolver
     /**
      * Returns the table a `CREATE TABLE (LIKE ...)` copies, or null.
      */
-    private function likeSource(Statement $statement): ?string
+    public function likeSource(Statement $statement): ?string
     {
         $like = (new StatementTokens($statement))->nodes('TableLikeClause')[0] ?? null;
         if ($like === null) {
@@ -124,7 +134,11 @@ final class TableMutationResolver
         return null;
     }
 
-    private function resolvePartition(Statement $statement, string $tableName, string $parentTable, bool $ifNotExists, string $sql): ShadowMutation
+    /**
+     * @throws UnknownSchemaException
+     * @throws UnsupportedSqlException
+     */
+    public function resolvePartition(Statement $statement, string $tableName, string $parentTable, bool $ifNotExists, string $sql): ShadowMutation
     {
         $parentDefinition = $this->registry->get($parentTable);
         if ($parentDefinition === null) {

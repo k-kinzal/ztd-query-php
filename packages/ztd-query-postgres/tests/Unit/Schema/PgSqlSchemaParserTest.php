@@ -228,10 +228,12 @@ final class PgSqlSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame('"PositiveValue"', $definition->columnTypes['age']);
         self::assertSame('"tenant"."PositiveValue"[]', $definition->columnTypes['history']);
     }
-    public function testRejectsIncompleteQualifiedDomainType(): void
+    public function testReadsAQualifiedTypeWhoseNameIsAKeyword(): void
     {
-        self::assertNull((new PgSqlSchemaParser())->parse('CREATE TABLE contacts (age "tenant". NOT NULL)'));
-        self::assertNull((new PgSqlSchemaParser())->parse('CREATE TABLE contacts (age "tenant". not null)'));
+        $definition = (new PgSqlSchemaParser())->parse('CREATE TABLE contacts (age "tenant". NOT NULL)');
+        self::assertNotNull($definition);
+        self::assertSame(['age' => '"tenant".NOT'], $definition->columnTypes);
+        self::assertSame([], $definition->notNullColumns);
     }
     public function testQuotedConstraintWordsRemainValidDomainNames(): void
     {
@@ -512,12 +514,12 @@ final class PgSqlSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame([], $definition->identityStrategies);
         self::assertSame(['computed' => '(source + 1)'], $definition->generatedExpressions);
     }
-    public function testUnprefixedAndIncompleteIdentityClausesAreNotIdentities(): void
+    public function testUnprefixedAndIncompleteIdentityClausesAreRefused(): void
     {
-        $definition = (new PgSqlSchemaParser())->parse('CREATE TABLE t (always_value BIGINT ALWAYS AS IDENTITY, default_value BIGINT BY DEFAULT AS IDENTITY, ' . 'incomplete BIGINT GENERATED, unprefixed_computed INTEGER ALWAYS AS (1) STORED)');
-        self::assertNotNull($definition);
-        self::assertSame([], $definition->identityStrategies);
-        self::assertSame([], $definition->generatedExpressions);
+        self::assertNull((new PgSqlSchemaParser())->parse('CREATE TABLE t (always_value BIGINT ALWAYS AS IDENTITY)'));
+        self::assertNull((new PgSqlSchemaParser())->parse('CREATE TABLE t (default_value BIGINT BY DEFAULT AS IDENTITY)'));
+        self::assertNull((new PgSqlSchemaParser())->parse('CREATE TABLE t (incomplete BIGINT GENERATED)'));
+        self::assertNull((new PgSqlSchemaParser())->parse('CREATE TABLE t (unprefixed_computed INTEGER ALWAYS AS (1) STORED)'));
     }
     public function testParseStopsDefaultAtInlinePrimaryKeyConstraint(): void
     {
@@ -644,21 +646,21 @@ final class PgSqlSchemaParserTest extends \PHPUnit\Framework\TestCase
         $parser = new PgSqlSchemaParser();
         $def = $parser->parse('CREATE TABLE t (v TIME WITH TIME ZONE)');
         self::assertNotNull($def);
-        self::assertSame('TIME WITH', $def->columnTypes['v']);
+        self::assertSame('TIME WITH TIME ZONE', $def->columnTypes['v']);
     }
     public function testParseTimestampWithoutTimezoneMultiWord(): void
     {
         $parser = new PgSqlSchemaParser();
         $def = $parser->parse('CREATE TABLE t (v TIMESTAMP WITHOUT TIME ZONE)');
         self::assertNotNull($def);
-        self::assertSame('TIMESTAMP WITHOUT', $def->columnTypes['v']);
+        self::assertSame('TIMESTAMP WITHOUT TIME ZONE', $def->columnTypes['v']);
     }
     public function testParseTimestampWithTimezoneMultiWord(): void
     {
         $parser = new PgSqlSchemaParser();
         $def = $parser->parse('CREATE TABLE t (v TIMESTAMP WITH TIME ZONE)');
         self::assertNotNull($def);
-        self::assertSame('TIMESTAMP WITH', $def->columnTypes['v']);
+        self::assertSame('TIMESTAMP WITH TIME ZONE', $def->columnTypes['v']);
     }
     public function testParseJsonType(): void
     {
@@ -825,10 +827,10 @@ final class PgSqlSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertNotNull($def);
         self::assertSame('TIMESTAMPTZ', $def->columnTypes['v']);
     }
-    public function testParseEscapedDoubleQuoteIdentifierReturnsNull(): void
+    public function testParseEscapedDoubleQuoteIdentifierUnescapesTheName(): void
     {
         $parser = new PgSqlSchemaParser();
-        self::assertNull($parser->parse('CREATE TABLE t ("a""b" INTEGER)'));
+        self::assertSame(['a"b'], $parser->parse('CREATE TABLE t ("a""b" INTEGER)')?->columns);
     }
     public function testParseDefaultWithParentheses(): void
     {
@@ -857,7 +859,7 @@ final class PgSqlSchemaParserTest extends \PHPUnit\Framework\TestCase
         $parser = new PgSqlSchemaParser();
         $def = $parser->parse('CREATE TABLE t (v TIME WITHOUT TIME ZONE)');
         self::assertNotNull($def);
-        self::assertSame('TIME WITHOUT', $def->columnTypes['v']);
+        self::assertSame('TIME WITHOUT TIME ZONE', $def->columnTypes['v']);
     }
     public function testParseColumnWithGeneratedClause(): void
     {
@@ -1357,12 +1359,10 @@ final class PgSqlSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertNotNull($def);
         self::assertSame('DOUBLE PRECISION', $def->columnTypes['d']);
     }
-    public function testParseEmptyEntrySkipped(): void
+    public function testParseRejectsAnEmptyEntry(): void
     {
         $parser = new PgSqlSchemaParser();
-        $def = $parser->parse('CREATE TABLE t (id INTEGER, , name TEXT)');
-        self::assertNotNull($def);
-        self::assertSame(['id', 'name'], $def->columns);
+        self::assertNull($parser->parse('CREATE TABLE t (id INTEGER, , name TEXT)'));
     }
     public function testParseQuotedColumnName(): void
     {

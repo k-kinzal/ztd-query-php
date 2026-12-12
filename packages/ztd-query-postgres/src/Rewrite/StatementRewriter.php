@@ -29,7 +29,7 @@ use ZtdQuery\Platform\Postgres\Shadow\Resolution\TableMutationResolver;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
-use ZtdQuery\Platform\SchemaParser;
+use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -56,7 +56,7 @@ final class StatementRewriter
     public function __construct(
         private PgSqlStatementAnalyzer $analyzer,
         private PgSqlQueryGuard $guard,
-        private SchemaParser $schemaParser,
+        private PgSqlSchemaParser $schemaParser,
         private TableDefinitionRegistry $registry,
         private ShadowStore $shadowStore,
         private ViewDefinitionSet $views,
@@ -128,8 +128,6 @@ final class StatementRewriter
      * Builds the plan of a simulated INSERT, UPDATE, DELETE, MERGE or TRUNCATE.
      *
      * @throws UnsupportedSqlException
-     * @throws UnknownSchemaException
-     * @throws InvalidStatementException
      */
     public function write(Statement $statement, string $sql): RewritePlan
     {
@@ -191,7 +189,6 @@ final class StatementRewriter
      * Builds the SELECT of an INSERT, wrapped with the DO UPDATE side of an upsert.
      *
      * @throws UnsupportedSqlException
-     * @throws InvalidStatementException
      */
     public function insert(Statement $statement, InsertClause $insert, ShadowRelations $relations, SourceText $source, string $sql): WriteSelect
     {
@@ -270,14 +267,22 @@ final class StatementRewriter
         return [$relations, new ShadowedStatement($statement, $source), $source];
     }
 
-    private function merge(MergeClause $merge, ShadowRelations $relations, SourceText $source, StatementTokens $tokens, string $sql): WriteSelect
+    /**
+     * Builds the SELECT that returns the rows a MERGE leaves in its target.
+     *
+     * @throws UnsupportedSqlException When an action cannot be simulated.
+     */
+    public function merge(MergeClause $merge, ShadowRelations $relations, SourceText $source, StatementTokens $tokens, string $sql): WriteSelect
     {
         $this->identities->beginProjection();
 
         return (new Projection\MergeProjection($relations, $this->identities, $tokens))->of($merge, $source, $sql);
     }
 
-    private function truncate(Statement $statement, string $sql): RewritePlan
+    /**
+     * @throws UnsupportedSqlException
+     */
+    public function truncate(Statement $statement, string $sql): RewritePlan
     {
         $targets = $statement->externalTableReferences();
         if ($targets === []) {

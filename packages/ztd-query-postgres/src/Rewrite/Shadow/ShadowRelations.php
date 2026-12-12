@@ -14,6 +14,10 @@ use ZtdQuery\Rewrite\SqlTransformer;
  * @phpstan-import-type ShadowTables from SqlTransformer
  *
  * @visibility public
+ * @example Look up a shadowed table by its exact name
+ *     $relations = new \ZtdQuery\Platform\Postgres\Rewrite\Shadow\ShadowRelations(['users' => ['rows' => [], 'columns' => ['id', 'name'], 'columnTypes' => []]]);
+ *     $relations->columns('users') // => ['id', 'name']
+ *     $relations->has('USERS') // => false
  */
 final class ShadowRelations
 {

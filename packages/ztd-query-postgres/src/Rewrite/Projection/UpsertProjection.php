@@ -30,6 +30,9 @@ final class UpsertProjection
 
     private PgSqlIdentifierQuoter $quoter;
 
+    /**
+     * Creates the projection of the DO UPDATE side of an INSERT ... ON CONFLICT.
+     */
     public function __construct(private Statement $statement, private SourceText $source)
     {
         $this->quoter = new PgSqlIdentifierQuoter();
@@ -63,7 +66,7 @@ final class UpsertProjection
         );
         $existing = 'FROM ' . $this->quoter->quote($table) . ' AS ' . $existingAlias . ' WHERE ' . $conflict . ' LIMIT 1';
         $codec = new UpsertMutationRow();
-        foreach (array_values($upsert->assignments) as $index => $assignment) {
+        foreach ($upsert->assignments as $index => $assignment) {
             $value = $assignment->isDefault ? ($defaults[$assignment->column] ?? 'NULL') : $this->bound($assignment->valueSpan, $target, $scopeId, self::EXISTING);
             $selects[] = '(SELECT ' . $value . ' ' . $existing . ') AS ' . $this->quoter->quote($codec->valueColumn($index));
         }
@@ -106,7 +109,7 @@ final class UpsertProjection
      *
      * @param list<list<string>> $candidateKeys
      */
-    private function conflict(array $candidateKeys, string $existingAlias, string $incomingAlias): string
+    public function conflict(array $candidateKeys, string $existingAlias, string $incomingAlias): string
     {
         $keys = [];
         foreach ($candidateKeys as $columns) {

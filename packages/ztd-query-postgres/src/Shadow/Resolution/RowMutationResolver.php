@@ -21,6 +21,9 @@ use ZtdQuery\Shadow\ShadowStore;
  */
 final class RowMutationResolver
 {
+    /**
+     * Creates the resolver of the mutations UPDATE, DELETE, MERGE and TRUNCATE make.
+     */
     public function __construct(
         private TableDefinitionRegistry $registry,
         private ShadowStore $shadowStore,

@@ -94,7 +94,7 @@ final class PgSqlQueryGuard
     /**
      * Reports whether a `SELECT` creates a table with `INTO`.
      */
-    private function selectsInto(Statement $statement): bool
+    public function selectsInto(Statement $statement): bool
     {
         foreach ((new StatementTokens($statement))->nodes('into_clause') as $into) {
             if ($into->tokens() !== []) {
@@ -109,7 +109,7 @@ final class PgSqlQueryGuard
      * Reports whether an `EXPLAIN` leaves the tables alone: it only plans the statement, or it runs
      * (`ANALYZE`) a query that writes nothing.
      */
-    private function explainsWithoutWriting(Statement $statement, ?Node $explain): bool
+    public function explainsWithoutWriting(Statement $statement, ?Node $explain): bool
     {
         $analyzes = false;
         $explained = null;
@@ -136,7 +136,7 @@ final class PgSqlQueryGuard
     /**
      * Reports whether an `EXPLAIN` option list turns `ANALYZE` on.
      */
-    private function namesAnalyze(Node $options): bool
+    public function namesAnalyze(Node $options): bool
     {
         if ($options->name === 'analyze_keyword') {
             return true;
@@ -156,7 +156,7 @@ final class PgSqlQueryGuard
     /**
      * Reports whether a `SET` statement is `SET TRANSACTION`.
      */
-    private function setsTransaction(Node $node): bool
+    public function setsTransaction(Node $node): bool
     {
         if ($node->name !== 'VariableSetStmt') {
             return false;
@@ -169,7 +169,7 @@ final class PgSqlQueryGuard
     /**
      * Reports whether a transaction statement belongs to two-phase commit.
      */
-    private function isTwoPhase(Node $node): bool
+    public function isTwoPhase(Node $node): bool
     {
         foreach ($node->tokens() as $token) {
             if ($token->name === 'PREPARE' || $token->name === 'PREPARED') {

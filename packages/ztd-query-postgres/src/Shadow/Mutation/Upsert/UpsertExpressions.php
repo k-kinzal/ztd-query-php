@@ -73,6 +73,8 @@ final class UpsertExpressions
 
     /**
      * Reads an `a_expr` or `c_expr` node.
+     *
+     * @throws UnsupportedSqlException When the expression is not one ZtdQuery can evaluate.
      */
     public function expression(Node $node): UpsertExpression
     {
@@ -104,7 +106,12 @@ final class UpsertExpressions
         throw $this->unsupported();
     }
 
-    private function constant(Node $constant): UpsertExpression
+    /**
+     * Reads a constant into the value ZtdQuery compares rows against.
+     *
+     * @throws UnsupportedSqlException When the constant is not a literal ZtdQuery can evaluate.
+     */
+    public function constant(Node $constant): UpsertExpression
     {
         $tokens = array_values(array_filter($constant->tokens(), static fn (Token $token): bool => $token->text !== ''));
         if (count($tokens) !== 1 || !in_array($tokens[0]->name, ['ICONST', 'FCONST', 'SCONST', 'NULL_P', 'TRUE_P', 'FALSE_P'], true)) {
@@ -117,7 +124,12 @@ final class UpsertExpressions
         return UpsertExpression::literal(TokenDecoder::literal($tokens[0]));
     }
 
-    private function column(Node $node): UpsertExpression
+    /**
+     * Reads a column reference as a column of the target row or of the proposed EXCLUDED row.
+     *
+     * @throws UnsupportedSqlException When the reference names neither row.
+     */
+    public function column(Node $node): UpsertExpression
     {
         $column = $this->statement->columnReferencesIn(StatementTokens::span($node))[0] ?? null;
         if ($column === null) {
@@ -132,7 +144,10 @@ final class UpsertExpressions
         };
     }
 
-    private function unsupported(): UnsupportedSqlException
+    /**
+     * Returns the failure raised for an expression ZtdQuery cannot evaluate.
+     */
+    public function unsupported(): UnsupportedSqlException
     {
         return new UnsupportedSqlException($this->sql, 'Unsupported UPSERT expression');
     }

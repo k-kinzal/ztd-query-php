@@ -19,6 +19,9 @@ final class StatementTokens
     /** @var list<Token> */
     private array $tokens;
 
+    /**
+     * Creates the reader of an analyzed statement's syntax tree.
+     */
     public function __construct(private Statement $statement)
     {
         $this->tokens = array_values(array_filter(

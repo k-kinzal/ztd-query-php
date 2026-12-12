@@ -29,6 +29,9 @@ final class MergeProjection
 {
     private PgSqlIdentifierQuoter $quoter;
 
+    /**
+     * Creates the projection of the rows a MERGE changes.
+     */
     public function __construct(
         private ShadowRelations $relations,
         private ShadowIdentityAllocator $identities,
@@ -39,6 +42,8 @@ final class MergeProjection
 
     /**
      * Returns the select of the rows the target holds after the merge.
+     *
+     * @throws UnsupportedSqlException
      */
     public function of(MergeClause $merge, SourceText $source, string $sql): WriteSelect
     {
@@ -111,7 +116,7 @@ final class MergeProjection
      * @param list<string> $columns
      * @param list<string> $conditions
      */
-    private function unchanged(MergeClause $merge, array $columns, string $target, string $sourceSql, string $on, array $conditions): string
+    public function unchanged(MergeClause $merge, array $columns, string $target, string $sourceSql, string $on, array $conditions): string
     {
         $qualifier = $this->quoter->quote($merge->target->alias ?? $merge->target->name->name);
         $selects = array_map(fn (string $column): string => $qualifier . '.' . $this->quoter->quote($column) . ' AS ' . $this->quoter->quote($column), $columns);
@@ -129,9 +134,9 @@ final class MergeProjection
     /**
      * @param list<string> $columns
      */
-    private function updated(MergeWhenClause $clause, string $table, array $columns, string $qualifier, string $target, string $sourceSql, string $on, string $condition, SourceText $source, string $sql): string
+    public function updated(MergeWhenClause $clause, string $table, array $columns, string $qualifier, string $target, string $sourceSql, string $on, string $condition, SourceText $source, string $sql): string
     {
-        $assigned = (new AssignedValues($this->relations, $this->tokens))->of($clause->assignments, $table, $source, $sql);
+        $assigned = (new AssignmentSelects($this->relations, $this->tokens))->of($clause->assignments, $table, $source, $sql);
         $selects = array_map(
             fn (string $column): string => ($assigned[$column] ?? $qualifier . '.' . $this->quoter->quote($column)) . ' AS ' . $this->quoter->quote($column),
             $columns,
@@ -142,8 +147,9 @@ final class MergeProjection
 
     /**
      * @param list<string> $columns
+     * @throws UnsupportedSqlException
      */
-    private function inserted(MergeWhenClause $clause, string $table, array $columns, string $target, string $sourceSql, string $on, string $condition, SourceText $source, string $sql): string
+    public function inserted(MergeWhenClause $clause, string $table, array $columns, string $target, string $sourceSql, string $on, string $condition, SourceText $source, string $sql): string
     {
         $listed = $clause->targetColumns !== [] ? $clause->targetColumns : array_slice($columns, 0, count($clause->valueSpans));
         if (count($listed) !== count($clause->valueSpans)) {

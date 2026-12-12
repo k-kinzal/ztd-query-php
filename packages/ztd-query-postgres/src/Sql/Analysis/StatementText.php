@@ -14,6 +14,9 @@ use SqlSemantics\Span;
  */
 final class StatementText
 {
+    /**
+     * Wraps one statement's SQL.
+     */
     public function __construct(private Statement $statement)
     {
     }

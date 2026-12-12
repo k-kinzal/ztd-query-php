@@ -91,7 +91,7 @@ final class PdoPlaceholders
     /**
      * Reports whether a character would join a `$n` written next to it into one token.
      */
-    private static function joins(string $char): bool
+    public static function joins(string $char): bool
     {
         return $char !== '' && (ctype_alnum($char) || $char === '_' || $char === '$');
     }

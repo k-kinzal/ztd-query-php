@@ -28,12 +28,17 @@ use ZtdQuery\Shadow\Mutation\UpsertMutation;
  */
 final class InsertMutationResolver
 {
+    /**
+     * Creates the resolver of the mutations INSERT statements make.
+     */
     public function __construct(private TableDefinitionRegistry $registry)
     {
     }
 
     /**
      * Resolves the mutation of an `INSERT`.
+     *
+     * @throws UnsupportedSqlException
      */
     public function resolveInsert(Statement $statement, InsertClause $insert, string $sql): ShadowMutation
     {

@@ -11,13 +11,14 @@ use ZtdQuery\Schema\ViewDefinition;
 
 /**
  * Reads the query of a view and the tables it reads, as SQL Semantics analyzes them.
- *
- * @visibility ZtdQuery\Platform\Postgres
  */
 final class PgSqlViewDefinitionParser
 {
     private PgSqlStatementAnalyzer $analyzer;
 
+    /**
+     * Creates a parser that reads view queries with the analyzer, or with one for the newest supported PostgreSQL release when none is given.
+     */
     public function __construct(?PgSqlStatementAnalyzer $analyzer = null)
     {
         $this->analyzer = $analyzer ?? new PgSqlStatementAnalyzer();

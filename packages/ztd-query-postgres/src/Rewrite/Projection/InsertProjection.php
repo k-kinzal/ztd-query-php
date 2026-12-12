@@ -37,6 +37,9 @@ final class InsertProjection
     /** @var array<string, true> Values that are a lone parameter */
     private array $parameters = [];
 
+    /**
+     * Creates the projection of the rows an INSERT adds.
+     */
     public function __construct(
         private ShadowRelations $relations,
         private ShadowIdentityAllocator $identities,
@@ -48,6 +51,8 @@ final class InsertProjection
 
     /**
      * Returns the select of the inserted rows.
+     *
+     * @throws UnsupportedSqlException
      */
     public function of(InsertClause $insert, SourceText $source, string $sql): WriteSelect
     {
@@ -77,6 +82,7 @@ final class InsertProjection
      * @param list<string> $tableColumns
      *
      * @return array<string, string>
+     * @throws InvalidStatementException
      */
     public function provided(array $values, array $listed, array $tableColumns, SourceText $source, string $table, string $sql): array
     {
@@ -135,6 +141,7 @@ final class InsertProjection
      *
      * @param list<string> $tableColumns
      * @param list<string> $sourceColumns
+     * @throws UnsupportedSqlException
      */
     public function fromQuery(InsertClause $insert, SourceText $source, string $table, array $tableColumns, array $sourceColumns, string $sql): WriteSelect
     {
@@ -170,7 +177,7 @@ final class InsertProjection
      * Casts a written value to the type of its column. A lone parameter written to a boolean column reads
      * the empty string PDO binds for false as false.
      */
-    private function cast(string $expression, bool $parameter, string $table, string $column): string
+    public function cast(string $expression, bool $parameter, string $table, string $column): string
     {
         $relation = $this->relations->get($table);
         $type = $relation === null || isset($relation['viewSql']) ? null : ($relation['columnTypes'][$column] ?? null);

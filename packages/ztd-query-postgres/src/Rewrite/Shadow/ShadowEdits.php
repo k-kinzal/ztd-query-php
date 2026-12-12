@@ -22,6 +22,9 @@ use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
  */
 final class ShadowEdits
 {
+    /**
+     * Creates the collector of the span edits that point table references at their shadows.
+     */
     public function __construct(private ShadowRelations $relations)
     {
     }

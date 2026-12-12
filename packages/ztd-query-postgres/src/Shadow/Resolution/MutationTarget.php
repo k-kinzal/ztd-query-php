@@ -18,6 +18,9 @@ use ZtdQuery\Shadow\ShadowTableState;
  */
 final class MutationTarget
 {
+    /**
+     * Creates the lookup of the table a write changes.
+     */
     public function __construct(
         private TableDefinitionRegistry $registry,
         private ShadowStore $shadowStore,
@@ -27,6 +30,8 @@ final class MutationTarget
     /**
      * Returns the table whose shadow rows the mutation changes, after checking that the session knows the
      * named table.
+     *
+     * @throws UnknownSchemaException
      */
     public function storage(string $tableName, string $sql): string
     {

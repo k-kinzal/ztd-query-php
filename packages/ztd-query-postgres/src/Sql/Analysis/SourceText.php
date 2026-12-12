@@ -20,7 +20,7 @@ final class SourceText
     /**
      * @param list<array{Span, string}> $edits
      */
-    private function __construct(private string $sql, private array $edits)
+    public function __construct(private string $sql, private array $edits)
     {
     }
 

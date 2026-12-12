@@ -26,6 +26,9 @@ final class TableSamples
 {
     private PgSqlIdentifierQuoter $quoter;
 
+    /**
+     * Creates the reader of the TABLESAMPLE clauses of a statement.
+     */
     public function __construct(private ShadowRelations $relations)
     {
         $this->quoter = new PgSqlIdentifierQuoter();
@@ -60,6 +63,8 @@ final class TableSamples
 
     /**
      * Renders the derived table that samples one shadowed table.
+     *
+     * @throws UnsupportedSqlException
      */
     public function replacement(Statement $statement, TableReference $reference, Node $tableRef, Node $sample, int $index): string
     {
@@ -115,7 +120,7 @@ final class TableSamples
      *
      * @param list<TableReference> $shadowed
      */
-    private function reference(array $shadowed, Span $relation): ?TableReference
+    public function reference(array $shadowed, Span $relation): ?TableReference
     {
         foreach ($shadowed as $reference) {
             if ($relation->contains($reference->span) && $reference->span->contains($relation)) {
@@ -126,7 +131,10 @@ final class TableSamples
         return null;
     }
 
-    private static function child(Node $node, string $name): ?Node
+    /**
+     * Returns the first child of the node with the grammar symbol, or null when there is none.
+     */
+    public static function child(Node $node, string $name): ?Node
     {
         return self::children($node, $name)[0] ?? null;
     }
@@ -134,7 +142,7 @@ final class TableSamples
     /**
      * @return list<Node>
      */
-    private static function children(Node $node, string $name): array
+    public static function children(Node $node, string $name): array
     {
         return array_values(array_filter(
             $node->children,

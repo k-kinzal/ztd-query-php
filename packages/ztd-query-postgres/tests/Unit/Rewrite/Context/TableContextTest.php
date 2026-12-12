@@ -48,7 +48,6 @@ final class TableContextTest extends TestCase
 {
     public function testBuildTableContextIncludesShadowTablesAndViews(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
         $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
         $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
@@ -68,7 +67,6 @@ final class TableContextTest extends TestCase
 
     public function testTableExistsIncludesRegisteredMaterializedAndViewNames(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
         $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
         $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
@@ -87,7 +85,6 @@ final class TableContextTest extends TestCase
 
     public function testHasSchemaContextTracksMutableRegistryState(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
         $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
         $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
@@ -105,7 +102,6 @@ final class TableContextTest extends TestCase
 
     public function testDataContextInfersTheUnionOfUnknownRowColumns(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
         $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
         $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
@@ -121,7 +117,6 @@ final class TableContextTest extends TestCase
 
     public function testFillDefinitionsRetainsExistingRowsAndAddsUnmaterializedTables(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
         $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
         $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
@@ -139,7 +134,6 @@ final class TableContextTest extends TestCase
 
     public function testApplyPartitionsUsesSharedParentRows(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
         $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
         $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
         $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');

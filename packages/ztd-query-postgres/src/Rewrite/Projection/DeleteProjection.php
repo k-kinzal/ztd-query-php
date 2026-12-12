@@ -18,6 +18,9 @@ final class DeleteProjection
 {
     private PgSqlIdentifierQuoter $quoter;
 
+    /**
+     * Creates the projection of the rows a DELETE removes.
+     */
     public function __construct(private ShadowRelations $relations)
     {
         $this->quoter = new PgSqlIdentifierQuoter();

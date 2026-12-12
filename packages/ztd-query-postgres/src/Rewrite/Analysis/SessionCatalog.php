@@ -24,6 +24,9 @@ use ZtdQuery\Shadow\ShadowStore;
  */
 final class SessionCatalog
 {
+    /**
+     * Creates the catalog of the session's tables and views.
+     */
     public function __construct(
         private PgSqlStatementAnalyzer $analyzer,
         private TableDefinitionRegistry $registry,

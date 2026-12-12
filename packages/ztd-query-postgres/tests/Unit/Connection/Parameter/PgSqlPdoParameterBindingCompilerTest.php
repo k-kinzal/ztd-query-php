@@ -34,7 +34,7 @@ final class PgSqlPdoParameterBindingCompilerTest extends TestCase
         $compiler = new PgSqlPdoParameterBindingCompiler();
 
         self::assertSame(
-            ['sql' => 'SELECT meta ?| array[:__ztd_pdo_1], meta ?? \'?\'', 'params' => ['__ztd_pdo_1' => 'a']],
+            ['sql' => 'SELECT meta ??| array[:__ztd_pdo_1], meta ?? \'?\'', 'params' => ['__ztd_pdo_1' => 'a']],
             $compiler->compile('SELECT meta ?| array[$1], meta ? \'?\'', ['a']),
         );
         self::assertSame(

@@ -22,6 +22,9 @@ final class ShadowedStatement
 
     private Span $body;
 
+    /**
+     * Wraps an analyzed statement and the source text it was read from.
+     */
     public function __construct(Statement $statement, private SourceText $source)
     {
         $this->with = self::topLevelWith($statement);

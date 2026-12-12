@@ -63,7 +63,7 @@ final class DeclaredTable
                 $defaults[$name] = $column->defaultSpan->slice($sql);
             }
             if ($column->generatedSpan !== null && !$sequence) {
-                $generated[$name] = $column->generatedSpan->slice($sql);
+                $generated[$name] = $tokens->parenthesized($column->generatedSpan)->slice($sql);
             }
         }
 
@@ -169,7 +169,10 @@ final class DeclaredTable
         };
     }
 
-    private function declaresUnique(TableDeclaration $declaration, string $column): bool
+    /**
+     * Tells whether the table declares a UNIQUE key over exactly the columns.
+     */
+    public function declaresUnique(TableDeclaration $declaration, string $column): bool
     {
         foreach ($declaration->columns as $declared) {
             if ($declared->name === $column) {

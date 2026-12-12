@@ -148,7 +148,7 @@ final class PartitionClauses
      * @param list<string> $expressions
      * @param list<array{string, ?string}> $values
      */
-    private function boundary(array $expressions, array $values, string $operator, string $unbounded): string|false|null
+    public function boundary(array $expressions, array $values, string $operator, string $unbounded): string|false|null
     {
         if (count($expressions) !== count($values)) {
             return false;
@@ -180,7 +180,7 @@ final class PartitionClauses
      *
      * @return list<array{string, ?string}>
      */
-    private function values(Statement $statement, Node $list): array
+    public function values(Statement $statement, Node $list): array
     {
         $sql = $statement->toString();
         $values = [];
@@ -198,7 +198,7 @@ final class PartitionClauses
      *
      * @return list<Node>
      */
-    private static function items(Node $list): array
+    public static function items(Node $list): array
     {
         $items = [];
         foreach ($list->children as $child) {
@@ -212,7 +212,10 @@ final class PartitionClauses
         return $items;
     }
 
-    private static function child(Node $node, string $name): ?Node
+    /**
+     * Returns the first child of the node with the grammar symbol, or null when there is none.
+     */
+    public static function child(Node $node, string $name): ?Node
     {
         return self::children($node, $name)[0] ?? null;
     }
@@ -220,7 +223,7 @@ final class PartitionClauses
     /**
      * @return list<Node>
      */
-    private static function children(Node $node, string $name): array
+    public static function children(Node $node, string $name): array
     {
         return array_values(array_filter(
             $node->children,

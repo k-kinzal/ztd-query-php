@@ -25,14 +25,14 @@ use ZtdQuery\Shadow\ShadowStore;
 final class PgSqlPlatformStatementTest extends TestCase
 {
     /**
-     * @return iterable<string, array{string, QueryKind}>
+     * @return iterable<string, array{0: string, 1: QueryKind, 2?: string}>
      */
     public static function providerStatements(): iterable
     {
         yield '#459 TABLE statement' => ['TABLE items', QueryKind::READ];
         yield 'TABLE ONLY statement' => ['TABLE ONLY items', QueryKind::READ];
         yield 'TABLE statement in a derived table' => ['SELECT * FROM (TABLE items) AS t', QueryKind::READ];
-        yield 'standalone VALUES' => ["VALUES (1, 'a')", QueryKind::READ];
+        yield 'standalone VALUES' => ["VALUES (1, 'a')", QueryKind::READ, "VALUES (1, 'a')"];
         yield 'unquoted table name folded to lower case' => ['SELECT * FROM ITEMS', QueryKind::READ];
         yield 'WITH inside a subquery' => ['SELECT * FROM items WHERE EXISTS (WITH c AS (SELECT 1) SELECT * FROM c)', QueryKind::READ];
         yield 'INSERT with a dollar-quoted value holding a row separator' => ['INSERT INTO items (id, label) VALUES (4, $$a), (b$$)', QueryKind::WRITE_SIMULATED];
@@ -41,12 +41,12 @@ final class PgSqlPlatformStatementTest extends TestCase
     }
 
     #[DataProvider('providerStatements')]
-    public function testRewritesTheStatementAgainstTheSession(string $sql, QueryKind $kind): void
+    public function testRewritesTheStatementAgainstTheSession(string $sql, QueryKind $kind, string $reads = 'first'): void
     {
         $plan = $this->rewriter()->rewrite($sql);
 
         self::assertSame($kind, $plan->kind());
-        self::assertStringContainsString('first', $plan->sql());
+        self::assertStringContainsString($reads, $plan->sql());
     }
 
     public function testRefusesAnUpdateOfAnUnknownColumn(): void
