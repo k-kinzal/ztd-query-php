@@ -14,6 +14,19 @@ ZTD categorizes SQL statements into three handling modes:
 | **Ignored** | Statement has no effect (by design, e.g., transaction control) |
 | **Unsupported** | Follows Unsupported SQL behavior (ignore/notice/exception/passthrough) |
 
+### How Statements Are Read
+
+ZTD reads every statement with the PostgreSQL grammar through SQL Semantics, against the tables and views of the session. It does not match SQL text with patterns: the statement kind, the tables it reads and writes, its clauses and the spans it rewrites all come from the analysis. A statement the grammar cannot read is refused as unsupported.
+
+- **Grammar release.** When the session is created, ZTD reads `server_version_num`: a server older than PostgreSQL 17 is read with the 16 grammar, any other with the 17 grammar.
+- **Search path.** Names are resolved with the schemas of `current_schemas(false)` when the session is created. Unqualified names belong to the first schema of the path, and a schema-qualified name is resolved only when its schema is on the path. A later `SET search_path` does not change how ZTD resolves names.
+- **Unknown tables.** A table the session does not know is reported as `UnknownSchemaException`, as configured by `unknownSchemaBehavior`.
+- **Invalid writes.** A write ZTD would have to simulate against a column or table the session does not hold is refused with `InvalidStatementException`, as PostgreSQL would refuse it.
+
+### PDO Placeholders
+
+ZTD reads `?` as PDO does: every `?` outside strings, quoted identifiers and comments is a positional placeholder, and `??` stands for a literal `?`. Write the jsonb operators `?`, `?|` and `?&` as `??`, `??|` and `??&`, as with PDO itself; `meta ? 'a'` is read as `meta` followed by a placeholder.
+
 ---
 
 ## DML (Data Manipulation Language)
@@ -229,7 +242,7 @@ Grammar rules: PostgreSQL has 66 DDL-related `stmt` alternatives covering tables
 
 **Grammar:** `AlterTableStmt` has 21 alternatives covering tables, materialized views, indexes, sequences, and foreign tables. `alter_table_cmd` has 61 sub-alternatives for individual operations.
 
-**Design Decision:** The regex-based parser classifies ALTER TABLE but the mutation resolver does not yet implement ALTER TABLE operations. ALTER TABLE statements follow Unsupported SQL behavior.
+**Design Decision:** ZTD does not yet simulate ALTER TABLE operations. ALTER TABLE statements follow Unsupported SQL behavior.
 
 ### DROP TABLE (DropStmt)
 
@@ -367,9 +380,10 @@ Grammar rule: `TransactionStmt` (12 alternatives)
 - `SAVEPOINT name`
 - `RELEASE [SAVEPOINT] name`
 - `ROLLBACK TO [SAVEPOINT] name`
-- `PREPARE TRANSACTION 'gid'` - Two-phase commit prepare
-- `COMMIT PREPARED 'gid'` - Two-phase commit
-- `ROLLBACK PREPARED 'gid'` - Two-phase rollback
+- `END [WORK | TRANSACTION]` and `ABORT [WORK | TRANSACTION]`, which PostgreSQL reads as `COMMIT` and `ROLLBACK`
+- `SET TRANSACTION ...`
+
+The two-phase commit statements `PREPARE TRANSACTION 'gid'`, `COMMIT PREPARED 'gid'` and `ROLLBACK PREPARED 'gid'` follow Unsupported SQL behavior.
 
 ### Prepared Statements (PrepareStmt, ExecuteStmt, DeallocateStmt)
 
@@ -616,7 +630,7 @@ INSERT INTO t VALUES (1); UPDATE t SET x = 2
 
 **Result Retrieval:** Use `nextRowset()` to iterate through result sets.
 
-**Parser Note:** The PostgreSQL parser handles dollar-quoted strings (`$$...$$`, `$tag$...$tag$`), single-quoted strings (with `''` escaping), double-quoted identifiers, line comments (`--`), and block comments (`/* */`) when splitting statements by semicolons.
+**Splitting:** Statements are split with the PostgreSQL grammar, so a semicolon inside a string, a dollar-quoted string (`$$...$$`, `$tag$...$tag$`), a quoted identifier or a comment does not end a statement.
 
 ---
 
@@ -822,8 +836,8 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 1. **ALTER TABLE** - Not yet supported for PostgreSQL. Follows Unsupported SQL behavior.
 2. **MERGE** - Not supported. Complex multi-branch conditional mutation is beyond current scope.
 3. **RETURNING clause** - Stripped from INSERT/UPDATE/DELETE. ZTD uses Result Select Query approach instead.
-4. **Dollar-quoted strings** - Supported in statement splitting but not in all parsing contexts.
-5. **Schema-qualified names** - Schema prefix is stripped (e.g., `public.users` becomes `users`).
+4. **Data-modifying WITH** - A statement with more than one write, such as `WITH d AS (DELETE ...) UPDATE ...`, is not supported.
+5. **Schema-qualified names** - A name qualified with a schema on the search path reads the session's table (e.g., `public.users` reads `users`); a schema off the search path is not resolved.
 6. **Inheritance (ONLY)** - The `ONLY` keyword is accepted but inheritance semantics are not simulated.
 7. **Stored Procedures / Functions** - Not supported (opaque execution).
 8. **Array types** - Recognized in schema parsing but not fully handled in CAST rendering.

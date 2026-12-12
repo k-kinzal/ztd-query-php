@@ -87,10 +87,13 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | TRUNCATE | Supported |
 | CREATE TABLE, DROP TABLE | Supported |
 | ALTER TABLE | Unsupported |
-| BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN |
+| BEGIN, COMMIT (END), ROLLBACK (ABORT), SAVEPOINT | Applied to the session: ROLLBACK discards the writes made since BEGIN |
+| Data-modifying `WITH`, `WHERE CURRENT OF`, two-phase commit | Unsupported |
 | Views, indexes, routines, triggers, SET, and server or user administration | Unsupported |
 
-Unsupported statements are handled as configured by `unsupportedBehavior`. The full specification is in [docs/spec.md](docs/spec.md).
+Unsupported statements are handled as configured by `unsupportedBehavior`.
+
+ZTD reads every statement with the PostgreSQL grammar of the server's major version, and resolves names with the server's search path as it is when the session starts. With PDO, `?` is a placeholder wherever PDO reads one: write the jsonb operators `?`, `?|` and `?&` as `??`, `??|` and `??&`, as PDO requires. The full specification is in [docs/spec.md](docs/spec.md).
 
 ## License
 
