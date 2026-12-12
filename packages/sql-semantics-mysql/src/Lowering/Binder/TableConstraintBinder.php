@@ -8,6 +8,7 @@ use function array_push;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\CheckConstraint;
@@ -52,8 +53,8 @@ final class TableConstraintBinder
         $isPrimaryKey = false;
         $isUnique = false;
         $inlineChecks = [];
-        foreach (self::collectColumnAttributes($colNode) as $attr) {
-            $isPrimaryKey = $isPrimaryKey || self::isPrimaryKeyAttribute($attr);
+        foreach (ColumnAttributes::collect($colNode) as $attr) {
+            $isPrimaryKey = $isPrimaryKey || ColumnAttributes::isPrimaryKey($attr);
             if (NameCodec::hasKeyword($attr, 'UNIQUE')) {
                 $isUnique = true;
             }
@@ -247,7 +248,7 @@ final class TableConstraintBinder
     {
         $spec = NameCodec::firstChild($colNode, ['field_spec']) ?? $colNode;
         $fieldDef = NameCodec::firstChild($spec, ['field_def']) ?? $spec;
-        if (!self::hasDirectToken($fieldDef, 'AS')) {
+        if (!ColumnAttributes::hasDirectToken($fieldDef, 'AS')) {
             return [null, null, null];
         }
         $storage = NameCodec::hasKeyword($colNode, 'STORED') ? GeneratedStorage::Stored : GeneratedStorage::Virtual;
@@ -402,50 +403,5 @@ final class TableConstraintBinder
         $ident = DdlBinder::findDescendant($opt, ['ident']);
 
         return $ident !== null ? NameCodec::ident($ident) : null;
-    }
-
-    /**
-     * Collects all `column_attribute` (8.0+) or `attribute` (5.6/5.7) nodes inside a column definition.
-     *
-     * @return list<Node>
-     */
-    public static function collectColumnAttributes(Node $colNode): array
-    {
-        $attrs = DdlBinder::findAllDescendants($colNode, ['column_attribute', 'attribute']);
-        if ($attrs !== []) {
-            return $attrs;
-        }
-
-        return [];
-    }
-
-    /**
-     * Reports whether a column attribute is `KEY` or `PRIMARY KEY`, which both make the column the primary key.
-     */
-    public static function isPrimaryKeyAttribute(Node $attr): bool
-    {
-        return self::hasDirectToken($attr, 'KEY_SYM') && !self::hasDirectToken($attr, 'UNIQUE_SYM');
-    }
-
-    /**
-     * Reports whether a column attribute is `NOT NULL`.
-     */
-    public static function isNotNullAttribute(Node $attr): bool
-    {
-        return NameCodec::firstChild($attr, ['not']) !== null && self::hasDirectToken($attr, 'NULL_SYM');
-    }
-
-    /**
-     * Reports whether a node has a token of the given grammar name among its direct children.
-     */
-    public static function hasDirectToken(Node $node, string $name): bool
-    {
-        foreach (NameCodec::children($node) as $child) {
-            if ($child instanceof Token && $child->name === $name) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

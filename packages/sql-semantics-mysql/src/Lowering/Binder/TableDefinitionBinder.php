@@ -10,6 +10,7 @@ use function in_array;
 
 use SqlParser\Parser\Node;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
 use SqlSemantics\QualifiedName;
@@ -270,8 +271,8 @@ final class TableDefinitionBinder
      */
     public static function hasPrimaryKey(Node $node): bool
     {
-        foreach (TableConstraintBinder::collectColumnAttributes($node) as $attr) {
-            if (TableConstraintBinder::isPrimaryKeyAttribute($attr)) {
+        foreach (ColumnAttributes::collect($node) as $attr) {
+            if (ColumnAttributes::isPrimaryKey($attr)) {
                 return true;
             }
         }
@@ -284,8 +285,8 @@ final class TableDefinitionBinder
      */
     public static function hasNotNull(Node $node): bool
     {
-        foreach (TableConstraintBinder::collectColumnAttributes($node) as $attr) {
-            if (TableConstraintBinder::isNotNullAttribute($attr)) {
+        foreach (ColumnAttributes::collect($node) as $attr) {
+            if (ColumnAttributes::isNotNull($attr)) {
                 return true;
             }
         }
