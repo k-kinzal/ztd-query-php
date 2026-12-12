@@ -29,13 +29,13 @@
 <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="../../../../k-kinzal/sql-semantics/index.html">k-kinzal/sql-semantics</a><span class="breadcrumb-sep">::</span><span class="breadcrumb-current">docs/contexts.md</span></nav>
 <div class="topbar-tools">
 <input class="input input-search" type="search" id="search" aria-label="Search documentation" placeholder="Search… ( / )" autocomplete="off" spellcheck="false">
-<span class="diff-range" title="Comparing b14db15f538 to working tree">b14db15f538 <span class="diff-arrow">→</span> working tree</span><div class="diff-modes" id="diff-modes" role="group" aria-label="Diff display mode"><button type="button" class="diff-mode" data-diff-mode="off" title="Documentation of the head revision, without diff marks">Off</button><button type="button" class="diff-mode" data-diff-mode="inline" title="Every page with additions and removals marked">Diff</button><button type="button" class="diff-mode" data-diff-mode="changes" title="Only what the head revision added, changed, or removed">Changes</button></div><a class="repo-link" href="https://github.com/k-kinzal/ztd-query-php" title="Repository: https://github.com/k-kinzal/ztd-query-php" rel="noreferrer">github.com</a>
+<span class="diff-range" title="Comparing 1f45f3662e1 to working tree">1f45f3662e1 <span class="diff-arrow">→</span> working tree</span><div class="diff-modes" id="diff-modes" role="group" aria-label="Diff display mode"><button type="button" class="diff-mode" data-diff-mode="off" title="Documentation of the head revision, without diff marks">Off</button><button type="button" class="diff-mode" data-diff-mode="inline" title="Every page with additions and removals marked">Diff</button><button type="button" class="diff-mode" data-diff-mode="changes" title="Only what the head revision added, changed, or removed">Changes</button></div><a class="repo-link" href="https://github.com/k-kinzal/ztd-query-php" title="Repository: https://github.com/k-kinzal/ztd-query-php" rel="noreferrer">github.com</a>
 <button class="btn" type="button" id="theme-toggle" title="Toggle theme">◐</button>
 </div>
 </header>
 <div class="search-results" id="search-results" hidden></div>
 <main class="content" id="content">
-<p class="diff-empty" id="diff-empty" data-changes="Nothing on this page changed between b14db15f538 and working tree." data-off="This page documents what b14db15f538 had and working tree no longer has. Switch to Diff to read it." hidden></p>
+<p class="diff-empty" id="diff-empty" data-changes="Nothing on this page changed between 1f45f3662e1 and working tree." data-off="This page documents what 1f45f3662e1 had and working tree no longer has. Switch to Diff to read it." hidden></p>
 <div class="symbol-head"><h1><span class="chip chip-kind k-document">document</span>Contexts</h1><div class="symbol-meta"><span class="source-link">docs/contexts.md</span></div></div>
 <section class="readme prose" data-diff="same"><div class="doc-block" data-diff="same"><h2>Contexts</h2>
 </div><div class="doc-block" data-diff="same"><p>Bindings, row shapes, types, and diagnostics depend on what is known about the database schema. That schema snapshot is passed explicitly as an immutable <code>AnalysisContext</code> pairing a <code>LanguageProfile</code> with a <code>SqlSemantics\Schema\Catalog</code>. Nothing is read from a live connection, the host locale, the clock, or mutable global state, and analyzing a statement never mutates a context.</p>
@@ -99,6 +99,7 @@
 <span class="tok-var">$ctx</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">apply</span>(<span class="tok-var">$alter</span>, <span class="tok-var">$ctx</span>);
 
 <span class="tok-var">$stmt</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT email FROM users&#039;</span>, <span class="tok-var">$ctx</span>);</code></pre>
+</div><div class="doc-block" data-diff="same"><p>Applying <code>ALTER TABLE</code> carries the table&#039;s constraints along: a renamed column is renamed in the primary key, unique constraints and foreign keys, a check declared on a dropped column is dropped with it, and the constraints the statement adds are added. A foreign key of any declared table that references the altered table follows its new name and its renamed columns.</p>
 </div><div class="doc-block" data-diff="same"><p>A context belongs to one <code>LanguageProfile</code>. Passing a context or declaring statement from another database or an incompatible profile throws <code>InvalidArgumentException</code>.</p>
 </div></section>
 </main>
