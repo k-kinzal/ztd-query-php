@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQL Semantics for SQLite — ZTD Query PHP</title>
+<link rel="canonical" href="https://k-kinzal.github.io/ztd-query-php/pr/1512/k-kinzal/sql-semantics-sqlite/doc/README.md.html">
+<meta name="description" content="SQL Semantics for SQLite, a document of the k-kinzal/sql-semantics-sqlite package.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ZTD Query PHP">
+<meta property="og:title" content="SQL Semantics for SQLite — ZTD Query PHP">
+<meta property="og:description" content="SQL Semantics for SQLite, a document of the k-kinzal/sql-semantics-sqlite package.">
+<meta property="og:url" content="https://k-kinzal.github.io/ztd-query-php/pr/1512/k-kinzal/sql-semantics-sqlite/doc/README.md.html">
+<meta property="og:image" content="https://k-kinzal.github.io/ztd-query-php/pr/1512/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ZTD Query PHP">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../../../assets/document-design-v1.0.0.css">
+<link rel="stylesheet" href="../../../assets/style.css">
+<script>try{var t=localStorage.getItem("docgen-theme");if(t){document.documentElement.dataset.ddTheme=t}document.documentElement.dataset.diffMode=localStorage.getItem("docgen-diff-mode")||"inline"}catch(e){}</script>
+</head>
+<body data-root="../../../">
+<a class="skip" href="#content">Skip to content</a><div class="doc">
+<aside class="sidebar" id="sidebar" aria-label="Documentation navigation"><div class="sidebar-header"><a class="sidebar-site" href="../../../index.html">ZTD Query PHP</a></div><div class="sidebar-header sidebar-package"><a href="../../../k-kinzal/sql-semantics-sqlite/index.html">k-kinzal/sql-semantics-sqlite</a></div><nav class="sidebar-section"><div class="sidebar-title">Package</div><ul class="sidebar-list"><li data-diff="modified"><a href="../../../k-kinzal/sql-semantics-sqlite/all-items.html">All items</a></li><li data-diff="modified"><a href="../../../k-kinzal/sql-semantics-sqlite/index.html#documents">Documents</a></li></ul></nav><nav class="sidebar-section"><div class="sidebar-title">Namespaces</div><ul class="sidebar-list"><li data-diff="modified"><a href="../../../k-kinzal/sql-semantics-sqlite/SqlSemantics/Platform/Sqlite/index.html" title="SqlSemantics\Platform\Sqlite">SqlSemantics\Platform\Sqlite</a></li><li data-diff="same"><a href="../../../k-kinzal/sql-semantics-sqlite/SqlSemantics/Platform/Sqlite/Contract/index.html" title="SqlSemantics\Platform\Sqlite\Contract">SqlSemantics\Platform\Sqlite\Contract</a></li><li data-diff="modified"><a href="../../../k-kinzal/sql-semantics-sqlite/SqlSemantics/Platform/Sqlite/Lowering/index.html" title="SqlSemantics\Platform\Sqlite\Lowering">SqlSemantics\Platform\Sqlite\Lowering</a></li><li data-diff="modified"><a href="../../../k-kinzal/sql-semantics-sqlite/SqlSemantics/Platform/Sqlite/Lowering/Binder/index.html" title="SqlSemantics\Platform\Sqlite\Lowering\Binder">SqlSemantics\Platform\Sqlite\Lowering\Binder</a></li><li data-diff="same"><a href="../../../k-kinzal/sql-semantics-sqlite/SqlSemantics/Platform/Sqlite/Lowering/Ledger/index.html" title="SqlSemantics\Platform\Sqlite\Lowering\Ledger">SqlSemantics\Platform\Sqlite\Lowering\Ledger</a></li></ul></nav></aside>
+<div class="main">
+<header class="topbar">
+<button class="btn nav-toggle" id="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" title="Toggle navigation">☰</button>
+<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="../../../k-kinzal/sql-semantics-sqlite/index.html">k-kinzal/sql-semantics-sqlite</a><span class="breadcrumb-sep">::</span><span class="breadcrumb-current">README.md</span></nav>
+<div class="topbar-tools">
+<input class="input input-search" type="search" id="search" aria-label="Search documentation" placeholder="Search… ( / )" autocomplete="off" spellcheck="false">
+<span class="diff-range" title="Comparing b14db15f538 to working tree">b14db15f538 <span class="diff-arrow">→</span> working tree</span><div class="diff-modes" id="diff-modes" role="group" aria-label="Diff display mode"><button type="button" class="diff-mode" data-diff-mode="off" title="Documentation of the head revision, without diff marks">Off</button><button type="button" class="diff-mode" data-diff-mode="inline" title="Every page with additions and removals marked">Diff</button><button type="button" class="diff-mode" data-diff-mode="changes" title="Only what the head revision added, changed, or removed">Changes</button></div><a class="repo-link" href="https://github.com/k-kinzal/ztd-query-php" title="Repository: https://github.com/k-kinzal/ztd-query-php" rel="noreferrer">github.com</a>
+<button class="btn" type="button" id="theme-toggle" title="Toggle theme">◐</button>
+</div>
+</header>
+<div class="search-results" id="search-results" hidden></div>
+<main class="content" id="content">
+<p class="diff-empty" id="diff-empty" data-changes="Nothing on this page changed between b14db15f538 and working tree." data-off="This page documents what b14db15f538 had and working tree no longer has. Switch to Diff to read it." hidden></p>
+<div class="symbol-head"><h1><span class="chip chip-kind k-document">document</span>SQL Semantics for SQLite</h1><div class="symbol-meta"><span class="source-link">README.md</span></div></div>
+<section class="readme prose" data-diff="modified"><div class="doc-block" data-diff="same"><h2>SQL Semantics for SQLite</h2>
+</div><div class="doc-block" data-diff="same"><p><a href="https://packagist.org/packages/k-kinzal/sql-semantics-sqlite"><span class="md-target" title="https://img.shields.io/packagist/dt/k-kinzal/sql-semantics-sqlite.svg?label=Packagist">Packagist Downloads</span></a> <a href="https://www.php.net/"><span class="md-target" title="https://img.shields.io/badge/PHP-8.1%2B-blue.svg">PHP Version</span></a> <a href="https://opensource.org/licenses/MIT"><span class="md-target" title="https://img.shields.io/badge/License-MIT-yellow.svg">License: MIT</span></a> <a href="https://k-kinzal.github.io/ztd-query-php/k-kinzal/sql-semantics-sqlite/"><span class="md-target" title="https://img.shields.io/badge/docs-sql--semantics--sqlite-0969da?logo=php&amp;logoColor=white">Docs</span></a> <a href="https://deepwiki.com/k-kinzal/ztd-query-php"><span class="md-target" title="https://deepwiki.com/badge.svg">Ask DeepWiki</span></a></p>
+</div><div class="doc-block" data-diff="same"><p>SQL Semantics for SQLite adds SQLite support to <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md">SQL Semantics</a>: lossless CST parsing of the official SQLite grammar with 100% production coverage (409/409 productions, zero <code>Opaque</code> nodes), SQLite name resolution, affinity/type inference, CTE and <code>RETURNING</code> binding, DDL schema effects, and span-anchored semantic analysis. No database connection or <code>sqlite3</code>/<code>pdo_sqlite</code> extension is required.</p>
+</div><div class="doc-block" data-diff="same"><h3>Requirements</h3>
+</div><div class="doc-block" data-diff="same"><ul><li>PHP 8.1+</li><li>No PHP extension; the <code>sqlite3</code> and <code>pdo_sqlite</code> extensions are not used</li></ul>
+</div><div class="doc-block" data-diff="same"><h3>Support Syntax</h3>
+</div><div class="doc-block" data-diff="same"><p>The following grammar release is supported. Pass the version tag as the first argument of <code>Semantics</code>; omitting it selects the default.</p>
+</div><div class="doc-block" data-diff="same"><div class="table-wrap"><table><thead><tr><th>Version</th><th>Version tag</th><th>Default</th></tr></thead><tbody><tr><td>3.47.2</td><td><code>sqlite-3.47.2</code></td><td>Yes</td></tr></tbody></table></div>
+</div><div class="doc-block" data-diff="same"><p>A version may be written with or without the <code>sqlite-</code> prefix (<code>3.47.2</code> or <code>sqlite-3.47.2</code>).</p>
+</div><div class="doc-block" data-diff="same"><h3>Installation</h3>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code>composer require k-kinzal/sql-semantics-sqlite</code></pre>
+</div><div class="doc-block" data-diff="same"><h3>Usage</h3>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Binding\WriteKind</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Nullability</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\StatementKind</span>;
+
+<span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>();
+<span class="tok-var">$users</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT)&#039;</span>);
+<span class="tok-var">$insert</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&quot;insert or replace into users (id, name) values (1, &#039;Alice&#039;) returning id&quot;</span>, [<span class="tok-var">$users</span>]);
+
+<span class="tok-var">$insert</span>-&gt;<span class="tok-id">kind</span>();                  <span class="tok-com">// =&gt; StatementKind::Replace</span>
+<span class="tok-var">$insert</span>-&gt;<span class="tok-id">toString</span>();              <span class="tok-com">// =&gt; &quot;insert or replace into users (id, name) values (1, &#039;Alice&#039;) returning id&quot;</span>
+<span class="tok-var">$insert</span>-&gt;<span class="tok-id">writeTargets</span>()[<span class="tok-num">0</span>]-&gt;<span class="tok-id">kind</span>; <span class="tok-com">// =&gt; WriteKind::Replace</span>
+<span class="tok-var">$insert</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;id&#039;</span>)?-&gt;<span class="tok-id">nullability</span>; <span class="tok-com">// =&gt; Nullability::NonNull</span>
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;INSERT INTO users (id) VALUES (1, 2)&#039;</span>, [<span class="tok-var">$users</span>]); <span class="tok-com">// throws SemanticException</span></code></pre>
+</div><div class="doc-block" data-diff="same"><p>See the <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md">SQL Semantics documentation</a> for the shared <code>Statement</code> model, <code>AnalysisContext</code>, lossless CST preservation, and guarantees.</p>
+</div><div class="doc-block" data-diff="same"><h4>Types and Affinity</h4>
+</div><div class="doc-block" data-diff="removed"><p>Declared column types preserve their SQLite type text in <code>TypeHint::$declaredType</code> and map to portable <code>TypeCategory</code> values following SQLite type affinity rules (<code>INTEGER</code> / <code>INT</code> → <code>Integer</code>, <code>CHAR</code> / <code>CLOB</code> / <code>TEXT</code> → <code>Text</code>, <code>BLOB</code> → <code>Binary</code>, <code>REAL</code> / <code>FLOA</code> / <code>DOUB</code> → <code>Float</code>, numeric → <code>Numeric</code>).</p>
+</div><div class="doc-block" data-diff="removed"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\TypeCategory</span>;
+
+<span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>();
+<span class="tok-var">$table</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;CREATE TABLE t (a VARCHAR(10), b INTEGER, c REAL)&#039;</span>)-&gt;<span class="tok-id">declarations</span>()[<span class="tok-num">0</span>];
+
+<span class="tok-var">$table</span>-&gt;<span class="tok-id">columns</span>[<span class="tok-num">0</span>]-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>; <span class="tok-com">// =&gt; TypeCategory::Text</span>
+<span class="tok-var">$table</span>-&gt;<span class="tok-id">columns</span>[<span class="tok-num">1</span>]-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>; <span class="tok-com">// =&gt; TypeCategory::Integer</span>
+<span class="tok-var">$table</span>-&gt;<span class="tok-id">columns</span>[<span class="tok-num">2</span>]-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>; <span class="tok-com">// =&gt; TypeCategory::Float</span></code></pre>
+</div><div class="doc-block" data-diff="added"><p>Declared column types preserve their SQLite type text in <code>TypeHint::$declaredType</code>, as SQLite records it: the text as written, without the quotes around a quoted type name (<code>VARCHAR(10)</code>, <code>decimal ( 10, 2 )</code>, <code>&quot;my type&quot;</code> → <code>my type</code>). They map to portable <code>TypeCategory</code> values following SQLite type affinity rules (<code>INTEGER</code> / <code>INT</code> → <code>Integer</code>, <code>CHAR</code> / <code>CLOB</code> / <code>TEXT</code> → <code>Text</code>, <code>BLOB</code> → <code>Binary</code>, <code>REAL</code> / <code>FLOA</code> / <code>DOUB</code> → <code>Float</code>, numeric → <code>Numeric</code>).</p>
+</div><div class="doc-block" data-diff="added"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\TypeCategory</span>;
+
+<span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>();
+<span class="tok-var">$table</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;CREATE TABLE t (a VARCHAR(10), b INTEGER, c REAL)&#039;</span>)-&gt;<span class="tok-id">declarations</span>()[<span class="tok-num">0</span>];
+
+<span class="tok-var">$table</span>-&gt;<span class="tok-id">columns</span>[<span class="tok-num">0</span>]-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>; <span class="tok-com">// =&gt; TypeCategory::Text</span>
+<span class="tok-var">$table</span>-&gt;<span class="tok-id">columns</span>[<span class="tok-num">1</span>]-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>; <span class="tok-com">// =&gt; TypeCategory::Integer</span>
+<span class="tok-var">$table</span>-&gt;<span class="tok-id">columns</span>[<span class="tok-num">2</span>]-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">category</span>; <span class="tok-com">// =&gt; TypeCategory::Float</span>
+<span class="tok-var">$table</span>-&gt;<span class="tok-id">columns</span>[<span class="tok-num">0</span>]-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">declaredType</span>; <span class="tok-com">// =&gt; &#039;VARCHAR(10)&#039;</span></code></pre>
+</div><div class="doc-block" data-diff="same"><h4>Names and Implicit Columns</h4>
+</div><div class="doc-block" data-diff="same"><ul><li>Relation, schema, column, and output field names are compared ASCII case-insensitively.</li><li><code>CREATE TABLE</code> declarations expose SQLite&#039;s implicit pseudo-columns (<code>rowid</code>, <code>_rowid_</code>, <code>oid</code>) unless declared <code>WITHOUT ROWID</code>, resolving as <code>ColumnResolutionKind::Implicit</code> without appearing in <code>SELECT *</code>.</li><li>Unaliased result columns preserve SQLite&#039;s expression naming (column name for bare/qualified column references; exact expression text otherwise).</li></ul>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Binding\ColumnResolutionKind</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+
+<span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>();
+<span class="tok-var">$users</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)&#039;</span>);
+
+<span class="tok-var">$stmt</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT rowid, NAME FROM USERS&#039;</span>, [<span class="tok-var">$users</span>]);
+<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">columnReferences</span>()[<span class="tok-num">0</span>]-&gt;<span class="tok-id">resolution</span>; <span class="tok-com">// =&gt; ColumnResolutionKind::Implicit</span>
+<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;name&#039;</span>)?-&gt;<span class="tok-id">sourceColumn</span> === <span class="tok-var">$users</span>-&gt;<span class="tok-id">declarations</span>()[<span class="tok-num">0</span>]-&gt;<span class="tok-id">columns</span>[<span class="tok-num">1</span>]; <span class="tok-com">// =&gt; true</span></code></pre>
+</div><div class="doc-block" data-diff="same"><ul><li>A bare <code>TRUE</code> or <code>FALSE</code> names a column only when a visible relation declares a column of that name; otherwise it is a boolean literal, even when a table of an open context could have such a column.</li><li>A column reference may name the schema too (<code>main.users.id</code>). It names a table, aliased or not, in the schema the table belongs to; a CTE or a derived table cannot be named with a schema.</li><li>A column name repeated in a <code>CREATE TABLE</code> column list is reported with <code>DiagnosticCode::DuplicateColumn</code>. SQLite accepts repeated names in views, derived tables, CTEs, <code>INSERT</code> column lists, and <code>UPDATE</code> assignments, and so does the analysis.</li><li>SQLite resolves a CTE only when the statement reads it, so the diagnostics inside a CTE the statement never reads are warnings.</li></ul>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+
+<span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>();
+<span class="tok-var">$users</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;CREATE TABLE users (id INTEGER PRIMARY KEY)&#039;</span>);
+
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT main.u.id FROM users u&#039;</span>, [<span class="tok-var">$users</span>])-&gt;<span class="tok-id">hasErrors</span>(); <span class="tok-com">// =&gt; false</span>
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">inspect</span>(<span class="tok-str">&#039;SELECT temp.users.id FROM users&#039;</span>, [<span class="tok-var">$users</span>])-&gt;<span class="tok-id">hasErrors</span>(); <span class="tok-com">// =&gt; true</span>
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT TRUE FROM unknown_table&#039;</span>)-&gt;<span class="tok-id">columnReferences</span>(); <span class="tok-com">// =&gt; []</span></code></pre>
+</div><div class="doc-block" data-diff="same"><h4>Search Path</h4>
+</div><div class="doc-block" data-diff="same"><p>SQLite searches unqualified table names in <code>temp</code>, then <code>main</code>, then any attached schemas supplied in <code>SearchPath</code> (a <code>SearchPath</code> must start with <code>main</code>).</p>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Contract\ParameterStyle</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Contract\SearchPath</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+
+<span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>(<span class="tok-id">null</span>, <span class="tok-id">null</span>, <span class="tok-id">ParameterStyle</span>::<span class="tok-id">Native</span>, <span class="tok-kw">new</span> <span class="tok-id">SearchPath</span>(<span class="tok-str">&#039;main&#039;</span>, <span class="tok-str">&#039;archive&#039;</span>));
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">context</span>()-&gt;<span class="tok-id">catalog</span>-&gt;<span class="tok-id">searchPath</span>; <span class="tok-com">// =&gt; [&#039;temp&#039;, &#039;main&#039;, &#039;archive&#039;]</span></code></pre>
+</div><div class="doc-block" data-diff="same"><h4>Parameters</h4>
+</div><div class="doc-block" data-diff="same"><p>SQLite natively reads <code>?</code>, <code>?NNN</code>, <code>:name</code>, <code>@name</code>, and <code>$name</code> parameter markers, recording each in <code>$statement-&gt;parameters()</code> with its exact source <code>Span</code>, <code>ParameterKind</code>, <code>raw</code> spelling, and 1-based ordinal or name.</p>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+
+<span class="tok-var">$stmt</span> = (<span class="tok-kw">new</span> <span class="tok-id">Semantics</span>())-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT ?, ?2, :name, @tag, $id&#039;</span>);
+<span class="tok-id">count</span>(<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">parameters</span>()); <span class="tok-com">// =&gt; 5</span></code></pre>
+</div><div class="doc-block" data-diff="same"><h4>Views and Generated Columns</h4>
+</div><div class="doc-block" data-diff="same"><ul><li><code>CREATE VIEW</code> declares a <code>RelationKind::View</code> whose columns are derived from its defining query when base tables are declared.</li><li>Columns with <code>GENERATED ALWAYS AS (...)</code> / <code>AS (...)</code> are marked <code>ColumnDeclaration::$generated === true</code>.</li><li><code>Semantics::apply($ddlStatement, $context)</code> applies DDL <code>SchemaEffect</code>s (<code>CREATE TABLE</code>, <code>CREATE VIEW</code>, <code>ALTER TABLE</code>, <code>DROP TABLE</code>, <code>DROP VIEW</code>, <code>CREATE INDEX</code>, <code>DROP INDEX</code>) immutably to produce a new <code>AnalysisContext</code>.</li></ul>
+</div><div class="doc-block" data-diff="same"><h3>Limitations</h3>
+</div><div class="doc-block" data-diff="removed"><ul><li><code>INSERT</code>, <code>UPDATE</code>, and <code>DELETE</code> on a view are not rejected because writability depends on <code>INSTEAD OF</code> triggers, which contexts do not store.</li><li>Virtual table module-specific restrictions and application-defined SQL functions are outside static analysis.</li><li>A <code>SearchPath</code> must start with <code>main</code>.</li><li>A term of the <code>ORDER BY</code> of a compound <code>SELECT</code> names a column of the compound result, so it produces no column reference. As in SQLite, the term must be a column number, the alias of a result column of any branch, or an expression equal to a result expression of a branch; otherwise the statement gets an <code>UnknownColumn</code> or <code>InvalidOrdinal</code> diagnostic.</li></ul>
+</div><div class="doc-block" data-diff="added"><ul><li><code>INSERT</code>, <code>UPDATE</code>, and <code>DELETE</code> on a view are not rejected because writability depends on <code>INSTEAD OF</code> triggers, which contexts do not store.</li><li>Virtual table module-specific restrictions and application-defined SQL functions are outside static analysis.</li><li>A <code>SearchPath</code> must start with <code>main</code>.</li><li>SQLite accepts a zero-length name (<code>&quot;&quot;</code>) for a table, view, index, common table expression or column, but the model names each of them, so <code>inspect()</code> and <code>analyze()</code> throw <code>AnalysisException</code> for such a statement. A zero-length alias is accepted.</li><li>A term of the <code>ORDER BY</code> of a compound <code>SELECT</code> names a column of the compound result, so it produces no column reference. As in SQLite, the term must be a column number, the alias of a result column of any branch, or an expression equal to a result expression of a branch; otherwise the statement gets an <code>UnknownColumn</code> or <code>InvalidOrdinal</code> diagnostic.</li></ul>
+</div><div class="doc-block" data-diff="same"><p>See <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/docs/guarantees.md">Guarantees</a> for limitations that apply to all databases.</p>
+</div><div class="doc-block" data-diff="same"><h3>License</h3>
+</div><div class="doc-block" data-diff="same"><p>MIT License. See <span class="md-target" title="LICENSE">LICENSE</span> for details.</p>
+</div></section>
+</main>
+<footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
+</div></div>
+<script src="../../../assets/search-index.js" defer></script>
+<script src="../../../assets/app.js" defer></script>
+</body>
+</html>

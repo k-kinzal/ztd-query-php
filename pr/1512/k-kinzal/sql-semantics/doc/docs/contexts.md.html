@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contexts — ZTD Query PHP</title>
+<link rel="canonical" href="https://k-kinzal.github.io/ztd-query-php/pr/1512/k-kinzal/sql-semantics/doc/docs/contexts.md.html">
+<meta name="description" content="Contexts, a document of the k-kinzal/sql-semantics package.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ZTD Query PHP">
+<meta property="og:title" content="Contexts — ZTD Query PHP">
+<meta property="og:description" content="Contexts, a document of the k-kinzal/sql-semantics package.">
+<meta property="og:url" content="https://k-kinzal.github.io/ztd-query-php/pr/1512/k-kinzal/sql-semantics/doc/docs/contexts.md.html">
+<meta property="og:image" content="https://k-kinzal.github.io/ztd-query-php/pr/1512/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ZTD Query PHP">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../../../../assets/document-design-v1.0.0.css">
+<link rel="stylesheet" href="../../../../assets/style.css">
+<script>try{var t=localStorage.getItem("docgen-theme");if(t){document.documentElement.dataset.ddTheme=t}document.documentElement.dataset.diffMode=localStorage.getItem("docgen-diff-mode")||"inline"}catch(e){}</script>
+</head>
+<body data-root="../../../../">
+<a class="skip" href="#content">Skip to content</a><div class="doc">
+<aside class="sidebar" id="sidebar" aria-label="Documentation navigation"><div class="sidebar-header"><a class="sidebar-site" href="../../../../index.html">ZTD Query PHP</a></div><div class="sidebar-header sidebar-package"><a href="../../../../k-kinzal/sql-semantics/index.html">k-kinzal/sql-semantics</a></div><nav class="sidebar-section"><div class="sidebar-title">Package</div><ul class="sidebar-list"><li data-diff="same"><a href="../../../../k-kinzal/sql-semantics/all-items.html">All items</a></li><li data-diff="same"><a href="../../../../k-kinzal/sql-semantics/index.html#documents">Documents</a></li></ul></nav><nav class="sidebar-section"><div class="sidebar-title">Namespaces</div><ul class="sidebar-list"><li data-diff="same"><a href="../../../../k-kinzal/sql-semantics/SqlSemantics/index.html" title="SqlSemantics">SqlSemantics</a></li><li data-diff="same"><a href="../../../../k-kinzal/sql-semantics/SqlSemantics/Binding/index.html" title="SqlSemantics\Binding">SqlSemantics\Binding</a></li><li data-diff="same"><a href="../../../../k-kinzal/sql-semantics/SqlSemantics/Clause/index.html" title="SqlSemantics\Clause">SqlSemantics\Clause</a></li><li data-diff="same"><a href="../../../../k-kinzal/sql-semantics/SqlSemantics/Contract/index.html" title="SqlSemantics\Contract">SqlSemantics\Contract</a></li><li data-diff="same"><a href="../../../../k-kinzal/sql-semantics/SqlSemantics/Diagnostic/index.html" title="SqlSemantics\Diagnostic">SqlSemantics\Diagnostic</a></li><li data-diff="same"><a href="../../../../k-kinzal/sql-semantics/SqlSemantics/Schema/index.html" title="SqlSemantics\Schema">SqlSemantics\Schema</a></li></ul></nav></aside>
+<div class="main">
+<header class="topbar">
+<button class="btn nav-toggle" id="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" title="Toggle navigation">☰</button>
+<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="../../../../k-kinzal/sql-semantics/index.html">k-kinzal/sql-semantics</a><span class="breadcrumb-sep">::</span><span class="breadcrumb-current">docs/contexts.md</span></nav>
+<div class="topbar-tools">
+<input class="input input-search" type="search" id="search" aria-label="Search documentation" placeholder="Search… ( / )" autocomplete="off" spellcheck="false">
+<span class="diff-range" title="Comparing b14db15f538 to working tree">b14db15f538 <span class="diff-arrow">→</span> working tree</span><div class="diff-modes" id="diff-modes" role="group" aria-label="Diff display mode"><button type="button" class="diff-mode" data-diff-mode="off" title="Documentation of the head revision, without diff marks">Off</button><button type="button" class="diff-mode" data-diff-mode="inline" title="Every page with additions and removals marked">Diff</button><button type="button" class="diff-mode" data-diff-mode="changes" title="Only what the head revision added, changed, or removed">Changes</button></div><a class="repo-link" href="https://github.com/k-kinzal/ztd-query-php" title="Repository: https://github.com/k-kinzal/ztd-query-php" rel="noreferrer">github.com</a>
+<button class="btn" type="button" id="theme-toggle" title="Toggle theme">◐</button>
+</div>
+</header>
+<div class="search-results" id="search-results" hidden></div>
+<main class="content" id="content">
+<p class="diff-empty" id="diff-empty" data-changes="Nothing on this page changed between b14db15f538 and working tree." data-off="This page documents what b14db15f538 had and working tree no longer has. Switch to Diff to read it." hidden></p>
+<div class="symbol-head"><h1><span class="chip chip-kind k-document">document</span>Contexts</h1><div class="symbol-meta"><span class="source-link">docs/contexts.md</span></div></div>
+<section class="readme prose" data-diff="same"><div class="doc-block" data-diff="same"><h2>Contexts</h2>
+</div><div class="doc-block" data-diff="same"><p>Bindings, row shapes, types, and diagnostics depend on what is known about the database schema. That schema snapshot is passed explicitly as an immutable <code>AnalysisContext</code> pairing a <code>LanguageProfile</code> with a <code>SqlSemantics\Schema\Catalog</code>. Nothing is read from a live connection, the host locale, the clock, or mutable global state, and analyzing a statement never mutates a context.</p>
+</div><div class="doc-block" data-diff="same"><h3>Creating Contexts</h3>
+</div><div class="doc-block" data-diff="same"><p>Pass declarations directly to <code>analyze()</code> / <code>inspect()</code>, or prepare a reusable <code>AnalysisContext</code> with <code>Semantics::context()</code>:</p>
+</div><div class="doc-block" data-diff="same"><div class="table-wrap"><table><thead><tr><th>Argument</th><th>Resulting Context</th></tr></thead><tbody><tr><td><code>null</code> (default)</td><td>Open (<code>complete: false</code>): no declarations; referenced relations may exist at runtime</td></tr><tr><td>A list (<code>[$stmt1, $stmt2]</code> or <code>[]</code>)</td><td>Complete (<code>complete: true</code>): enumerates every existing relation</td></tr><tr><td><code>$semantics-&gt;context($list, false)</code></td><td>Partial (<code>complete: false</code>): supplied declarations bind; unlisted relations remain <code>Undeclared</code></td></tr><tr><td>An <code>AnalysisContext</code></td><td>Reused as-is after verifying profile compatibility</td></tr></tbody></table></div>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+
+<span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>();
+<span class="tok-var">$users</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)&#039;</span>);
+<span class="tok-var">$context</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">context</span>([<span class="tok-var">$users</span>]);
+
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">context</span>()-&gt;<span class="tok-id">catalog</span>-&gt;<span class="tok-id">complete</span>;          <span class="tok-com">// =&gt; false</span>
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">context</span>([])-&gt;<span class="tok-id">catalog</span>-&gt;<span class="tok-id">complete</span>;        <span class="tok-com">// =&gt; true</span>
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">context</span>([<span class="tok-var">$users</span>], <span class="tok-id">false</span>)-&gt;<span class="tok-id">catalog</span>-&gt;<span class="tok-id">complete</span>; <span class="tok-com">// =&gt; false</span>
+<span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT name FROM users&#039;</span>, <span class="tok-var">$context</span>)-&gt;<span class="tok-id">tableReferences</span>()[<span class="tok-num">0</span>]-&gt;<span class="tok-id">declaration</span> === <span class="tok-var">$users</span>-&gt;<span class="tok-id">declarations</span>()[<span class="tok-num">0</span>]; <span class="tok-com">// =&gt; true</span>
+<span class="tok-id">count</span>(<span class="tok-var">$context</span>-&gt;<span class="tok-id">catalog</span>-&gt;<span class="tok-id">tables</span>);                  <span class="tok-com">// =&gt; 1</span></code></pre>
+</div><div class="doc-block" data-diff="same"><h3>Declarations</h3>
+</div><div class="doc-block" data-diff="same"><p>There are two ways to populate a context:</p>
+</div><div class="doc-block" data-diff="same"><p><strong>From DDL statements.</strong> Analyzing <code>CREATE TABLE</code>, <code>CREATE VIEW</code>, or <code>CREATE MATERIALIZED VIEW</code> produces <code>TableDeclaration</code> objects accessible through <code>$statement-&gt;declarations()</code> and <code>$statement-&gt;schemaEffects()</code>. Passing the <code>Statement</code> directly in a context array contributes those declarations automatically.</p>
+</div><div class="doc-block" data-diff="same"><p><strong>Programmatically from your own catalog.</strong> Construct <code>TableDeclaration</code> and <code>ColumnDeclaration</code> directly under <code>SqlSemantics\Schema</code>:</p>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Nullability</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Platform\Sqlite\Semantics</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\QualifiedName</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\RelationKind</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Schema\ColumnDeclaration</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\Schema\TableDeclaration</span>;
+<span class="tok-kw">use</span> <span class="tok-id">SqlSemantics\TypeHint</span>;
+
+<span class="tok-var">$semantics</span> = <span class="tok-kw">new</span> <span class="tok-id">Semantics</span>();
+<span class="tok-var">$users</span> = <span class="tok-kw">new</span> <span class="tok-id">TableDeclaration</span>(
+    <span class="tok-kw">new</span> <span class="tok-id">QualifiedName</span>(<span class="tok-id">null</span>, <span class="tok-str">&#039;users&#039;</span>),
+    <span class="tok-id">RelationKind</span>::<span class="tok-id">BaseTable</span>,
+    [
+        <span class="tok-kw">new</span> <span class="tok-id">ColumnDeclaration</span>(<span class="tok-str">&#039;id&#039;</span>, <span class="tok-id">TypeHint</span>::<span class="tok-id">fromDeclaredType</span>(<span class="tok-str">&#039;INTEGER&#039;</span>), <span class="tok-id">Nullability</span>::<span class="tok-id">NonNull</span>, <span class="tok-id">primaryKey</span>: <span class="tok-id">true</span>),
+        <span class="tok-kw">new</span> <span class="tok-id">ColumnDeclaration</span>(<span class="tok-str">&#039;name&#039;</span>, <span class="tok-id">TypeHint</span>::<span class="tok-id">fromDeclaredType</span>(<span class="tok-str">&#039;TEXT&#039;</span>), <span class="tok-id">Nullability</span>::<span class="tok-id">Nullable</span>),
+    ],
+);
+
+<span class="tok-var">$stmt</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT name FROM users&#039;</span>, [<span class="tok-var">$users</span>]);
+<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">field</span>(<span class="tok-str">&#039;name&#039;</span>)?-&gt;<span class="tok-id">sourceColumn</span> === <span class="tok-var">$users</span>-&gt;<span class="tok-id">columns</span>[<span class="tok-num">1</span>]; <span class="tok-com">// =&gt; true</span></code></pre>
+</div><div class="doc-block" data-diff="same"><p>A table whose column list is only partially known can be declared with <code>complete: false</code>. Its listed columns bind as <code>Declared</code>, unlisted column names resolve as <code>Undeclared</code>, and <code>SELECT *</code> produces an open <code>RowShape</code> (<code>complete: false</code>).</p>
+</div><div class="doc-block" data-diff="same"><h3>Relation Kinds and Generated Columns</h3>
+</div><div class="doc-block" data-diff="same"><p><code>TableDeclaration::$kind</code> is a <code>SqlSemantics\RelationKind</code>:</p>
+</div><div class="doc-block" data-diff="same"><ul><li><code>BaseTable</code> — ordinary table (<code>CREATE TABLE</code>)</li><li><code>TemporaryTable</code> — temporary table (<code>CREATE TEMPORARY TABLE</code>)</li><li><code>View</code> — view (<code>CREATE VIEW</code>), deriving its output <code>RowShape</code> from its defining query when base tables are declared</li><li><code>MaterializedView</code> — materialized view (<code>CREATE MATERIALIZED VIEW</code>, PostgreSQL)</li></ul>
+</div><div class="doc-block" data-diff="same"><p><code>ColumnDeclaration</code> records <code>name</code>, <code>type: TypeHint</code>, <code>nullability: Nullability</code>, <code>hasDefault</code>, <code>generated</code> (<code>GENERATED ALWAYS AS (...)</code>), and <code>primaryKey</code>. Tables can also expose dialect-specific <code>implicitColumns</code> (such as SQLite&#039;s <code>rowid</code>/<code>_rowid_</code>/<code>oid</code> or PostgreSQL&#039;s <code>ctid</code>/<code>tableoid</code>/<code>xmin</code>/<code>xmax</code>/<code>cmin</code>/<code>cmax</code>), which resolve as <code>ColumnResolutionKind::Implicit</code> without appearing in <code>SELECT *</code> expansion.</p>
+</div><div class="doc-block" data-diff="same"><h3>Identity and Conflicts</h3>
+</div><div class="doc-block" data-diff="same"><p>Resolved <code>TableReference::$declaration</code> and <code>ColumnReference::$column</code> hold the exact <code>TableDeclaration</code> and <code>ColumnDeclaration</code> objects supplied in the context without copying. When two distinct declarations conflict in the same schema or search-path position, catalog lookup returns a <code>CatalogLookup</code> of kind <code>TableResolutionKind::Ambiguous</code>, and the reference reports <code>DiagnosticCode::AmbiguousTable</code>.</p>
+</div><div class="doc-block" data-diff="same"><h3>Search Paths and Name Comparison</h3>
+</div><div class="doc-block" data-diff="same"><p>Each platform&#039;s <code>Semantics::context()</code> configures the <code>Catalog</code> with dialect-accurate lookup rules:</p>
+</div><div class="doc-block" data-diff="same"><div class="table-wrap"><table><thead><tr><th>Database</th><th>Default Schema</th><th>Search Path</th><th>Name Comparison</th></tr></thead><tbody><tr><td>MySQL</td><td><code>(current)</code> (or named via <code>SearchPath</code>)</td><td>Single current database</td><td>Column names ASCII case-insensitive; table names exact (<code>lower_case_table_names=0</code>)</td></tr><tr><td>PostgreSQL</td><td><code>public</code></td><td>Ordered schemas in <code>SearchPath</code> (default <code>[&#039;public&#039;]</code>)</td><td>Unquoted identifiers folded to lowercase; case-sensitive after folding</td></tr><tr><td>SQLite</td><td><code>main</code></td><td><code>main</code> followed by attached schemas in <code>SearchPath</code></td><td>Table and column names ASCII case-insensitive</td></tr></tbody></table></div>
+</div><div class="doc-block" data-diff="same"><h3>Immutable Schema Transitions</h3>
+</div><div class="doc-block" data-diff="same"><p>Analyzing a DDL statement never mutates an <code>AnalysisContext</code>. Instead, DDL statements (<code>CREATE TABLE</code>, <code>CREATE VIEW</code>, <code>ALTER TABLE</code>, <code>DROP TABLE</code>, <code>DROP VIEW</code>, <code>CREATE INDEX</code>, <code>DROP INDEX</code>) record declarative <code>SchemaEffect</code> items in <code>$statement-&gt;schemaEffects()</code>.</p>
+</div><div class="doc-block" data-diff="same"><p>Callers that want to advance schema state across a migration or session do so explicitly and immutably with <code>Semantics::apply()</code> or <code>AnalysisContext::applyEffects()</code>:</p>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-var">$ctx</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">context</span>([]);
+
+<span class="tok-var">$create</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)&#039;</span>, <span class="tok-var">$ctx</span>);
+<span class="tok-var">$ctx</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">apply</span>(<span class="tok-var">$create</span>, <span class="tok-var">$ctx</span>);
+
+<span class="tok-var">$alter</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;ALTER TABLE users ADD COLUMN email TEXT&#039;</span>, <span class="tok-var">$ctx</span>);
+<span class="tok-var">$ctx</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">apply</span>(<span class="tok-var">$alter</span>, <span class="tok-var">$ctx</span>);
+
+<span class="tok-var">$stmt</span> = <span class="tok-var">$semantics</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-str">&#039;SELECT email FROM users&#039;</span>, <span class="tok-var">$ctx</span>);</code></pre>
+</div><div class="doc-block" data-diff="same"><p>A context belongs to one <code>LanguageProfile</code>. Passing a context or declaring statement from another database or an incompatible profile throws <code>InvalidArgumentException</code>.</p>
+</div></section>
+</main>
+<footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
+</div></div>
+<script src="../../../../assets/search-index.js" defer></script>
+<script src="../../../../assets/app.js" defer></script>
+</body>
+</html>
