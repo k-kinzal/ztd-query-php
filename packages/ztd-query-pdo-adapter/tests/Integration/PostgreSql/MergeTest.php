@@ -81,7 +81,7 @@ final class MergeTest extends TestCase
             self::assertInstanceOf(PDOStatement::class, $prepared);
             self::assertTrue($prepared->execute([1, 'ignored', true]));
             self::assertSame(1, $prepared->rowCount());
-            self::assertTrue($prepared->execute([4, 'prepared', false]));
+            self::assertTrue($prepared->execute([4, 'prepared', 'false']));
             self::assertSame(1, $prepared->rowCount());
 
             self::assertSame(1, $ztdPdo->exec(
