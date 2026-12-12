@@ -219,6 +219,9 @@ final class DdlBinderTest extends TestCase
     #[TestWith(['5.7.44', 'CREATE TABLE t6 (id INT, INDEX (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
     #[TestWith(['5.7.44', 'CREATE TABLE t7 (id INT, CONSTRAINT fk FOREIGN KEY (zz) REFERENCES items(id))', "Key column 'zz' doesn't exist in table."])]
     #[TestWith(['5.6.51', 'CREATE TABLE t8 (id INT, PRIMARY KEY (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'CREATE TABLE t10 (FOREIGN KEY (zz) REFERENCES items ON DELETE RESTRICT)', "Key column 'zz' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'CREATE TABLE t11 (INDEX (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['5.7.44', 'CREATE TABLE t11 (PRIMARY KEY (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
     public function testBindTableExpressionsReportsKeyColumnsTheTableDoesNotDeclare(string $version, string $sql, string $message): void
     {
         $semantics = new Semantics($version);

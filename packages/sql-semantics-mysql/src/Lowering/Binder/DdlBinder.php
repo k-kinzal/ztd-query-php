@@ -138,11 +138,12 @@ final class DdlBinder
      * grammars place it outside `column_attribute` and `table_constraint_def`, so it is left unbound there. The
      * table named by each `REFERENCES` is recorded without a diagnostic: whether a missing one is an error depends
      * on the session's `foreign_key_checks`. The columns of each key and foreign key name columns of the table; they
-     * are left unchecked when a query (`CREATE TABLE ... AS SELECT`) supplies more columns.
+     * are left unchecked when a query (`CREATE TABLE ... AS SELECT`) supplies more columns. A table that declares
+     * keys but no column is bound too, so that each key column is reported.
      */
     public function bindTableExpressions(Node $node, TableDeclaration $decl, Scope $scope): void
     {
-        if ($decl->columns === []) {
+        if ($decl->columns === [] && self::findDescendant($node, ['table_constraint_def', 'key_def']) === null) {
             return;
         }
         $selfScope = $scope->withRelation(new VisibleRelation($decl->name->name, VisibleRelation::shapeOf($decl), null, false, $decl));
