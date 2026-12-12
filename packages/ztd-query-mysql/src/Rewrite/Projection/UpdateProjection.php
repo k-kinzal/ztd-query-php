@@ -55,6 +55,9 @@ final class UpdateProjection
 
     /**
      * Returns the SELECT of a single-table UPDATE.
+     *
+     * ORDER BY names the columns as they were, but in the SELECT a column's name would read the value assigned to it,
+     * so an ordered UPDATE picks its rows in a derived table before assigning them.
      */
     public function single(UpdateClause $update, TableReference $target, string $sql): WriteSelect
     {
@@ -72,6 +75,9 @@ final class UpdateProjection
         $identity = new MutationRowIdentity();
         foreach ($this->targets->primaryKeys($target) as $primaryKey) {
             $selects[] = $qualifier . '.' . $this->quoter->quote($primaryKey) . ' AS ' . $this->quoter->quote($identity->column($primaryKey));
+        }
+        if ($update->orderBySpan !== null) {
+            return new WriteSelect('SELECT ' . implode(', ', $selects) . ' FROM (SELECT *' . $this->rest($update) . ') AS ' . $qualifier);
         }
         return new WriteSelect('SELECT ' . implode(', ', $selects) . $this->rest($update));
     }

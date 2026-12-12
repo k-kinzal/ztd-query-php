@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite\Projection;
 
+use SqlParser\Lexer\Token;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Span;
@@ -158,6 +159,9 @@ final class InsertProjection
      * @param list<string> $tableColumns
      * @param list<string> $sourceColumns
      * @throws UnsupportedSqlException
+     *
+     * MySQL does not apply the column list of a CTE to the aggregates of a query WITH ROLLUP, so such a query is read
+     * through a derived table first.
      */
     public function fromQuery(InsertClause $insert, SourceText $source, string $table, array $tableColumns, array $sourceColumns, string $sql): WriteSelect
     {
@@ -184,9 +188,11 @@ final class InsertProjection
             $selects[] = ($type === null ? $expression : $this->castRenderer->renderCast($expression, $type)) . ' AS ' . $this->quoter->quote($projection->targetColumn());
         }
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
+        $query = $source->slice($insert->querySpan);
+        $rollup = array_filter($this->tokens->within($insert->querySpan), static fn (Token $token): bool => in_array($token->name, ['ROLLUP_SYM', 'WITH_ROLLUP_SYM'], true)) !== [];
         return new WriteSelect(
             'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceName,
-            [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . $source->slice($insert->querySpan) . ')'],
+            [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . ($rollup ? 'SELECT * FROM (' . $query . ') AS `__ztd_insert_query`' : $query) . ')'],
         );
     }
 

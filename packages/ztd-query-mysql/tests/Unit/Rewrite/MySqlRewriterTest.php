@@ -143,6 +143,41 @@ final class MySqlRewriterTest extends TestCase
         $rewriter->rewrite($sql);
     }
 
+    public function testRewriteOrderedUpdateOrdersByTheColumnsAsTheyWere(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $sql = $rewriter->rewrite('UPDATE t SET id = 30 ORDER BY id DESC LIMIT 1')->sql();
+
+        self::assertStringEndsWith(
+            'SELECT 30 AS `id`, `t`.`v`, `t`.`id` AS `__ztd_original_id` FROM (SELECT * FROM t ORDER BY id DESC LIMIT 1) AS `t`',
+            $sql,
+        );
+    }
+
+    public function testRewriteInsertOfARollupQueryNamesItsColumnsOutsideTheQuery(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE totals (region VARCHAR(20), amount INT)');
+        self::assertNotNull($definition);
+        $registry->register('totals', $definition);
+        $sales = (new MySqlSchemaParser())->parse('CREATE TABLE sales (region VARCHAR(20), amount INT)');
+        self::assertNotNull($sales);
+        $registry->register('sales', $sales);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $sql = $rewriter->rewrite('INSERT INTO totals SELECT region, SUM(amount) FROM sales GROUP BY region WITH ROLLUP')->sql();
+
+        self::assertStringContainsString(
+            '`__ztd_insert_source` (`__ztd_insert_0`, `__ztd_insert_1`) AS (SELECT * FROM (SELECT region, SUM(amount) FROM sales GROUP BY region WITH ROLLUP) AS `__ztd_insert_query`)',
+            $sql,
+        );
+    }
+
     public function testRegisteredViewIsKnownAndMaterialized(): void
     {
         $store = new ShadowStore();
