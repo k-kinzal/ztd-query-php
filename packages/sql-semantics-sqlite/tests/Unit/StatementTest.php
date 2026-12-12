@@ -194,6 +194,22 @@ final class StatementTest extends TestCase
         self::assertCount(1, $stmt->withClauses());
     }
 
+    public function testWithClausesListOnlyTheirOwnCtesWhenBodiesNestWithClauses(): void
+    {
+        $semantics = new Semantics();
+        $select = $semantics->analyze('WITH c AS (SELECT 1 FROM (WITH d AS (SELECT 3) SELECT * FROM d) AS x), e AS (SELECT 4) SELECT * FROM c, e');
+        $insert = $semantics->analyze('WITH c AS (WITH d AS (SELECT 3) SELECT * FROM d) INSERT INTO t SELECT * FROM c');
+
+        self::assertSame(
+            [['d'], ['c', 'e']],
+            array_map(static fn ($clause): array => array_map(static fn ($cte): string => $cte->name, $clause->ctes), $select->withClauses()),
+        );
+        self::assertSame(
+            [['d'], ['c']],
+            array_map(static fn ($clause): array => array_map(static fn ($cte): string => $cte->name, $clause->ctes), $insert->withClauses()),
+        );
+    }
+
     public function testWriteClausesReturnsStructuredDmlClause(): void
     {
         $semantics = new Semantics();

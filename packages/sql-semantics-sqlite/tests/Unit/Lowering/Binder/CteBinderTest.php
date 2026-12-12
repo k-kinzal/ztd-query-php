@@ -6,6 +6,7 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
@@ -34,6 +35,16 @@ final class CteBinderTest extends TestCase
 
         self::assertNotNull($scope->findCte('cnt'));
         self::assertCount(1, $builder->build()->ctes);
+    }
+
+    public function testOwnCtesKeepsTheCtesOfTheClauseScope(): void
+    {
+        $shape = new RowShape([], false);
+        $outer = new CteDefinition(new Span(5, 40), new Span(11, 39), 'c', false, [], $shape, scopeId: 1);
+        $nested = new CteDefinition(new Span(20, 30), new Span(26, 29), 'd', false, [], $shape, scopeId: 3);
+
+        self::assertSame([$outer], CteBinder::ownCtes([$nested, $outer], 1));
+        self::assertSame([], CteBinder::ownCtes([$nested], 1));
     }
 
     public function testBindWqListBindsCteList(): void

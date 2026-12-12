@@ -37,8 +37,9 @@ final class SelectBinder
         if ($wqList !== null) {
             $recursive = NameCodec::hasToken($select, 'RECURSIVE');
             $before = count($builder->ctes);
+            $clauseScopeId = $scope->id;
             $scope = CteBinder::bindWqList($wqList, $recursive, $scope, $builder, $sql);
-            $added = array_slice($builder->ctes, $before);
+            $added = CteBinder::ownCtes(array_slice($builder->ctes, $before), $clauseScopeId);
             if ($added !== []) {
                 $withToken = DmlClauseBinder::firstToken($select, 'WITH');
                 $withSpan = $withToken !== null ? NameCodec::coverSpan([$withToken, $wqList]) : NameCodec::spanOf($wqList);
