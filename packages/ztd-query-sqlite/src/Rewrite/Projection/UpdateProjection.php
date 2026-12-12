@@ -17,6 +17,7 @@ use ZtdQuery\Shadow\Mutation\MutationRowIdentity;
  *
  * Each assigned column takes the assigned expression, every other column keeps its value, and the primary key
  * is carried as it was so that the shadow can find the row again. The FROM and WHERE clauses are read as written.
+ * Each assigned value then becomes what its column stores ({@see StoredRow}).
  *
  * @visibility ZtdQuery\Platform\Sqlite
  */
@@ -47,17 +48,21 @@ final class UpdateProjection
         $assigned = $this->assignments($update->assignments, $columns, $source, $sql);
 
         $selects = [];
+        $results = [];
         foreach ($assigned as $column => $expression) {
             $selects[] = $expression . ' AS ' . $this->quoter->quote($column);
+            $results[] = $column;
         }
         foreach ($columns as $column) {
             if (!array_key_exists($column, $assigned)) {
                 $selects[] = $qualifier . '.' . $this->quoter->quote($column);
+                $results[] = $column;
             }
         }
         $identity = new MutationRowIdentity();
         foreach ($primaryKeys as $primaryKey) {
             $selects[] = $qualifier . '.' . $this->quoter->quote($primaryKey) . ' AS ' . $this->quoter->quote($identity->column($primaryKey));
+            $results[] = $identity->column($primaryKey);
         }
         if ($selects === []) {
             $selects[] = '*';
@@ -70,7 +75,9 @@ final class UpdateProjection
             . ($update->orderBySpan === null ? '' : ' ORDER BY ' . $source->slice($update->orderBySpan))
             . ($update->limitSpan === null ? '' : ' LIMIT ' . $source->slice($update->limitSpan));
 
-        return new WriteSelect($select);
+        $written = array_combine(array_keys($assigned), array_keys($assigned));
+
+        return (new StoredRow($this->relations))->of(new WriteSelect($select), $table, $results, $written);
     }
 
     /**

@@ -18,6 +18,7 @@ use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Platform\Sqlite\Sql\Value\SqliteCastRenderer;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 
 #[CoversClass(InsertProjection::class)]
 #[UsesClass(WriteSelect::class)]
@@ -38,7 +39,7 @@ final class InsertProjectionTest extends TestCase
         $insert = $statement->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        $select = (new InsertProjection($relations, new ShadowIdentityAllocator(), new SqliteCastRenderer()))->of($insert, SourceText::of($statement), $sql);
+        $select = (new InsertProjection($relations, new ShadowIdentityAllocator()))->of($insert, SourceText::of($statement), $sql);
 
         self::assertSame("SELECT 1 AS \"id\", 'a' AS \"name\", 'none' AS \"note\" UNION ALL SELECT ?2 AS \"id\", ?1 AS \"name\", 'none' AS \"note\"", $select->select);
     }
@@ -52,7 +53,7 @@ final class InsertProjectionTest extends TestCase
 
         $this->expectException(UnsupportedSqlException::class);
 
-        (new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new SqliteCastRenderer()))->of($insert, SourceText::of($statement), $sql);
+        (new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator()))->of($insert, SourceText::of($statement), $sql);
     }
 
     public function testProvidedRejectsARowWithMoreValuesThanColumns(): void
@@ -61,7 +62,7 @@ final class InsertProjectionTest extends TestCase
         $statement = AnalyzedSql::statement($sql);
         $insert = $statement->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
-        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new SqliteCastRenderer());
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator());
 
         $this->expectException(InvalidStatementException::class);
 
@@ -71,7 +72,7 @@ final class InsertProjectionTest extends TestCase
     public function testRowFillsTheColumnsNotProvided(): void
     {
         $relations = new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id', 'name'], 'columnTypes' => [], 'columnDefaults' => ['name' => "'x'"]]]);
-        $projection = new InsertProjection($relations, new ShadowIdentityAllocator(), new SqliteCastRenderer());
+        $projection = new InsertProjection($relations, new ShadowIdentityAllocator());
 
         self::assertSame('SELECT 5 AS "id", \'x\' AS "name"', $projection->row(['id' => '5'], 'users', ['id', 'name'], ['id']));
     }
@@ -84,7 +85,7 @@ final class InsertProjectionTest extends TestCase
         $insert = $statement->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        $select = (new InsertProjection($relations, new ShadowIdentityAllocator(), new SqliteCastRenderer()))->fromQuery($insert, SourceText::of($statement), 'users', ['id', 'name'], ['name'], $sql);
+        $select = (new InsertProjection($relations, new ShadowIdentityAllocator()))->fromQuery($insert, SourceText::of($statement), 'users', ['id', 'name'], ['name'], $sql);
 
         self::assertSame('SELECT NULL AS "id", "__ztd_insert_0" AS "name" FROM "__ztd_insert_source"', $select->select);
         self::assertSame(['"__ztd_insert_source" ("__ztd_insert_0") AS (SELECT label FROM tags)'], $select->ctes);
@@ -99,13 +100,43 @@ final class InsertProjectionTest extends TestCase
 
         $this->expectException(UnsupportedSqlException::class);
 
-        (new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new SqliteCastRenderer()))->fromQuery($insert, SourceText::of($statement), 'users', ['id'], ['id'], $sql);
+        (new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator()))->fromQuery($insert, SourceText::of($statement), 'users', ['id'], ['id'], $sql);
     }
 
     public function testDeclaredNamesNamesListedColumnsAsTheTableDeclaresThem(): void
     {
-        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new SqliteCastRenderer());
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator());
 
         self::assertSame(['Name', 'id', 'extra'], $projection->declaredNames(['NAME', 'ID', 'extra'], ['id', 'Name']));
+    }
+
+    public function testRowGivesAnIntegerPrimaryKeyListedAsNullTheNextRowid(): void
+    {
+        $relations = new ShadowRelations(['users' => ['rows' => [['id' => 4, 'name' => 'a']], 'columns' => ['id', 'name'], 'columnTypes' => [], 'identityStrategies' => ['id' => IdentityGenerationStrategy::MaxValue]]]);
+        $projection = new InsertProjection($relations, new ShadowIdentityAllocator());
+
+        self::assertSame('SELECT COALESCE((NULL), 6) AS "id", \'b\' AS "name"', $projection->row(['id' => 'NULL', 'name' => "'b'"], 'users', ['id', 'name'], ['id', 'name'], 1));
+    }
+
+    public function testFromQueryGivesAnIntegerPrimaryKeySelectedAsNullTheNextRowid(): void
+    {
+        $relations = new ShadowRelations(['users' => ['rows' => [['id' => 4]], 'columns' => ['id'], 'columnTypes' => [], 'identityStrategies' => ['id' => IdentityGenerationStrategy::MaxValue]]]);
+        $sql = 'INSERT INTO users (id) SELECT NULL';
+        $statement = AnalyzedSql::statement($sql);
+        $insert = $statement->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insert);
+
+        $select = (new InsertProjection($relations, new ShadowIdentityAllocator()))->fromQuery($insert, SourceText::of($statement), 'users', ['id'], ['id'], $sql);
+
+        self::assertSame('SELECT COALESCE("__ztd_insert_0", 5 + ROW_NUMBER() OVER () - 1) AS "id" FROM "__ztd_insert_source"', $select->select);
+    }
+
+    public function testRowidsKeepsTheListedIntegerPrimaryKeys(): void
+    {
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator());
+        $strategies = ['id' => IdentityGenerationStrategy::MaxValue, 'seq' => IdentityGenerationStrategy::Sequence];
+
+        self::assertSame(['id' => IdentityGenerationStrategy::MaxValue], $projection->rowids($strategies, ['id', 'seq', 'name']));
+        self::assertSame([], $projection->rowids($strategies, ['name']));
     }
 }
