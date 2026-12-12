@@ -7,7 +7,6 @@ namespace Tests\Unit\Shadow\Mutation\Upsert;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Tests\Fake\Projections;
-use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\UpsertExpressions;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
 use ZtdQuery\Shadow\Mutation\UpsertColumnSource;
@@ -35,7 +34,7 @@ final class UpsertExpressionsTest extends TestCase
     public function testExpressionReadsUnaryAndComparisonOperators(): void
     {
         [$expressions, $insert, $statement] = Projections::upsert("name = 'x' WHERE NOT (t.id <> -excluded.id) AND t.name >= 'a'");
-        $node = (new StatementTokens($statement))->node('a_expr', $insert->upsert?->whereSpan ?? self::fail());
+        $node = (new StatementTokens($statement))->node('a_expr', $insert->upsert->whereSpan ?? self::fail());
         self::assertNotNull($node);
 
         $predicate = $expressions->expression($node);
@@ -77,7 +76,6 @@ final class UpsertExpressionsTest extends TestCase
 
         $failure = $expressions->unsupported();
 
-        self::assertInstanceOf(UnsupportedSqlException::class, $failure);
         self::assertStringContainsString('Unsupported UPSERT expression', $failure->getMessage());
     }
 }

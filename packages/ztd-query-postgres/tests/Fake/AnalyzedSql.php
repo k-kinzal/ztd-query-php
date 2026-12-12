@@ -10,6 +10,8 @@ use SqlParser\Parser\Node;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\AnalysisContext;
 use SqlSemantics\Platform\PostgreSql\Statement;
+use SqlSemantics\Schema\SchemaEffect;
+use SqlSemantics\Schema\TableDeclaration;
 use ZtdQuery\Platform\Postgres\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
@@ -105,5 +107,36 @@ final class AnalyzedSql
         }
 
         throw new LogicException('No token: ' . $text);
+    }
+
+    /**
+     * Returns the table a `CREATE TABLE` declares, read without a session.
+     *
+     * @throws LogicException When the statement declares no table.
+     */
+    public static function declaration(string $sql): TableDeclaration
+    {
+        $declaration = self::statement($sql)->schemaEffects()[0]->declaration ?? null;
+        if ($declaration === null) {
+            throw new LogicException('No table declared: ' . $sql);
+        }
+
+        return $declaration;
+    }
+
+    /**
+     * Returns the schema effects of a statement that has some.
+     *
+     * @throws LogicException When the statement changes no schema object.
+     * @return non-empty-list<SchemaEffect>
+     */
+    public static function drops(Statement $statement): array
+    {
+        $effects = $statement->schemaEffects();
+        if ($effects === []) {
+            throw new LogicException('No schema effect: ' . $statement->toString());
+        }
+
+        return $effects;
     }
 }

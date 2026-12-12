@@ -46,11 +46,11 @@ final class TableMutationResolverTest extends TestCase
         $registry->register('logs', (new PgSqlSchemaParser())->parse('CREATE TABLE logs (id INT)') ?? self::fail());
         $resolver = new TableMutationResolver($registry, new PgSqlSchemaParser());
 
-        self::assertInstanceOf(DropTableMutation::class, $resolver->resolveDropTable(AnalyzedSql::onUsers('DROP TABLE users')->schemaEffects(), 'DROP TABLE users'));
-        self::assertInstanceOf(MultiDropTableMutation::class, $resolver->resolveDropTable(AnalyzedSql::against('DROP TABLE users, logs', $registry)->schemaEffects(), 'DROP TABLE users, logs'));
+        self::assertInstanceOf(DropTableMutation::class, $resolver->resolveDropTable(AnalyzedSql::drops(AnalyzedSql::onUsers('DROP TABLE users')), 'DROP TABLE users'));
+        self::assertInstanceOf(MultiDropTableMutation::class, $resolver->resolveDropTable(AnalyzedSql::drops(AnalyzedSql::against('DROP TABLE users, logs', $registry)), 'DROP TABLE users, logs'));
 
         $this->expectException(UnknownSchemaException::class);
-        $resolver->resolveDropTable(AnalyzedSql::onUsers('DROP TABLE missing')->schemaEffects(), 'DROP TABLE missing');
+        $resolver->resolveDropTable(AnalyzedSql::drops(AnalyzedSql::onUsers('DROP TABLE missing')), 'DROP TABLE missing');
     }
 
     public function testResolveAlterTableRefusesAlterTable(): void
