@@ -2,10 +2,11 @@
 
 declare(strict_types=1);
 
-namespace ZtdQuery\Platform\Postgres\Sql\Analysis;
+namespace ZtdQuery\Platform\Postgres\Schema;
 
 use SqlSemantics\Platform\PostgreSql\Contract\SearchPath;
 use ZtdQuery\Connection\ConnectionInterface;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 
 /**
  * Reads how a server parses and resolves SQL: the grammar release that matches its major version, and

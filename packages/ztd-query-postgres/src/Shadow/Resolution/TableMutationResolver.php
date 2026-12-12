@@ -8,10 +8,10 @@ use SqlSemantics\Platform\PostgreSql\Statement;
 use SqlSemantics\Schema\SchemaEffect;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
-use ZtdQuery\Platform\Postgres\Schema\Create\PartitionClauses;
-use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
 use ZtdQuery\Platform\Postgres\Shadow\Mutation\Table\MultiDropTableMutation;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\Postgres\Sql\Partition\PartitionClauses;
+use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\TableDefinitionRegistry;
@@ -34,7 +34,7 @@ final class TableMutationResolver
      */
     public function __construct(
         private TableDefinitionRegistry $registry,
-        private PgSqlSchemaParser $schemaParser,
+        private SchemaParser $schemaParser,
     ) {
     }
 
@@ -72,7 +72,7 @@ final class TableMutationResolver
                 $effect->conditional,
             );
         }
-        $definition = $this->schemaParser->fromStatement($statement);
+        $definition = $this->schemaParser->parse($sql);
         if ($definition === null) {
             throw new UnsupportedSqlException($sql, 'Cannot resolve table definition');
         }

@@ -8,7 +8,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(\ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
 final class TargetColumnsTest extends TestCase
 {
     public function testRelationParts(): void
@@ -29,5 +28,13 @@ final class TargetColumnsTest extends TestCase
     {
         self::assertSame(['Public', 'a"b'], (new \ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns())->relationParts('"Public"."a""b"'));
         self::assertSame(['public', 'users'], (new \ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns())->relationParts('PUBLIC . Users'));
+    }
+
+    public function testNamesReadsSeparatedNames(): void
+    {
+        $columns = new \ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns();
+
+        self::assertSame(['id', 'Name'], $columns->names('ID , "Name"', ',', 'column list'));
+        self::assertSame(['public', 'a"b'], $columns->names('public."a""b"', '.', 'table name'));
     }
 }

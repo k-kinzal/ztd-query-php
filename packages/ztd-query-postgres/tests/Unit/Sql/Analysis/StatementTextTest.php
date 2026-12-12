@@ -12,11 +12,6 @@ use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementText;
 #[CoversClass(StatementText::class)]
 final class StatementTextTest extends TestCase
 {
-    public function testConstructWrapsTheStatement(): void
-    {
-        self::assertSame('SELECT 1', (new StatementText(AnalyzedSql::statement('SELECT 1')))->withoutTerminator());
-    }
-
     public function testBodySpansFromTheFirstTokenToTheLastBeforeTheTerminator(): void
     {
         $sql = "  /* lead */ SELECT 1 ; -- tail\n";

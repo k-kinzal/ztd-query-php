@@ -25,8 +25,6 @@ use ZtdQuery\Shadow\Mutation\Table\TruncateMutation;
 #[CoversClass(StatementRewriter::class)]
 final class StatementRewriterTest extends TestCase
 {
-    private const SHADOW = 'WITH "users" AS MATERIALIZED (SELECT CAST(\'7\' AS INTEGER) AS "id", CAST(\'Ada\' AS TEXT) AS "name")';
-
     public function testRewriteStatementReadsTheShadowRows(): void
     {
         [$rewriter] = SeededRewriter::withUsers();
@@ -34,7 +32,7 @@ final class StatementRewriterTest extends TestCase
         $plan = $rewriter->rewriteStatement('SELECT id FROM users WHERE id > 0', 'SELECT id FROM users WHERE id > 0');
 
         self::assertSame(QueryKind::READ, $plan->kind());
-        self::assertSame(self::SHADOW . "\nSELECT id FROM users WHERE id > 0", $plan->sql());
+        self::assertSame(SeededRewriter::shadow() . "\nSELECT id FROM users WHERE id > 0", $plan->sql());
         self::assertNull($plan->mutation());
     }
 
@@ -94,7 +92,7 @@ final class StatementRewriterTest extends TestCase
 
         $sql = $rewriter->read(AnalyzedSql::onUsers('SELECT public.users.id FROM public.users'));
 
-        self::assertSame(self::SHADOW . "\nSELECT users.id FROM users", $sql);
+        self::assertSame(SeededRewriter::shadow() . "\nSELECT users.id FROM users", $sql);
     }
 
     public function testWriteReturnsTheRowsAnUpdateWouldWrite(): void
@@ -107,7 +105,7 @@ final class StatementRewriterTest extends TestCase
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
         self::assertNotNull($plan->returningProjection());
         self::assertSame(AffectedRowsMode::Matched, $plan->affectedRowsMode());
-        self::assertSame(self::SHADOW . "\n" . 'SELECT id + 1 AS "id", "users"."name", "users"."id" AS "__ztd_original_id" FROM "users"', $plan->sql());
+        self::assertSame(SeededRewriter::shadow() . "\n" . 'SELECT id + 1 AS "id", "users"."name", "users"."id" AS "__ztd_original_id" FROM "users"', $plan->sql());
     }
 
     public function testWriteRefusesADataModifyingWith(): void
@@ -143,7 +141,7 @@ final class StatementRewriterTest extends TestCase
 
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $plan->mutation());
-        self::assertSame(self::SHADOW . "\nSELECT id FROM users", $plan->sql());
+        self::assertSame(SeededRewriter::shadow() . "\nSELECT id FROM users", $plan->sql());
     }
 
     public function testSchemaChangeRefusesAlterTable(): void
@@ -202,5 +200,17 @@ final class StatementRewriterTest extends TestCase
 
         self::assertSame('SELECT 1 WHERE FALSE', $plan->sql());
         self::assertInstanceOf(TruncateMutation::class, $plan->mutation());
+    }
+
+    public function testWriteClauseRefusesWhereCurrentOf(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = 'DELETE FROM users WHERE CURRENT OF c';
+        $statement = AnalyzedSql::onUsers($sql);
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('WHERE CURRENT OF');
+
+        $rewriter->writeClause($statement, new StatementTokens($statement), $sql);
     }
 }

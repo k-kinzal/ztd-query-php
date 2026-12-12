@@ -43,6 +43,14 @@ final class SeededRewriter
     }
 
     /**
+     * Returns the WITH clause that shadows the session's `users` row.
+     */
+    public static function shadow(): string
+    {
+        return 'WITH "users" AS MATERIALIZED (SELECT CAST(\'7\' AS INTEGER) AS "id", CAST(\'Ada\' AS TEXT) AS "name")';
+    }
+
+    /**
      * Returns the shadow rows of the session.
      */
     public static function store(): ShadowStore

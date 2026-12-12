@@ -12,7 +12,7 @@ use ZtdQuery\Platform\Postgres\Sql\Analysis\PdoPlaceholders;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\Postgres\Sql\Transaction\PgSqlTransactionStatementParser;
 use ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer;
-use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
+use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Rewrite\MultiRewritePlan;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
@@ -47,7 +47,7 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter
     public function __construct(
         ShadowStore $shadowStore,
         TableDefinitionRegistry $registry,
-        PgSqlSchemaParser $schemaParser,
+        SchemaParser $schemaParser,
         ?ViewDefinitionSet $views = null,
         ?PgSqlStatementAnalyzer $analyzer = null,
         ?CastRenderer $castRenderer = null,

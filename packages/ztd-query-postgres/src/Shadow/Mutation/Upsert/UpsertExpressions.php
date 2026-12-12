@@ -86,12 +86,7 @@ final class UpsertExpressions
         $second = $children[1] ?? null;
         $third = $children[2] ?? null;
         if (count($children) === 1 && $first instanceof Node) {
-            return match ($first->name) {
-                'c_expr', 'a_expr' => $this->expression($first),
-                'AexprConst' => $this->constant($first),
-                'columnref' => $this->column($first),
-                default => throw $this->unsupported(),
-            };
+            return $this->operand($first);
         }
         if (count($children) === 2 && $first instanceof Token && isset(self::UNARY[$first->name]) && $second instanceof Node) {
             return UpsertExpression::unary(self::UNARY[$first->name], $this->expression($second));
@@ -104,6 +99,21 @@ final class UpsertExpressions
         }
 
         throw $this->unsupported();
+    }
+
+    /**
+     * Reads the single operand an expression node wraps: a nested expression, a constant or a column.
+     *
+     * @throws UnsupportedSqlException When the operand is not one ZtdQuery can evaluate.
+     */
+    public function operand(Node $node): UpsertExpression
+    {
+        return match ($node->name) {
+            'c_expr', 'a_expr' => $this->expression($node),
+            'AexprConst' => $this->constant($node),
+            'columnref' => $this->column($node),
+            default => throw $this->unsupported(),
+        };
     }
 
     /**

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ZtdQuery\Platform\Postgres\Schema\Create;
+namespace ZtdQuery\Platform\Postgres\Sql\Partition;
 
 use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;

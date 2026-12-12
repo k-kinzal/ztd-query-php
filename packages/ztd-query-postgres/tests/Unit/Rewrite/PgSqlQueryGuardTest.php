@@ -6,31 +6,15 @@ namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use SqlParser\Parser\Node;
+use Tests\Fake\AnalyzedSql;
 use ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
 use ZtdQuery\Rewrite\QueryKind;
 
 #[CoversClass(PgSqlQueryGuard::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Diagnostic\PgSqlReadOnlyDiagnosticStatement::class)]
-#[UsesClass(PgSqlParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PostgreSqlLexicalMasker::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Conflict\ColumnSet::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Diagnostic\KeywordSearch::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\FromClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\RelationReference::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\StatementClassifier::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\ConflictClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\IdentifierDecoder::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\TargetTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Update\UpdateClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Delete\DeleteClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Insert\InsertClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Insert\InsertClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\TableDefinitionClauses::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Conflict\PgSqlConflictTarget::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\PgSqlSelectRelationParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\CommentSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\QuotedSpan::class)]
 final class PgSqlQueryGuardTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectClassifiesAsRead(): void
@@ -217,5 +201,84 @@ final class PgSqlQueryGuardTest extends \PHPUnit\Framework\TestCase
     {
         $guard = new PgSqlQueryGuard();
         self::assertSame(QueryKind::WRITE_SIMULATED, $guard->classify('truncate table users'));
+    }
+
+    public function testKindOfClassifiesAnAnalyzedStatement(): void
+    {
+        $guard = new PgSqlQueryGuard();
+
+        self::assertSame(QueryKind::READ, $guard->kindOf(AnalyzedSql::statement('TABLE users')));
+        self::assertSame(QueryKind::WRITE_SIMULATED, $guard->kindOf(AnalyzedSql::statement('TRUNCATE users')));
+        self::assertNull($guard->kindOf(AnalyzedSql::statement('SELECT 1 INTO copy')));
+    }
+
+    public function testSessionKindReadsShowAndSkipsSetTransaction(): void
+    {
+        $guard = new PgSqlQueryGuard();
+
+        self::assertSame(QueryKind::READ, $guard->sessionKind(AnalyzedSql::statementNode('SHOW search_path')));
+        self::assertSame(QueryKind::SKIPPED, $guard->sessionKind(AnalyzedSql::statementNode('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE')));
+        self::assertNull($guard->sessionKind(AnalyzedSql::statementNode('SET search_path TO app')));
+    }
+
+    public function testRunsAsWrittenNamesExplainShowAndDo(): void
+    {
+        $guard = new PgSqlQueryGuard();
+
+        self::assertTrue($guard->runsAsWritten(AnalyzedSql::statement('EXPLAIN SELECT 1')));
+        self::assertTrue($guard->runsAsWritten(AnalyzedSql::statement('SHOW search_path')));
+        self::assertTrue($guard->runsAsWritten(AnalyzedSql::statement('DO $$BEGIN END$$')));
+        self::assertFalse($guard->runsAsWritten(AnalyzedSql::statement('SELECT 1')));
+    }
+
+    public function testSelectsIntoFindsAnIntoClause(): void
+    {
+        $guard = new PgSqlQueryGuard();
+
+        self::assertTrue($guard->selectsInto(AnalyzedSql::statement('SELECT 1 INTO copy')));
+        self::assertFalse($guard->selectsInto(AnalyzedSql::statement('SELECT 1')));
+    }
+
+    public function testExplainsWithoutWritingAllowsPlansAndAnalyzedReadsOnly(): void
+    {
+        $guard = new PgSqlQueryGuard();
+        $explains = static function (string $sql) use ($guard): bool {
+            $statement = AnalyzedSql::statement($sql);
+
+            return $guard->explainsWithoutWriting($statement, (new StatementTokens($statement))->statementNode());
+        };
+
+        self::assertTrue($explains('EXPLAIN DELETE FROM users'));
+        self::assertTrue($explains('EXPLAIN ANALYZE SELECT 1'));
+        self::assertTrue($explains('EXPLAIN (ANALYZE false) DELETE FROM users'));
+        self::assertFalse($explains('EXPLAIN ANALYZE DELETE FROM users'));
+        self::assertFalse($explains('EXPLAIN (ANALYZE) DELETE FROM users'));
+    }
+
+    public function testNamesAnalyzeReadsTheAnalyzeOption(): void
+    {
+        $guard = new PgSqlQueryGuard();
+        $options = static fn (string $sql): Node => AnalyzedSql::statement($sql)->tree()->find('utility_option_list')[0];
+
+        self::assertTrue($guard->namesAnalyze($options('EXPLAIN (VERBOSE, ANALYSE on) SELECT 1')));
+        self::assertFalse($guard->namesAnalyze($options('EXPLAIN (ANALYZE off) SELECT 1')));
+    }
+
+    public function testSetsTransactionRecognizesSetTransactionOnly(): void
+    {
+        $guard = new PgSqlQueryGuard();
+
+        self::assertTrue($guard->setsTransaction(AnalyzedSql::statementNode('SET TRANSACTION READ ONLY')));
+        self::assertFalse($guard->setsTransaction(AnalyzedSql::statementNode('SET search_path TO app')));
+        self::assertFalse($guard->setsTransaction(AnalyzedSql::statementNode('SHOW search_path')));
+    }
+
+    public function testIsTwoPhaseRecognizesPreparedTransactions(): void
+    {
+        $guard = new PgSqlQueryGuard();
+
+        self::assertTrue($guard->isTwoPhase(AnalyzedSql::statementNode("PREPARE TRANSACTION 'tx'")));
+        self::assertTrue($guard->isTwoPhase(AnalyzedSql::statementNode("COMMIT PREPARED 'tx'")));
+        self::assertFalse($guard->isTwoPhase(AnalyzedSql::statementNode('COMMIT')));
     }
 }

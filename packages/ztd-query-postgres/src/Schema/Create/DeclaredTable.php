@@ -13,6 +13,7 @@ use SqlSemantics\Schema\TableDeclaration;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlColumnTypeMapper;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\TokenDecoder;
+use ZtdQuery\Platform\Postgres\Sql\Partition\PartitionClauses;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\ReferentialAction;

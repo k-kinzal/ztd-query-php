@@ -29,7 +29,7 @@ use ZtdQuery\Platform\Postgres\Shadow\Resolution\TableMutationResolver;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
-use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
+use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -56,7 +56,7 @@ final class StatementRewriter
     public function __construct(
         private PgSqlStatementAnalyzer $analyzer,
         private PgSqlQueryGuard $guard,
-        private PgSqlSchemaParser $schemaParser,
+        private SchemaParser $schemaParser,
         private TableDefinitionRegistry $registry,
         private ShadowStore $shadowStore,
         private ViewDefinitionSet $views,
@@ -135,21 +135,7 @@ final class StatementRewriter
         if ($tokens->statementNode()?->name === 'TruncateStmt') {
             return $this->truncate($statement, $sql);
         }
-        $clauses = $statement->writeClauses();
-        if (count($clauses) !== 1) {
-            throw new UnsupportedSqlException($sql, 'Data-modifying statement in WITH');
-        }
-        foreach ($tokens->nodes('where_or_current_clause') as $where) {
-            foreach ($where->tokens() as $token) {
-                if ($token->name === 'CURRENT_P') {
-                    throw new UnsupportedSqlException($sql, 'WHERE CURRENT OF');
-                }
-            }
-        }
-        $clause = $clauses[0];
-        if (!$clause instanceof InsertClause && !$clause instanceof UpdateClause && !$clause instanceof DeleteClause && !$clause instanceof MergeClause) {
-            throw new UnsupportedSqlException($sql, 'Statement type not supported by transformer');
-        }
+        $clause = $this->writeClause($statement, $tokens, $sql);
         $target = $clause instanceof UpdateClause || $clause instanceof DeleteClause ? $clause->targets[0] : $clause->target;
         if ($this->views->has($target->name->name) && !$this->registry->has($target->name->name)) {
             throw new UnsupportedSqlException($sql, 'Writing through a view');
@@ -183,6 +169,32 @@ final class StatementRewriter
             (new Projection\ReturningItems($statement))->of($clause->returningShape, $sql),
             $clause instanceof MergeClause ? AffectedRowsMode::Changed : AffectedRowsMode::Matched,
         );
+    }
+
+    /**
+     * Returns the one clause a simulated write holds, refusing a data-modifying `WITH` and `WHERE CURRENT OF`.
+     *
+     * @throws UnsupportedSqlException When the statement is not one write ZTD can simulate.
+     */
+    public function writeClause(Statement $statement, StatementTokens $tokens, string $sql): InsertClause|UpdateClause|DeleteClause|MergeClause
+    {
+        $clauses = $statement->writeClauses();
+        if (count($clauses) !== 1) {
+            throw new UnsupportedSqlException($sql, 'Data-modifying statement in WITH');
+        }
+        foreach ($tokens->nodes('where_or_current_clause') as $where) {
+            foreach ($where->tokens() as $token) {
+                if ($token->name === 'CURRENT_P') {
+                    throw new UnsupportedSqlException($sql, 'WHERE CURRENT OF');
+                }
+            }
+        }
+        $clause = $clauses[0];
+        if (!$clause instanceof InsertClause && !$clause instanceof UpdateClause && !$clause instanceof DeleteClause && !$clause instanceof MergeClause) {
+            throw new UnsupportedSqlException($sql, 'Statement type not supported by transformer');
+        }
+
+        return $clause;
     }
 
     /**

@@ -7,26 +7,12 @@ namespace Tests\Unit\Schema;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
-use ZtdQuery\Platform\Postgres\Sql\Partition\PgSqlPartitionParser;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Partition\TablePartitionStrategy;
 
 #[CoversClass(PgSqlSchemaParser::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Schema\PgSqlColumnTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\PgSqlForeignKeyDefinitionParser::class)]
-#[UsesClass(PgSqlPartitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
-#[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Definition\ColumnDefinition::class)]
-#[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Definition\ColumnTypeDeclaration::class)]
-#[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableBody::class)]
-#[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableConstraint::class)]
-#[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableFields::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\DefinitionEntry::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\DefinitionTokens::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\BoundPredicate::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\ClauseTokens::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\QuotedSpan::class)]
 final class PgSqlSchemaParserTest extends \PHPUnit\Framework\TestCase
 {
     public function testValidCreateTableReturnsNonNull(): void
@@ -1665,5 +1651,14 @@ final class PgSqlSchemaParserTest extends \PHPUnit\Framework\TestCase
         $parser = new PgSqlSchemaParser();
         self::assertNull($parser->parse('CREATE TABLE users (id INTEGER, PRIMARY KEY (missing_id))'));
         self::assertNull($parser->parse('CREATE TABLE users (id INTEGER, PRIMARY KEY (id, missing_id))'));
+    }
+
+    public function testFromStatementReadsAnAnalyzedCreateTableOnly(): void
+    {
+        $parser = new PgSqlSchemaParser();
+
+        self::assertSame(['id'], $parser->fromStatement(\Tests\Fake\AnalyzedSql::statement('CREATE TABLE t (id INTEGER PRIMARY KEY)'))?->primaryKeys);
+        self::assertNull($parser->fromStatement(\Tests\Fake\AnalyzedSql::statement('CREATE TABLE t AS SELECT 1 AS id')));
+        self::assertNull($parser->fromStatement(\Tests\Fake\AnalyzedSql::statement('SELECT 1')));
     }
 }

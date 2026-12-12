@@ -14,8 +14,8 @@ use ZtdQuery\Platform\Postgres\Connection\Result\PgSqlPdoResultColumnTypeResolve
 use ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaReflector;
+use ZtdQuery\Platform\Postgres\Schema\ServerDialect;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
-use ZtdQuery\Platform\Postgres\Sql\Analysis\ServerDialect;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\TableDefinitionRegistry;

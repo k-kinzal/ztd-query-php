@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Tests\Fake;
 
 use LogicException;
+use SqlParser\Parser\Node;
 use SqlSemantics\Platform\PostgreSql\Statement;
 use ZtdQuery\Platform\Postgres\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\TableDefinition;
@@ -69,5 +71,15 @@ final class AnalyzedSql
         ));
 
         return $registry;
+    }
+
+    /**
+     * Returns the grammar node of the statement one SQL text holds.
+     *
+     * @throws LogicException When the SQL is not one PostgreSQL statement.
+     */
+    public static function statementNode(string $sql): Node
+    {
+        return (new StatementTokens(self::statement($sql)))->statementNode() ?? throw new LogicException('No statement node: ' . $sql);
     }
 }

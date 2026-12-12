@@ -6,6 +6,7 @@ namespace ZtdQuery\Platform\Postgres\Shadow\Resolution;
 
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\UpsertAction;
+use SqlSemantics\Clause\UpsertClause;
 use SqlSemantics\Platform\PostgreSql\Statement;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Rewrite\Partition\StorageTable;
@@ -15,6 +16,7 @@ use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
+use ZtdQuery\Shadow\Mutation\UpsertExpression;
 use ZtdQuery\Shadow\Mutation\UpsertMutation;
 
 /**
@@ -68,20 +70,7 @@ final class InsertMutationResolver
             return new InsertMutation($storage, $primaryKeys, true, candidateKeys: $candidateKeys, conflictPredicate: $conflictPredicate);
         }
         $databaseEvaluated = $candidateKeys !== null && $candidateKeys->keys() !== [];
-        $columns = [];
-        $values = [];
-        $sqlValues = [];
-        foreach ($upsert->assignments as $assignment) {
-            $columns[] = $assignment->column;
-            $sqlValues[$assignment->column] = $assignment->valueSpan->slice($sql);
-            $value = $assignment->isDefault ? null : $expressions->at($assignment->valueSpan);
-            if ($value === null && !$databaseEvaluated) {
-                throw new UnsupportedSqlException($sql, 'Unsupported UPSERT expression');
-            }
-            if ($value !== null) {
-                $values[$assignment->column] = $value;
-            }
-        }
+        [$columns, $values, $sqlValues] = $this->assignments($upsert, $expressions, $databaseEvaluated, $sql);
         $predicate = $upsert->whereSpan === null ? null : $expressions->at($upsert->whereSpan);
         if ($upsert->whereSpan !== null && $predicate === null && !$databaseEvaluated) {
             throw new UnsupportedSqlException($sql, 'Unsupported UPSERT expression');
@@ -99,6 +88,33 @@ final class InsertMutationResolver
             updateSqlPredicate: $upsert->whereSpan?->slice($sql),
             conflictPredicate: $conflictPredicate,
         );
+    }
+
+    /**
+     * Reads the DO UPDATE assignments: the columns, the values ZTD evaluates and the SQL of every value.
+     * A value ZTD cannot evaluate is refused unless the database evaluates the upsert.
+     *
+     * @throws UnsupportedSqlException When ZTD would have to evaluate a value it cannot read.
+     * @return array{list<string>, array<string, UpsertExpression>, array<string, string>}
+     */
+    public function assignments(UpsertClause $upsert, UpsertExpressions $expressions, bool $databaseEvaluated, string $sql): array
+    {
+        $columns = [];
+        $values = [];
+        $sqlValues = [];
+        foreach ($upsert->assignments as $assignment) {
+            $columns[] = $assignment->column;
+            $sqlValues[$assignment->column] = $assignment->valueSpan->slice($sql);
+            $value = $assignment->isDefault ? null : $expressions->at($assignment->valueSpan);
+            if ($value === null && !$databaseEvaluated) {
+                throw new UnsupportedSqlException($sql, 'Unsupported UPSERT expression');
+            }
+            if ($value !== null) {
+                $values[$assignment->column] = $value;
+            }
+        }
+
+        return [$columns, $values, $sqlValues];
     }
 
     /**

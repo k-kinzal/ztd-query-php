@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Postgres\Schema\Reflection\Catalog;
 
 use ZtdQuery\Connection\ConnectionInterface;
-use ZtdQuery\Platform\Postgres\Schema\Create\PartitionClauses;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
+use ZtdQuery\Platform\Postgres\Sql\Partition\PartitionClauses;
 use ZtdQuery\Schema\Partition\TablePartitionKey;
 
 /**

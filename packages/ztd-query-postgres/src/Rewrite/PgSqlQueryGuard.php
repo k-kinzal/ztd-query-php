@@ -72,14 +72,22 @@ final class PgSqlQueryGuard
             StatementKind::CreateTable, StatementKind::DropTable, StatementKind::AlterTable => QueryKind::DDL_SIMULATED,
             StatementKind::Admin => $node?->name === 'TruncateStmt' ? QueryKind::WRITE_SIMULATED : null,
             StatementKind::ObjectCommand => $node?->name === 'DoStmt' ? QueryKind::READ : null,
-            StatementKind::Session => match (true) {
-                $node?->name === 'VariableShowStmt' => QueryKind::READ,
-                $node !== null && $this->setsTransaction($node) => QueryKind::SKIPPED,
-                default => null,
-            },
+            StatementKind::Session => $node === null ? null : $this->sessionKind($node),
             StatementKind::Transaction => $node !== null && in_array($node->name, ['TransactionStmt', 'TransactionStmtLegacy'], true) && !$this->isTwoPhase($node) ? QueryKind::SKIPPED : null,
             StatementKind::Replace, StatementKind::CreateView, StatementKind::DropView, StatementKind::CreateIndex,
             StatementKind::DropIndex, StatementKind::Ddl, StatementKind::Script => null,
+        };
+    }
+
+    /**
+     * Classifies a session statement: `SHOW` reads, `SET TRANSACTION` is skipped, anything else is refused.
+     */
+    public function sessionKind(Node $node): ?QueryKind
+    {
+        return match (true) {
+            $node->name === 'VariableShowStmt' => QueryKind::READ,
+            $this->setsTransaction($node) => QueryKind::SKIPPED,
+            default => null,
         };
     }
 
