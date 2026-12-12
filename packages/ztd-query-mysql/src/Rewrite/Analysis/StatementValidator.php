@@ -30,6 +30,9 @@ final class StatementValidator
     /**
      * Rejects a read naming a table the session does not know.
      *
+     * This is the only place a read is refused as an unknown table; a write or schema change naming one is refused
+     * by assertValid() or by the mutation resolvers, never here, so the two can be told apart by the refusal.
+     *
      * @throws UnknownSchemaException When the statement reads a table the session does not hold.
      */
     public function assertKnownTables(Statement $statement, string $sql): void
