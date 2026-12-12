@@ -10,7 +10,7 @@ use SqlParser\Lexer\LexicalException;
 /**
  * Reads MySQL's operators, punctuation and parameter markers.
  *
- * Comparison operators take the longest spelling the keyword table knows,
+ * A run of comparison characters is read as MySQL reads it (see comparison()),
  * `&&` and `||` are the boolean operators, `:=` assigns, and `->` and `->>`
  * are the JSON operators of releases that have them. Every other punctuation
  * character is a token of its own. Under the named parameter syntax, `:name`
@@ -24,6 +24,11 @@ final class OperatorScanner
      * Characters that are tokens of their own.
      */
     public const SINGLE = '()[],;+-*/%^~{}:=<>!&|.';
+
+    /**
+     * Characters that start a comparison operator.
+     */
+    public const COMPARISON = '<>=!';
 
     /**
      * Reads the operator at the cursor, if one starts there.
@@ -46,6 +51,9 @@ final class OperatorScanner
             }
 
             return $scan->lexeme('PARAM_MARKER', $start);
+        }
+        if ($character !== '' && str_contains(self::COMPARISON, $character)) {
+            return $this->comparison($scan);
         }
         foreach ([3, 2] as $length) {
             $candidate = substr($cursor->source, $start, $length);
@@ -88,11 +96,41 @@ final class OperatorScanner
         if ($candidate === '->' || $candidate === '->>') {
             return $scan->version->hasJsonOperators() ? ($candidate === '->' ? 'JSON_SEPARATOR_SYM' : 'JSON_UNQUOTED_SEPARATOR_SYM') : null;
         }
-        if (preg_match('/^[<>=!&|]+$/', $candidate) !== 1) {
+        if (preg_match('/^(?:&&|\|\|)$/', $candidate) !== 1) {
             return null;
         }
 
         return $scan->keywords->lookup($candidate, false, $scan->mode);
+    }
+
+    /**
+     * Reads a run of comparison characters as MySQL's lexer does.
+     *
+     * In sql_lex.cc (MY_LEX_LONG_CMP_OP), `<` takes the character after it when that is one of
+     * `<>=!`, and then one more when that is one of `=>!`; `=`, `>` and `!` (MY_LEX_CMP_OP) take
+     * one more of `<>=!`. The run is an operator when the keyword table knows it. Otherwise
+     * MySQL answers the run's first character alone and drops the rest: `!!1` reads as `!1`,
+     * and `1>!2` is a syntax error because a bare `>` is no terminal.
+     *
+     * @param Scan $scan The tokenization in progress, positioned on a comparison character
+     *
+     * @return Lexeme The lexeme, spanning the whole run
+     */
+    public function comparison(Scan $scan): Lexeme
+    {
+        $cursor = $scan->cursor;
+        $start = $cursor->offset();
+        $character = $cursor->peek();
+        $length = 1;
+        if ($cursor->peek(1) !== '' && str_contains(self::COMPARISON, $cursor->peek(1))) {
+            $length = 2;
+            if ($character === '<' && $cursor->peek(2) !== '' && str_contains('=>!', $cursor->peek(2))) {
+                $length = 3;
+            }
+        }
+        $operator = $scan->keywords->lookup($cursor->take($length), false, $scan->mode);
+
+        return $scan->lexeme($operator ?? $character, $start);
     }
 
     /**
