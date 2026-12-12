@@ -49,10 +49,11 @@ final class TableConstraintBinder
         $defaultExpr = null;
         $defaultSpan = null;
         $autoIncrement = NameCodec::hasKeyword($colNode, 'AUTO_INCREMENT');
-        $isPrimaryKey = NameCodec::hasKeyword($colNode, 'PRIMARY');
+        $isPrimaryKey = false;
         $isUnique = false;
         $inlineChecks = [];
         foreach (self::collectColumnAttributes($colNode) as $attr) {
+            $isPrimaryKey = $isPrimaryKey || self::isPrimaryKeyAttribute($attr);
             if (NameCodec::hasKeyword($attr, 'UNIQUE')) {
                 $isUnique = true;
             }
@@ -244,15 +245,12 @@ final class TableConstraintBinder
      */
     public static function extractGeneratedInfo(Node $colNode): array
     {
-        $isGenerated = NameCodec::hasKeyword($colNode, 'GENERATED')
-            || NameCodec::hasKeyword($colNode, 'VIRTUAL')
-            || NameCodec::hasKeyword($colNode, 'STORED');
-        if (!$isGenerated) {
+        $spec = NameCodec::firstChild($colNode, ['field_spec']) ?? $colNode;
+        $fieldDef = NameCodec::firstChild($spec, ['field_def']) ?? $spec;
+        if (!self::hasDirectToken($fieldDef, 'AS')) {
             return [null, null, null];
         }
         $storage = NameCodec::hasKeyword($colNode, 'STORED') ? GeneratedStorage::Stored : GeneratedStorage::Virtual;
-        $spec = NameCodec::firstChild($colNode, ['field_spec']) ?? $colNode;
-        $fieldDef = NameCodec::firstChild($spec, ['field_def']) ?? $spec;
         $genFunc = NameCodec::firstChild($fieldDef, ['generated_column_func']);
         $exprNode = NameCodec::firstChild($genFunc ?? $fieldDef, ['expr']);
         if ($exprNode === null) {
@@ -419,5 +417,35 @@ final class TableConstraintBinder
         }
 
         return [];
+    }
+
+    /**
+     * Reports whether a column attribute is `KEY` or `PRIMARY KEY`, which both make the column the primary key.
+     */
+    public static function isPrimaryKeyAttribute(Node $attr): bool
+    {
+        return self::hasDirectToken($attr, 'KEY_SYM') && !self::hasDirectToken($attr, 'UNIQUE_SYM');
+    }
+
+    /**
+     * Reports whether a column attribute is `NOT NULL`.
+     */
+    public static function isNotNullAttribute(Node $attr): bool
+    {
+        return NameCodec::firstChild($attr, ['not']) !== null && self::hasDirectToken($attr, 'NULL_SYM');
+    }
+
+    /**
+     * Reports whether a node has a token of the given grammar name among its direct children.
+     */
+    public static function hasDirectToken(Node $node, string $name): bool
+    {
+        foreach (NameCodec::children($node) as $child) {
+            if ($child instanceof Token && $child->name === $name) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

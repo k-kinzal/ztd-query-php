@@ -131,6 +131,27 @@ final class TableConstraintBinderTest extends TestCase
         self::assertNotNull($span);
     }
 
+    public function testIsPrimaryKeyAttributeReadsKeyAndPrimaryKeyButNotUniqueKey(): void
+    {
+        $attributes = DdlBinder::findAllDescendants(Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('CREATE TABLE t (a INT KEY, b INT PRIMARY KEY, c INT UNIQUE KEY)'), ['column_attribute']);
+
+        self::assertSame([true, true, false], array_map(TableConstraintBinder::isPrimaryKeyAttribute(...), $attributes));
+    }
+
+    public function testIsNotNullAttributeReadsNotNullButNotACheck(): void
+    {
+        $attributes = DdlBinder::findAllDescendants(Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('CREATE TABLE t (a INT NOT NULL, b INT NULL, c INT CHECK (c IS NOT NULL))'), ['column_attribute']);
+
+        self::assertSame([true, false, false], array_map(TableConstraintBinder::isNotNullAttribute(...), $attributes));
+    }
+
+    public function testHasDirectTokenReadsOnlyDirectChildren(): void
+    {
+        [$attribute] = DdlBinder::findAllDescendants(Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044))->parse('CREATE TABLE t (c INT CHECK (c IS NOT NULL))'), ['column_attribute']);
+
+        self::assertTrue(TableConstraintBinder::hasDirectToken(DdlBinder::findDescendant($attribute, ['check_constraint']) ?? $attribute, 'CHECK_SYM'));
+        self::assertFalse(TableConstraintBinder::hasDirectToken($attribute, 'NULL_SYM'));
+    }
     public function testParseForeignKeyReadsTargetTableColumnsAndActions(): void
     {
         $parser = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044));
