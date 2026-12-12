@@ -93,6 +93,17 @@ final class SemanticsTest extends TestCase
         self::assertSame(['t.id', 's.id', 'label', 's.label', 'value', 's.value'], $references);
     }
 
+    #[TestWith(['CREATE TABLE t (id int, PRIMARY KEY (missing))'])]
+    #[TestWith(['CREATE TABLE t (id int, UNIQUE (id, missing))'])]
+    #[TestWith(['CREATE TABLE t (id int, FOREIGN KEY (missing) REFERENCES t (id))'])]
+    public function testCreateTableRefusesKeysOnUndeclaredColumns(string $sql): void
+    {
+        $statement = (new Semantics())->inspect($sql);
+
+        self::assertSame([DiagnosticCode::UnknownColumn], array_map(static fn ($diagnostic): DiagnosticCode => $diagnostic->code, $statement->diagnostics()));
+        self::assertSame([], (new Semantics())->inspect('CREATE TABLE t (id int, PRIMARY KEY (id), UNIQUE (id))')->diagnostics());
+    }
+
     public function testContextReturnsEmptyContext(): void
     {
         $context = (new Semantics())->context();

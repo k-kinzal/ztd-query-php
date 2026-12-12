@@ -30,26 +30,27 @@ final class TypeMapperTest extends TestCase
     }
 
     #[DataProvider('providerWrittenTypes')]
-    public function testTypeTextKeepsTheTypeAsWritten(string $written): void
+    public function testTypeTextSpellsTheTypeWithOneSpaceBetweenWords(string $written, string $expected): void
     {
         $tree = (new PostgreSqlParser('pg-17.2'))->parse("CREATE TABLE t (c $written)");
         $typename = $tree->find('Typename')[0];
 
-        self::assertSame($written, TypeMapper::typeText($typename));
+        self::assertSame($expected, TypeMapper::typeText($typename));
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * @return iterable<string, array{string, string}>
      */
     public static function providerWrittenTypes(): iterable
     {
-        yield 'modifiers' => ['numeric(10,2)'];
-        yield 'array' => ['int[]'];
-        yield 'sized array' => ['int[3]'];
-        yield 'words' => ['timestamp with time zone'];
-        yield 'words with modifier' => ['character varying(5)'];
-        yield 'qualified' => ['public.my_domain'];
-        yield 'quoted' => ['"MyType"'];
+        yield 'modifiers' => ['numeric( 10 , 2 )', 'numeric(10,2)'];
+        yield 'modifier after a space' => ['varchar (50)', 'varchar(50)'];
+        yield 'array' => ['int [ ]', 'int[]'];
+        yield 'sized array' => ['int[3]', 'int[3]'];
+        yield 'words' => ["timestamp  with\ntime /* c */ zone", 'timestamp with time zone'];
+        yield 'words with modifier' => ['character varying(5)', 'character varying(5)'];
+        yield 'qualified' => ['public . my_domain', 'public.my_domain'];
+        yield 'quoted' => ['"MyType"', '"MyType"'];
     }
 
     public function testFromConstNodeClassifiesLiterals(): void

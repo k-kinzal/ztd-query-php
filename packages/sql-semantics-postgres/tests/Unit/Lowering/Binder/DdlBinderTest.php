@@ -57,6 +57,18 @@ final class DdlBinderTest extends TestCase
         self::assertSame([], $names('CREATE TABLE t (x int)'));
     }
 
+    public function testCheckKeyColumnsReportsTheFirstUndeclaredKeyColumn(): void
+    {
+        $column = new ColumnDeclaration('id', TypeHint::unknown());
+        $builder = new StatementAnalysisBuilder(new Span(0, 1));
+        DdlBinder::checkKeyColumns(new TableDeclaration(new QualifiedName(null, 't'), RelationKind::BaseTable, [$column], primaryKey: ['id', 'gone']), new Span(0, 1), $builder);
+        $clean = new StatementAnalysisBuilder(new Span(0, 1));
+        DdlBinder::checkKeyColumns(new TableDeclaration(new QualifiedName(null, 't'), RelationKind::BaseTable, [$column], primaryKey: ['id']), new Span(0, 1), $clean);
+
+        self::assertSame(['Column "gone" named in key does not exist'], array_map(static fn ($diagnostic): string => $diagnostic->message, $builder->build()->diagnostics));
+        self::assertSame([], $clean->build()->diagnostics);
+    }
+
     public function testBindCreateTableAsRecordsEffectFromQueryShape(): void
     {
         $sql = 'CREATE TABLE copy_t AS SELECT 1 AS id';

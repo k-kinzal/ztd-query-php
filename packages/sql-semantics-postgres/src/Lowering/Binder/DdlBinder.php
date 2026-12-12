@@ -70,6 +70,9 @@ final class DdlBinder
             $def['checks'],
         );
         self::checkDuplicateColumns($decl->columns, $span, $builder);
+        if ($sources === []) {
+            self::checkKeyColumns($decl, $span, $builder);
+        }
         TableDefinitionBinder::bindTableExpressions($stmt, $decl, $scope, $builder, $sql);
         $builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, $conditional));
     }
@@ -285,6 +288,33 @@ final class DdlBinder
         $duplicate = NameCodec::firstDuplicate($names);
         if ($duplicate !== null) {
             $builder->addError(DiagnosticCode::DuplicateColumn, 'Column "' . $duplicate . '" specified more than once', $span);
+        }
+    }
+
+    /**
+     * Reports a column a primary key, a unique constraint or a foreign key names that the table does not
+     * declare, as PostgreSQL refuses it ("column ... named in key does not exist"). Only a table that
+     * takes no columns from another table is checked.
+     */
+    public static function checkKeyColumns(TableDeclaration $declaration, Span $span, StatementAnalysisBuilder $builder): void
+    {
+        $declared = [];
+        foreach ($declaration->columns as $column) {
+            $declared[$column->name] = true;
+        }
+        $named = $declaration->primaryKey;
+        foreach ($declaration->uniqueConstraints as $unique) {
+            array_push($named, ...$unique->columns);
+        }
+        foreach ($declaration->foreignKeys as $foreignKey) {
+            array_push($named, ...$foreignKey->columns);
+        }
+        foreach ($named as $column) {
+            if (!isset($declared[$column])) {
+                $builder->addError(DiagnosticCode::UnknownColumn, 'Column "' . $column . '" named in key does not exist', $span);
+
+                return;
+            }
         }
     }
 
