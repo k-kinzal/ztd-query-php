@@ -213,4 +213,13 @@ final class StatementRewriterTest extends TestCase
 
         $rewriter->writeClause($statement, new StatementTokens($statement), $sql);
     }
+
+    public function testShadowCtesRendersTheShadowOfTheSessionRows(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $statement = AnalyzedSql::onUsers('SELECT * FROM users');
+        [$relations] = $rewriter->shadowed($statement);
+
+        self::assertSame([substr(SeededRewriter::shadow(), strlen('WITH '))], $rewriter->shadowCtes($relations)->for($statement));
+    }
 }

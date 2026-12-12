@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Postgres\Rewrite\Shadow;
 
+use SqlSemantics\AnalysisContext;
 use SqlSemantics\Platform\PostgreSql\Statement;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\IdentifierQuoter;
@@ -36,6 +37,7 @@ final class ShadowCtes
     public function __construct(
         private ShadowRelations $relations,
         private PgSqlStatementAnalyzer $analyzer,
+        private ?AnalysisContext $context = null,
         ?CastRenderer $castRenderer = null,
         ?IdentifierQuoter $quoter = null,
         ?ValueRenderer $valueRenderer = null,
@@ -127,13 +129,15 @@ final class ShadowCtes
     }
 
     /**
-     * Rewrites the query of a view or partition to read the shadow, collecting the relations it reads.
+     * Rewrites the query of a view or partition to read the shadow, collecting the relations it reads. The
+     * query is analyzed against the session's relations, so that a column named with its schema and table
+     * is read from the shadow.
      *
      * @param list<string> $pending
      */
     public function body(string $query, array &$pending): string
     {
-        $view = $this->analyzer->analyze($query);
+        $view = $this->analyzer->analyze($query, $this->context);
         if ($view === null) {
             return $query;
         }

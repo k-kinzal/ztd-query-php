@@ -6,6 +6,7 @@ namespace Tests\Fake;
 
 use LogicException;
 use SqlParser\Parser\Node;
+use SqlSemantics\AnalysisContext;
 use SqlSemantics\Platform\PostgreSql\Statement;
 use ZtdQuery\Platform\Postgres\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
@@ -39,10 +40,15 @@ final class AnalyzedSql
      */
     public static function against(string $sql, TableDefinitionRegistry $registry, ?ShadowStore $store = null): Statement
     {
-        $analyzer = new PgSqlStatementAnalyzer();
-        $context = (new SessionCatalog($analyzer, $registry, $store ?? new ShadowStore(), new ViewDefinitionSet()))->context();
+        return (new PgSqlStatementAnalyzer())->analyze($sql, self::context($registry, $store)) ?? throw new LogicException('Not one PostgreSQL statement: ' . $sql);
+    }
 
-        return $analyzer->analyze($sql, $context) ?? throw new LogicException('Not one PostgreSQL statement: ' . $sql);
+    /**
+     * Returns the context SQL Semantics analyzes statements in, for a session declaring the tables.
+     */
+    public static function context(TableDefinitionRegistry $registry, ?ShadowStore $store = null): ?AnalysisContext
+    {
+        return (new SessionCatalog(new PgSqlStatementAnalyzer(), $registry, $store ?? new ShadowStore(), new ViewDefinitionSet()))->context();
     }
 
     /**

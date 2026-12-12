@@ -79,7 +79,7 @@ final class TableSamples
             throw new UnsupportedSqlException($sql, "Unsupported TABLESAMPLE method '$method'");
         }
         $arguments = self::child($sample, 'expr_list');
-        if ($arguments === null || count(self::children($arguments, 'a_expr')) !== 1) {
+        if ($arguments === null || count(self::children($arguments, 'a_expr')) !== 1 || self::child($arguments, 'expr_list') !== null) {
             throw new UnsupportedSqlException($sql, 'TABLESAMPLE takes one argument');
         }
         $percentage = StatementTokens::span($arguments)->slice($sql);

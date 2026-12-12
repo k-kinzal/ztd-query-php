@@ -121,7 +121,7 @@ final class StatementRewriter
     {
         [$relations, $shadowed] = $this->shadowed($statement);
 
-        return $shadowed->read((new ShadowCtes($relations, $this->analyzer, $this->castRenderer))->for($statement, $shadowed->declaredNames()));
+        return $shadowed->read(($this->shadowCtes($relations))->for($statement, $shadowed->declaredNames()));
     }
 
     /**
@@ -160,7 +160,7 @@ final class StatementRewriter
                 $this->merge($clause, $relations, $source, $tokens, $sql),
             ],
         };
-        $ctes = (new ShadowCtes($relations, $this->analyzer, $this->castRenderer))->for($statement, $shadowed->declaredNames());
+        $ctes = ($this->shadowCtes($relations))->for($statement, $shadowed->declaredNames());
 
         return new RewritePlan(
             $shadowed->select($ctes, $select->ctes, $select->select),
@@ -169,6 +169,16 @@ final class StatementRewriter
             (new Projection\ReturningItems($statement))->of($clause->returningShape, $sql),
             $clause instanceof MergeClause ? AffectedRowsMode::Changed : AffectedRowsMode::Matched,
         );
+    }
+
+    /**
+     * Returns the renderer of the CTEs that shadow the session's relations, reading view queries against them.
+     */
+    public function shadowCtes(ShadowRelations $relations): ShadowCtes
+    {
+        $context = (new SessionCatalog($this->analyzer, $this->registry, $this->shadowStore, $this->views))->context();
+
+        return new ShadowCtes($relations, $this->analyzer, $context, $this->castRenderer);
     }
 
     /**
