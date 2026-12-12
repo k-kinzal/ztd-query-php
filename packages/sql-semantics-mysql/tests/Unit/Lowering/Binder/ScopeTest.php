@@ -164,4 +164,15 @@ final class ScopeTest extends TestCase
         self::assertSame([$rel, false], $scope->findQualifier('users', 'shop'));
         self::assertNull($scope->findQualifier('users', 'other'));
     }
+
+    public function testWithoutRowAliasKeepsTheOtherRelations(): void
+    {
+        $table = new VisibleRelation('items', new RowShape([new Field('id', new Span(0, 2), TypeHint::unknown(), Nullability::Unknown)], true));
+        $scope = (new Scope(new Catalog([], ['(current)'], true, true, '(current)')))
+            ->withRelation($table)
+            ->withRelation(VisibleRelation::rowAlias('new', [], [], $table));
+
+        self::assertSame([$table], $scope->withoutRowAlias()->relations);
+        self::assertCount(2, $scope->relations);
+    }
 }

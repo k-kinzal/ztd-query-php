@@ -36,4 +36,20 @@ final class UpsertClauseTest extends TestCase
         self::assertCount(1, $upsert->assignments);
         self::assertSame(85, $upsert->whereSpan?->start);
     }
+
+    public function testHasNoRowAliasByDefault(): void
+    {
+        $upsert = new UpsertClause(new Span(35, 95), UpsertAction::DoUpdate);
+
+        self::assertNull($upsert->rowAlias);
+        self::assertSame([], $upsert->rowAliasColumns);
+    }
+
+    public function testExposesRowAliasAndItsColumnAliases(): void
+    {
+        $upsert = new UpsertClause(new Span(35, 95), UpsertAction::DoUpdate, [], null, null, [], null, 'new', ['a', 'b']);
+
+        self::assertSame('new', $upsert->rowAlias);
+        self::assertSame(['a', 'b'], $upsert->rowAliasColumns);
+    }
 }

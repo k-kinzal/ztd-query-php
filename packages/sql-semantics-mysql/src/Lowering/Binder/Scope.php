@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
+use function array_filter;
 use function array_map;
+use function array_values;
 use function count;
 
 use SqlSemantics\Binding\CteDefinition;
@@ -68,6 +70,17 @@ final class Scope
     {
         $relations = $this->relations;
         $relations[] = $relation;
+
+        return new self($this->catalog, $this->ctes, $relations, $this->parent, $this->scopeId, $this->derivedIgnoresDatabase);
+    }
+
+    /**
+     * Returns a copy of this scope without the row alias of `INSERT ... AS alias`, as `VALUES(col)` sees it: the
+     * argument names a column of the target only.
+     */
+    public function withoutRowAlias(): self
+    {
+        $relations = array_values(array_filter($this->relations, static fn (VisibleRelation $rel): bool => !$rel->rowAlias));
 
         return new self($this->catalog, $this->ctes, $relations, $this->parent, $this->scopeId, $this->derivedIgnoresDatabase);
     }

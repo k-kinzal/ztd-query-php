@@ -236,6 +236,7 @@ final class DmlClauseBinder
             ? NameCodec::firstChild($onDup, ['update_list', 'insert_update_list'])
             : $onDup;
         $assignments = $updateList !== null ? self::collectAssignments($updateList) : [];
+        [$rowAlias, $rowAliasColumns] = self::extractRowAlias($stmt);
 
         return new UpsertClause(
             NameCodec::spanOf($onDup),
@@ -245,7 +246,31 @@ final class DmlClauseBinder
             null,
             $assignments,
             null,
+            $rowAlias,
+            $rowAliasColumns,
         );
+    }
+
+    /**
+     * Extracts the row alias of `INSERT ... AS alias [(col, ...)]` (MySQL 8.0.19 and later) and its column aliases.
+     *
+     * @return array{?string, list<string>} The alias, or null when the statement declares none, and its column aliases in order.
+     */
+    public static function extractRowAlias(Node $stmt): array
+    {
+        $reference = NameCodec::firstChild($stmt, ['opt_values_reference']);
+        $ident = $reference !== null ? NameCodec::firstChild($reference, ['ident']) : null;
+        if ($reference === null || $ident === null) {
+            return [null, []];
+        }
+        $columns = [];
+        $list = NameCodec::firstChild($reference, ['opt_derived_column_list']);
+        $idents = $list !== null ? NameCodec::firstChild($list, ['simple_ident_list']) : null;
+        foreach ($idents !== null ? NameCodec::flattenList($idents, ['ident']) : [] as $column) {
+            $columns[] = NameCodec::ident($column);
+        }
+
+        return [NameCodec::ident($ident), $columns];
     }
 
     /**

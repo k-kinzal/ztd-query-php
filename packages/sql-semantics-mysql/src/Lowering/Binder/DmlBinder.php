@@ -69,8 +69,10 @@ final class DmlBinder
             $dupList = in_array($onDup->name, ['opt_insert_update_list', 'opt_insert_update'], true)
                 ? NameCodec::firstChild($onDup, ['update_list', 'insert_update_list'])
                 : $onDup;
+            [$rowAlias, $rowAliasColumns] = DmlClauseBinder::extractRowAlias($node);
+            $valueScope = $rowAlias !== null && $targetRel !== null ? $targetScope->withRelation(VisibleRelation::rowAlias($rowAlias, $rowAliasColumns, $targetCols, $targetRel)) : $targetScope;
             if ($dupList !== null) {
-                $this->bindUpdateList($dupList, $targetScope);
+                $this->bindUpdateList($dupList, $targetScope, $valueScope);
             }
         }
         if ($targetRef !== null) {
@@ -259,12 +261,13 @@ final class DmlBinder
     /**
      * Binds all `col = expr` elements of an `update_list`, `ident_eq_list`, or `insert_update_list` and returns the assigned column names.
      *
+     * @param ?Scope $valueScope Scope of the assigned values when it differs from that of the assigned columns.
      * @return list<string>
      */
-    public function bindUpdateList(Node $updateList, Scope $scope): array
+    public function bindUpdateList(Node $updateList, Scope $scope, ?Scope $valueScope = null): array
     {
         $cols = [];
-        foreach ($this->bindUpdateListByRelation($updateList, $scope) as $relCols) {
+        foreach ($this->bindUpdateListByRelation($updateList, $scope, $valueScope) as $relCols) {
             foreach ($relCols as $col) {
                 $cols[] = $col;
             }
@@ -276,9 +279,12 @@ final class DmlBinder
     /**
      * Binds all `col = expr` elements, checks generated-column writes, and returns assigned column names grouped by relation index.
      *
+     * The values of `ON DUPLICATE KEY UPDATE` also see the row alias of the statement, which the assigned columns do not.
+     *
+     * @param ?Scope $valueScope Scope of the assigned values when it differs from that of the assigned columns.
      * @return array<int, list<string>>
      */
-    public function bindUpdateListByRelation(Node $updateList, Scope $scope): array
+    public function bindUpdateListByRelation(Node $updateList, Scope $scope, ?Scope $valueScope = null): array
     {
         $byRel = [];
         foreach (NameCodec::flattenList($updateList, ['update_elem', 'ident_eq_value', 'insert_update_elem']) as $elem) {
@@ -299,7 +305,7 @@ final class DmlBinder
                 }
             }
             if ($rhs !== null) {
-                $this->selectBinder->exprBinder()->bind($rhs, $scope);
+                $this->selectBinder->exprBinder()->bind($rhs, $valueScope ?? $scope);
             }
         }
 

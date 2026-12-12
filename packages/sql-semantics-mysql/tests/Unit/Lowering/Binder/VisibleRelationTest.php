@@ -7,6 +7,7 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
+use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
 use SqlSemantics\QualifiedName;
@@ -59,5 +60,41 @@ final class VisibleRelationTest extends TestCase
 
         self::assertSame(ColumnResolutionKind::Declared, $declared->resolutionKindFor('id'));
         self::assertSame(ColumnResolutionKind::Derived, $derived->resolutionKindFor('id'));
+    }
+
+    public function testRowAliasNamesTheInsertedColumnsAfterTheirColumnAliases(): void
+    {
+        $decl = new TableDeclaration(
+            new QualifiedName('(current)', 'items'),
+            RelationKind::BaseTable,
+            [
+                new ColumnDeclaration('id', TypeHint::fromDeclaredType('INT'), Nullability::NonNull, false, false, true),
+                new ColumnDeclaration('value', TypeHint::fromDeclaredType('INT')),
+                new ColumnDeclaration('label', TypeHint::fromDeclaredType('TEXT')),
+            ],
+        );
+        $target = new VisibleRelation('items', VisibleRelation::shapeOf($decl), null, false, $decl);
+
+        $listed = VisibleRelation::rowAlias('new', ['a', 'b'], ['label', 'id'], $target);
+        $all = VisibleRelation::rowAlias('new', [], [], $target);
+
+        self::assertTrue($listed->rowAlias);
+        self::assertSame('new', $listed->alias);
+        self::assertSame($decl, $listed->tableDecl);
+        self::assertSame(
+            [['a', 'label'], ['b', 'id']],
+            array_map(static fn ($field): array => [$field->name, $field->sourceColumn?->name], $listed->shape->fields),
+        );
+        self::assertSame(['id', 'value', 'label'], array_map(static fn ($field): ?string => $field->name, $all->shape->fields));
+        self::assertSame(ColumnResolutionKind::Declared, $all->resolutionKindFor('id'));
+    }
+
+    public function testRowAliasOfAnUndeclaredTargetIsOpenUnlessItsColumnsAreNamed(): void
+    {
+        $target = new VisibleRelation('t', new RowShape([], false));
+
+        self::assertFalse(VisibleRelation::rowAlias('new', [], [], $target)->shape->complete);
+        self::assertTrue(VisibleRelation::rowAlias('new', [], ['a'], $target)->shape->complete);
+        self::assertSame(['x'], array_map(static fn ($field): ?string => $field->name, VisibleRelation::rowAlias('new', ['x'], [], $target)->shape->fields));
     }
 }
