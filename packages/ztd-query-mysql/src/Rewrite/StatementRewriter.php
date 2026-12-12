@@ -101,6 +101,7 @@ final class StatementRewriter
             $validator->assertValid($statement, $originalSql);
             return $this->schemaChange($statement, $context, $stmtSql, $originalSql);
         }
+        $validator->assertInsertable($statement, $originalSql);
         if ($catalog->knowsRelations()) {
             $validator->assertValid($statement, $originalSql);
         }

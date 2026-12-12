@@ -178,6 +178,58 @@ final class MySqlRewriterTest extends TestCase
         );
     }
 
+    #[TestWith(['UPDATE t SET v = (SELECT MAX(x) FROM nosuch)'])]
+    #[TestWith(['DELETE FROM t WHERE id IN (SELECT id FROM nosuch)'])]
+    #[TestWith(['INSERT INTO t SELECT a, b FROM nosuch'])]
+    public function testRewriteSimulatesAWriteToAKnownTableThatReadsAnUnknownOne(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite($sql);
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertNotNull($plan->mutation());
+        self::assertStringContainsString('nosuch', $plan->sql());
+    }
+
+    #[TestWith(['INSERT INTO nosuch VALUES (1)'])]
+    #[TestWith(['INSERT INTO nosuch SET a = 1'])]
+    #[TestWith(['INSERT INTO nosuch (a) SELECT id FROM t'])]
+    #[TestWith(['INSERT INTO nosuch (a) VALUES (1) ON DUPLICATE KEY UPDATE a = 2'])]
+    #[TestWith(['INSERT IGNORE INTO nosuch (a) VALUES (1)'])]
+    #[TestWith(['REPLACE INTO nosuch (a) VALUES (1)'])]
+    #[TestWith(['REPLACE INTO nosuch VALUES (1)'])]
+    public function testRewriteRefusesAsUnsupportedAnInsertIntoAnUnknownTableItCannotSimulate(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testRewriteSimulatesAnInsertOfListedColumnsIntoAnUnknownTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite('INSERT INTO nosuch (a, b) VALUES (1, 2), (3, 4)');
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertInstanceOf(InsertMutation::class, $plan->mutation());
+    }
+
     public function testRegisteredViewIsKnownAndMaterialized(): void
     {
         $store = new ShadowStore();

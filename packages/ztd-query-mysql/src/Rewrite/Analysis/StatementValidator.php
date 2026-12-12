@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite\Analysis;
 
+use ZtdQuery\Exception\UnsupportedSqlException;
+use SqlSemantics\Clause\InsertSourceKind;
+use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
@@ -30,8 +33,8 @@ final class StatementValidator
     /**
      * Rejects a read naming a table the session does not know.
      *
-     * This is the only place a read is refused as an unknown table; a write or schema change naming one is refused
-     * by assertValid() or by the mutation resolvers, never here, so the two can be told apart by the refusal.
+     * This is the only place a read is refused as an unknown table; a write or schema change is refused as one only
+     * when it writes the table, by assertValid() or by the mutation resolvers.
      *
      * @throws UnknownSchemaException When the statement reads a table the session does not hold.
      */
@@ -45,22 +48,51 @@ final class StatementValidator
     }
 
     /**
+     * Refuses an INSERT or REPLACE into a table the session does not know, unless ZTD can simulate it.
+     *
+     * Only a plain INSERT of listed columns from VALUES is simulated into such a table, from the columns it lists;
+     * any other form needs the table's declaration, and is refused as unsupported.
+     *
+     * @throws UnsupportedSqlException When the statement inserts into an unknown table in any other form.
+     */
+    public function assertInsertable(Statement $statement, string $sql): void
+    {
+        foreach ($statement->writeClauses() as $clause) {
+            if (!$clause instanceof InsertClause || $clause->target->resolution !== TableResolutionKind::Missing) {
+                continue;
+            }
+            if ($clause->isReplace || $clause->ignore || $clause->upsert !== null || $clause->targetColumns === [] || $clause->sourceKind !== InsertSourceKind::Values) {
+                throw new UnsupportedSqlException($sql, 'Cannot insert into a table the session does not know in this form');
+            }
+        }
+    }
+
+    /**
      * Refuses a simulated write or schema change at the first error the analysis reports.
+     *
+     * A table the session does not know is an error only when the statement updates, deletes from or changes it: as
+     * before SQL Semantics read the statements, a write that only reads such a table is simulated, the unknown table
+     * read as it is, and an INSERT into one is left to assertInsertable().
      *
      * Every kind of error is listed, so that a kind SQL Semantics adds is a decision ZTD has to make.
      *
-     * @throws UnknownSchemaException When the first error is a table the session does not hold.
+     * @throws UnknownSchemaException When the statement writes a table the session does not hold.
      * @throws InvalidStatementException When the first error is any other.
      */
     public function assertValid(Statement $statement, string $sql): void
     {
-        $error = $this->errors($statement)[0] ?? null;
+        $target = $this->missingTable($statement, true);
+        $errors = array_values(array_filter(
+            $this->errors($statement),
+            static fn (Diagnostic $error): bool => $error->code !== DiagnosticCode::UnknownTable || $target !== '',
+        ));
+        $error = $errors[0] ?? null;
         if ($error === null) {
             return;
         }
 
         throw match ($error->code) {
-            DiagnosticCode::UnknownTable => new UnknownSchemaException($sql, $this->missingTable($statement), 'table'),
+            DiagnosticCode::UnknownTable => new UnknownSchemaException($sql, $target, 'table'),
             DiagnosticCode::AmbiguousTable,
             DiagnosticCode::UnknownColumn,
             DiagnosticCode::AmbiguousColumn,
@@ -103,12 +135,19 @@ final class StatementValidator
     }
 
     /**
-     * Returns the name of the first table reference that resolves to no relation.
+     * Returns the name of the first table reference that resolves to no relation, or of the first such table the
+     * statement updates, deletes from or changes; the target of an INSERT is left to assertInsertable().
      */
-    public function missingTable(Statement $statement): string
+    public function missingTable(Statement $statement, bool $writtenOnly = false): string
     {
+        $inserted = [];
+        foreach ($statement->writeClauses() as $clause) {
+            if ($clause instanceof InsertClause) {
+                $inserted[$clause->target->span->start] = true;
+            }
+        }
         foreach ($statement->tableReferences() as $reference) {
-            if ($reference->resolution === TableResolutionKind::Missing) {
+            if ($reference->resolution === TableResolutionKind::Missing && (!$writtenOnly || ($reference->writeTarget && !isset($inserted[$reference->span->start])))) {
                 return $reference->name->name;
             }
         }
