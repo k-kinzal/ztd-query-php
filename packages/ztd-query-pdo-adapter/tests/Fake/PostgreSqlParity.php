@@ -55,6 +55,34 @@ final class PostgreSqlParity
     }
 
     /**
+     * Returns what a statement run with `query()`, `exec()` or `prepare()` and `execute()` gives, as outcome() does.
+     *
+     * @param list<scalar> $params The values `execute()` is given
+     * @return array{string, int|string|list<string>}
+     */
+    public static function outcomeBy(PDO $pdo, string $method, string $sql, array $params = [], ?bool $changes = null): array
+    {
+        try {
+            if ($method === 'exec') {
+                $count = $pdo->exec($sql);
+
+                return $count === false ? ['error', 'failed'] : ['changed', $count];
+            }
+            $statement = $method === 'prepare' ? $pdo->prepare($sql) : $pdo->query($sql);
+            if ($statement === false || ($method === 'prepare' && !$statement->execute($params))) {
+                return ['error', 'failed'];
+            }
+            if ($changes ?? $statement->columnCount() === 0) {
+                return ['changed', $statement->rowCount()];
+            }
+
+            return ['rows', self::sorted($statement)];
+        } catch (PDOException) {
+            return ['error', 'failed'];
+        }
+    }
+
+    /**
      * Runs a query; a refusal of ZtdPdo is a PDOException, as a failure of the server is.
      *
      * @throws PDOException When the server or ZTD refuses the statement.
