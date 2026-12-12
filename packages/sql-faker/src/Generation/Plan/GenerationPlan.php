@@ -166,13 +166,15 @@ final class GenerationPlan
     }
 
     /**
-     * Copies independent settings while preserving the start rule and output guarantee.
+     * Copies independent settings while preserving the output guarantee.
      * @param array<string, ProductionPattern>|null $patternsForEveryOccurrence
      * @param array<string, array<int, string>>|null $lexemes
      * @param array<string, non-empty-list<string>>|null $candidateKeys
      * @param array<string, RulePlan>|null $rules
      * @param positive-int|null $maxDepth
      * @param positive-int|null $expansionBudget
+     * @param non-empty-string|null $startRule
+     * @param array<string, non-empty-list<ProductionPattern>>|null $patterns
      * @return self<TRequiresNonEmpty>
      * @visibility namespace
      */
@@ -184,10 +186,12 @@ final class GenerationPlan
         ?int $maxDepth = null,
         ?int $expansionBudget = null,
         ?bool $reserveSteps = null,
+        ?string $startRule = null,
+        ?array $patterns = null,
     ): self {
         return new self(
-            $this->startRule,
-            $this->patterns,
+            $startRule ?? $this->startRule,
+            $patterns ?? $this->patterns,
             $patternsForEveryOccurrence ?? $this->patternsForEveryOccurrence,
             $lexemes ?? $this->lexemes,
             $this->lexicalTarget,
@@ -258,6 +262,25 @@ final class GenerationPlan
             $state[$rule] = min($occurrences[$rule] ?? 0, count($this->patterns[$rule] ?? []));
         }
         return $state;
+    }
+
+    /**
+     * Answers this plan begun at another rule, with what directed the requested rule moved to it.
+     * @param non-empty-string $rule Rule the walk begins at
+     * @param ProductionPattern|null $alternative Alternative the first occurrence of that rule takes
+     * @return self<TRequiresNonEmpty> Plan beginning at that rule
+     * @visibility root
+     */
+    public function rootedAt(string $rule, ?ProductionPattern $alternative = null): self
+    {
+        $root = new PlanRoot($this->startRule ?? $rule, $rule);
+
+        return $this->refine(
+            patternsForEveryOccurrence: $root->recurring($this->patternsForEveryOccurrence),
+            rules: $root->rules($this->rules),
+            startRule: $rule,
+            patterns: $root->patterns($this->patterns, $alternative),
+        );
     }
 
     /**

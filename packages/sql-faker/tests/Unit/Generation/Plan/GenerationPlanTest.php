@@ -14,6 +14,7 @@ use SqlFaker\Generation\Plan\ProductionPattern;
 #[CoversClass(GenerationPlan::class)]
 #[UsesClass(ProductionPattern::class)]
 #[UsesClass(\SqlFaker\Generation\Plan\RulePlan::class)]
+#[UsesClass(\SqlFaker\Generation\Plan\PlanRoot::class)]
 final class GenerationPlanTest extends TestCase
 {
     public function testAllCoversTheGrammarWithoutProductionConstraints(): void
@@ -41,6 +42,116 @@ final class GenerationPlanTest extends TestCase
         self::assertSame($second, $plan->patternAt('constraint', 1));
         self::assertNull($plan->patternAt('constraint', 2));
         self::assertNull($plan->patternAt('unknown', 0));
+    }
+
+    public function testRootedAtMovesThePatternsOnTheRequestedRuleToTheRuleBegunAt(): void
+    {
+        $first = ProductionPattern::containing('table_element_list');
+        $second = ProductionPattern::nonEmpty();
+        $plan = GenerationPlan::constrained('create_table_stmt', ['create_table_stmt' => [$first, $second], 'other' => [$second]]);
+
+        $rooted = $plan->rootedAt('create');
+
+        self::assertSame('create', $rooted->startRule());
+        self::assertSame($first, $rooted->patternAt('create', 0));
+        self::assertSame($second, $rooted->patternAt('create', 1));
+        self::assertNull($rooted->patternAt('create_table_stmt', 0));
+        self::assertSame($second, $rooted->patternAt('other', 0));
+        self::assertSame('create_table_stmt', $plan->startRule());
+    }
+
+    public function testRootedAtRequiresTheAlternativeTogetherWithTheMovedPatternAtTheFirstOccurrence(): void
+    {
+        $plan = GenerationPlan::constrained('create_table_stmt', ['create_table_stmt' => [ProductionPattern::containing('IF')]]);
+
+        $pattern = $plan->rootedAt('create', ProductionPattern::containing('TABLE_SYM'))->patternAt('create', 0);
+
+        self::assertNotNull($pattern);
+        self::assertTrue($pattern->matches(['CREATE', 'TABLE_SYM', 'IF']));
+        self::assertFalse($pattern->matches(['CREATE', 'TABLE_SYM']));
+        self::assertFalse($pattern->matches(['CREATE', 'DATABASE', 'IF']));
+    }
+
+    public function testRootedAtCombinesWithPatternsAlreadyOnTheRuleBegunAt(): void
+    {
+        $plan = GenerationPlan::constrained('create_table_stmt', ['create' => [ProductionPattern::containing('IF')]]);
+
+        $rooted = $plan->rootedAt('create', ProductionPattern::containing('TABLE_SYM'));
+        $pattern = $rooted->patternAt('create', 0);
+
+        self::assertNotNull($pattern);
+        self::assertTrue($pattern->matches(['TABLE_SYM', 'IF']));
+        self::assertFalse($pattern->matches(['TABLE_SYM']));
+        self::assertFalse($pattern->matches(['IF']));
+        self::assertNull($rooted->patternAt('create', 1));
+    }
+
+    public function testRootedAtTakesOnlyTheAlternativeWhenNothingDirectedTheRequestedRule(): void
+    {
+        $alternative = ProductionPattern::containing('TABLE_SYM');
+
+        $rooted = GenerationPlan::fromRule('create_table_stmt')->rootedAt('create', $alternative);
+
+        self::assertSame($alternative, $rooted->patternAt('create', 0));
+        self::assertNull($rooted->patternAt('create', 1));
+    }
+
+    public function testRootedAtMovesRecurringPatternsAndScopedConditions(): void
+    {
+        $recurring = ProductionPattern::nonEmpty();
+        $existing = ProductionPattern::containing('TABLE_SYM');
+        $scoped = new \SqlFaker\Generation\Plan\RulePlan(ProductionPattern::containing('LIKE'));
+        $plan = GenerationPlan::fromRule('create_table_stmt')
+            ->withPatternForEveryOccurrence('create_table_stmt', $recurring)
+            ->withRule('create_table_stmt', $scoped);
+
+        $rooted = $plan->rootedAt('create');
+
+        self::assertSame($recurring, $rooted->patternAt('create', 3));
+        self::assertNull($rooted->patternAt('create_table_stmt', 3));
+        self::assertArrayHasKey('create', $rooted->rules());
+        self::assertArrayNotHasKey('create_table_stmt', $rooted->rules());
+
+        $both = $plan->withPatternForEveryOccurrence('create', $existing)->rootedAt('create')->patternAt('create', 3);
+        self::assertNotNull($both);
+        self::assertTrue($both->matches(['TABLE_SYM']));
+        self::assertFalse($both->matches([]));
+        self::assertFalse($both->matches(['DATABASE']));
+    }
+
+    public function testRootedAtTheRequestedRuleWithoutAnAlternativeKeepsItsPatterns(): void
+    {
+        $pattern = ProductionPattern::nonEmpty();
+        $plan = GenerationPlan::constrained('create', ['create' => [$pattern]]);
+
+        $rooted = $plan->rootedAt('create');
+
+        self::assertSame('create', $rooted->startRule());
+        self::assertSame($pattern, $rooted->patternAt('create', 0));
+    }
+
+    public function testRootedAtTheRequestedRuleWithAnAlternativeDirectsItsFirstOccurrence(): void
+    {
+        $alternative = ProductionPattern::containing('TABLE_SYM');
+        $plan = GenerationPlan::constrained('create', ['create' => [ProductionPattern::containing('IF')]]);
+
+        $pattern = $plan->rootedAt('create', $alternative)->patternAt('create', 0);
+
+        self::assertNotNull($pattern);
+        self::assertTrue($pattern->matches(['TABLE_SYM', 'IF']));
+        self::assertFalse($pattern->matches(['IF']));
+    }
+
+    public function testRootedAtGivesAPlanWithoutAStartRuleTheRule(): void
+    {
+        $pattern = ProductionPattern::nonEmpty();
+        $plan = GenerationPlan::all()->withPatternForEveryOccurrence('create', $pattern);
+
+        $rooted = $plan->rootedAt('create');
+
+        self::assertSame('create', $rooted->startRule());
+        self::assertSame($pattern, $rooted->patternAt('create', 2));
+        self::assertNull($plan->startRule());
     }
 
     public function testWithPatternForEveryOccurrenceProducesANewPlanAndActsAsFallback(): void

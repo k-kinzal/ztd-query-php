@@ -11,6 +11,7 @@ use SqlFaker\Generation\Choice\BytePlanCompiler;
 use SqlFaker\Generation\Choice\PlanBuilder;
 use SqlFaker\Generation\Plan\GenerationPlan;
 use SqlFaker\Generation\Plan\ProductionPattern;
+use SqlFaker\MySql\Grammar\MySqlGrammar;
 use SqlFaker\MySql\MySqlProvider;
 use SqlFixture\Provider\FixtureGenerator;
 use SqlFixture\Provider\PlatformFactory;
@@ -37,9 +38,33 @@ final class CreateTableTarget
         $this->faker = Factory::create();
         $this->sqlProvider = new MySqlProvider($this->faker, $grammarVersion);
         $this->planner = $this->sqlProvider->planner();
-        $this->constraints = GenerationPlan::constrained('create_table_stmt', [
-            'create_table_stmt' => [ProductionPattern::containing('table_element_list')],
-        ])->requiringNonEmpty()->withExpansionBudget($maxExpansions);
+        $this->constraints = GenerationPlan::constrained('create_table_stmt', self::columnListPatterns($grammarVersion))
+            ->requiringNonEmpty()
+            ->withExpansionBudget($maxExpansions);
+    }
+
+    /**
+     * Directs the walk to a column list holding at least one column, as the server requires of a table.
+     *
+     * MySQL 8.0 and later write CREATE TABLE under create_table_stmt; MySQL 5.6 and 5.7
+     * write it under the shared create rule, whose column list lies under create2.
+     *
+     * @return array<string, non-empty-list<ProductionPattern>>
+     */
+    public static function columnListPatterns(string $grammarVersion): array
+    {
+        if (isset(MySqlGrammar::load($grammarVersion)->ruleMap['create_table_stmt'])) {
+            return [
+                'create_table_stmt' => [ProductionPattern::containing('table_element_list')],
+                'table_element' => [ProductionPattern::containing('column_def')],
+            ];
+        }
+
+        return [
+            'create2' => [ProductionPattern::containing('create2a')],
+            'create2a' => [ProductionPattern::containing('create_field_list')],
+            'field_list_item' => [ProductionPattern::containing('column_def')],
+        ];
     }
 
     /**

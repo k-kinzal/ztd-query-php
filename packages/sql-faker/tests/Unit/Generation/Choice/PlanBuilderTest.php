@@ -146,10 +146,36 @@ final class PlanBuilderTest extends TestCase
                 ],
             ))->identified(),
             $this->createMock(LexicalGrammar::class),
-            startSymbol: static fn (?string $requested): string => 'expr',
+            startSymbol: static fn (GenerationPlan $plan): GenerationPlan => $plan->rootedAt('expr'),
         );
         self::assertSame('stmt', $builder->root(GenerationPlan::all()));
         self::assertSame('expr', $builder->root(GenerationPlan::fromRule('alias')));
+    }
+
+    public function testRootedCarriesThePatternsOnTheRequestedRuleToTheRuleBegunAt(): void
+    {
+        $pattern = ProductionPattern::containing('+');
+        $builder = new PlanBuilder(
+            (new Grammar('stmt', ['stmt' => new ProductionRule('stmt', [new Production([new Terminal('SELECT')])])]))->identified(),
+            $this->createMock(LexicalGrammar::class),
+            startSymbol: static fn (GenerationPlan $plan): GenerationPlan => $plan->rootedAt('expr'),
+        );
+
+        $rooted = $builder->rooted(GenerationPlan::constrained('alias', ['alias' => [$pattern]]));
+
+        self::assertSame('expr', $rooted->startRule());
+        self::assertSame($pattern, $rooted->patternAt('expr', 0));
+    }
+
+    public function testRootedKeepsAPlanWithoutAStartRuleOrAResolver(): void
+    {
+        $grammar = (new Grammar('stmt', ['stmt' => new ProductionRule('stmt', [new Production([new Terminal('SELECT')])])]))->identified();
+        $all = GenerationPlan::all();
+        $named = GenerationPlan::fromRule('alias');
+        $resolving = new PlanBuilder($grammar, $this->createMock(LexicalGrammar::class), startSymbol: static fn (GenerationPlan $plan): GenerationPlan => $plan->rootedAt('expr'));
+
+        self::assertSame($all, $resolving->rooted($all));
+        self::assertSame($named, (new PlanBuilder($grammar, $this->createMock(LexicalGrammar::class)))->rooted($named));
     }
 
     public function testMinimumExpansionsKeepsTheNonEmptyRequirementSeparateFromNullability(): void

@@ -472,7 +472,7 @@ final class SqlGeneratorTest extends TestCase
             Factory::create(),
             $lexer,
             null,
-            static fn (?string $rule): string => $rule === 'new_rule' ? 'old_rule' : 'missing',
+            static fn (GenerationPlan $plan): GenerationPlan => $plan->rootedAt($plan->startRule() === 'new_rule' ? 'old_rule' : 'missing'),
         );
         self::assertSame('token', $generator->generate(GenerationPlan::fromRule('new_rule')));
     }

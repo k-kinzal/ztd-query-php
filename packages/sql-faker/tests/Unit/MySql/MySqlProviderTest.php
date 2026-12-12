@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\Medium;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlFaker\Generation\Derivation\TerminationAnalyzer;
+use SqlFaker\Generation\Exception\GenerationException;
 use SqlFaker\Generation\Plan\GenerationPlan;
 use SqlFaker\Generation\Plan\LexemeConstraint;
 use SqlFaker\Generation\Plan\ProductionPattern;
@@ -52,7 +53,7 @@ use SqlFaker\MySql\MySqlProvider;
 #[UsesClass(\SqlFaker\Generation\Derivation\Derivation::class)]
 #[UsesClass(\SqlFaker\Generation\Derivation\DerivationTrace::class)]
 #[UsesClass(\SqlFaker\Generation\Derivation\TerminationCost::class)]
-#[UsesClass(\SqlFaker\Generation\Exception\GenerationException::class)]
+#[UsesClass(GenerationException::class)]
 #[UsesClass(\SqlFaker\Generation\Candidate\ChoiceLexemeGenerator::class)]
 #[UsesClass(\SqlFaker\Generation\Candidate\FixedLexemeGenerator::class)]
 #[UsesClass(\SqlFaker\Generation\Candidate\IntegerLexemeGenerator::class)]
@@ -575,6 +576,68 @@ final class MySqlProviderTest extends TestCase
 
         self::assertMatchesRegularExpression('/\bCREATE\b/i', $result);
         self::assertMatchesRegularExpression('/\bTABLE\b/i', $result);
+    }
+
+    /**
+     * @return list<array{string, int}>
+     */
+    public static function providerLegacyReleaseSeeds(): array
+    {
+        $cases = [];
+        foreach (['mysql-5.6.51', 'mysql-5.7.44'] as $version) {
+            foreach (range(0, 11) as $seed) {
+                $cases[] = [$version, $seed];
+            }
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('providerLegacyReleaseSeeds')]
+    public function testCreateTableStatementOfALegacyReleaseCreatesATable(string $version, int $seed): void
+    {
+        $faker = Factory::create();
+        $faker->seed($seed);
+
+        $result = (new MySqlProvider($faker, $version))->createTableStatement(maxDepth: 4);
+
+        self::assertMatchesRegularExpression('/^CREATE\s+(TEMPORARY\s+)*TABLE\b/i', $result);
+    }
+
+    #[DataProvider('providerLegacyReleaseSeeds')]
+    public function testAlterTableStatementOfALegacyReleaseAltersATable(string $version, int $seed): void
+    {
+        $faker = Factory::create();
+        $faker->seed($seed);
+
+        $result = (new MySqlProvider($faker, $version))->alterTableStatement(maxDepth: 4);
+
+        self::assertMatchesRegularExpression('/^ALTER\s+(IGNORE\s+)?TABLE\b/i', $result);
+    }
+
+    #[DataProvider('providerLegacyReleaseSeeds')]
+    public function testDropTableStatementOfALegacyReleaseDropsATable(string $version, int $seed): void
+    {
+        $faker = Factory::create();
+        $faker->seed($seed);
+
+        $result = (new MySqlProvider($faker, $version))->dropTableStatement(maxDepth: 4);
+
+        self::assertMatchesRegularExpression('/^DROP\s+(TEMPORARY\s+)?TABLES?\b/i', $result);
+    }
+
+    public function testPatternsOnARenamedStartRuleDirectTheRuleTheReleaseDeclares(): void
+    {
+        $faker = Factory::create();
+        $faker->seed(1);
+        $provider = new MySqlProvider($faker, 'mysql-5.7.44');
+        $plan = GenerationPlan::constrained('create_table_stmt', [
+            'create_table_stmt' => [ProductionPattern::containing('DATABASE')],
+        ])->requiringNonEmpty();
+
+        $this->expectException(GenerationException::class);
+
+        $provider->generate($plan);
     }
 
     public function testAlterTableStatement(): void
