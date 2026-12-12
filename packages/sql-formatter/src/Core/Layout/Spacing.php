@@ -28,7 +28,7 @@ final class Spacing
             || in_array($previous->text, ['(', '[', '::'], true)) {
             return '';
         }
-        if (in_array($token->text, ['(', '['], true)
+        if (in_array($token->text, ['(', '[', ':'], true)
             || in_array($previous->text, ['@', '@@', ':', '$'], true)) {
             return $token->leading === '' ? '' : ' ';
         }
