@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\Parser\Node;
 use Tests\Fake\AnalyzedSql;
+use Tests\Fake\Shadows;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Rewrite\Shadow\ShadowEdits;
 use ZtdQuery\Platform\Postgres\Rewrite\Shadow\ShadowRelations;
@@ -37,7 +38,7 @@ final class TableSamplesTest extends TestCase
     {
         $relations = new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id', 'name'], 'columnTypes' => []]]);
         $statement = AnalyzedSql::onUsers('SELECT * FROM users TABLESAMPLE system_rows (5)');
-        [$tableRef, $sample] = self::sampled($statement);
+        [$tableRef, $sample] = Shadows::sampled($statement);
         $reference = (new ShadowEdits($relations))->shadowedReferences($statement)[0];
 
         $this->expectException(UnsupportedSqlException::class);
@@ -50,7 +51,7 @@ final class TableSamplesTest extends TestCase
     {
         $relations = new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id'], 'columnTypes' => []]]);
         $statement = AnalyzedSql::onUsers('SELECT * FROM users TABLESAMPLE SYSTEM (5, 6)');
-        [$tableRef, $sample] = self::sampled($statement);
+        [$tableRef, $sample] = Shadows::sampled($statement);
         $reference = (new ShadowEdits($relations))->shadowedReferences($statement)[0];
 
         $this->expectException(UnsupportedSqlException::class);
@@ -63,7 +64,7 @@ final class TableSamplesTest extends TestCase
     {
         $relations = new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id'], 'columnTypes' => []]]);
         $statement = AnalyzedSql::onUsers('SELECT * FROM users TABLESAMPLE SYSTEM (5)');
-        [$tableRef] = self::sampled($statement);
+        [$tableRef] = Shadows::sampled($statement);
         $shadowed = (new ShadowEdits($relations))->shadowedReferences($statement);
         $relation = TableSamples::child($tableRef, 'relation_expr');
         self::assertNotNull($relation);
@@ -74,7 +75,7 @@ final class TableSamplesTest extends TestCase
 
     public function testChildReturnsTheFirstChildOfTheSymbol(): void
     {
-        [$tableRef] = self::sampled(AnalyzedSql::statement('SELECT * FROM users TABLESAMPLE SYSTEM (5)'));
+        [$tableRef] = Shadows::sampled(AnalyzedSql::statement('SELECT * FROM users TABLESAMPLE SYSTEM (5)'));
 
         self::assertSame('relation_expr', TableSamples::child($tableRef, 'relation_expr')?->name);
         self::assertNull(TableSamples::child($tableRef, 'select_with_parens'));
@@ -86,19 +87,5 @@ final class TableSamplesTest extends TestCase
 
         self::assertSame(['a_expr'], array_map(static fn (Node $child): string => $child->name, TableSamples::children($list, 'a_expr')));
         self::assertCount(1, TableSamples::children($list, 'expr_list'));
-    }
-
-    /**
-     * @return array{Node, Node}
-     */
-    public static function sampled(\SqlSemantics\Platform\PostgreSql\Statement $statement): array
-    {
-        foreach ((new StatementTokens($statement))->nodes('table_ref') as $tableRef) {
-            $sample = TableSamples::child($tableRef, 'tablesample_clause');
-            if ($sample !== null) {
-                return [$tableRef, $sample];
-            }
-        }
-        self::fail('No TABLESAMPLE');
     }
 }
