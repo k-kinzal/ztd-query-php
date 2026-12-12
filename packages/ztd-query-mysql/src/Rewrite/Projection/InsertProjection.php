@@ -1,0 +1,215 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ZtdQuery\Platform\MySql\Rewrite\Projection;
+
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\InsertSourceKind;
+use SqlSemantics\Span;
+use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
+use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Rewrite\InsertRowProjectionPlanner;
+use ZtdQuery\Rewrite\InsertSelectProjectionPlanner;
+use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+
+/**
+ * Turns an INSERT or REPLACE into the SELECT of the rows it would write.
+ *
+ * Each row holds every column of the table: the value the statement gives it, else the column's default, else the
+ * next AUTO_INCREMENT value, else NULL, cast to the column's type. `DEFAULT` written as a value reads the default.
+ * A row source that is a query, such as `SELECT` or `VALUES ROW(...)`, is read as a CTE whose columns are numbered.
+ *
+ * @visibility ZtdQuery\Platform\MySql
+ */
+final class InsertProjection
+{
+    private const SOURCE = '__ztd_insert_source';
+
+    private MySqlIdentifierQuoter $quoter;
+
+    /**
+     * Binds the shadowed relations, the allocator of AUTO_INCREMENT values and the renderer of casts.
+     */
+    public function __construct(
+        private ShadowRelations $relations,
+        private ShadowIdentityAllocator $identities,
+        private CastRenderer $castRenderer,
+        private StatementTokens $tokens,
+    ) {
+        $this->quoter = new MySqlIdentifierQuoter();
+    }
+
+    /**
+     * Returns the SELECT of the rows the statement would write.
+     *
+     * @throws UnsupportedSqlException When the table's columns are not known.
+     * @throws InvalidStatementException When a row has more or fewer values than the statement lists columns.
+     */
+    public function of(InsertClause $insert, SourceText $source, string $sql): WriteSelect
+    {
+        $table = $this->relations->name($insert->target->name->name) ?? $insert->target->name->name;
+        $listed = $this->declaredNames($insert->targetColumns, $this->relations->columns($table) ?? []);
+        $tableColumns = $this->relations->columns($table) ?? $listed;
+        if ($tableColumns === []) {
+            throw new UnsupportedSqlException($sql, 'Cannot determine columns');
+        }
+        $sourceColumns = $listed !== [] ? $listed : $tableColumns;
+        return match ($insert->sourceKind) {
+            InsertSourceKind::Query => $this->fromQuery($insert, $source, $table, $tableColumns, $sourceColumns, $sql),
+            InsertSourceKind::Values => new WriteSelect(implode(' UNION ALL ', array_map(
+                fn ($row): string => $this->row($this->provided($row->valueSpans, $sourceColumns, $source, $table, $sql), $table, $tableColumns),
+                $insert->valueRows,
+            ))),
+            InsertSourceKind::Assignments => new WriteSelect($this->row($this->assigned($insert, $source, $tableColumns), $table, $tableColumns)),
+            InsertSourceKind::DefaultValues => new WriteSelect($this->row([], $table, $tableColumns)),
+        };
+    }
+
+    /**
+     * Returns the expressions a row of VALUES gives its columns, leaving out those written as `DEFAULT`.
+     *
+     * An empty row, `()`, gives no column a value.
+     *
+     * @param list<Span> $values
+     * @param list<string> $columns
+     * @return array<string, string>
+     * @throws InvalidStatementException
+     */
+    public function provided(array $values, array $columns, SourceText $source, string $table, string $sql): array
+    {
+        if ($values === []) {
+            return [];
+        }
+        if (count($values) !== count($columns)) {
+            throw new InvalidStatementException($sql, 'column_count_mismatch', sprintf('%d values for %d columns of %s.', count($values), count($columns), $table));
+        }
+        $provided = [];
+        foreach ($columns as $index => $column) {
+            if (!$this->isDefault($values[$index])) {
+                $provided[$column] = $source->slice($values[$index]);
+            }
+        }
+        return $provided;
+    }
+
+    /**
+     * Returns the expressions `INSERT ... SET` gives its columns, leaving out those assigned `DEFAULT`.
+     *
+     * @param list<string> $tableColumns
+     * @return array<string, string>
+     */
+    public function assigned(InsertClause $insert, SourceText $source, array $tableColumns): array
+    {
+        $provided = [];
+        foreach ($insert->assignments as $assignment) {
+            [$column] = $this->declaredNames([$assignment->column], $tableColumns);
+            unset($provided[$column]);
+            if (!$assignment->isDefault) {
+                $provided[$column] = $source->slice($assignment->valueSpan);
+            }
+        }
+        return $provided;
+    }
+
+    /**
+     * Answers whether a value is the keyword `DEFAULT`.
+     */
+    public function isDefault(Span $value): bool
+    {
+        $tokens = $this->tokens->within($value);
+        return count($tokens) === 1 && $tokens[0]->name === 'DEFAULT_SYM';
+    }
+
+    /**
+     * Returns the SELECT of one row.
+     *
+     * @param array<string, string> $provided
+     * @param list<string> $tableColumns
+     */
+    public function row(array $provided, string $table, array $tableColumns): string
+    {
+        $relation = $this->relations->get($table);
+        $types = $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'];
+        $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
+        $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
+        $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
+        $generated = $this->identities->allocateMissing($table, $strategies, array_keys($provided), $existing);
+        $selects = [];
+        foreach ((new InsertRowProjectionPlanner())->plan($tableColumns, $provided, $defaults, $generated) as $projection) {
+            $column = $projection->targetColumn();
+            $expression = $projection->providedExpression()
+                ?? $projection->defaultExpressionValue()
+                ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : 'NULL');
+            $type = $types[$column] ?? null;
+            $selects[] = ($type === null ? $expression : $this->castRenderer->renderCast($expression, $type)) . ' AS ' . $this->quoter->quote($column);
+        }
+        return 'SELECT ' . implode(', ', $selects);
+    }
+
+    /**
+     * Returns the SELECT of the rows a query gives, read from a CTE that numbers its columns.
+     *
+     * @param list<string> $tableColumns
+     * @param list<string> $sourceColumns
+     * @throws UnsupportedSqlException
+     */
+    public function fromQuery(InsertClause $insert, SourceText $source, string $table, array $tableColumns, array $sourceColumns, string $sql): WriteSelect
+    {
+        if ($insert->querySpan === null) {
+            throw new UnsupportedSqlException($sql, 'Failed to extract SELECT from INSERT ... SELECT');
+        }
+        $relation = $this->relations->get($table);
+        $types = $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'];
+        $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
+        $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
+        $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
+        $starts = $this->identities->allocateSelectStarts($table, $strategies, $sourceColumns, $existing);
+        $sourceName = $this->quoter->quote(self::SOURCE);
+        $selects = [];
+        foreach ((new InsertSelectProjectionPlanner())->plan($tableColumns, $sourceColumns, $defaults, $starts) as $projection) {
+            $index = $projection->sourceIndex();
+            $start = $projection->generatedIdentityStart();
+            $expression = match (true) {
+                $index !== null => $sourceName . '.' . $this->quoter->quote('__ztd_insert_' . $index),
+                $start !== null => $start . ' + ROW_NUMBER() OVER () - 1',
+                default => $projection->defaultExpressionValue() ?? 'NULL',
+            };
+            $type = $types[$projection->targetColumn()] ?? null;
+            $selects[] = ($type === null ? $expression : $this->castRenderer->renderCast($expression, $type)) . ' AS ' . $this->quoter->quote($projection->targetColumn());
+        }
+        $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
+        return new WriteSelect(
+            'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceName,
+            [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . $source->slice($insert->querySpan) . ')'],
+        );
+    }
+
+    /**
+     * Returns the listed columns spelled as the table declares them.
+     *
+     * @param list<string> $listed
+     * @param list<string> $declared
+     * @return list<string>
+     */
+    public function declaredNames(array $listed, array $declared): array
+    {
+        $names = [];
+        foreach ($listed as $column) {
+            $match = $column;
+            foreach ($declared as $candidate) {
+                if (strcasecmp($candidate, $column) === 0) {
+                    $match = $candidate;
+                    break;
+                }
+            }
+            $names[] = $match;
+        }
+        return $names;
+    }
+}

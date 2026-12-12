@@ -6,6 +6,7 @@ namespace Tests\Unit\Rewrite\LoadData;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFile;
 
 #[CoversClass(InputFile::class)]
@@ -17,10 +18,8 @@ final class InputFileTest extends TestCase
         self::assertNotFalse($path);
         try {
             file_put_contents($path, "1,hello\n2,world\n");
-            $sql = "LOAD DATA LOCAL INFILE '" . $path . "' INTO TABLE t";
-            $statement = (new \PhpMyAdmin\SqlParser\Parser($sql))->statements[0];
-            self::assertInstanceOf(\PhpMyAdmin\SqlParser\Statements\LoadStatement::class, $statement);
-            self::assertSame("1,hello\n2,world\n", (new InputFile())->read($statement, $sql));
+
+            self::assertSame("1,hello\n2,world\n", (new InputFile())->read($path, 'LOAD DATA'));
         } finally {
             unlink($path);
         }
@@ -28,12 +27,15 @@ final class InputFileTest extends TestCase
 
     public function testReadRejectsMissingFile(): void
     {
-        $sql = "LOAD DATA INFILE 'input.csv' INTO TABLE t";
-        $statement = (new \PhpMyAdmin\SqlParser\Parser($sql))->statements[0];
-        self::assertInstanceOf(\PhpMyAdmin\SqlParser\Statements\LoadStatement::class, $statement);
-        $statement->file_name = null;
-        $this->expectException(\ZtdQuery\Exception\UnsupportedSqlException::class);
-        (new InputFile())->read($statement, $sql);
+        $this->expectException(UnsupportedSqlException::class);
+
+        (new InputFile())->read(sys_get_temp_dir() . '/ztd-missing-load-input.csv', 'LOAD DATA');
     }
 
+    public function testReadRejectsEmptyPath(): void
+    {
+        $this->expectException(UnsupportedSqlException::class);
+
+        (new InputFile())->read('', 'LOAD DATA');
+    }
 }

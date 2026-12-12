@@ -31,7 +31,7 @@ final class MySqlGeneratedColumnProjectorTest extends TestCase
             (new MySqlGeneratedColumnProjector())->project(
                 'SELECT 5 AS `qty`, 10 AS `unit_price`, NULL AS `total`',
                 ['qty', 'unit_price', 'total'],
-                ['total' => '(qty * unit_price)'],
+                ['total' => 'qty * unit_price'],
             ),
         );
     }

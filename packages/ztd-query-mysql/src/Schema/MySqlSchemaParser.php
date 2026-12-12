@@ -4,26 +4,33 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Schema;
 
-use PhpMyAdmin\SqlParser\Statements\CreateStatement;
-use ZtdQuery\Platform\MySql\Schema\Key\MySqlForeignKeyDefinitionParser;
-use ZtdQuery\Platform\MySql\Schema\Partition\MySqlPartitioningParser;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
+use SqlSemantics\Platform\MySql\Statement;
+use SqlSemantics\StatementKind;
+use ZtdQuery\Platform\MySql\Schema\Create\DeclaredTable;
+use ZtdQuery\Platform\MySql\Schema\Partition\PartitionClause;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Schema\TableDefinition;
 
 /**
- * MySQL implementation of SchemaParser using phpMyAdmin SQL parser.
+ * Reads the definition of a table from its CREATE TABLE statement, as SQL Semantics declares it.
+ *
+ * @visibility public
+ * @example Read a table definition
+ *     $definition = (new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE)');
+ *     $definition?->primaryKeys // => ['id']
+ *     $definition?->uniqueConstraints // => ['email' => ['email']]
  */
 final class MySqlSchemaParser implements SchemaParser
 {
-    private MySqlParser $parser;
+    private MySqlStatementAnalyzer $analyzer;
 
     /**
-     * Configure the dependencies used by this operation.
+     * Reads statements with the given analyzer, or with a new one.
      */
-    public function __construct(MySqlParser $parser)
+    public function __construct(?MySqlStatementAnalyzer $analyzer = null)
     {
-        $this->parser = $parser;
+        $this->analyzer = $analyzer ?? new MySqlStatementAnalyzer();
     }
 
     /**
@@ -31,31 +38,25 @@ final class MySqlSchemaParser implements SchemaParser
      */
     public function parse(string $createTableSql): ?TableDefinition
     {
-        $statements = $this->parser->parse($createTableSql);
-        if ($statements === []) {
+        $statement = $this->analyzer->analyze($createTableSql);
+        return $statement === null ? null : $this->fromStatement($statement);
+    }
+
+    /**
+     * Returns the definition an analyzed CREATE TABLE declares, or null for any other statement.
+     */
+    public function fromStatement(Statement $statement): ?TableDefinition
+    {
+        if ($statement->kind() !== StatementKind::CreateTable) {
             return null;
         }
-
-        $stmt = $statements[0];
-        if (!$stmt instanceof CreateStatement) {
+        $declaration = $statement->declarations()[0] ?? null;
+        if ($declaration === null) {
             return null;
         }
-
-        if (!is_iterable($stmt->fields)) {
-            return null;
-        }
-
-        $builder = new DefinitionBuilder();
-        foreach ($stmt->fields as $field) {
-            if ($field->type !== null && ($field->name ?? '') === '') {
-                continue;
-            }
-            $builder->addColumn($field);
-            $builder->addKey($field);
-        }
-        return $builder->build(
-            (new MySqlForeignKeyDefinitionParser())->parseCreateTable($createTableSql),
-            is_string($stmt->partitionBy) ? (new MySqlPartitioningParser())->parse($stmt) : null,
+        return (new DeclaredTable())->definition(
+            $declaration,
+            (new PartitionClause($this->analyzer->decoder()))->of($statement),
         );
     }
 }

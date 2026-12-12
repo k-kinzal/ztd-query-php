@@ -6,6 +6,7 @@ namespace ZtdQuery\Platform\MySql\Schema;
 
 use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Platform\MySql\Schema\View\MySqlViewDefinitionParser;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\SchemaReflector;
 use ZtdQuery\Platform\ViewReflector;
 
@@ -22,7 +23,7 @@ final class MySqlSchemaReflector implements SchemaReflector, ViewReflector
     /**
      * Configure the dependencies used by this operation.
      */
-    public function __construct(ConnectionInterface $connection)
+    public function __construct(ConnectionInterface $connection, private ?MySqlStatementAnalyzer $analyzer = null)
     {
         $this->connection = $connection;
     }
@@ -101,7 +102,7 @@ final class MySqlSchemaReflector implements SchemaReflector, ViewReflector
             if (!is_string($createSql)) {
                 continue;
             }
-            $definition = (new MySqlViewDefinitionParser())->fromCreateStatement($createSql);
+            $definition = (new MySqlViewDefinitionParser($this->analyzer))->fromCreateStatement($createSql);
             if ($definition !== null) {
                 $definitions[$viewName] = $definition;
             }

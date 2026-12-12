@@ -15,7 +15,6 @@ use ZtdQuery\Shadow\ShadowTransactions;
 
 #[CoversClass(MySqlTransactionStatementParser::class)]
 #[UsesClass(MySqlLexerProfile::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Sql\Transaction\TokenReader::class)]
 final class MySqlTransactionStatementParserTest extends TestCase
 {
     #[DataProvider('providerMySqlTransactionForms')]

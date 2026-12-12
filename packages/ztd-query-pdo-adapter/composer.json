@@ -21,6 +21,7 @@
         "k-kinzal/sql-fixture": "dev-main",
         "k-kinzal/sql-parser": "dev-main",
         "k-kinzal/sql-semantics": "dev-main",
+        "k-kinzal/sql-semantics-mysql": "dev-main",
         "k-kinzal/sql-semantics-sqlite": "dev-main",
         "k-kinzal/ztd-query-mysql": "dev-main",
         "k-kinzal/ztd-query-postgres": "dev-main",
@@ -121,6 +122,15 @@
             "options": {
                 "versions": {
                     "k-kinzal/sql-semantics-sqlite": "dev-main"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../sql-semantics-mysql",
+            "options": {
+                "versions": {
+                    "k-kinzal/sql-semantics-mysql": "dev-main"
                 }
             }
         }

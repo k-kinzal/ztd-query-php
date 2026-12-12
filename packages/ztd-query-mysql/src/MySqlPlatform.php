@@ -4,24 +4,16 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql;
 
-use PhpMyAdmin\SqlParser\Context;
+use SqlSemantics\Platform\MySql\Mode;
 use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Platform;
 use ZtdQuery\Platform\CopySupport;
-use ZtdQuery\Platform\MySql\Connection\MySqlSessionSqlModeReflector;
+use ZtdQuery\Platform\MySql\Connection\MySqlServerSession;
 use ZtdQuery\Platform\MySql\Connection\Result\MySqlResultColumnTypeResolver;
-use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\ReplaceTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\MySql\Rewrite\Transformer\UpdateTransformer;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector;
-use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\ParameterBindingCompiler;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
 use ZtdQuery\Rewrite\SqlRewriter;
@@ -33,7 +25,9 @@ use ZtdQuery\Shadow\ShadowStore;
  * Database semantics for MySQL.
  *
  * Inject this platform into a QueryExecutor or a driver adapter. Each executor owns
- * its session state and receives an independent rewrite pipeline.
+ * its session state and receives an independent rewrite pipeline. Statements are read as the connected server
+ * reads them: with the grammar of its version, under its session `sql_mode`, and with its current database as the
+ * one unqualified table names belong to, all read when the schema is reflected.
  * @visibility public
  * @example Inject database semantics without creating a session
  *     $platform = new \ZtdQuery\Platform\MySql\MySqlPlatform();
@@ -41,25 +35,23 @@ use ZtdQuery\Shadow\ShadowStore;
  */
 final class MySqlPlatform implements Platform
 {
+    private ?MySqlStatementAnalyzer $analyzer = null;
+
     /**
      * {@inheritDoc}
      */
     public function reflectSchema(ConnectionInterface $connection): TableDefinitionRegistry
     {
-        Context::setMode((new MySqlSessionSqlModeReflector($connection))->reflect());
-
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
+        $session = MySqlServerSession::of($connection);
+        $this->analyzer = new MySqlStatementAnalyzer($session->version, Mode::fromString($session->sqlMode), $session->database);
+        $schemaParser = new MySqlSchemaParser($this->analyzer);
         $registry = new TableDefinitionRegistry();
-
-        $reflector = new MySqlSchemaReflector($connection);
-        foreach ($reflector->reflectAll() as $tableName => $createSql) {
+        foreach ((new MySqlSchemaReflector($connection, $this->analyzer))->reflectAll() as $tableName => $createSql) {
             $definition = $schemaParser->parse($createSql);
             if ($definition !== null) {
                 $registry->register($tableName, $definition);
             }
         }
-
         return $registry;
     }
 
@@ -68,12 +60,10 @@ final class MySqlPlatform implements Platform
      */
     public function reflectViews(ConnectionInterface $connection): ViewDefinitionSet
     {
-        $reflector = new MySqlSchemaReflector($connection);
         $views = new ViewDefinitionSet();
-        foreach ($reflector->reflectViews() as $viewName => $definition) {
+        foreach ((new MySqlSchemaReflector($connection, $this->analyzer))->reflectViews() as $viewName => $definition) {
             $views->register($viewName, $definition);
         }
-
         return $views;
     }
 
@@ -82,18 +72,7 @@ final class MySqlPlatform implements Platform
      */
     public function createRewriter(ShadowStore $store, TableDefinitionRegistry $registry, ViewDefinitionSet $views): SqlRewriter
     {
-        $parser = new MySqlParser();
-        $schemaParser = new MySqlSchemaParser($parser);
-
-        $guard = new MySqlQueryGuard($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $replaceTransformer = new ReplaceTransformer($parser, $selectTransformer);
-        $transformer = new MySqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer, $replaceTransformer);
-        $mutationResolver = new MySqlMutationResolver($store, $registry, $schemaParser, $updateTransformer, $deleteTransformer);
-        return new MySqlRewriter($guard, $store, $registry, $transformer, $mutationResolver, $parser, $views);
+        return new MySqlRewriter($store, $registry, $views, $this->analyzer);
     }
 
     /**

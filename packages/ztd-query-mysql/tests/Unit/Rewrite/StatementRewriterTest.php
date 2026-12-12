@@ -6,139 +6,246 @@ namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Platform\MySql\Statement;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
+use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\StatementRewriter;
+use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
+use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
+use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
+use ZtdQuery\Rewrite\AffectedRowsMode;
+use ZtdQuery\Rewrite\QueryKind;
+use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Schema\ViewDefinitionSet;
+use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
+use ZtdQuery\Shadow\Mutation\Table\TruncateMutation;
+use ZtdQuery\Shadow\ShadowStore;
 
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\DmlWhereClauseExtractor::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\InsertSelectSourceExtractor::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnAction::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnAlteration::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\ColumnDefinitionParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\CreateTableRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\OperationApplier::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\PrimaryKeyAlteration::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\StoredColumns::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\UnsupportedKeyword::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Row\RowMutationResolver::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\TableMutationResolver::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\TargetName::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Cte\MySqlCteShadowComposer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\MySqlForeignKeyDefinitionParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\FullText\MySqlFullTextSearchRewriter::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\MySqlNativeUpsertProjector::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Partition\MySqlPartitionSelectionRewriter::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Schema\Partition\MySqlPartitioningParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Diagnostic\MySqlReadOnlyDiagnosticStatement::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\MySqlSelectRelationParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Type\MySqlTypeSemantics::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Upsert\MySqlUpsertAssignmentExtractor::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\MySqlUpsertExpressionParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\View\MySqlViewShadowRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Alter\OptionList::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\AssignmentExpression::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Cte\HeaderParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Cte\IdentifierReferences::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Diagnostic\DiagnosticKeywords::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\OptionalInsertIntoNormalizer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\ExpressionNames::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\ReferenceReader::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Upsert\AssignmentReader::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\ExpressionReader::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\LiteralReader::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\StringLiteral::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\FullText\ExpressionEditor::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Partition\SelectionReader::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Partition\SourceProjection::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\ConflictPredicate::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\ExpressionBinder::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\MetadataColumns::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Upsert\QualifiedColumn::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Classification\CteStatementKind::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Context\TableContext::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Validation\AlterTableGuard::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Validation\ReplaceColumns::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Schema\DefinitionBuilder::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\DefinitionReader::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\TokenReader::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Schema\Partition\PredicateCompiler::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\DeleteTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Delete\ResultSelect::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Delete\TargetProjection::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertRowRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertSelectRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Insert\InsertTarget::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Insert\ReplaceStatementConverter::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Insert\ResultProjection::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlSelectListAliaser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\ReplaceTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\SelectTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Select\ExpressionAliaser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Set\OrderRewriter::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Set\ValueNormalizer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Shadow\CteRows::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\UpdateTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Update\ResultSelect::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Transformer\Update\TargetProjection::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\CastTypeResolver::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Type\RankEdits::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\UpdateAssignmentExtractor::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Dml\UpdateSourceExtractor::class)]
 #[CoversClass(StatementRewriter::class)]
 final class StatementRewriterTest extends TestCase
 {
     public function testRewriteStatement(): void
     {
-        $parser = new \ZtdQuery\Platform\MySql\Sql\MySqlParser();
-        $store = new \ZtdQuery\Shadow\ShadowStore();
-        $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-        $select = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\SelectTransformer();
-        $insert = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertTransformer($parser, $select);
-        $update = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\UpdateTransformer($parser, $select);
-        $delete = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\DeleteTransformer($parser, $select);
-        $replace = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\ReplaceTransformer($parser, $select);
-        $transformer = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlTransformer($parser, $select, $insert, $update, $delete, $replace);
-        $resolver = new \ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver($store, $registry, new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser($parser), $update, $delete);
-        $rewriter = new StatementRewriter(new \ZtdQuery\Platform\MySql\Rewrite\Cte\MySqlCteShadowComposer(), new \ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard($parser), $resolver, $parser, $registry, $store, $transformer, new \ZtdQuery\Schema\ViewDefinitionSet());
-        $statement = (new \PhpMyAdmin\SqlParser\Parser('SELECT 1'))->statements[0];
-        self::assertInstanceOf(\PhpMyAdmin\SqlParser\Statements\SelectStatement::class, $statement);
-        $plan = $rewriter->rewriteStatement($statement, 'SELECT 1');
-        self::assertSame('SELECT 1', $plan->sql());
-        self::assertSame(\ZtdQuery\Rewrite\QueryKind::READ, $plan->kind());
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $store->set('users', [['id' => 1, 'name' => 'Alice']]);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+
+        $plan = $rewriter->rewriteStatement('SELECT name FROM users WHERE id = ?', 'SELECT name FROM users WHERE id = ?');
+
+        self::assertSame(QueryKind::READ, $plan->kind());
+        self::assertStringStartsWith('WITH `users` AS', $plan->sql());
+        self::assertStringEndsWith('SELECT name FROM users WHERE id = ?', $plan->sql());
         self::assertNull($plan->mutation());
     }
 
-    public function testMutationStatement(): void
+    public function testRead(): void
     {
-        $parser = new \ZtdQuery\Platform\MySql\Sql\MySqlParser();
-        $store = new \ZtdQuery\Shadow\ShadowStore();
-        $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-        $select = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\SelectTransformer();
-        $insert = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\InsertTransformer($parser, $select);
-        $update = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\UpdateTransformer($parser, $select);
-        $delete = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\DeleteTransformer($parser, $select);
-        $replace = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\ReplaceTransformer($parser, $select);
-        $transformer = new \ZtdQuery\Platform\MySql\Rewrite\Transformer\MySqlTransformer($parser, $select, $insert, $update, $delete, $replace);
-        $resolver = new \ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver($store, $registry, new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser($parser), $update, $delete);
-        $rewriter = new StatementRewriter(new \ZtdQuery\Platform\MySql\Rewrite\Cte\MySqlCteShadowComposer(), new \ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard($parser), $resolver, $parser, $registry, $store, $transformer, new \ZtdQuery\Schema\ViewDefinitionSet());
-        $statement = (new \PhpMyAdmin\SqlParser\Parser('WITH c AS (SELECT 1) UPDATE users SET id = 2'))->statements[0];
-        self::assertInstanceOf(\PhpMyAdmin\SqlParser\Statements\WithStatement::class, $statement);
-        $mutation = $rewriter->mutationStatement($statement, 'WITH c AS (SELECT 1) UPDATE users SET id = 2');
-        self::assertInstanceOf(\PhpMyAdmin\SqlParser\Statements\UpdateStatement::class, $mutation);
-        self::assertSame('UPDATE users SET id = 2', $mutation->build());
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze('SELECT id FROM users');
+        self::assertNotNull($statement);
+
+        $sql = $rewriter->read($statement);
+
+        self::assertStringStartsWith('WITH `users` AS (SELECT CAST(NULL AS SIGNED) AS `id` FROM DUAL WHERE 0)', $sql);
+        self::assertStringEndsWith('SELECT id FROM users', $sql);
     }
 
+    public function testWrite(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze('TRUNCATE TABLE users');
+        self::assertNotNull($statement);
+
+        $plan = $rewriter->write($statement, 'TRUNCATE TABLE users');
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertSame('SELECT 1 FROM DUAL WHERE FALSE', $plan->sql());
+        self::assertInstanceOf(TruncateMutation::class, $plan->mutation());
+        self::assertSame(AffectedRowsMode::None, $plan->affectedRowsMode());
+    }
+
+    public function testInsert(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $sql = "INSERT INTO users (name, id) VALUES ('Bob', 2)";
+        $statement = $analyzer->analyze($sql, (new SessionCatalog($analyzer, $registry, $store, new ViewDefinitionSet()))->context());
+        self::assertNotNull($statement);
+        $clause = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $clause);
+        [$relations, , $source] = $rewriter->shadowed($statement);
+
+        $select = $rewriter->insert($statement, $clause, $relations, $source, $sql);
+
+        self::assertStringContainsString("CAST('Bob' AS CHAR) AS `name`", $select->select);
+        self::assertStringContainsString('CAST(2 AS SIGNED) AS `id`', $select->select);
+    }
+
+    public function testSchemaChange(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $context = (new SessionCatalog($analyzer, $registry, $store, new ViewDefinitionSet()))->context();
+        $sql = 'ALTER TABLE users DROP COLUMN name';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        $plan = $rewriter->schemaChange($statement, $context, $sql, $sql);
+
+        self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
+        self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
+        self::assertStringEndsWith('SELECT `id` AS `id` FROM `users`', $plan->sql());
+    }
+
+    public function testShadowed(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze('SELECT id FROM users');
+        self::assertInstanceOf(Statement::class, $statement);
+
+        [$relations, $shadowed, $source] = $rewriter->shadowed($statement);
+
+        self::assertSame(['id'], $relations->columns('users'));
+        self::assertSame([], $shadowed->declaredNames());
+        self::assertSame(0, $source->positionalCount());
+    }
+
+    public function testBound(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze('SELECT ?');
+        self::assertNotNull($statement);
+
+        self::assertSame('SELECT ?', $rewriter->bound('SELECT :__ztd_p1', $statement));
+    }
+
+    public function testWriteResolvesAnInsertMutation(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze('INSERT INTO users VALUES (1)');
+        self::assertNotNull($statement);
+
+        $plan = $rewriter->write($statement, 'INSERT INTO users VALUES (1)');
+
+        self::assertInstanceOf(InsertMutation::class, $plan->mutation());
+        self::assertStringContainsString('CAST(1 AS SIGNED) AS `id`', $plan->sql());
+    }
 }

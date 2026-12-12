@@ -64,10 +64,14 @@ deptrac:
       collectors:
         - type: classLike
           value: ^ZtdQuery\\Exception\\
+    - name: SqlSemantics
+      collectors:
+        - type: classLike
+          value: ^SqlSemantics\\
     - name: SqlParser
       collectors:
         - type: classLike
-          value: ^PhpMyAdmin\\SqlParser\\
+          value: ^SqlParser\\
     - name: Composer
       collectors:
         - type: classLike
@@ -84,30 +88,35 @@ deptrac:
       - CoreConnection
       - CoreSchema
       - CoreConfig
-      - SqlParser
+      - SqlSemantics
       - Composer
     Simulation:
+      - SqlSemantics
+      - SqlParser
+      - Schema
       - Sql
       - CoreSimulation
       - CoreContract
       - CoreSchema
       - CoreSql
       - CoreException
-      - SqlParser
     Connection:
       - Schema
       - CoreContract
       - CoreConnection
       - CoreSchema
     Schema:
+      - SqlSemantics
+      - SqlParser
       - Sql
       - CoreContract
       - CoreConnection
       - CoreSchema
       - CoreSql
-      - SqlParser
     Sql:
+      - SqlSemantics
+      - SqlParser
       - CoreContract
       - CoreSchema
       - CoreSql
-      - SqlParser
+      - CoreException

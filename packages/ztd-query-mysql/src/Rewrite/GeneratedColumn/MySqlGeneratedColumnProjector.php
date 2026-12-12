@@ -41,7 +41,7 @@ final class MySqlGeneratedColumnProjector
             $expression = $generatedExpressions[$column] ?? null;
             $selects[] = $expression === null
                 ? "$sourceAlias.$quotedColumn AS $quotedColumn"
-                : "$expression AS $quotedColumn";
+                : "($expression) AS $quotedColumn";
         }
 
         return 'SELECT ' . implode(', ', $selects) . " FROM ($sourceSql) AS $sourceAlias";

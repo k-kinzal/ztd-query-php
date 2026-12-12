@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ZtdQuery\Platform\MySql\Rewrite\Projection;
+
+use SqlSemantics\Binding\ColumnReference;
+use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Clause\UpdateClause;
+use SqlSemantics\Platform\MySql\Statement;
+use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
+use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Shadow\Mutation\MutationRowIdentity;
+use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationRow;
+
+/**
+ * Turns an UPDATE into the SELECT of the rows it would leave.
+ *
+ * A single-table UPDATE selects each row it matches with the assigned columns replaced, and its primary key as it
+ * was, so that the row can be found again. A multi-table UPDATE selects, for each table it assigns, every column
+ * and the primary key, under the names {@see MultiTableMutationRow} reads them by.
+ *
+ * @visibility ZtdQuery\Platform\MySql
+ */
+final class UpdateProjection
+{
+    private MySqlIdentifierQuoter $quoter;
+
+    private WriteTargets $targets;
+
+    /**
+     * Binds the shadowed relations and the statement the assignments are read from.
+     */
+    public function __construct(private ShadowRelations $relations, private Statement $statement, private SourceText $source)
+    {
+        $this->quoter = new MySqlIdentifierQuoter();
+        $this->targets = new WriteTargets($relations);
+    }
+
+    /**
+     * Returns the SELECT of the rows the UPDATE would leave.
+     *
+     * @throws UnsupportedSqlException When an assignment names no table the statement writes.
+     */
+    public function of(UpdateClause $update, string $sql): WriteSelect
+    {
+        $targets = $this->assignedTargets($update, $sql);
+        if (count($targets) === 1 && count($this->targets->distinct($update->targets)) === 1) {
+            return $this->single($update, $targets[0], $sql);
+        }
+        return $this->multiple($update, $targets, $sql);
+    }
+
+    /**
+     * Returns the SELECT of a single-table UPDATE.
+     */
+    public function single(UpdateClause $update, TableReference $target, string $sql): WriteSelect
+    {
+        $qualifier = $this->targets->qualifier($target);
+        $assigned = $this->assigned($update, $target, true, $sql);
+        $selects = [];
+        foreach ($assigned as $column => $expression) {
+            $selects[] = $expression . ' AS ' . $this->quoter->quote($column);
+        }
+        foreach ($this->targets->columns($target) as $column) {
+            if (!array_key_exists($column, $assigned)) {
+                $selects[] = $qualifier . '.' . $this->quoter->quote($column);
+            }
+        }
+        $identity = new MutationRowIdentity();
+        foreach ($this->targets->primaryKeys($target) as $primaryKey) {
+            $selects[] = $qualifier . '.' . $this->quoter->quote($primaryKey) . ' AS ' . $this->quoter->quote($identity->column($primaryKey));
+        }
+        return new WriteSelect('SELECT ' . implode(', ', $selects) . $this->rest($update));
+    }
+
+    /**
+     * Returns the SELECT of a multi-table UPDATE.
+     *
+     * @param list<TableReference> $targets
+     */
+    public function multiple(UpdateClause $update, array $targets, string $sql): WriteSelect
+    {
+        $codec = new MultiTableMutationRow();
+        $selects = [];
+        foreach ($targets as $index => $target) {
+            $qualifier = $this->targets->qualifier($target);
+            $assigned = $this->assigned($update, $target, false, $sql);
+            foreach ($this->targets->columns($target) as $columnIndex => $column) {
+                $value = $assigned[$column] ?? $qualifier . '.' . $this->quoter->quote($column);
+                $selects[] = $value . ' AS ' . $this->quoter->quote($codec->valueColumn($index, $columnIndex));
+            }
+            foreach ($this->targets->primaryKeys($target) as $keyIndex => $primaryKey) {
+                $selects[] = $qualifier . '.' . $this->quoter->quote($primaryKey) . ' AS ' . $this->quoter->quote($codec->identityColumn($index, $keyIndex));
+            }
+        }
+        return new WriteSelect('SELECT ' . implode(', ', $selects) . $this->rest($update));
+    }
+
+    /**
+     * Returns the tables the statement assigns, once each, in the order the statement names them.
+     *
+     * @return list<TableReference>
+     * @throws UnsupportedSqlException
+     */
+    public function assignedTargets(UpdateClause $update, string $sql): array
+    {
+        $targets = $this->targets->distinct($update->targets);
+        $assigned = [];
+        foreach ($update->assignments as $assignment) {
+            $target = $this->targets->of($assignment, $targets);
+            if ($target === null) {
+                throw new UnsupportedSqlException($sql, 'Cannot resolve the table an UPDATE assignment writes');
+            }
+            $assigned[spl_object_id($target)] = $target;
+        }
+        return array_values(array_filter($targets, static fn (TableReference $target): bool => isset($assigned[spl_object_id($target)])));
+    }
+
+    /**
+     * Returns the expressions the statement assigns the columns of one target.
+     *
+     * @return array<string, string>
+     */
+    public function assigned(UpdateClause $update, TableReference $target, bool $sequential, string $sql): array
+    {
+        $targets = $this->targets->distinct($update->targets);
+        $assignments = [];
+        foreach ($update->assignments as $assignment) {
+            if ($this->targets->of($assignment, $targets) === $target) {
+                $assignments[] = [$assignment, $this->targets->column($target, $assignment->column)];
+            }
+        }
+        $relation = $this->relations->get($this->targets->table($target));
+        $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
+        $readsRow = fn (ColumnReference $column): bool => $column->scopeId === $update->scopeId
+            && strcasecmp($column->table->name->name ?? '', $target->name->name) === 0
+            && ($column->qualifier === null || strcasecmp($column->qualifier, $target->alias ?? $target->name->name) === 0);
+        return (new AssignedExpressions($this->statement, $this->source, $readsRow))->of($assignments, $defaults, $sequential);
+    }
+
+    /**
+     * Returns the FROM, WHERE, ORDER BY and LIMIT clauses of the SELECT, from the statement's own.
+     */
+    public function rest(UpdateClause $update): string
+    {
+        return ($update->fromSpan === null ? '' : ' FROM ' . $this->source->slice($update->fromSpan))
+            . ($update->whereSpan === null ? '' : ' WHERE ' . $this->source->slice($update->whereSpan))
+            . ($update->orderBySpan === null ? '' : ' ORDER BY ' . $this->source->slice($update->orderBySpan))
+            . ($update->limitSpan === null ? '' : ' LIMIT ' . $this->source->slice($update->limitSpan));
+    }
+}

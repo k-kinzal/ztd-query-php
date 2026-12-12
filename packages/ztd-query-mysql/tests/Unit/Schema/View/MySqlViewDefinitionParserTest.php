@@ -11,7 +11,6 @@ use ZtdQuery\Platform\MySql\Schema\View\MySqlViewDefinitionParser;
 use ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile;
 use ZtdQuery\Platform\MySql\Sql\Relation\MySqlSelectRelationParser;
 
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Relation\ReferenceReader::class)]
 #[CoversClass(MySqlViewDefinitionParser::class)]
 #[UsesClass(MySqlLexerProfile::class)]
 #[UsesClass(MySqlSelectRelationParser::class)]

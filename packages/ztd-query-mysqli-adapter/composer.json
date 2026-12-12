@@ -20,6 +20,9 @@
         "k-kinzal/container": "dev-main",
         "k-kinzal/php-ai-toolkit": "dev-main",
         "k-kinzal/sql-fixture": "dev-main",
+        "k-kinzal/sql-parser": "dev-main",
+        "k-kinzal/sql-semantics": "dev-main",
+        "k-kinzal/sql-semantics-mysql": "dev-main",
         "phpbench/phpbench": "^1.4",
         "phpcompatibility/php-compatibility": "^10.0.0-alpha2",
         "phpstan/phpstan": "^2.1",
@@ -66,6 +69,33 @@
             "options": {
                 "versions": {
                     "k-kinzal/container": "dev-main"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../sql-parser",
+            "options": {
+                "versions": {
+                    "k-kinzal/sql-parser": "dev-main"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../sql-semantics",
+            "options": {
+                "versions": {
+                    "k-kinzal/sql-semantics": "dev-main"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../sql-semantics-mysql",
+            "options": {
+                "versions": {
+                    "k-kinzal/sql-semantics-mysql": "dev-main"
                 }
             }
         }

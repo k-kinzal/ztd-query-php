@@ -4,29 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Rewrite\LoadData;
 
-use PhpMyAdmin\SqlParser\Statements\LoadStatement;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
-use ZtdQuery\Platform\MySql\Sql\MySqlParser;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Partition\MySqlPartitioningParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\OptionalInsertIntoNormalizer::class)]
-
-
-
-
-
-
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\DefinitionBuilder::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\DefinitionReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\TokenReader::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Partition\PredicateCompiler::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\CastTypeResolver::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
@@ -34,17 +22,11 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter::class)]
-#[UsesClass(MySqlParser::class)]
 #[UsesClass(MySqlSchemaParser::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Key\MySqlForeignKeyDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\ColumnMapping::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFile::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\InputFormat::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\InsertQuery::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\RecordParser::class)]
-#[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\LoadData\RowProjector::class)]
 final class MySqlLoadDataProjectorTest extends TestCase
 {
     public function testProjectsDefaultTabSeparatedInputAndNullMarker(): void
@@ -56,18 +38,18 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50), slug VARCHAR(50) AS (LOWER(name)))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items IGNORE 0 LINES";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringStartsWith('INSERT IGNORE INTO `items` (`id`, `name`) VALUES ', $projected);
         self::assertStringContainsString("CAST('Alice' AS CHAR)", $projected);
@@ -88,9 +70,9 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50), source VARCHAR(50) DEFAULT \'load\')',
         );
         self::assertNotNull($definition);
@@ -99,10 +81,10 @@ final class MySqlLoadDataProjectorTest extends TestCase
             . "' INTO TABLE items FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY '\\\\'"
             . " LINES STARTING BY '>' TERMINATED BY '\\r\\n' IGNORE 1 LINES (id, @raw)"
             . ' SET name = UPPER(@raw)';
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringStartsWith('INSERT INTO `items` (`id`, `name`) VALUES ', $projected);
         self::assertStringContainsString("UPPER(CAST('Alice, A' AS CHAR))", $projected);
@@ -111,7 +93,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         self::assertStringNotContainsString("CAST('>1' AS CHAR)", $projected);
         self::assertStringNotContainsString('header', $projected);
         self::assertStringNotContainsString('ignored', $projected);
-        self::assertSame(1, substr_count($projected, '), ('));
+        self::assertSame(2, substr_count($projected, 'UPPER('));
     }
 
     public function testProjectsReplaceAndMissingFieldsAsDefault(): void
@@ -123,19 +105,19 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50) DEFAULT \'unknown\')',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
             . "' REPLACE INTO TABLE items (id, name)";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringStartsWith('REPLACE INTO `items` (`id`, `name`) VALUES ', $projected);
         self::assertStringEndsWith("(CAST('7' AS CHAR), DEFAULT)", $projected);
@@ -151,19 +133,19 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items IGNORE 1 LINES";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringNotContainsString('header', $projected);
         self::assertStringContainsString("CAST('1' AS CHAR), CAST('Alice' AS CHAR)", $projected);
@@ -181,18 +163,18 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringContainsString("CAST('1' AS CHAR), CAST('Alice' AS CHAR)", $projected);
         self::assertStringContainsString("CAST('2' AS CHAR), CAST('Bob' AS CHAR)", $projected);
@@ -208,18 +190,18 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT PRIMARY KEY, doubled INT AS (id * 2), name VARCHAR(50))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringStartsWith('INSERT INTO `items` (`id`, `name`) VALUES ', $projected);
         self::assertStringEndsWith("(CAST('1' AS CHAR), CAST('Alice' AS CHAR))", $projected);
@@ -234,35 +216,35 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse('CREATE TABLE items (id INT PRIMARY KEY)');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY)');
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' IGNORE INTO TABLE items";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
-        self::assertSame('INSERT IGNORE INTO `items` (`id`) SELECT NULL AS `id` WHERE FALSE', $projected);
+        self::assertSame('INSERT IGNORE INTO `items` (`id`) SELECT NULL AS `id` FROM DUAL WHERE FALSE', $projected);
     }
 
     public function testRejectsUnreadableInputBeforeProjection(): void
     {
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse('CREATE TABLE items (id INT PRIMARY KEY)');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY)');
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA LOCAL INFILE '/path/that/does/not/exist' INTO TABLE items";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('input file is not readable');
 
-        (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        (new MySqlLoadDataProjector($registry))->project($statement, $sql);
     }
 
     public function testRejectsGeneratedColumnTargets(): void
@@ -274,21 +256,21 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT PRIMARY KEY, doubled INT AS (id * 2))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items (doubled)";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('generated column');
 
-        (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        (new MySqlLoadDataProjector($registry))->project($statement, $sql);
     }
 
     public function testDecodesControlEscapesAndEscapedRecordTerminators(): void
@@ -301,18 +283,18 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT PRIMARY KEY, payload VARCHAR(255))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
         $decoded = "A\0B\x08C\nD\rE\tF\x1aG\\H\nJ";
 
         self::assertStringContainsString("CONVERT(X'" . bin2hex($decoded) . "' USING utf8mb4)", $projected);
@@ -329,19 +311,19 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT, a VARCHAR(20), b VARCHAR(20), c VARCHAR(20), d VARCHAR(20), e VARCHAR(20))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY '\\\\'";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringContainsString("CAST('A\"B' AS CHAR)", $projected);
         self::assertStringContainsString("CAST('NULL' AS CHAR)", $projected);
@@ -359,19 +341,19 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT, name VARCHAR(20), note VARCHAR(20), source VARCHAR(20))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items (id, @Raw, source) SET name = UPPER(@RAW), note = CONCAT(@raw, '!')";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringContainsString('`id`, `name`, `note`, `source`', $projected);
         self::assertStringContainsString("UPPER(CAST('alice' AS CHAR))", $projected);
@@ -381,38 +363,35 @@ final class MySqlLoadDataProjectorTest extends TestCase
 
     public function testRejectsAMissingTargetBeforeReadingTheInput(): void
     {
-        $parser = new MySqlParser();
-        $statement = $parser->parseSingleLogicalStatement(
-            "LOAD DATA INFILE '/path/that/does/not/exist' INTO TABLE items",
-        );
-        self::assertInstanceOf(LoadStatement::class, $statement);
-        $statement->table = null;
+        $parser = new MySqlStatementAnalyzer();
+        $sql = "LOAD DATA INFILE '/path/that/does/not/exist' INTO TABLE items";
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        self::expectException(UnsupportedSqlException::class);
-        self::expectExceptionMessage('Cannot resolve LOAD DATA target');
+        self::expectException(UnknownSchemaException::class);
 
-        (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->project('LOAD DATA', $statement);
+        (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->project($statement, $sql);
     }
 
     public function testRejectsAReadableDirectoryAsANonFileInput(): void
     {
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse('CREATE TABLE items (id INT PRIMARY KEY)');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY)');
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $path = sys_get_temp_dir();
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('LOAD DATA input file is not readable');
 
-        (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        (new MySqlLoadDataProjector($registry))->project($statement, $sql);
     }
 
-    public function testEmptyExplicitColumnListHasNoTargetColumns(): void
+    public function testEmptyExplicitColumnListReadsEveryColumnAsMySqlDoes(): void
     {
         $stream = tmpfile();
         self::assertIsResource($stream);
@@ -421,19 +400,18 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse('CREATE TABLE items (id INT PRIMARY KEY)');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY)');
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items ()";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        self::expectException(UnsupportedSqlException::class);
-        self::expectExceptionMessage('LOAD DATA has no target columns');
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
-        (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        self::assertStringStartsWith('INSERT INTO `items` (`id`) VALUES ', $projected);
     }
 
     public function testFieldStateHandlesFirstFieldEnclosuresAndFinalEscapeBoundaries(): void
@@ -446,19 +424,19 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
-            'CREATE TABLE items (first_value VARCHAR(50), second_value VARCHAR(50))',
+        $definition = (new MySqlSchemaParser())->parse(
+            'CREATE TABLE items (first_col VARCHAR(50), second_col VARCHAR(50))',
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY '\\\\'";
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringContainsString("CAST('A\"\nB' AS CHAR), CAST('x\ny' AS CHAR)", $projected);
         self::assertStringContainsString("CAST('P\nQ' AS CHAR), CAST('r' AS CHAR)", $projected);
@@ -482,9 +460,9 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse(
+        $definition = (new MySqlSchemaParser())->parse(
             'CREATE TABLE items (id INT, name VARCHAR(100))',
         );
         self::assertNotNull($definition);
@@ -492,13 +470,13 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items (id, @raw, @version)"
             . ' SET name = CONCAT(@@version, @raw, @ + @raw, @missing, @raw)';
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
-        $projected = (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
         self::assertStringContainsString(
-            "CONCAT(@@version, CAST('alice' AS CHAR), @+ CAST('alice' AS CHAR),"
+            "CONCAT(@@version, CAST('alice' AS CHAR), @ + CAST('alice' AS CHAR),"
                 . " @missing, CAST('alice' AS CHAR))",
             $projected,
         );
@@ -521,18 +499,18 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $path = $metadata['uri'] ?? null;
         self::assertIsString($path);
 
-        $parser = new MySqlParser();
+        $parser = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser($parser))->parse('CREATE TABLE items (id INT, name VARCHAR(20))');
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT, name VARCHAR(20))');
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items " . $clause;
-        $statement = $parser->parseSingleLogicalStatement($sql);
-        self::assertInstanceOf(LoadStatement::class, $statement);
+        $statement = $parser->analyze($sql);
+        self::assertNotNull($statement);
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage($message);
 
-        (new MySqlLoadDataProjector($registry))->project($sql, $statement);
+        (new MySqlLoadDataProjector($registry))->project($statement, $sql);
     }
 }

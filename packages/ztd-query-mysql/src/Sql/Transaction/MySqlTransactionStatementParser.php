@@ -4,45 +4,64 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Sql\Transaction;
 
-use ZtdQuery\Platform\MySql\Sql\MySqlLexerProfile;
-use ZtdQuery\Sql\SqlTokenStream;
+use SqlSemantics\StatementKind;
+use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Sql\TransactionStatement;
 use ZtdQuery\Sql\TransactionStatementParser;
 
 /**
- * Implements the My Sql Transaction Statement Parser contract for MySQL.
+ * Reads the MySQL statements that begin, end or mark a point in a transaction.
+ *
+ * `START TRANSACTION` and `BEGIN` begin one, `COMMIT` and `ROLLBACK` end it, and `SAVEPOINT`, `ROLLBACK TO` and
+ * `RELEASE SAVEPOINT` work with savepoints; `WORK` may follow `BEGIN`, `COMMIT` and `ROLLBACK`. A statement with
+ * options, such as `START TRANSACTION READ ONLY` or `COMMIT AND CHAIN`, is not read as one of these.
+ *
+ * @visibility public
+ * @example Read a savepoint statement
+ *     (new \ZtdQuery\Platform\MySql\Sql\Transaction\MySqlTransactionStatementParser())->parse('SAVEPOINT `before import`') == \ZtdQuery\Sql\TransactionStatement::savepoint('before import') // => true
  */
 final class MySqlTransactionStatementParser implements TransactionStatementParser
 {
+    private MySqlStatementAnalyzer $analyzer;
+
     /**
-     * Parse for the supplied MySQL input.
+     * Reads statements with the given analyzer, or with a new one.
+     */
+    public function __construct(?MySqlStatementAnalyzer $analyzer = null)
+    {
+        $this->analyzer = $analyzer ?? new MySqlStatementAnalyzer();
+    }
+
+    /**
+     * Returns the transaction statement the SQL is, or null when it is any other statement.
      */
     public function parse(string $sql): ?TransactionStatement
     {
-        $tokens = SqlTokenStream::tokenize($sql, MySqlLexerProfile::create())->significantTokens();
-        if (($tokens[count($tokens) - 1] ?? null)?->text === ';') {
-            array_pop($tokens);
+        $statement = $this->analyzer->analyze($sql);
+        if ($statement === null || $statement->kind() !== StatementKind::Transaction) {
+            return null;
         }
-        if ((new TokenReader())->matchesAny($tokens, [['BEGIN'], ['BEGIN', 'WORK'], ['START', 'TRANSACTION']])) {
-            return TransactionStatement::begin();
+        $tokens = array_values(array_filter(
+            $statement->tree()->tokens(),
+            static fn ($token): bool => $token->text !== '' && $token->name !== ';' && $token->name !== 'WORK_SYM',
+        ));
+        $last = array_pop($tokens);
+        if ($last === null) {
+            return null;
         }
-        if ((new TokenReader())->matchesAny($tokens, [['COMMIT'], ['COMMIT', 'WORK']])) {
-            return TransactionStatement::commit();
-        }
-        if ((new TokenReader())->matchesAny($tokens, [['ROLLBACK'], ['ROLLBACK', 'WORK']])) {
-            return TransactionStatement::rollback();
-        }
-        $name = (new TokenReader())->nameAfter($tokens, [['SAVEPOINT']]);
-        if ($name !== null) {
-            return TransactionStatement::savepoint($name);
-        }
-        $name = (new TokenReader())->nameAfter($tokens, [['ROLLBACK', 'TO'], ['ROLLBACK', 'TO', 'SAVEPOINT']]);
-        if ($name !== null) {
-            return TransactionStatement::rollbackTo($name);
-        }
-        $name = (new TokenReader())->nameAfter($tokens, [['RELEASE', 'SAVEPOINT']]);
-
-        return $name !== null ? TransactionStatement::release($name) : null;
+        $name = $this->analyzer->decoder()->name($last);
+        return match (implode(' ', array_map(static fn ($token): string => $token->name, $tokens))) {
+            '' => match ($last->name) {
+                'BEGIN_SYM' => TransactionStatement::begin(),
+                'COMMIT_SYM' => TransactionStatement::commit(),
+                'ROLLBACK_SYM' => TransactionStatement::rollback(),
+                default => null,
+            },
+            'START_SYM' => $last->name === 'TRANSACTION_SYM' ? TransactionStatement::begin() : null,
+            'SAVEPOINT_SYM' => TransactionStatement::savepoint($name),
+            'ROLLBACK_SYM TO_SYM', 'ROLLBACK_SYM TO_SYM SAVEPOINT_SYM' => TransactionStatement::rollbackTo($name),
+            'RELEASE_SYM SAVEPOINT_SYM' => TransactionStatement::release($name),
+            default => null,
+        };
     }
-
 }

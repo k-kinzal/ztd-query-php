@@ -232,7 +232,7 @@ final class BehaviorTarget implements ConnectionInterface
                 if ($state === '42P01' || $code === 1146 || str_starts_with($message, 'no such table:')) {
                     return 'missing-table';
                 }
-                if ($code === 1054) {
+                if ($code === 1054 || $code === 1072) {
                     return 'missing-column';
                 }
                 if ($code === 1060) {
