@@ -16,11 +16,11 @@ use ZtdQuery\Exception\UnknownSchemaException;
  * ZTD's rule for refusing a statement it simulates.
  *
  * SQL Semantics reports what in a statement it cannot bind against the relations the session holds; it does not
- * say whether SQLite accepts the statement. That decision is ZTD's. A simulated write or schema change never
- * reaches SQLite, so nothing else would refuse it: when the analysis cannot bind such a statement against the
- * session's relations, ZTD refuses it, because SQLite holding the same tables could not bind it either.
+ * say whether PostgreSQL accepts the statement. That decision is ZTD's. A simulated write or schema change never
+ * reaches PostgreSQL, so nothing else would refuse it: when the analysis cannot bind such a statement against the
+ * session's relations, ZTD refuses it, because PostgreSQL holding the same tables could not bind it either.
  *
- * A read reaches SQLite, which decides for itself; only a table the session does not know is reported for it,
+ * A read reaches PostgreSQL, which decides for itself; only a table the session does not know is reported for it,
  * under the unknown-schema policy.
  *
  * @visibility ZtdQuery\Platform\Postgres
