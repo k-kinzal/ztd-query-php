@@ -257,6 +257,39 @@ final class MySqlRewriterTest extends TestCase
         self::assertStringEndsWith('SELECT 2 AS `v`, `t`.`id`, `t`.`id` AS `__ztd_original_id` FROM t JOIN nosuch ON nosuch.id = t.id', $plan->sql());
     }
 
+    #[TestWith(['SELECT app.users.id FROM app.users', QueryKind::READ])]
+    #[TestWith(['SELECT id FROM app.users WHERE app.users.v = 1', QueryKind::READ])]
+    #[TestWith(['INSERT INTO app.users VALUES (1, 2)', QueryKind::WRITE_SIMULATED])]
+    #[TestWith(['UPDATE app.users SET v = 3', QueryKind::WRITE_SIMULATED])]
+    #[TestWith(['DELETE FROM app.users WHERE id = 1', QueryKind::WRITE_SIMULATED])]
+    public function testRewriteReadsADatabaseQualifiedTableAsTheSessionsOneWithoutACurrentDatabase(string $sql, QueryKind $kind): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite($sql);
+
+        self::assertSame($kind, $plan->kind());
+        self::assertStringStartsWith('WITH `users` AS', $plan->sql());
+        self::assertStringNotContainsString('app.', $plan->sql());
+    }
+
+    public function testRewriteRefusesATableOfAnotherDatabaseThanTheCurrentOne(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry, null, new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer(null, null, 'test'));
+
+        $this->expectException(UnknownSchemaException::class);
+
+        $rewriter->rewrite('SELECT id FROM app.users');
+    }
+
     public function testRegisteredViewIsKnownAndMaterialized(): void
     {
         $store = new ShadowStore();
