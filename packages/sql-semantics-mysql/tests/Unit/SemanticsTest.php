@@ -421,9 +421,9 @@ final class SemanticsTest extends TestCase
      * @param list<string> $columns
      * @param list<DiagnosticCode> $codes
      */
-    #[TestWith(['5.7.44', ['id'], []])]
-    #[TestWith(['8.0.44', ['id', 'owner'], [DiagnosticCode::UnknownColumn]])]
-    #[TestWith(['9.1.0', ['id', 'owner'], [DiagnosticCode::UnknownColumn]])]
+    #[TestWith(['5.7.44', ['id', 'owner'], []])]
+    #[TestWith(['8.0.44', ['id', 'owner', 'owner'], [DiagnosticCode::UnknownColumn]])]
+    #[TestWith(['9.1.0', ['id', 'owner', 'owner'], [DiagnosticCode::UnknownColumn]])]
     public function testInspectBindsCreateTableReferencesChecksAndGeneratedColumns(string $version, array $columns, array $codes): void
     {
         $semantics = new Semantics($version);

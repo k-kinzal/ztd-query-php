@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
@@ -220,9 +221,54 @@ final class DdlBinderTest extends TestCase
 
         (new DdlBinder($builder, new SelectBinder($builder)))->bindTableExpressions($stmt, $decl, new Scope($platform->context($profile, null, [], true)->catalog));
 
-        self::assertSame(['owner', 'id'], array_map(static fn ($column): string => $column->name, $builder->columns));
+        self::assertSame(['owner', 'id', 'owner'], array_map(static fn ($column): string => $column->name, $builder->columns));
         self::assertSame(['child', 'users'], array_map(static fn ($table): string => $table->name->name, $builder->tables));
         self::assertSame([TableResolutionKind::Declared, TableResolutionKind::Missing], array_map(static fn ($table): TableResolutionKind => $table->resolution, $builder->tables));
         self::assertSame([], $builder->diagnostics);
+    }
+
+    #[TestWith(['8.4.7', 'CREATE TABLE t6 (id INT, INDEX (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'CREATE TABLE t7 (id INT, UNIQUE (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'CREATE TABLE t7 (id INT, FOREIGN KEY (zz) REFERENCES items(id))', "Key column 'zz' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'CREATE TABLE t8 (id INT, PRIMARY KEY (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'CREATE TEMPORARY TABLE t8 (id INT, label TEXT, FULLTEXT KEY ft (label, nosuch))', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'CREATE TABLE t9 (id INT, INDEX ((nosuch + 1)))', "Unknown column 'nosuch'."])]
+    #[TestWith(['5.7.44', 'CREATE TABLE t6 (id INT, INDEX (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
+    #[TestWith(['5.7.44', 'CREATE TABLE t7 (id INT, CONSTRAINT fk FOREIGN KEY (zz) REFERENCES items(id))', "Key column 'zz' doesn't exist in table."])]
+    #[TestWith(['5.6.51', 'CREATE TABLE t8 (id INT, PRIMARY KEY (nosuch))', "Key column 'nosuch' doesn't exist in table."])]
+    public function testBindTableExpressionsReportsKeyColumnsTheTableDoesNotDeclare(string $version, string $sql, string $message): void
+    {
+        $semantics = new Semantics($version);
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY)')]);
+
+        $diagnostics = $semantics->inspect($sql, $context)->diagnostics();
+
+        self::assertSame([['unknown_column', $message]], array_map(static fn ($diagnostic): array => [$diagnostic->code->value, $diagnostic->message], $diagnostics));
+    }
+
+    #[TestWith(['8.4.7'])]
+    #[TestWith(['5.7.44'])]
+    public function testBindTableExpressionsBindsKeyColumnsToTheTableBeingCreated(string $version): void
+    {
+        $semantics = new Semantics($version);
+        $context = $semantics->context([$semantics->analyze('CREATE TABLE items (id INT PRIMARY KEY)')]);
+        $sql = 'CREATE TABLE t (id INT, Label VARCHAR(20), PRIMARY KEY (ID), UNIQUE KEY uq (label(10)), KEY k (id, label), FOREIGN KEY (id) REFERENCES items (id))';
+
+        $statement = $semantics->inspect($sql, $context);
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame(
+            [['ID', 'id'], ['label', 'Label'], ['id', 'id'], ['label', 'Label'], ['id', 'id']],
+            array_map(static fn ($column): array => [$column->name, $column->column?->name], $statement->columnReferences()),
+        );
+    }
+
+    public function testBindTableExpressionsLeavesKeyColumnsOfCreateTableAsSelectUnchecked(): void
+    {
+        $semantics = new Semantics('8.4.7');
+
+        $statement = $semantics->inspect('CREATE TABLE t (id INT, INDEX (a)) AS SELECT 1 AS a', $semantics->context([]));
+
+        self::assertSame([], $statement->diagnostics());
     }
 }

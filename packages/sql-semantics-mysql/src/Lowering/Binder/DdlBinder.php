@@ -12,6 +12,7 @@ use SqlParser\Parser\Node;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\KeyColumnBinder;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\RelationKind;
@@ -135,7 +136,8 @@ final class DdlBinder
      * table being created and are bound against it; MySQL 5.6 and 5.7 parse `CHECK` and ignore it, and their
      * grammars place it outside `column_attribute` and `table_constraint_def`, so it is left unbound there. The
      * table named by each `REFERENCES` is recorded without a diagnostic: whether a missing one is an error depends
-     * on the session's `foreign_key_checks`.
+     * on the session's `foreign_key_checks`. The columns of each key and foreign key name columns of the table; they
+     * are left unchecked when a query (`CREATE TABLE ... AS SELECT`) supplies more columns.
      */
     public function bindTableExpressions(Node $node, TableDeclaration $decl, Scope $scope): void
     {
@@ -155,6 +157,12 @@ final class DdlBinder
             $expr = NameCodec::firstChild(NameCodec::firstChild($fieldDef, ['generated_column_func']) ?? $fieldDef, ['expr']);
             if ($expr !== null) {
                 $exprBinder->bind($expr, $selfScope);
+            }
+        }
+        if (self::findDescendant($node, ['query_expression', 'select_init']) === null) {
+            $keyBinder = new KeyColumnBinder($this->builder, $exprBinder);
+            foreach (self::findAllDescendants($node, ['table_constraint_def', 'key_def']) as $constraint) {
+                $keyBinder->bindKeyParts($constraint, $selfScope);
             }
         }
         $catalog = $scope->catalog->resolve($decl->name)->declaration === null ? $scope->catalog->with($decl) : $scope->catalog;
