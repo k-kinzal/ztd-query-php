@@ -657,10 +657,6 @@ final class PostgreSqlCteShadowingTest extends TestCase
         }
     }
 
-    /**
-     * PDO reads every `?` as a positional placeholder, and `??` as the `?` the server sees, so the JSON
-     * existence operators are written `??`, `??|` and `??&`, as they are without ZTD.
-     */
     public function testJsonExistenceOperatorsRemainDistinctFromPlaceholders(): void
     {
         $endpoint = \Testcontainers\Testcontainers::run(PostgreSqlRelease::fromEnvironment())->getData(Endpoint::class);

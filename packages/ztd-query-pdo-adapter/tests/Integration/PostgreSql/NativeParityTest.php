@@ -7,19 +7,14 @@ namespace Tests\Integration\PostgreSql;
 use Container\Endpoint;
 use Container\PostgreSqlRelease;
 use PDO;
-use PDOException;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
-use Throwable;
+use Tests\Fake\PostgreSqlParity;
 use ZtdQuery\Adapter\Pdo\ZtdPdo;
 
 /**
- * Runs one statement natively and through ZtdPdo over equal rows, and compares what each returns and leaves.
- *
- * Each case was found to differ from PostgreSQL because ZTD read the statement as text.
- *
  * @requires extension pdo_pgsql
  * @group integration
  * @group postgres
@@ -28,10 +23,6 @@ use ZtdQuery\Adapter\Pdo\ZtdPdo;
 #[Large]
 final class NativeParityTest extends TestCase
 {
-    private const TABLE = 'CREATE TABLE items (id INTEGER PRIMARY KEY NOT NULL, value INTEGER, label VARCHAR(80))';
-
-    private const ROWS = "INSERT INTO items VALUES (1, -2, 'first'), (2, 0, NULL), (3, 7, 'O''Brien')";
-
     /**
      * @return iterable<string, array{string}>
      */
@@ -59,25 +50,27 @@ final class NativeParityTest extends TestCase
     public function testZtdAgreesWithPostgreSql(string $sql): void
     {
         $endpoint = \Testcontainers\Testcontainers::run(PostgreSqlRelease::fromEnvironment())->getData(Endpoint::class);
+        $table = 'CREATE TABLE items (id INTEGER PRIMARY KEY NOT NULL, value INTEGER, label VARCHAR(80))';
+        $rows = "INSERT INTO items VALUES (1, -2, 'first'), (2, 0, NULL), (3, 7, 'O''Brien')";
         $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC];
 
         $native = new PDO($endpoint->dsn(), $endpoint->username, $endpoint->password, $options);
-        $nativeSchema = $this->schema($native);
+        $nativeSchema = PostgreSqlParity::schema($native);
         $raw = new PDO($endpoint->dsn(), $endpoint->username, $endpoint->password, $options);
-        $ztdSchema = $this->schema($raw);
+        $ztdSchema = PostgreSqlParity::schema($raw);
 
         try {
-            $native->exec(self::TABLE);
-            $native->exec(self::ROWS);
-            $expected = $this->outcome($native, $sql);
-            $expectedRows = $this->rows($native, 'SELECT * FROM items ORDER BY id');
+            $native->exec($table);
+            $native->exec($rows);
+            $expected = PostgreSqlParity::outcome($native, $sql);
+            $expectedRows = PostgreSqlParity::rows($native, 'SELECT * FROM items ORDER BY id');
 
-            $raw->exec(self::TABLE);
+            $raw->exec($table);
             $ztd = ZtdPdo::fromPdo($raw);
-            $ztd->exec(self::ROWS);
-            $actual = $this->outcome($ztd, $sql, $expected[0] === 'changed');
-            $actualRows = $this->rows($ztd, 'SELECT * FROM items ORDER BY id');
-            $physical = $this->rows($raw, 'SELECT * FROM items');
+            $ztd->exec($rows);
+            $actual = PostgreSqlParity::outcome($ztd, $sql, $expected[0] === 'changed');
+            $actualRows = PostgreSqlParity::rows($ztd, 'SELECT * FROM items ORDER BY id');
+            $physical = PostgreSqlParity::rows($raw, 'SELECT * FROM items');
         } finally {
             $native->exec(sprintf('DROP SCHEMA IF EXISTS "%s" CASCADE', $nativeSchema));
             $raw->exec(sprintf('DROP SCHEMA IF EXISTS "%s" CASCADE', $ztdSchema));
@@ -86,64 +79,5 @@ final class NativeParityTest extends TestCase
         self::assertSame($expected, $actual);
         self::assertSame($expectedRows, $actualRows);
         self::assertSame([], $physical);
-    }
-
-    /**
-     * Creates a schema of its own and puts it first on the search path.
-     */
-    private function schema(PDO $pdo): string
-    {
-        $name = 'ztd_' . bin2hex(random_bytes(8));
-        $pdo->exec(sprintf('CREATE SCHEMA "%s"', $name));
-        $pdo->exec(sprintf('SET search_path TO "%s"', $name));
-
-        return $name;
-    }
-
-    /**
-     * Returns the sorted rows of a result, the number of rows changed, or that the statement failed.
-     *
-     * Only the failure is compared, because ZTD reports in its own words what it refuses. A write is told
-     * apart by PostgreSQL's own result, which has no columns: ZTD answers a write with the select that
-     * computed it, so its column count does not tell.
-     *
-     * @return array{string, mixed}
-     */
-    private function outcome(PDO $pdo, string $sql, ?bool $changes = null): array
-    {
-        try {
-            $statement = $pdo->query($sql);
-            self::assertNotFalse($statement);
-            if ($changes ?? $statement->columnCount() === 0) {
-                return ['changed', $statement->rowCount()];
-            }
-
-            return ['rows', $this->sorted($statement->fetchAll())];
-        } catch (PDOException|Throwable $failure) {
-            return ['error', $failure instanceof PDOException ? 'failed' : $failure::class];
-        }
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function rows(PDO $pdo, string $sql): array
-    {
-        $statement = $pdo->query($sql);
-        self::assertNotFalse($statement);
-
-        return $this->sorted($statement->fetchAll());
-    }
-
-    /**
-     * @param array<mixed> $rows
-     * @return list<string>
-     */
-    private function sorted(array $rows): array
-    {
-        $rows = array_map(static fn (mixed $row): string => (string) json_encode($row), $rows);
-        sort($rows);
-
-        return $rows;
     }
 }
