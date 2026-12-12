@@ -11,6 +11,7 @@ use SqlSemantics\Platform\PostgreSql\Statement;
 use ZtdQuery\Platform\Postgres\Rewrite\Projection\InsertProjection;
 use ZtdQuery\Platform\Postgres\Rewrite\Projection\MergeProjection;
 use ZtdQuery\Platform\Postgres\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\UpsertExpressions;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
 use ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
@@ -69,5 +70,23 @@ final class Projections
         }
 
         return [new MergeProjection($relations, new ShadowIdentityAllocator(), new StatementTokens($statement)), $merge, $statement];
+    }
+
+    /**
+     * Returns the readers of the upsert expressions of `INSERT INTO users AS t ... DO UPDATE SET <set>`.
+     *
+     * @throws LogicException When the SET clause does not make an upsert.
+     * @return array{UpsertExpressions, InsertClause, Statement}
+     */
+    public static function upsert(string $set): array
+    {
+        $sql = "INSERT INTO users AS t VALUES (7, 'n') ON CONFLICT (id) DO UPDATE SET $set";
+        $statement = AnalyzedSql::onUsers($sql);
+        $insert = $statement->writeClauses()[0];
+        if (!$insert instanceof InsertClause || $insert->upsert === null) {
+            throw new LogicException('Not an upsert: ' . $sql);
+        }
+
+        return [new UpsertExpressions($statement, ['users', 't'], $sql), $insert, $statement];
     }
 }
