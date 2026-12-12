@@ -203,11 +203,11 @@
 <span class="src-line" id="L164" data-diff="same"><a class="ln" href="#L164">164</a><span class="tok-com">     * Rewrite SQL using the configured rewriter.</span></span>
 <span class="src-line" id="L165" data-diff="same"><a class="ln" href="#L165">165</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L166" data-diff="same"><a class="ln" href="#L166">166</a><span class="tok-com">     * Applies the configured refusal policy to unsupported SQL and unknown schemas.</span></span>
-<span class="src-line" id="L167" data-diff="added"><a class="ln" href="#L167">167</a><span class="tok-com">     * A statement the database would reject against the session schema is rejected</span></span>
-<span class="src-line" id="L168" data-diff="added"><a class="ln" href="#L168">168</a><span class="tok-com">     * whatever the policy, as the database itself would reject it.</span></span>
+<span class="src-line" id="L167" data-diff="added"><a class="ln" href="#L167">167</a><span class="tok-com">     * A statement the platform refuses as invalid is refused whatever the policy:</span></span>
+<span class="src-line" id="L168" data-diff="added"><a class="ln" href="#L168">168</a><span class="tok-com">     * ignoring it would let a write the database cannot carry out pass unnoticed.</span></span>
 <span class="src-line" id="L169" data-diff="same"><a class="ln" href="#L169">169</a><span class="tok-com">     *</span></span>
 <span class="src-line" data-diff="removed"><span class="ln">167</span><span class="tok-com">     * @throws DatabaseException When config is Exception mode and rewrite fails.</span></span>
-<span class="src-line" id="L170" data-diff="added"><a class="ln" href="#L170">170</a><span class="tok-com">     * @throws DatabaseException When config is Exception mode and rewrite fails, or the statement is invalid.</span></span>
+<span class="src-line" id="L170" data-diff="added"><a class="ln" href="#L170">170</a><span class="tok-com">     * @throws DatabaseException When config is Exception mode and rewrite fails, or the platform refuses the statement as invalid.</span></span>
 <span class="src-line" id="L171" data-diff="same"><a class="ln" href="#L171">171</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L172" data-diff="same"><a class="ln" href="#L172">172</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">rewrite</span>(<span class="tok-id">string</span> <span class="tok-var">$sql</span>): <span class="tok-id">RewritePlan</span></span>
 <span class="src-line" id="L173" data-diff="same"><a class="ln" href="#L173">173</a>    {</span>
