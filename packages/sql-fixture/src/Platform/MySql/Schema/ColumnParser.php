@@ -4,62 +4,37 @@ declare(strict_types=1);
 
 namespace SqlFixture\Platform\MySql\Schema;
 
-use PhpMyAdmin\SqlParser\Components\CreateDefinition;
-use PhpMyAdmin\SqlParser\Components\DataType;
-use PhpMyAdmin\SqlParser\Components\OptionsArray;
 use SqlFixture\Schema\ColumnDefinition;
+use SqlParser\Parser\Node;
+use SqlSemantics\Nullability;
+use SqlSemantics\Schema\ColumnDeclaration;
 
 /**
- * Reads a column declaration into a schema value.
+ * Translates a column the analysis declared into a fixture column definition.
  *
  * @visibility root
  */
 final class ColumnParser
 {
     /**
-     * @param list<string> $primaryKeyColumns
+     * Combines the declared column with the type the server stores for it.
      */
-    public function parseColumnDefinition(
-        CreateDefinition $field,
-        string $columnName,
-        array $primaryKeyColumns,
-    ): ?ColumnDefinition {
-        $type = $field->type;
-        if (!$type instanceof DataType || $type->name === null) {
-            return null;
-        }
-
-        $typeName = strtoupper($type->name);
-        $options = $field->options;
-
-        $nullable = !($options instanceof OptionsArray && ($options->has('NOT NULL') !== false || $options->has('PRIMARY KEY') !== false))
-            && !in_array($columnName, $primaryKeyColumns, true);
-        $unsigned = ($options instanceof OptionsArray && $options->has('UNSIGNED') !== false)
-            || $type->options->has('UNSIGNED') !== false;
-        $autoIncrement = $options instanceof OptionsArray && $options->has('AUTO_INCREMENT') !== false;
-        $generated = $options instanceof OptionsArray && ($options->has('GENERATED') !== false || $options->has('AS') !== false);
-
+    public function parseColumnDefinition(ColumnDeclaration $column, Node $type): ColumnDefinition
+    {
         $shape = (new TypeParameters())->parse($type);
-        $parameters = $type->parameters;
-
-        $default = (new DefaultExpression())->extractDefault($options);
-
-        $enumValues = null;
-        if ($typeName === 'ENUM' || $typeName === 'SET') {
-            $enumValues = (new TypeParameters())->extractEnumValues($parameters);
-        }
+        $enumValues = in_array($shape->type, ['ENUM', 'SET'], true) ? $column->type->enumValues : null;
 
         return new ColumnDefinition(
-            name: $columnName,
-            type: $typeName,
+            name: $column->name,
+            type: $shape->type,
             length: $shape->length,
             precision: $shape->precision,
             scale: $shape->scale,
-            nullable: $nullable,
-            unsigned: $unsigned,
-            default: $default,
-            autoIncrement: $autoIncrement,
-            generated: $generated,
+            nullable: $column->nullability !== Nullability::NonNull,
+            unsigned: (new TypeParameters())->isUnsigned($type),
+            default: (new DefaultExpression())->extractDefault($column->defaultExpression),
+            autoIncrement: $column->autoIncrement,
+            generated: $column->generated,
             enumValues: $enumValues,
         );
     }
