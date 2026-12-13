@@ -43,22 +43,33 @@ final class MySqlStatementAnalyzer
 
     private Semantics $semantics;
 
-    private ?string $database;
+    private ?string $database = null;
+
+    private ?string $release;
 
     /**
      * Reads statements with the grammar of the given server release, session mode and current database.
      *
      * The release is a server version such as `8.0.36`; without one, the default grammar of SQL Semantics is used.
      */
-    public function __construct(?string $serverVersion = null, ?Mode $mode = null, ?string $database = null)
+    public function __construct(?string $serverVersion = null, private ?Mode $mode = null, ?string $database = null)
     {
-        $release = self::release($serverVersion);
+        $this->release = self::release($serverVersion);
+        $this->useDatabase($database);
+    }
+
+    /**
+     * Reads the statements that follow in another current database, or in none, as the session that switched to it
+     * does.
+     */
+    public function useDatabase(?string $database): void
+    {
         $database = $database === '' ? null : $database;
         $this->database = $database;
-        $key = ($release ?? '') . '|' . ($mode?->toString() ?? '') . '|' . ($database ?? '');
+        $key = ($this->release ?? '') . '|' . ($this->mode?->toString() ?? '') . '|' . ($database ?? '');
         $this->semantics = self::$shared[$key] ??= new Semantics(
-            $release,
-            $mode,
+            $this->release,
+            $this->mode,
             ParameterStyle::Named,
             $database === null ? null : new SearchPath($database),
         );
