@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering;
 
+use function array_splice;
 use function count;
 
 use SqlSemantics\Binding\ColumnReference;
@@ -182,6 +183,14 @@ final class StatementAnalysisBuilder
     public function addError(DiagnosticCode $code, string $message, Span $span): void
     {
         $this->diagnostics[] = new Diagnostic($code, $message, $span, DiagnosticSeverity::Error);
+    }
+
+    /**
+     * Records an error diagnostic before the one at a position, for an error the server raises before those.
+     */
+    public function insertError(int $position, DiagnosticCode $code, string $message, Span $span): void
+    {
+        array_splice($this->diagnostics, $position, 0, [new Diagnostic($code, $message, $span, DiagnosticSeverity::Error)]);
     }
 
     /**
