@@ -121,7 +121,8 @@ final class InsertProjection
     }
 
     /**
-     * Returns the expressions a row of VALUES gives its columns, leaving out those written as `DEFAULT`.
+     * Returns the expressions a row of VALUES gives its columns, leaving out those written as `DEFAULT`, except an
+     * AUTO_INCREMENT column under `NO_AUTO_VALUE_ON_ZERO`, which `DEFAULT` gives 0.
      *
      * An empty row, `()`, gives no column a value.
      *
@@ -140,27 +141,31 @@ final class InsertProjection
         }
         $provided = [];
         foreach ($columns as $index => $column) {
-            if (!$this->isDefault($values[$index])) {
-                $provided[$column] = $source->slice($values[$index]);
+            $value = $this->isDefault($values[$index]) ? $this->keys->defaulted($this->relations, $table, $column) : $source->slice($values[$index]);
+            if ($value !== null) {
+                $provided[$column] = $value;
             }
         }
         return $provided;
     }
 
     /**
-     * Returns the expressions `INSERT ... SET` gives its columns, leaving out those assigned `DEFAULT`.
+     * Returns the expressions `INSERT ... SET` gives its columns, leaving out those assigned `DEFAULT`, except an
+     * AUTO_INCREMENT column under `NO_AUTO_VALUE_ON_ZERO`, which `DEFAULT` gives 0.
      *
      * @param list<string> $tableColumns
      * @return array<string, string>
      */
     public function assigned(InsertClause $insert, SourceText $source, array $tableColumns): array
     {
+        $table = $this->relations->name($insert->target->name->name) ?? $insert->target->name->name;
         $provided = [];
         foreach ($insert->assignments as $assignment) {
             [$column] = $this->declaredNames([$assignment->column], $tableColumns);
             unset($provided[$column]);
-            if (!$assignment->isDefault) {
-                $provided[$column] = $source->slice($assignment->valueSpan);
+            $value = $assignment->isDefault ? $this->keys->defaulted($this->relations, $table, $column) : $source->slice($assignment->valueSpan);
+            if ($value !== null) {
+                $provided[$column] = $value;
             }
         }
         return $provided;

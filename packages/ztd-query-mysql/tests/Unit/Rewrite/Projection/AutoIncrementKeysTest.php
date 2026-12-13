@@ -82,6 +82,16 @@ final class AutoIncrementKeysTest extends TestCase
         self::assertStringContainsString('SUM(`id` IS NULL)', $keys->sequence(new WriteSelect('SELECT 0 AS `id`'), ['id'], ['id' => 0], [])->select);
     }
 
+    public function testDefaultedGivesAnAutoIncrementColumnZeroOnlyUnderNoAutoValueOnZero(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $relations = new ShadowRelations(['t' => TableContextBuilder::contextFromDefinition($definition, [])]);
+        $kept = new AutoIncrementKeys(new ShadowIdentityAllocator(), false);
+
+        self::assertSame(['0', null, null], [$kept->defaulted($relations, 't', 'id'), $kept->defaulted($relations, 't', 'v'), (new AutoIncrementKeys(new ShadowIdentityAllocator()))->defaulted($relations, 't', 'id')]);
+    }
+
     #[TestWith(['NULL', true, true])]
     #[TestWith([' null ', true, true])]
     #[TestWith(['0', true, true])]

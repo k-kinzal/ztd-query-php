@@ -344,6 +344,8 @@ final class InsertProjectionTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users (id, name) VALUES (10, 'a'), (NULL, 'b'), (DEFAULT, 'c')", true, ['11', '12']])]
     #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users (id, name) VALUES (0, 'a'), (NULL, 'b')", false, ['4']])]
     #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users SET id = NULL, name = 'a'", true, ['4']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users (id, name) VALUES (DEFAULT, 'a')", false, []])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users SET id = DEFAULT, name = 'a'", true, ['4']])]
     public function testRowsGivesARowThatGeneratesAKeyTheNextOneAndMovesTheCounterPastAGivenKey(string $sql, bool $zeroGenerates, array $expected): void
     {
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');

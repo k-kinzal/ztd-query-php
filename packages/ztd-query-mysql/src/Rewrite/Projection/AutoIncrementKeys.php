@@ -160,6 +160,17 @@ final class AutoIncrementKeys
     }
 
     /**
+     * Returns the value `DEFAULT` gives a column, or null when it gives the column's own default: an AUTO_INCREMENT
+     * column is given 0 under `NO_AUTO_VALUE_ON_ZERO`, which keeps it, and otherwise generates a key.
+     */
+    public function defaulted(ShadowRelations $relations, string $table, string $column): ?string
+    {
+        $relation = $relations->get($table);
+        $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
+        return !$this->zeroGenerates && isset($strategies[$column]) ? '0' : null;
+    }
+
+    /**
      * Answers whether a value generates a key: a literal NULL, or a literal 0 unless `NO_AUTO_VALUE_ON_ZERO` is set.
      */
     public function generates(string $expression): bool
