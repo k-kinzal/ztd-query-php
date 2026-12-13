@@ -7,6 +7,7 @@ namespace Tests\Unit\Shadow\Mutation\Row;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeRowChecks;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
@@ -37,6 +38,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(UpsertOperator::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Upsert\UpsertLiteral::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 final class InsertMutationTest extends TestCase
 {
     public function testTableNameApplyAppendsRows(): void
@@ -320,5 +322,63 @@ final class InsertMutationTest extends TestCase
         $mutation->apply($store, [['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']]);
 
         self::assertSame([['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']], $store->get('t'));
+    }
+
+    public function testCheckRowsWithAsksAboutEveryRowTogetherBeforeWritingAny(): void
+    {
+        $checks = new FakeRowChecks();
+        $mutation = new InsertMutation('t');
+        $mutation->checkRowsWith($checks);
+
+        $mutation->apply(new ShadowStore(), [['id' => 1], ['id' => 2]]);
+
+        self::assertSame([['t', [['id' => 1], ['id' => 2]]]], $checks->prepared);
+        self::assertSame([['id' => 1], ['id' => 2]], $checks->asked);
+    }
+
+    public function testApplyRefusesARowThatBreaksACheckBeforeLookingAtItsKey(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1]]);
+        $mutation = new InsertMutation('t', ['id'], false, new TableDefinition(['id', 'a'], [], ['id'], ['a'], []), 'SQL', true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => -1]]));
+
+        $this->expectExceptionMessage('broken c');
+
+        $mutation->apply($store, [['id' => 1, 'a' => -1]]);
+    }
+
+    public function testApplyRefusesTheFirstRowWhateverALaterRowBreaks(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1]]);
+        $mutation = new InsertMutation('t', ['id'], false, new TableDefinition(['id', 'a'], [], ['id'], ['a'], []), 'SQL', true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 2, 'a' => -1]]));
+
+        $this->expectExceptionMessage('broken c');
+
+        $mutation->apply($store, [['id' => 2, 'a' => -1], ['id' => 3, 'a' => null], ['id' => 1, 'a' => 1]]);
+    }
+
+    public function testApplyRefusesANullBeforeACheckTheSameRowBreaks(): void
+    {
+        $mutation = new InsertMutation('t', ['id'], false, new TableDefinition(['id', 'a'], [], ['id'], ['a'], []), 'SQL', true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 2, 'a' => null]]));
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->apply(new ShadowStore(), [['id' => 2, 'a' => null]]);
+    }
+
+    public function testApplyRefusesARowThatBreaksACheckEvenWhenTheStatementIgnoresItsConflict(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1]]);
+        $mutation = new InsertMutation('t', ['id'], true, new TableDefinition(['id'], [], ['id'], [], []), 'SQL', true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1]]));
+
+        $this->expectExceptionMessage('broken c');
+
+        $mutation->apply($store, [['id' => 1]]);
     }
 }

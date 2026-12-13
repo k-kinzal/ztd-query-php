@@ -7,6 +7,7 @@ namespace Tests\Unit\Shadow\Mutation\Row;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeRowChecks;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\MissingPrimaryKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
@@ -36,6 +37,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(RowConstraints::class)]
 #[UsesClass(RowMatch::class)]
 #[UsesClass(ShadowStore::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 final class RowUpdatesTest extends TestCase
 {
     public function testApplyRefusesARowMovedOntoAKeyARowLaterInTheStatementStillHolds(): void
@@ -219,5 +221,38 @@ final class RowUpdatesTest extends TestCase
         $updates = new RowUpdates('t', ['id'], new TableDefinition(['id', 'email'], [], ['id'], ['id'], ['email_UNIQUE' => ['email']]), 'UPDATE t', UpdateConflictAction::Replace);
 
         self::assertSame([4, 7], $updates->displaced(['id' => 1, 'email' => 'b'], [4 => ['id' => 1, 'email' => 'a'], 6 => ['id' => 2, 'email' => 'c'], 7 => ['id' => 3, 'email' => 'b']]));
+    }
+
+    public function testAssertKeepsChecksRefusesARowTheChecksRefuse(): void
+    {
+        $updates = new RowUpdates('t', ['id'], null, 'SQL', checks: new FakeRowChecks([['id' => 1]]));
+
+        $this->expectExceptionMessage('broken c');
+
+        $updates->assertKeepsChecks(['id' => 1]);
+    }
+
+    public function testAssertKeepsChecksKeepsARowWhenNothingAsks(): void
+    {
+        (new RowUpdates('t', ['id'], null, 'SQL'))->assertKeepsChecks(['id' => 1]);
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    public function testAdmitRefusesANullBeforeACheckAndACheckBeforeAKey(): void
+    {
+        $definition = new TableDefinition(['id', 'a'], [], ['id'], ['a'], []);
+        $updates = new RowUpdates('t', ['id'], $definition, 'SQL', checks: new FakeRowChecks([['id' => 2, 'a' => null], ['id' => 2, 'a' => -1]]));
+
+        try {
+            $updates->admit(['id' => 2, 'a' => null], [['id' => 2, 'a' => 1]]);
+            self::fail('The null was written.');
+        } catch (NotNullViolationException $refusal) {
+            self::assertSame('a', $refusal->getColumnName());
+        }
+
+        $this->expectExceptionMessage('broken c');
+
+        $updates->admit(['id' => 2, 'a' => -1], [['id' => 2, 'a' => 1]]);
     }
 }

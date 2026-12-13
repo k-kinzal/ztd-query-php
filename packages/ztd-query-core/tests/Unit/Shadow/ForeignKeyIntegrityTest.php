@@ -103,4 +103,58 @@ final class ForeignKeyIntegrityTest extends TestCase
 
         $this->expectNotToPerformAssertions();
     }
+
+    public function testAssertHoldsPassesAStatementThatLeavesAnEarlierDanglingReferenceAsItWas(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('children', new TableDefinition(['id', 'parent_id'], [], ['id'], [], [], foreignKeys: [
+            'fk' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id']),
+        ]));
+        $store = new ShadowStore();
+        $store->set('parents', [['id' => 1]]);
+        $store->set('children', [['id' => 10, 'parent_id' => 99]]);
+        $before = $store->snapshot();
+        $store->insert('children', [['id' => 11, 'parent_id' => 1]]);
+
+        (new ForeignKeyIntegrity($registry, new ForeignKeyEnds($registry)))->assertHolds($store, 'INSERT', $before);
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    public function testAssertHoldsRefusesAStatementThatAddsAChildToAParentAlreadyMissing(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('children', new TableDefinition(['id', 'parent_id'], [], ['id'], [], [], foreignKeys: [
+            'fk' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id']),
+        ]));
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $store->set('children', [['id' => 10, 'parent_id' => 99]]);
+        $before = $store->snapshot();
+        $store->insert('children', [['id' => 11, 'parent_id' => 99]]);
+
+        $this->expectException(ForeignKeyViolationException::class);
+
+        (new ForeignKeyIntegrity($registry, new ForeignKeyEnds($registry)))->assertHolds($store, 'INSERT', $before);
+    }
+
+    public function testDanglingCountsTheChildrenOfEachConstraintByTheValuesTheyReference(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('children', new TableDefinition(['id', 'parent_id'], [], ['id'], [], [], foreignKeys: [
+            'fk' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id']),
+        ]));
+        $store = new ShadowStore();
+        $store->set('parents', [['id' => 1]]);
+        $store->set('children', [
+            ['id' => 10, 'parent_id' => 99],
+            ['id' => 11, 'parent_id' => 99],
+            ['id' => 12, 'parent_id' => 1],
+            ['id' => 13, 'parent_id' => null],
+        ]);
+
+        $dangling = (new ForeignKeyIntegrity($registry, new ForeignKeyEnds($registry)))->dangling($store);
+
+        self::assertSame([[2, 'children', 'fk', 'parents', ['id']]], array_values($dangling));
+    }
 }
