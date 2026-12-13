@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Adapter\Pdo\Session;
 
 use Closure;
+use PDOException;
 use PDOStatement as NativePdoStatement;
 use ZtdQuery\Adapter\Pdo\Driver\PdoStatement;
 use ZtdQuery\Adapter\Pdo\ZtdPdoException;
@@ -25,8 +26,12 @@ final class StatementExecution implements StatementInterface
 {
     private ?ExecuteResult $result = null;
 
+    private readonly ErrorState $errors;
+
     /**
      * Retain the native statement and the plan that governs its execution.
+     *
+     * @param ErrorReporting|null $reporting Reports failures as PDO does, or null to raise ZTD's refusals as ZtdPdoException
      */
     public function __construct(
         private NativePdoStatement $statement,
@@ -34,7 +39,18 @@ final class StatementExecution implements StatementInterface
         private ?RewritePlan $plan,
         private readonly ?PreparedQuery $prepared = null,
         private readonly Bindings $bindings = new Bindings(),
+        private readonly ?ErrorReporting $reporting = null,
+        private readonly BufferedRow $rows = new BufferedRow(),
     ) {
+        $this->errors = new ErrorState();
+    }
+
+    /**
+     * Return what errorCode() and errorInfo() answer for the statement.
+     */
+    public function errors(): ErrorState
+    {
+        return $this->errors;
     }
 
     /**
@@ -51,50 +67,67 @@ final class StatementExecution implements StatementInterface
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdPdoException When shadow post-processing fails.
+     * A statement ZTD refuses fails as PDOStatement::execute() fails, and so does one the database refuses.
+     *
+     * @param string $function The method PDO names in a warning: PDO::query() when the statement runs for it
+     *
+     * @throws ZtdPdoException When ZTD refuses the statement and the error mode is ERRMODE_EXCEPTION.
+     * @throws PDOException When the database refuses the statement and the error mode is ERRMODE_EXCEPTION.
      */
-    public function execute(?array $params = null): bool
+    public function execute(?array $params = null, string $function = 'PDOStatement::execute()'): bool
     {
         $this->result = null;
-        if ($this->prepared !== null) {
-            $this->plan = $this->prepared->rewrite();
-            $compiler = $this->executor->platform()->parameterBindingCompiler();
-            $compiled = $compiler?->compile($this->plan->sql(), $params)
-                ?? ['sql' => $this->plan->sql(), 'params' => $params];
-            $this->statement = $this->prepared->prepare($compiled['sql']);
-            $params = $compiled['params'];
-            $this->bindings->apply($this->statement, $this->bindings->placeholders($compiler, $this->plan->sql()));
+        $this->errors->clear();
+        $sql = $this->prepared?->sql() ?? $this->statement->queryString;
+        try {
+            if ($this->prepared !== null) {
+                $this->plan = $this->prepared->rewrite();
+                $compiler = $this->executor->platform()->parameterBindingCompiler();
+                $compiled = $compiler?->compile($this->plan->sql(), $params)
+                    ?? ['sql' => $this->plan->sql(), 'params' => $params];
+                $prepared = $this->prepared;
+                $statement = $this->reporting === null
+                    ? $prepared->prepare($compiled['sql'])
+                    : $this->reporting->silently(static fn (): NativePdoStatement|false => $prepared->prepare($compiled['sql']));
+                if ($statement === false) {
+                    return $this->reporting?->raisedOnConnection($this->errors, $sql, $function) ?? false;
+                }
+                $this->statement = $statement;
+                $params = $compiled['params'];
+                $this->bindings->apply($this->statement, $this->bindings->placeholders($compiler, $this->plan->sql()));
+            }
+            if ($this->plan !== null && !$this->executor->shouldExecute($this->plan)) {
+                return false;
+            }
+            $native = $this->statement;
+            $run = $this->prepared === null
+                ? static fn (): bool => $native->execute($params)
+                : static fn (): bool => (new ParameterBinder())->execute($native, $params);
+            $success = $this->reporting === null ? $run() : $this->reporting->silently($run);
+            if (!$success) {
+                return $this->reporting?->raised($native, $this->errors, $sql, $function) ?? false;
+            }
+
+            return $this->plan === null || !$this->executor->needsPostProcessing($this->plan) || $this->postProcess($this->plan);
+        } catch (DatabaseException $exception) {
+            return $this->reporting?->refused($exception, $this->errors, $sql, $function)
+                ?? throw new ZtdPdoException($exception->getMessage(), 0, $exception);
+        } catch (PDOException $exception) {
+            $this->errors->fail(PdoError::reportedBy($exception));
+
+            throw $exception;
         }
-        if ($this->plan !== null && !$this->executor->shouldExecute($this->plan)) {
-            return false;
-        }
-        $success = $this->prepared === null
-            ? $this->statement->execute($params)
-            : (new ParameterBinder())->execute($this->statement, $params);
-        if (!$success) {
-            return false;
-        }
-        if ($this->plan !== null && $this->executor->needsPostProcessing($this->plan)) {
-            return $this->postProcess($this->plan);
-        }
-        return true;
     }
 
     /**
      * Apply a result-select query's rows to the session's shadow state.
      *
-     * @throws ZtdPdoException When the core rejects the simulated mutation.
+     * @throws DatabaseException When the core rejects the simulated mutation.
      */
     public function postProcess(RewritePlan $plan): bool
     {
-        try {
-            /**
-             * @throws DatabaseException
-             */
-            $this->result = $this->executor->processExecutedStatement($plan, $this);
-        } catch (DatabaseException $exception) {
-            throw new ZtdPdoException($exception->getMessage(), 0, $exception);
-        }
+        $this->result = $this->executor->processExecutedStatement($plan, $this);
+
         return $this->result->isSuccess();
     }
 
@@ -112,6 +145,14 @@ final class StatementExecution implements StatementInterface
     public function result(): ?ExecuteResult
     {
         return $this->result;
+    }
+
+    /**
+     * Return the fetch state that shapes the rows the statement answers.
+     */
+    public function rows(): BufferedRow
+    {
+        return $this->rows;
     }
 
     /**

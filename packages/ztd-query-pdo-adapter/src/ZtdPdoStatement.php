@@ -12,7 +12,7 @@ use PDOStatement as NativePdoStatement;
 use ReflectionException;
 use ReturnTypeWillChange;
 use stdClass;
-use ZtdQuery\Adapter\Pdo\Session\BufferedRow;
+use ZtdQuery\Adapter\Pdo\Session\ErrorReporting;
 use ZtdQuery\Adapter\Pdo\Session\PreparedQuery;
 use ZtdQuery\Adapter\Pdo\Session\StatementExecution;
 use ZtdQuery\QueryExecutor;
@@ -38,8 +38,6 @@ final class ZtdPdoStatement extends NativePdoStatement
 {
     private StatementExecution $execution;
 
-    private BufferedRow $bufferedRow;
-
     private ?int $fetchMode = null;
 
     /**
@@ -53,9 +51,9 @@ final class ZtdPdoStatement extends NativePdoStatement
         ?RewritePlan $plan,
         ?PreparedQuery $preparedExecution = null,
         private readonly int $defaultFetchMode = PDO::FETCH_BOTH,
+        ?ErrorReporting $reporting = null,
     ) {
-        $this->execution = new StatementExecution($statement, $executor, $plan, $preparedExecution);
-        $this->bufferedRow = new BufferedRow();
+        $this->execution = new StatementExecution($statement, $executor, $plan, $preparedExecution, reporting: $reporting);
     }
 
 
@@ -143,6 +141,10 @@ final class ZtdPdoStatement extends NativePdoStatement
     /**
      * Execute the statement, applying ZTD simulation as needed.
      *
+     * A statement ZTD refuses in the database's place, such as a write that repeats a key, fails as the
+     * database would fail it: in the connection's error mode, with the database's SQLSTATE, error code and
+     * message in errorInfo().
+     *
      * @param array<int|string, mixed>|null $params Parameters to run it with, or null for those already bound
      *
      * @return bool Whether the statement ran
@@ -159,6 +161,16 @@ final class ZtdPdoStatement extends NativePdoStatement
     public function execute(?array $params = null): bool
     {
         return $this->execution->execute($params);
+    }
+
+    /**
+     * Return the execution behind the statement, for PDO::query() to run it as its own.
+     *
+     * @visibility ZtdQuery\Adapter\Pdo
+     */
+    public function execution(): StatementExecution
+    {
+        return $this->execution;
     }
 
 
@@ -186,8 +198,8 @@ final class ZtdPdoStatement extends NativePdoStatement
     {
         $result = $this->execution->result();
         if ($result !== null && !$result->isPassthrough()) {
-            $resolvedMode = $this->bufferedRow->resolveMode($mode, $this->defaultFetchMode, $this->fetchMode);
-            return $this->bufferedRow->fetch($result->hasResultSet() ? $result->fetch() : false, $resolvedMode);
+            $resolvedMode = $this->execution->rows()->resolveMode($mode, $this->defaultFetchMode, $this->fetchMode);
+            return $this->execution->rows()->fetch($result->hasResultSet() ? $result->fetch() : false, $resolvedMode);
         }
         return $this->execution->native()->fetch($mode, $cursorOrientation, $cursorOffset);
     }
@@ -209,8 +221,8 @@ final class ZtdPdoStatement extends NativePdoStatement
     {
         $result = $this->execution->result();
         if ($result !== null && !$result->isPassthrough()) {
-            $resolvedMode = $this->bufferedRow->resolveMode($mode, $this->defaultFetchMode, $this->fetchMode);
-            return $this->bufferedRow->all($result->hasResultSet() ? $result->fetchAll() : [], $resolvedMode, $args);
+            $resolvedMode = $this->execution->rows()->resolveMode($mode, $this->defaultFetchMode, $this->fetchMode);
+            return $this->execution->rows()->all($result->hasResultSet() ? $result->fetchAll() : [], $resolvedMode, $args);
         }
         return $this->execution->native()->fetchAll($mode, ...$args);
     }
@@ -231,7 +243,7 @@ final class ZtdPdoStatement extends NativePdoStatement
     {
         $result = $this->execution->result();
         if ($result !== null && !$result->isPassthrough()) {
-            return $this->bufferedRow->column($result->hasResultSet() ? $result->fetch() : false, $column);
+            return $this->execution->rows()->column($result->hasResultSet() ? $result->fetch() : false, $column);
         }
         return $this->execution->native()->fetchColumn($column);
     }
@@ -263,7 +275,7 @@ final class ZtdPdoStatement extends NativePdoStatement
     {
         $result = $this->execution->result();
         if ($result !== null && !$result->isPassthrough()) {
-            return $this->bufferedRow->object($result->hasResultSet() ? $result->fetch() : false, $class, $constructorArgs);
+            return $this->execution->rows()->object($result->hasResultSet() ? $result->fetch() : false, $class, $constructorArgs);
         }
         return $this->execution->native()->fetchObject($class ?? 'stdClass', $constructorArgs);
     }
@@ -346,7 +358,7 @@ final class ZtdPdoStatement extends NativePdoStatement
     #[Override]
     public function errorCode(): string
     {
-        return $this->execution->native()->errorCode() ?? '';
+        return $this->execution->errors()->recorded()[0] ?? $this->execution->native()->errorCode() ?? '';
     }
 
     /**
@@ -362,10 +374,7 @@ final class ZtdPdoStatement extends NativePdoStatement
     #[Override]
     public function errorInfo(): array
     {
-        /**
-         * @var array{0: string|null, 1: int|null, 2: string|null}
-         */
-        return $this->execution->native()->errorInfo();
+        return $this->execution->errors()->info($this->execution->native());
     }
 
     /**

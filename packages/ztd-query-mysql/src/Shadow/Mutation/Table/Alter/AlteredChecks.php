@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter;
 
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Platform\MySql\Schema\Create\CheckConstraints;
 use ZtdQuery\Schema\CheckConstraint;
@@ -49,11 +50,9 @@ final class AlteredChecks
             $named = array_values(array_filter($this->checks->columns($check->expression), static fn (string $column): bool => isset($known[strtolower($column)])));
             $blocking = array_values(array_filter($named, static fn (string $column): bool => isset($renamedKeys[strtolower($column)]) || (isset($droppedKeys[strtolower($column)]) && count($named) > 1)));
             if ($blocking !== []) {
-                throw new InvalidStatementException($sql, 'check_constraint_column', sprintf(
-                    "Check constraint '%s' uses column '%s', hence column cannot be dropped or renamed.",
-                    $check->name ?? '',
-                    $blocking[0],
-                ));
+                $refusal = sprintf("Check constraint '%s' uses column '%s', hence column cannot be dropped or renamed.", $check->name ?? '', $blocking[0]);
+
+                throw new InvalidStatementException($sql, 'check_constraint_column', $refusal, new DatabaseError('HY000', 3959, $refusal));
             }
             if (count($named) !== 1 || !isset($droppedKeys[strtolower($named[0])])) {
                 $kept[] = $check;
@@ -76,7 +75,9 @@ final class AlteredChecks
     {
         $duplicate = CheckConstraints::duplicateName($checks);
         if ($duplicate !== null) {
-            throw new InvalidStatementException($sql, 'duplicate_check_constraint', sprintf("Duplicate check constraint name '%s'.", $duplicate));
+            $refusal = sprintf("Duplicate check constraint name '%s'.", $duplicate);
+
+            throw new InvalidStatementException($sql, 'duplicate_check_constraint', $refusal, new DatabaseError('HY000', 3822, $refusal));
         }
 
         return $checks;

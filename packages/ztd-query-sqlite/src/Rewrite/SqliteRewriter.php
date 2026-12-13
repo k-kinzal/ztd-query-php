@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Sqlite\Rewrite;
 
 use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\ErrorDialect;
 use ZtdQuery\Platform\SchemaParser;
+use ZtdQuery\Platform\Sqlite\Rewrite\Error\SqliteErrors;
 use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
@@ -38,7 +41,7 @@ use ZtdQuery\Sql\TransactionStatement;
  *     $rewriter = new \ZtdQuery\Platform\Sqlite\Rewrite\SqliteRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
-final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect
+final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect, ErrorDialect
 {
     /**
      * Returns transaction statement.
@@ -226,5 +229,25 @@ final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckC
         }
 
         return false;
+    }
+
+    /**
+     * Words a refusal the way SQLite words the same error.
+     *
+     * {@inheritDoc}
+     */
+    public function refusal(SimulationException $refusal): ?DatabaseError
+    {
+        return (new SqliteErrors())->refusal($refusal);
+    }
+
+    /**
+     * Tells a message ZTD made SQLite fail a rewritten statement with apart from SQLite's own.
+     *
+     * {@inheritDoc}
+     */
+    public function raisedRefusal(string $message): ?DatabaseError
+    {
+        return (new SqliteErrors())->raisedRefusal($message);
     }
 }

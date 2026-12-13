@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tests\Unit\Exception\Constraint;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\Database\DatabaseError;
 
 #[CoversClass(CheckViolationException::class)]
+#[UsesClass(DatabaseError::class)]
 final class CheckViolationExceptionTest extends TestCase
 {
     public function testGetMessageReturnsTheDatabaseMessage(): void
@@ -58,5 +61,12 @@ final class CheckViolationExceptionTest extends TestCase
         $refusal = new CheckViolationException('UPDATE t SET a = -1', 't', 't_a_check', 'new row for relation "t" violates check constraint "t_a_check"', '23514');
 
         self::assertNull($refusal->getDriverErrorCode());
+    }
+
+    public function testDatabaseErrorCarriesWhatTheDatabaseReports(): void
+    {
+        $exception = new CheckViolationException('INSERT INTO t VALUES (0)', 't', 't_chk_1', "Check constraint 't_chk_1' is violated.", 'HY000', 3819);
+
+        self::assertEquals(new DatabaseError('HY000', 3819, "Check constraint 't_chk_1' is violated."), $exception->databaseError());
     }
 }

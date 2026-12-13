@@ -50,7 +50,7 @@ final class SynchronizeMutation implements DataMutation
             foreach ($rows as $row) {
                 foreach ($this->definition->notNullColumns as $column) {
                     if (($row[$column] ?? null) === null) {
-                        throw new NotNullViolationException($this->sql, $this->tableName, $column);
+                        throw new NotNullViolationException($this->sql, $this->tableName, $column, $row);
                     }
                 }
 

@@ -90,6 +90,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
 #[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 #[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Error\SqliteErrors::class)]
+#[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
+#[UsesClass(\ZtdQuery\Exception\NotNullViolationException::class)]
 final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void
@@ -1210,5 +1213,22 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
     {
         $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         self::assertSame($expected, $rewriter->ignoresRows($sql));
+    }
+
+    public function testRefusalWordsARefusalAsSqliteWordsTheSameError(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+
+        $error = $rewriter->refusal(new \ZtdQuery\Exception\NotNullViolationException('INSERT INTO t VALUES (NULL)', 't', 'c'));
+
+        self::assertEquals(new \ZtdQuery\Exception\Database\DatabaseError('23000', 19, 'NOT NULL constraint failed: t.c'), $error);
+    }
+
+    public function testRaisedRefusalTellsAMessageZtdMadeSqliteFailWithApart(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+
+        self::assertSame('m', $rewriter->raisedRefusal("bad JSON path: '" . \ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::RAISED . "23000/19/m'")?->message);
+        self::assertNull($rewriter->raisedRefusal('no such table: t'));
     }
 }

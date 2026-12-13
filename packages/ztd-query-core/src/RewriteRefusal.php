@@ -10,6 +10,7 @@ use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\ErrorDialect;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
 
@@ -27,8 +28,10 @@ final class RewriteRefusal
 {
     /**
      * @param ZtdConfig $config What the caller said should happen
+     * @param ErrorDialect|null $errors Words a refusal the way the database words it, such as SQL it cannot
+     *     parse, or null when nothing does
      */
-    public function __construct(private readonly ZtdConfig $config)
+    public function __construct(private readonly ZtdConfig $config, private readonly ?ErrorDialect $errors = null)
     {
     }
 
@@ -46,7 +49,7 @@ final class RewriteRefusal
     {
         $behavior = $this->config->resolveUnsupportedBehavior($sql);
         if ($behavior === UnsupportedSqlBehavior::Exception) {
-            throw new DatabaseException($refusal->getMessage(), null, 0, $refusal);
+            throw DatabaseException::refusing($refusal, $this->errors);
         }
         if ($behavior === UnsupportedSqlBehavior::Notice) {
             trigger_error(sprintf('[ZTD Notice] Unsupported SQL ignored: %s', $sql), E_USER_NOTICE);
@@ -73,7 +76,7 @@ final class RewriteRefusal
     ): RewritePlan {
         $behavior = $this->config->unknownSchemaBehavior();
         if ($behavior === UnknownSchemaBehavior::Exception) {
-            throw new DatabaseException($refusal->getMessage(), null, 0, $refusal);
+            throw DatabaseException::refusing($refusal, $this->errors);
         }
         if ($behavior === UnknownSchemaBehavior::Passthrough) {
             return new RewritePlan($sql, QueryKind::READ);

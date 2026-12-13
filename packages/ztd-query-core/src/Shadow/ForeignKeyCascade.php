@@ -194,6 +194,8 @@ final class ForeignKeyCascade
                 $constraint->constraintName,
                 $constraint->foreignKey->referencedTable,
                 $this->ends->referencedColumns($constraint->foreignKey),
+                $this->rows->valuesOf($row, $constraint->foreignKey->columns) ?? [],
+                true,
             );
         }
 

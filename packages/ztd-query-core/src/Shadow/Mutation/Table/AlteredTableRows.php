@@ -68,7 +68,7 @@ final class AlteredTableRows
             $this->assertNoNull($after, $row);
             $conflict = $keys->findConflict($row, $copied);
             if ($conflict !== null) {
-                throw new DuplicateKeyException($this->sql, $this->tableName, $conflict->keyName, $conflict->values);
+                throw new DuplicateKeyException($this->sql, $this->tableName, $conflict->keyName, $conflict->values, true);
             }
             $copied[] = $row;
         }
@@ -92,7 +92,7 @@ final class AlteredTableRows
     {
         foreach ($after->notNullColumns as $column) {
             if (array_key_exists($column, $row) && $row[$column] === null) {
-                throw new NotNullViolationException($this->sql, $this->tableName, $column);
+                throw new NotNullViolationException($this->sql, $this->tableName, $column, $row, true);
             }
         }
     }
@@ -132,6 +132,7 @@ final class AlteredTableRows
                     $constraintName,
                     $foreignKey->referencedTable,
                     $referencedColumns,
+                    $values,
                 );
             }
         }

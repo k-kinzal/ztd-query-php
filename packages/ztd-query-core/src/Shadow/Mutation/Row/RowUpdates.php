@@ -120,7 +120,7 @@ final class RowUpdates
                 throw new UnsupportedSqlException($this->sql, 'UPDATE OR REPLACE writing the default of a NOT NULL column');
             }
 
-            throw new NotNullViolationException($this->sql, $this->tableName, $nullColumn);
+            throw new NotNullViolationException($this->sql, $this->tableName, $nullColumn, $row);
         }
 
         $keys = $this->definition?->candidateKeys();

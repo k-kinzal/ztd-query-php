@@ -39,7 +39,7 @@ final class ConnectionExecutionTest extends TestCase
         $statement = $execution->query('SELECT 7 AS id', PDO::FETCH_COLUMN, [1], static function (string $query) use ($native, &$queries): PDOStatement|false {
             $queries[] = $query;
             return $native->prepare("SELECT 9 AS id, 'Ada' AS name");
-        });
+        }, static fn (PDOStatement $prepared): bool => $prepared->execute());
         self::assertSame(['SELECT 7 AS id'], $queries);
         self::assertNotFalse($statement);
         self::assertSame(['Ada'], $statement->fetchAll());
@@ -157,5 +157,16 @@ final class ConnectionExecutionTest extends TestCase
 
         self::assertSame("SELECT meta ?? 'a', meta ??| b", (new ConnectionExecution($native, null, new StubPlatform($rewriter, compiler: new PgSqlPdoParameterBindingCompiler())))->literal("SELECT meta ? 'a', meta ?| b"));
         self::assertSame("SELECT meta ? 'a'", (new ConnectionExecution($native, null, new StubPlatform($rewriter)))->literal("SELECT meta ? 'a'"));
+    }
+
+    public function testErrorsAnswersWhatTheConnectionLastFailedWith(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+        $execution = new ConnectionExecution($native);
+        $execution->exec('CREATE TABLE users (id INTEGER PRIMARY KEY)', static fn (string $query): int|false => $native->exec($query));
+        $execution->exec('INSERT INTO users VALUES (1)', static fn (string $query): int|false => $native->exec($query));
+
+        self::assertFalse($execution->exec('INSERT INTO users VALUES (1)', static fn (string $query): int|false => $native->exec($query)));
+        self::assertSame(['23000', 19, 'UNIQUE constraint failed: users.id'], $execution->errors()->recorded());
     }
 }

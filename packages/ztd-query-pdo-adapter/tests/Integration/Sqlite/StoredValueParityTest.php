@@ -99,8 +99,8 @@ final class StoredValueParityTest extends TestCase
         yield 'strict real into INTEGER' => [$strict, 'INSERT INTO readings VALUES (1, 4.5)', 'cannot store REAL value in INTEGER column readings.value', 'cannot store REAL value in INTEGER column readings.value'];
         yield 'strict update' => [$strict, "INSERT INTO readings VALUES (1, 1); UPDATE readings SET value = x'00'", 'cannot store BLOB value in INTEGER column readings.value', 'cannot store BLOB value in INTEGER column readings.value'];
         yield 'rowid alias given text' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, v)', "INSERT INTO t VALUES ('one', 'a')", 'datatype mismatch', 'datatype mismatch'];
-        yield 'WITHOUT ROWID key given null' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v) WITHOUT ROWID', "INSERT INTO t VALUES (NULL, 'a')", 'NOT NULL constraint failed: t.k', "Column 'k' in table 't' cannot be NULL"];
-        yield 'STRICT key given null' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v ANY) STRICT', "INSERT INTO t VALUES (NULL, 'a')", 'NOT NULL constraint failed: t.k', "Column 'k' in table 't' cannot be NULL"];
+        yield 'WITHOUT ROWID key given null' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v) WITHOUT ROWID', "INSERT INTO t VALUES (NULL, 'a')", 'NOT NULL constraint failed: t.k', 'NOT NULL constraint failed: t.k'];
+        yield 'STRICT key given null' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v ANY) STRICT', "INSERT INTO t VALUES (NULL, 'a')", 'NOT NULL constraint failed: t.k', 'NOT NULL constraint failed: t.k'];
         yield 'rowid alias updated to null' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, v)', "INSERT INTO t VALUES (1, 'a'); UPDATE t SET id = NULL", 'datatype mismatch', 'datatype mismatch'];
         yield 'column added to a strict table given text' => ['CREATE TABLE t (a INT) STRICT', "ALTER TABLE t ADD COLUMN b INT; INSERT INTO t VALUES (1, 'x')", 'cannot store TEXT value in INT column t.b', 'cannot store TEXT value in INT column t.b'];
         yield 'default a populated strict table refuses' => ['CREATE TABLE t (a INT) STRICT', "INSERT INTO t VALUES (1); ALTER TABLE t ADD COLUMN b INT DEFAULT 'x'", 'type mismatch on DEFAULT', 'type mismatch on DEFAULT'];
@@ -133,6 +133,7 @@ final class StoredValueParityTest extends TestCase
 
         self::assertStringContainsString($nativeMessage, $nativeError);
         self::assertStringContainsString($ztdMessage, $ztdError);
+        self::assertSame($nativeError, $ztdError);
     }
 
     /**

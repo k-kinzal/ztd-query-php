@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Exception\Constraint;
 
+use Override;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\SimulationException;
 
 /**
@@ -81,5 +83,16 @@ final class CheckViolationException extends SimulationException
     public function getDriverErrorCode(): ?int
     {
         return $this->driverErrorCode;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @return DatabaseError The SQLSTATE, error code and message the platform supplied
+     */
+    #[Override]
+    public function databaseError(): DatabaseError
+    {
+        return new DatabaseError($this->sqlState, $this->driverErrorCode, $this->getMessage());
     }
 }

@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tests\Unit\Exception;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\RemovedTableException;
 
 #[CoversClass(RemovedTableException::class)]
+#[UsesClass(DatabaseError::class)]
 final class RemovedTableExceptionTest extends TestCase
 {
     public function testGetMessageReturnsTheDatabaseMessage(): void
@@ -51,5 +54,12 @@ final class RemovedTableExceptionTest extends TestCase
         $exception = new RemovedTableException('SELECT * FROM users', 'users', 'relation "users" does not exist', '42P01');
 
         self::assertNull($exception->getDriverErrorCode());
+    }
+
+    public function testDatabaseErrorCarriesWhatTheDatabaseReports(): void
+    {
+        $exception = new RemovedTableException('SELECT * FROM users', 'users', "Table 'app.users' doesn't exist", '42S02', 1146);
+
+        self::assertEquals(new DatabaseError('42S02', 1146, "Table 'app.users' doesn't exist"), $exception->databaseError());
     }
 }

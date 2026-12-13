@@ -61,6 +61,7 @@ final class ForeignKeyIntegrity
                             $constraintName,
                             $foreignKey->referencedTable,
                             $referencedColumns,
+                            $values,
                         );
                     }
                 }
