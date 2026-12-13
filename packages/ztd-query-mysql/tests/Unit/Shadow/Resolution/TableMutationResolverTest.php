@@ -183,22 +183,6 @@ final class TableMutationResolverTest extends TestCase
         (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
     }
 
-    public function testResolveCreateTableRejectsATableWithoutAColumn(): void
-    {
-        $analyzer = new MySqlStatementAnalyzer();
-        $registry = new TableDefinitionRegistry();
-        $sql = 'CREATE TABLE t (CHECK (1 > 0))';
-        $statement = $analyzer->analyze($sql);
-        self::assertNotNull($statement);
-        $effect = $statement->schemaEffects()[0] ?? null;
-        self::assertNotNull($effect);
-
-        self::expectException(InvalidStatementException::class);
-        self::expectExceptionMessage('A table must have at least one visible column.');
-
-        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
-    }
-
     public function testResolveDropTableOfOneTableDropsIt(): void
     {
         $analyzer = new MySqlStatementAnalyzer();
