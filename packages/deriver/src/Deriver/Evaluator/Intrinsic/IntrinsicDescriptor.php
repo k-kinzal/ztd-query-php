@@ -7,7 +7,7 @@ namespace Deriver\Deriver\Evaluator\Intrinsic;
 /**
  * Versioned pure operation identity and its declared input dependencies.
  *
- * @visibility root
+ * @visibility public
  * @example Inspecting the contract
  *     (new \Deriver\Deriver\Evaluator\Intrinsic\IntrinsicDescriptor('prefix', '1', 'prefix', 1, [0]))->arity // => 1
  */

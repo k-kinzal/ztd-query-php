@@ -7,7 +7,7 @@ namespace Deriver\Deriver\Evaluator\Call\Plan;
 /**
  * Acyclic API semantics lowered to the source evaluator control-flow representation.
  *
- * @visibility root
+ * @visibility public
  * @example Inspecting the contract
  *     (new \Deriver\Deriver\Evaluator\Call\Plan\SemanticPlan([]))->actions // => []
  */

@@ -51,6 +51,7 @@ final class DeriveCommand extends Command
             ->addOption('include', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Root-relative include wildcard; repeat to combine patterns. Defaults to **/*.php.')
             ->addOption('exclude', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Root-relative exclude wildcard; exclusions win.')
             ->addOption('php-version', null, InputOption::VALUE_REQUIRED, 'Target PHP major.minor version; defaults to the library setting.')
+            ->addOption('coverage', null, InputOption::VALUE_REQUIRED, 'Search for value witnesses or retain all reachable origins within the budget.', 'witnesses')
             ->addOption('format', null, InputOption::VALUE_REQUIRED, 'Report format: text or json. Defaults to text.');
     }
 
@@ -66,6 +67,8 @@ final class DeriveCommand extends Command
                 throw new InvalidInputException('A nonempty selector is required.');
             }
             $configuration = (new Input())->configuration($input);
+            $mode = $input->getOption('coverage');
+            $exploration = Deriver::coverage(is_string($mode) ? $mode : '');
             $finder = new Finder();
             foreach ($configuration->paths as $path) {
                 $finder->in($path);
@@ -81,7 +84,7 @@ final class DeriveCommand extends Command
                 throw new InvalidInputException('No source files matched the selected paths and patterns.');
             }
             $settings = new DeriverConfig($configuration->phpVersion ?? DeriverConfig::default()->phpVersion, $configuration->integerBits, $configuration->floatPrecision, $configuration->environment, $configuration->standardEvaluators);
-            $candidates = Deriver::prepare($files, $settings)->derive($query);
+            $candidates = Deriver::prepare($files, $settings)->derive($query, $exploration);
             $reporter = match ($configuration->format) {
                 ReportFormat::Text => new TextReporter(),
                 ReportFormat::Json => new JsonReporter(),

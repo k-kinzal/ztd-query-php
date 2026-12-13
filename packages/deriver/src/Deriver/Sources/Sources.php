@@ -16,7 +16,7 @@ use RuntimeException;
  * An ordered, read-only collection of sources with unique paths.
  * @implements ArrayAccess<int, Source>
  * @implements IteratorAggregate<int, Source>
- * @visibility root
+ * @visibility public
  * @example Accessing a captured source
  *     $sources = new \Deriver\Deriver\Sources\Sources([new \Deriver\Deriver\Sources\Source('app.php', '<?php')]);
  *     $sources[0]->path // => 'app.php'

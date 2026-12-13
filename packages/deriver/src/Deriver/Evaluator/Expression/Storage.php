@@ -171,11 +171,11 @@ final class Storage
         if ($this->truth) {
             return (new \Deriver\Deriver\Evaluator\Predicate\Projection($this->engine->context->provenance, $this->finite))->collect($branches, $this->wanted);
         }
+        if ($guarded) {
+            return $this->engine->context->controller->choose($this->engine->context, $frame, 'assignment', $branches);
+        }
         $values = $this->engine->context->search->all($branches);
         $alternatives = array_map(static fn (Term $value, \Deriver\Deriver\Evaluator\Scope\Frame $source, int $parent): array => [$value, $source, $parent], $values, $sources, $parents);
-        if ($guarded) {
-            return (new \Deriver\Deriver\Evaluator\Enumeration\Choices($this->engine->context->provenance))->make(array_map(static fn (Term $value): array => [$value, []], $values));
-        }
         return $this->merge($alternatives, $block, $depth);
     }
 

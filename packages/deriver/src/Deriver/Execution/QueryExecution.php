@@ -189,9 +189,12 @@ final class QueryExecution
         if ($query->scope()->path !== null) {
             throw new InvalidInputException('Call paths require candidate derivation, not the execution backend.');
         }
+        if ($query instanceof ReturnQuery && $query->projection->path !== []) {
+            throw new InvalidInputException('Return field projection requires candidate derivation.');
+        }
         if (($query instanceof StateQuery || $query instanceof ValueQuery) && $query->projection->slot !== null && !isset($this->evaluators->state->slots[$query->projection->slot])) {
             throw new InvalidInputException('Projection requires a registered state slot: ' . $query->projection->slot);
         }
-        return (new QueryValidation($this->program, $this->snapshot->id))->owner($query);
+        return (new QueryValidation($this->program, $this->snapshot->id))->observation($query);
     }
 }

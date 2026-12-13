@@ -6,7 +6,9 @@ namespace Deriver\Deriver\Evaluator\Call\Plan;
 
 /**
  * Pure expression forms supported by a semantic plan.
- * @visibility root
+ * @visibility public
+ * @example Reading a contract option
+ *     \Deriver\Deriver\Evaluator\Call\Plan\ExpressionKind::Parameter->value // => 'parameter'
  */
 enum ExpressionKind: string
 {

@@ -11,7 +11,7 @@ use Override;
 /**
  * Requests tuple derivation without executing the application.
  *
- * @visibility root
+ * @visibility public
  * @example Using query defaults
  *     $q = new \Deriver\Deriver\Evaluator\Request\ReturnQuery('run');
  *     $q->budget()->iterations // => 16

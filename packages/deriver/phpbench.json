@@ -1,6 +1,7 @@
 {
     "runner.bootstrap": "vendor/autoload.php",
     "runner.path": [
+        "bench/SearchBench.php",
         "bench/WebBench.php",
         "bench/CliBench.php",
         "bench/LaravelBench.php",

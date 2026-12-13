@@ -66,6 +66,36 @@ jobs:
         run: composer spec
       - name: Check PHPDoc examples
         run: composer doctest
+      - name: Exercise the installed CLI with Symfony Console and YAML
+        if: matrix.php == '8.1' || matrix.php == '8.3' || matrix.php == '8.5'
+        env:
+          SYMFONY: ${{ matrix.php == '8.1' && '^6.4' || matrix.php == '8.3' && '^7.4' || '^8.0' }}
+        run: |
+          package="$PWD"
+          cd "$(mktemp -d)"
+          cat > composer.json <<JSON
+          {
+            "repositories": [{
+              "type": "path",
+              "url": "$package",
+              "options": {"versions": {"k-kinzal/deriver": "dev-main"}}
+            }],
+            "require": {
+              "k-kinzal/deriver": "dev-main",
+              "symfony/console": "$SYMFONY",
+              "symfony/yaml": "$SYMFONY"
+            }
+          }
+          JSON
+          composer install --no-plugins --no-scripts --prefer-dist
+          mkdir src
+          echo '<?php function answer() { return getenv("TTL"); }' > src/Answer.php
+          printf 'paths: [src]\nenvironment: {TTL: 30}\nformat: json\n' > deliver.yaml
+          vendor/bin/deliver 'answer#return' --config=deliver.yaml --coverage=origins > result.json
+          php -r '
+            $report = json_decode(file_get_contents("result.json"), true, 512, JSON_THROW_ON_ERROR);
+            exit($report["candidates"][0]["result"] === 30 && $report["exploration"]["coverage"] === "origins" ? 0 : 1);
+          '
 
   lint:
     name: Lint

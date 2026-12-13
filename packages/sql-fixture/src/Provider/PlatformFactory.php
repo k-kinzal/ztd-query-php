@@ -63,8 +63,8 @@ final class PlatformFactory
 
         return match ($driver) {
             self::DRIVER_MYSQL => new MySqlSchemaParser($resolved->tag),
-            self::DRIVER_SQLITE => new SqliteSchemaParser(),
-            self::DRIVER_PGSQL => new PostgreSqlSchemaParser(),
+            self::DRIVER_SQLITE => new SqliteSchemaParser($resolved->tag),
+            self::DRIVER_PGSQL => new PostgreSqlSchemaParser($resolved->tag),
             default => throw new UnsupportedDriverException($driver),
         };
     }
@@ -98,8 +98,8 @@ final class PlatformFactory
 
         return match ($driver) {
             self::DRIVER_MYSQL => new MySqlSchemaFetcher(new MySqlSchemaParser($resolved->tag)),
-            self::DRIVER_SQLITE => new SqliteSchemaFetcher(),
-            self::DRIVER_PGSQL => new PostgreSqlSchemaFetcher(),
+            self::DRIVER_SQLITE => new SqliteSchemaFetcher(new SqliteSchemaParser($resolved->tag)),
+            self::DRIVER_PGSQL => new PostgreSqlSchemaFetcher(new PostgreSqlSchemaParser($resolved->tag)),
             default => throw new UnsupportedDriverException($driver),
         };
     }

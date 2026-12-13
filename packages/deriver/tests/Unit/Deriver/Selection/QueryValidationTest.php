@@ -305,4 +305,15 @@ final class QueryValidationTest extends TestCase
         $this->expectExceptionMessage('Tuple expressions must belong to the observation callable.');
         (new QueryValidation($program, 'snapshot'))->owner($query);
     }
+
+    public function testEntryRejectsAReferenceToAnUncapturedCallable(): void
+    {
+        $this->expectException(InvalidInputException::class);
+        (new QueryValidation(new Index('s', []), 's'))->entry(new \Deriver\Deriver\Evaluator\Request\EntryPoint('unknown'));
+    }
+
+    public function testObservationRequiresACallableForReturnRequests(): void
+    {
+        self::assertSame('f', (new QueryValidation(new Index('s', []), 's'))->observation(new ReturnQuery('f')));
+    }
 }

@@ -90,4 +90,43 @@ final class DispatchTest extends TestCase
         self::assertSame('private', $resolvedValue->native());
         self::assertArrayNotHasKey('B::name', $engine->context->bodies);
     }
+
+    public function testClassCallResolvesConstructorsWithoutOpeningTheirBody(): void
+    {
+        $engine = new Evaluator(new Context(new DefinitionIndex(new Index('s', [])), new EvaluatorConfig(), new Evaluators(), new Budget()));
+        $source = new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1);
+        $body = new \Deriver\Deriver\Evaluator\Index\BodyIndex(new \Deriver\Deriver\Lowerer\Graph\CallableGraph('f', [], [], $source));
+        $body->definitions['a'] = new \Deriver\Deriver\Lowerer\Graph\Instruction('n', 'constant', $source, 'a', constant: \Deriver\Deriver\Lowerer\Graph\Literal::constant('A'));
+        $call = new \Deriver\Deriver\Lowerer\Graph\Instruction('i', 'new', $source, 'r', ['a']);
+        $result = (new \Deriver\Deriver\Evaluator\Invocation\Dispatch($engine))->classCall(new Frame($body, 'f'), $call, 5, static fn (string $symbol): Term => Term::constant($symbol));
+        self::assertSame('A::__construct', $result->literal);
+        self::assertSame(0, $engine->context->bodyExpansions);
+    }
+
+    public function testMethodCallKeepsAnUnknownReceiverAttachedToItsDependency(): void
+    {
+        $engine = new Evaluator(new Context(new DefinitionIndex(new Index('s', [])), new EvaluatorConfig(), new Evaluators(), new Budget()));
+        $source = new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1);
+        $body = new \Deriver\Deriver\Evaluator\Index\BodyIndex(new \Deriver\Deriver\Lowerer\Graph\CallableGraph('f', [], [], $source));
+        $call = new \Deriver\Deriver\Lowerer\Graph\Instruction('i', 'invoke-method', $source, 'r', ['receiver', 'name']);
+        $result = (new \Deriver\Deriver\Evaluator\Invocation\Dispatch($engine))->methodCall(new Frame($body, 'f'), $call, 5, '', static fn (string $symbol, ?Term $receiver): Term => $receiver ?? Term::constant(null));
+        self::assertSame('MISSING_DEFINITION', $result->attributes['reason']);
+        self::assertSame('receiver', $result->literal);
+    }
+
+    public function testDistributeKeepsTheChosenCallableGuardWhenAPolicyEndsTheGroup(): void
+    {
+        $search = new \Deriver\Deriver\Evaluator\Search\Exploration(id: 'first', version: '1', after: static fn (): \Deriver\Deriver\Evaluator\Search\Decision => \Deriver\Deriver\Evaluator\Search\Decision::Cut);
+        $engine = new Evaluator(new Context(new DefinitionIndex(new Index('s', [])), new EvaluatorConfig(), new Evaluators(), new Budget(), $search));
+        $source = new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1);
+        $body = new \Deriver\Deriver\Evaluator\Index\BodyIndex(new \Deriver\Deriver\Lowerer\Graph\CallableGraph('f', [], [], $source));
+        $choices = new Choices();
+        $input = $choices->make([[Term::constant('a'), ['flag' => true]], [Term::constant('b'), ['flag' => false]]]);
+        $result = (new \Deriver\Deriver\Evaluator\Invocation\Dispatch($engine))->distribute(new Frame($body, 'f'), 'function-target', [$input], static fn (array $values): Term => $values[0]);
+        $rows = iterator_to_array($choices->alternatives($result), false);
+        self::assertCount(1, $rows);
+        self::assertSame('a', $rows[0][0]->literal);
+        self::assertSame(['flag' => true], $rows[0][1]);
+        self::assertSame(1, $engine->context->controller->boundaries[0]->remaining);
+    }
 }

@@ -11,7 +11,7 @@ use Override;
 /**
  * Requests state derivation without executing the application.
  *
- * @visibility root
+ * @visibility public
  * @example Using query defaults
  *     $q = new \Deriver\Deriver\Evaluator\Request\ReturnQuery('run');
  *     $q->scope()->mode === \Deriver\Deriver\Evaluator\Request\ScopeMode::Symbolic // => true

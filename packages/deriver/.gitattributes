@@ -14,3 +14,4 @@ phpunit.xml.dist         export-ignore
 requirements.yaml        export-ignore
 tree.yaml                export-ignore
 /bench/                  export-ignore
+requirements/manual/*.html text eol=lf linguist-generated=true

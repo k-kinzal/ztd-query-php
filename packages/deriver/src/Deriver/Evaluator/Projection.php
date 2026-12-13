@@ -7,7 +7,7 @@ namespace Deriver\Deriver\Evaluator;
 /**
  * A path into an array, object state, or domain record.
  *
- * @visibility root
+ * @visibility public
  * @example Selecting one array entry
  *     (new \Deriver\Deriver\Evaluator\Projection(['options', 'limit']))->path // => ['options', 'limit']
  */

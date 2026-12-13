@@ -37,10 +37,14 @@ This reports `42` as an `analyzed` integer. See [reports](reports.md) for output
 | `--include=PATTERN` | Root-relative include wildcard. Default: `**/*.php`. Repeat to combine patterns. |
 | `--exclude=PATTERN` | Root-relative exclude wildcard or directory subtree. Default: none. Repeat to combine patterns. |
 | `--php-version=VERSION` | Target PHP `major.minor` version. Default: `8.3`. |
+| `--coverage=witnesses` | Allow a finite demand to finish once every possible value has a witness. This is the default. |
+| `--coverage=origins` | Keep looking for additional derivations of the same value within the query limits. |
 | `--format=FORMAT` | `text` or `json`. Default: `text`. |
 | `-q`, `--quiet`, `--ansi`, `--no-ansi` | Control terminal output. |
 
 CLI options override configuration values. Repeated options replace the whole configured list. Paths supplied on the command line are relative to the working directory.
+
+Use `--coverage=origins --format=json` to inspect supporting paths. For custom stopping conditions and per-query budgets see [choosing what to explore](search.md).
 
 ## File selection
 

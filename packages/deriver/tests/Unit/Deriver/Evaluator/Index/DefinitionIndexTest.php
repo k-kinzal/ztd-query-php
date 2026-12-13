@@ -295,4 +295,31 @@ final class DefinitionIndexTest extends TestCase
         self::assertSame('', $index->receiverClass('A&B'));
         self::assertSame('', $index->receiverClass(''));
     }
+
+    public function testSelectorsIndexAliasesByTarget(): void
+    {
+        $binding = new \Deriver\Deriver\Evaluator\Call\Provider\MethodBinding('rule', '1', 'Publish', ['Queue::send']);
+        $index = new DefinitionIndex(new Index('s', []), [$binding]);
+        self::assertSame(['publish' => true], $index->selectors('Queue::send'));
+        self::assertSame([], $index->selectors('Other::send'));
+    }
+
+    public function testOwnersRequiresCapturedOccurrencesForBindings(): void
+    {
+        $binding = new \Deriver\Deriver\Evaluator\Call\Provider\MethodBinding('rule', '1', 'Publish', ['Queue::send']);
+        $index = new DefinitionIndex(new Index('s', []), [$binding]);
+        self::assertSame([], $index->owners('Queue::send', 'send'));
+    }
+
+    public function testProposedRetainsDynamicMethodsAndRejectsUnrelatedSpellings(): void
+    {
+        $binding = new \Deriver\Deriver\Evaluator\Call\Provider\MethodBinding('rule', '1', 'Publish', ['Queue::send']);
+        $index = new DefinitionIndex(new Index('s', []), [$binding]);
+        $source = new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1);
+        $body = new \Deriver\Deriver\Evaluator\Index\BodyIndex(new \Deriver\Deriver\Lowerer\Graph\CallableGraph('f', [], [], $source));
+        $call = new \Deriver\Deriver\Lowerer\Graph\Instruction('i', 'invoke-method', $source, 'r', ['a', 'method']);
+        self::assertTrue($index->proposed($body, $call, 'Queue::send'));
+        $body->definitions['method'] = new \Deriver\Deriver\Lowerer\Graph\Instruction('n', 'constant', $source, 'method', constant: \Deriver\Deriver\Lowerer\Graph\Literal::constant('other'));
+        self::assertFalse($index->proposed($body, $call, 'Queue::send'));
+    }
 }

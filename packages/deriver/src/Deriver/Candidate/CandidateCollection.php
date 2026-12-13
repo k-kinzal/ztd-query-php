@@ -30,6 +30,7 @@ final class CandidateCollection implements ArrayAccess, Countable, IteratorAggre
         public readonly ResultRef $reference,
         public readonly Statistics $statistics = new Statistics(),
         public readonly bool $interrupted = false,
+        public readonly ExplorationReport $exploration = new ExplorationReport(),
     ) {
     }
 
@@ -90,21 +91,35 @@ final class CandidateCollection implements ArrayAccess, Countable, IteratorAggre
     }
 
     /**
+     * Selects published candidates while keeping the original query's work and coverage.
+     * @param callable(Candidate): bool $accept Predicate over complete candidate records
+     */
+    public function filter(callable $accept): self
+    {
+        return new self(array_values(array_filter($this->candidates, $accept)), $this->reference, $this->statistics, $this->interrupted, $this->exploration);
+    }
 
+    /**
      * Filters derivations by a caller without choosing between remaining values.
-
      */
     public function forCaller(string $caller): self
     {
+        return $this->filterEvidence(static fn (Alternative $proof): bool => $proof->matchesCaller($caller));
+    }
+
+    /**
+     * Keeps selected derivations of equal answers and removes answers with no remaining proof.
+     * @param callable(Alternative): bool $accept Predicate over individual proofs
+     */
+    public function filterEvidence(callable $accept): self
+    {
         $candidates = [];
         foreach ($this->candidates as $candidate) {
-            $evidence = array_values(array_filter($candidate->evidence, static fn ($proof): bool => $proof->matchesCaller($caller)));
+            $evidence = array_values(array_filter($candidate->evidence, $accept));
             if ($evidence !== []) {
                 $candidates[] = $candidate->withEvidence($evidence);
             }
         }
-        return new self($candidates, $this->reference, $this->statistics, $this->interrupted);
+        return new self($candidates, $this->reference, $this->statistics, $this->interrupted, $this->exploration);
     }
-
-
 }
