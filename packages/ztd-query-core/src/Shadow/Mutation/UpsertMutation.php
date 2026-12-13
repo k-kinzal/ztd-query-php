@@ -7,6 +7,7 @@ namespace ZtdQuery\Shadow\Mutation;
 use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\RowSet;
@@ -18,7 +19,7 @@ use ZtdQuery\Shadow\ShadowStore;
  *
  * @phpstan-import-type Row from TableDefinition
  */
-final class UpsertMutation implements DataMutation
+final class UpsertMutation implements DataMutation, RowCheckedMutation
 {
     /**
      * Target table to upsert into.
@@ -66,6 +67,11 @@ final class UpsertMutation implements DataMutation
     private ConflictSearch $conflicts;
 
     private UpsertUpdate $update;
+
+    /**
+     * Answers whether a row keeps the CHECK constraints of the table, or null when nothing asks.
+     */
+    private ?RowChecks $checks = null;
 
     /**
      * @param string $tableName Target table.
@@ -122,13 +128,25 @@ final class UpsertMutation implements DataMutation
 
     /**
      * {@inheritDoc}
+     */
+    public function checkRowsWith(RowChecks $checks): void
+    {
+        $this->checks = $checks;
+    }
+
+    /**
+     * {@inheritDoc}
      *
      * Rows are written one at a time, as a database writes them. A row that
      * conflicts on nothing the statement names is inserted, so it must not
      * leave null where none is allowed nor repeat any key of the table; a row
      * that does conflict updates the row it conflicts with, which must then
-     * not repeat a key any other row holds.
+     * not repeat a key any other row holds. The row the statement proposes is
+     * checked against the CHECK constraints before its conflict is looked
+     * for, as the database checks it, and the row an update produces is
+     * checked again.
      *
+     * @throws SimulationException When a proposed or updated row breaks a CHECK constraint
      * @throws UnsupportedSqlException When an assignment is written in a way ZTD cannot work out
      * @throws NotNullViolationException When a row would leave null in a column that takes none
      * @throws DuplicateKeyException When a row would repeat a key another row holds
@@ -141,9 +159,11 @@ final class UpsertMutation implements DataMutation
         $resultRows = [];
         $this->resultRows = new RowSet();
         $constraints = new RowConstraints($this->ignore ? null : $this->tableDefinition, $this->tableName, $this->sql);
+        $this->prepareChecks($rows);
         foreach ($rows as $row) {
             $incomingRow = $this->update->incomingRow($row);
             $constraints->assertNoNullWhereNoneIsAllowed($incomingRow);
+            $this->assertKeepsChecks($incomingRow);
             $conflict = $this->conflicts->of($incomingRow, $existingRows);
             if ($conflict === null) {
                 $this->assertNoRepeatedKey($incomingRow, $existingRows);
@@ -165,6 +185,7 @@ final class UpsertMutation implements DataMutation
 
             $updatedRow = $this->update->of($row, $existingRows[$index], $incomingRow, $changedEarlier);
             $constraints->assertNoNullWhereNoneIsAllowed($updatedRow);
+            $this->assertKeepsChecks($updatedRow);
             $others = $existingRows;
             unset($others[$index]);
             if ($this->ignore && $this->tableDefinition?->candidateKeys()->findConflict($updatedRow, $others) !== null) {
@@ -178,6 +199,39 @@ final class UpsertMutation implements DataMutation
         }
 
         $store->set($this->tableName, $existingRows);
+    }
+
+    /**
+     * Asks about every row the statement proposes together, before any of them is written.
+     *
+     * @param array<int, Row> $rows Rows as they arrived, carrying what the database worked out
+     */
+    public function prepareChecks(array $rows): void
+    {
+        if ($this->checks === null) {
+            return;
+        }
+        $incomingRows = [];
+        foreach ($rows as $row) {
+            $incomingRows[] = $this->update->incomingRow($row);
+        }
+        $this->checks->prepare($this->tableName, $incomingRows);
+    }
+
+    /**
+     * Refuses a row that breaks a CHECK constraint, which the database checks after its NOT NULL columns and before
+     * its keys.
+     *
+     * @param Row $row Row that would be written
+     *
+     * @throws SimulationException When the row breaks a CHECK constraint
+     */
+    public function assertKeepsChecks(array $row): void
+    {
+        $refusal = $this->checks?->refusal($this->tableName, $row);
+        if ($refusal !== null) {
+            throw $refusal;
+        }
     }
 
     /**

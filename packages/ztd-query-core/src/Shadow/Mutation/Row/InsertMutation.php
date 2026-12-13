@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace ZtdQuery\Shadow\Mutation\Row;
 
 use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\ConflictSearch;
 use ZtdQuery\Shadow\Mutation\DataMutation;
+use ZtdQuery\Shadow\Mutation\RowCheckedMutation;
+use ZtdQuery\Shadow\Mutation\RowChecks;
 use ZtdQuery\Shadow\Mutation\RowConstraints;
 use ZtdQuery\Shadow\Mutation\UpsertExpression;
 use ZtdQuery\Shadow\ShadowStore;
@@ -18,7 +21,7 @@ use ZtdQuery\Shadow\ShadowStore;
  *
  * @phpstan-import-type Row from TableDefinition
  */
-final class InsertMutation implements DataMutation
+final class InsertMutation implements DataMutation, RowCheckedMutation
 {
     /**
      * Target table to insert into.
@@ -64,6 +67,11 @@ final class InsertMutation implements DataMutation
     private ConflictSearch $conflicts;
 
     /**
+     * Answers whether a row keeps the CHECK constraints of the table, or null when nothing asks.
+     */
+    private ?RowChecks $checks = null;
+
+    /**
      * @param string $tableName Target table.
      * @param array<int, string> $primaryKeys Primary key columns.
      * @param bool $ignore Whether to ignore duplicates (INSERT IGNORE).
@@ -96,20 +104,37 @@ final class InsertMutation implements DataMutation
 
     /**
      * {@inheritDoc}
+     */
+    public function checkRowsWith(RowChecks $checks): void
+    {
+        $this->checks = $checks;
+    }
+
+    /**
+     * {@inheritDoc}
      *
      * A row that collides only on a key the statement does not ignore, as
      * `ON CONFLICT (id) DO NOTHING` ignores only `id`, is still refused.
+     * Each row is checked as the database checks it: its NOT NULL columns,
+     * then its CHECK constraints, even when it then collides on a key the
+     * statement ignores, then its keys.
      *
      * @throws DuplicateKeyException When a row would collide with one already there on a candidate key
+     * @throws SimulationException When a row breaks a CHECK constraint
      */
     public function apply(ShadowStore $store, array $rows): void
     {
         $existingRows = $store->get($this->tableName);
         $filteredRows = [];
+        $this->checks?->prepare($this->tableName, $rows);
 
         foreach ($rows as $row) {
             if ($this->validateConstraints && $this->tableDefinition !== null) {
                 $this->constraints->assertNoNullWhereNoneIsAllowed($row);
+            }
+            $refusal = $this->checks?->refusal($this->tableName, $row);
+            if ($refusal !== null) {
+                throw $refusal;
             }
 
             $conflict = $this->conflicts->of($row, $existingRows);

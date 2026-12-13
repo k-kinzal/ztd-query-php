@@ -7,6 +7,7 @@ namespace Tests\Unit\Shadow;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\EvaluatingCheckDialect;
 use Tests\Fake\FakeCheckDialect;
 use Tests\Fake\FakeConnection;
 use Tests\Fake\FakeStatement;
@@ -18,6 +19,7 @@ use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\CheckConstraintEnforcer;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\StatementRowChecks;
 
 #[CoversClass(CheckConstraintEnforcer::class)]
 #[UsesClass(CheckConstraint::class)]
@@ -28,6 +30,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(TableDefinition::class)]
 #[UsesClass(TableDefinitionRegistry::class)]
 #[UsesClass(FakeStatement::class)]
+#[UsesClass(StatementRowChecks::class)]
 final class CheckConstraintEnforcerTest extends TestCase
 {
     public function testEnforceRefusesWithTheConstraintTheDatabaseReports(): void
@@ -141,5 +144,63 @@ final class CheckConstraintEnforcerTest extends TestCase
         $this->expectException(DatabaseException::class);
 
         $enforcer->brokenKey('P');
+    }
+
+    public function testForStatementReturnsRowChecksThatRefuseWithTheStatement(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['qty'], [], [], [], [], checkConstraints: [new CheckConstraint('a', 'qty > 0')]));
+        $connection = new FakeConnection();
+        $dialect = new EvaluatingCheckDialect($store, $connection);
+
+        $refusal = (new CheckConstraintEnforcer($store, $registry, $dialect, $connection))->forStatement('INSERT INTO t VALUES (-1)')->refusal('t', ['qty' => -1]);
+
+        self::assertInstanceOf(CheckViolationException::class, $refusal);
+        self::assertSame('INSERT INTO t VALUES (-1)', $refusal->getSql());
+    }
+
+    public function testEnforceDoesNotAskAgainAboutRowsTheStatementAlreadyAskedAbout(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['qty'], [], [], [], [], checkConstraints: [new CheckConstraint('a', 'qty > 0')]));
+        $connection = new FakeConnection();
+        $enforcer = new CheckConstraintEnforcer($store, $registry, new EvaluatingCheckDialect($store, $connection), $connection);
+        $before = $store->snapshot();
+        $checked = $enforcer->forStatement('INSERT');
+        $checked->prepare('t', [['qty' => 1], ['qty' => 2]]);
+        $store->set('t', [['qty' => 1], ['qty' => 2]]);
+
+        $enforcer->enforce($before, $registry->snapshot(), 'INSERT', $checked);
+
+        self::assertCount(1, $connection->queries);
+    }
+
+    public function testEnforceRefusesForTheFirstRowInTheOrderTheTableHoldsThem(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['qty' => 5]]);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['qty'], [], [], [], []));
+        $before = $store->snapshot();
+        $definitions = $registry->snapshot();
+        $store->set('t', [['qty' => 5], ['qty' => 30], ['qty' => -1]]);
+        $registry->register('t', new TableDefinition(['qty'], [], [], [], [], checkConstraints: [new CheckConstraint('a', 'qty > 0'), new CheckConstraint('b', 'qty < 9')]));
+        $connection = new FakeConnection();
+
+        $this->expectExceptionMessage('altered b');
+
+        (new CheckConstraintEnforcer($store, $registry, new EvaluatingCheckDialect($store, $connection), $connection))->enforce($before, $definitions, 'ALTER TABLE');
+    }
+
+    public function testNewRowsAnswersTheRowsNoRowBeforeTheStatementEquals(): void
+    {
+        $enforcer = new CheckConstraintEnforcer(new ShadowStore(), new TableDefinitionRegistry(), new FakeCheckDialect(), new FakeConnection());
+
+        self::assertSame(
+            [1 => ['qty' => 2], 3 => ['qty' => 3]],
+            $enforcer->newRows([['qty' => 1], ['qty' => 4]], [['qty' => 1], ['qty' => 2], ['qty' => 4], ['qty' => 3]]),
+        );
     }
 }

@@ -7,6 +7,7 @@ namespace Tests\Unit\Shadow\Mutation\Row;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeRowChecks;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationRow;
@@ -29,6 +30,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeySet::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyConflict::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 final class MultiUpdateMutationTest extends TestCase
 {
     public function testApplyUpdatesMultipleTables(): void
@@ -170,5 +172,28 @@ final class MultiUpdateMutationTest extends TestCase
         $mutation->apply($store, [['__ztd_multi_0_value_0' => 2, '__ztd_multi_0_value_1' => 'a', '__ztd_multi_0_identity_0' => 2]]);
 
         self::assertSame([['id' => 1, 'email' => 'a'], ['id' => 2, 'email' => 'b']], $store->get('users'));
+    }
+
+    public function testCheckRowsWithAsksAboutTheRowsOfEveryTable(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'name' => 'Alice']]);
+        $store->set('profiles', [['user_id' => 1, 'verified' => false]]);
+        $mutation = new MultiUpdateMutation([
+            new MultiTableMutationTarget('users', ['id', 'name'], ['id'], new TableDefinition(['id', 'name'], [], ['id'], [], [])),
+            new MultiTableMutationTarget('profiles', ['user_id', 'verified'], ['user_id'], new TableDefinition(['user_id', 'verified'], [], ['user_id'], [], [])),
+        ], 'SQL');
+        $mutation->checkRowsWith(new FakeRowChecks([['user_id' => 1, 'verified' => true]]));
+
+        $this->expectExceptionMessage('broken c');
+
+        $mutation->apply($store, [[
+            '__ztd_multi_0_value_0' => 1,
+            '__ztd_multi_0_value_1' => 'Bob',
+            '__ztd_multi_0_identity_0' => 1,
+            '__ztd_multi_1_value_0' => 1,
+            '__ztd_multi_1_value_1' => true,
+            '__ztd_multi_1_identity_0' => 1,
+        ]]);
     }
 }
