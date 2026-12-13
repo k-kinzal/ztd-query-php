@@ -162,4 +162,11 @@ final class MySqlStatementAnalyzerTest extends TestCase
     {
         self::assertSame($expected, (new MySqlStatementAnalyzer())->hasTokens($piece));
     }
+
+    public function testSqlModeIsTheSessionsModeAsTheServerSpellsIt(): void
+    {
+        self::assertSame('STRICT_TRANS_TABLES,NO_ZERO_DATE', (new MySqlStatementAnalyzer(null, Mode::fromString('STRICT_TRANS_TABLES'), null, 'STRICT_TRANS_TABLES,NO_ZERO_DATE'))->sqlMode());
+        self::assertSame('ANSI_QUOTES', (new MySqlStatementAnalyzer(null, Mode::fromString('ANSI_QUOTES')))->sqlMode());
+        self::assertSame('', (new MySqlStatementAnalyzer())->sqlMode());
+    }
 }
