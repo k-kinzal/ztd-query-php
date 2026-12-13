@@ -6,8 +6,10 @@ namespace Deriver\Deriver\Evaluator\Invocation;
 
 use Deriver\Deriver\Evaluator\CallEvaluation;
 use Deriver\Deriver\Evaluator\Evaluator;
+use Deriver\Deriver\Evaluator\Scalar\Identity;
 use Deriver\Deriver\Evaluator\Scope\Frame;
 use Deriver\Deriver\Evaluator\Term;
+use Deriver\Deriver\Lowerer\Declaration\CallableIdentity;
 use Deriver\Deriver\Lowerer\Graph\Instruction;
 
 /**
@@ -30,8 +32,11 @@ final class Bodies
     {
         $context = $this->engine->context;
         $key = $caller->identity . ':' . $call->id . ':' . $target;
-        if ($receiver !== null && ($context->configuration->evaluators !== [] || $context->evaluators->evaluators !== [])) {
-            $key .= ':' . (new \Deriver\Deriver\Evaluator\Scalar\Identity())->key($receiver);
+        if ($receiver !== null && (isset($context->configuration->byOperation['function']) || $context->evaluators->evaluators !== [])) {
+            $micro = isset($context->configuration->byOperation['function'][strtolower(ltrim($target, '\\'))]);
+            if ($micro || isset($context->evaluators->evaluators[(new CallableIdentity())->key($target)])) {
+                $key .= ':' . ($context->receiverKeys ??= new Identity())->key($receiver);
+            }
         }
         if (isset($context->implementations[$key])) {
             return $context->implementations[$key];

@@ -17,11 +17,14 @@ use Deriver\Deriver\Evaluator\Evaluator;
 use Deriver\Deriver\Evaluator\EvaluatorConfig;
 use Deriver\Deriver\Evaluator\Index\DefinitionIndex;
 use Deriver\Deriver\Evaluator\Invocation\Bodies;
+use Deriver\Deriver\Evaluator\Micro\ConfiguredEvaluator;
+use Deriver\Deriver\Evaluator\Micro\Request;
 use Deriver\Deriver\Evaluator\Request\Budget;
 use Deriver\Deriver\Evaluator\Scope\Context;
 use Deriver\Deriver\Evaluator\Scope\Frame;
 use Deriver\Deriver\Evaluator\TargetProfile;
 use Deriver\Deriver\Evaluator\Term;
+use Deriver\Deriver\Evaluator\TermKind;
 use Deriver\Deriver\Lowerer\Declaration\Index;
 use Deriver\Deriver\MicroEvaluatorConversion;
 use Deriver\Deriver\Parser\Node\File;
@@ -39,6 +42,30 @@ use PHPUnit\Framework\TestCase;
 #[CoversNothing]
 final class BodiesTest extends TestCase
 {
+    public function testSelectComputesReceiverIdentitiesOnlyForMatchingModels(): void
+    {
+        $model = new ConfiguredEvaluator('repo', '1', 'function', 'repo::read', static fn (Request $call): Term => Term::constant($call->receiver?->literal));
+        $branch = new ConfiguredEvaluator('branch', '1', 'branch', '', static fn (): Term => Term::constant(true));
+        $engine = new Evaluator(new Context(new DefinitionIndex(new Index('s', [])), new EvaluatorConfig(evaluators: [$model, $branch]), new Evaluators(), new Budget()));
+        $source = new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1);
+        $body = new \Deriver\Deriver\Evaluator\Index\BodyIndex(new \Deriver\Deriver\Lowerer\Graph\CallableGraph('f', [], [], $source));
+        $call = new \Deriver\Deriver\Lowerer\Graph\Instruction('i', 'invoke-method', $source, 'r', ['receiver', 'name']);
+        $frame = new Frame($body, 'f');
+        $selector = new Bodies($engine);
+        $a = new Term(TermKind::Object, 'first');
+        $b = new Term(TermKind::Object, 'second');
+        self::assertSame($selector->select($frame, $call, 'Other::read', 10, $a), $selector->select($frame, $call, 'Other::read', 10, $b));
+        self::assertNull($engine->context->receiverKeys);
+        $first = $selector->select($frame, $call, 'Repo::read', 10, $a);
+        $second = $selector->select($frame, $call, 'Repo::read', 10, $b);
+        self::assertInstanceOf(Term::class, $first->implementation);
+        self::assertInstanceOf(Term::class, $second->implementation);
+        self::assertSame('first', $first->implementation->literal);
+        self::assertSame('second', $second->implementation->literal);
+        self::assertSame($first, $selector->select($frame, $call, 'Repo::read', 10, $a));
+        self::assertSame(2, $engine->context->evaluatorAttempts);
+    }
+
     public function testSelectSharesOneReplacementAcrossOutputRequests(): void
     {
         $source = 'function work(){return missing();}function target(){return work();}';

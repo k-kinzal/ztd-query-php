@@ -106,6 +106,10 @@ final class Context
      */
     public array $implementations = [];
     /**
+     * Memoizes receiver identities only when a matching call model can inspect them.
+     */
+    public ?\Deriver\Deriver\Evaluator\Scalar\Identity $receiverKeys = null;
+    /**
      * @var list<\Deriver\Deriver\Evaluator\Call\Provider\Resolution> Scoped provider decisions
      */
     public array $resolutions = [];

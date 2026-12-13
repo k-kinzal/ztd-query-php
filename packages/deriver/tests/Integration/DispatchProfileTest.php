@@ -7,6 +7,8 @@ namespace Tests\Integration;
 use Deriver\Deriver;
 use Deriver\Deriver\Contributions;
 use Deriver\Deriver\DeriverConfig;
+use Deriver\Deriver\Evaluation;
+use Deriver\Deriver\EvaluationOperation;
 use Deriver\Deriver\Evaluator\Call\Provider\DispatchDecision;
 use Deriver\Deriver\Evaluator\Call\Provider\DispatchProvider;
 use Deriver\Deriver\Evaluator\Call\Provider\DispatchRequest;
@@ -20,6 +22,8 @@ use Deriver\Deriver\Evaluator\Search\Decision;
 use Deriver\Deriver\Evaluator\Search\Dependency;
 use Deriver\Deriver\Evaluator\Search\Exploration;
 use Deriver\Deriver\Evaluator\Term;
+use Deriver\Deriver\Evaluator\TermKind;
+use Deriver\Deriver\MicroEvaluator;
 use Deriver\Deriver\Sources\Source;
 use Deriver\Deriver\Sources\Sources;
 use Deriver\Exception\EvaluationContractException;
@@ -46,6 +50,37 @@ final class DispatchProfileTest extends TestCase
         self::assertSame([], $limited->exploration->resolutions);
         self::assertInstanceOf(Term::class, $limited[0]->result);
         self::assertSame('DefaultBus::send', $program->derive($query)[0]->result);
+    }
+
+    public function testTypedAndFactoryReceiversSelectImplementationsWithoutTurningCallableReferencesIntoCalls(): void
+    {
+        $source = new Source('app.php', <<<'PHP'
+            <?php
+            interface Port { function send($v); }
+            final class Local implements Port { function send($v){return 1;} }
+            final class Cloud implements Port { function send($v){return 1;} }
+            final class Other { function send($v){return 1;} }
+            function typed(Port $p){$callback=$p->send(...); $p->send('first'); $p->send('second');}
+            function factory(){return service('transport')->send('third');}
+            function independent(Other $p){return $p->send('other');}
+            PHP);
+        $program = Deriver::prepare(new Sources([$source]));
+        $factory = new MicroEvaluator('app.service', '1', EvaluationOperation::Function, 'service', static fn (Evaluation $e): ?Term => $e->input(0)->literal === 'transport' ? new Term(TermKind::Object, 'service', attributes: ['class' => 'Local', 'type' => 'Local']) : null);
+        $binding = new MethodBinding('app.port', '1', 'send', ['Local::send', 'Cloud::send'], receiverType: 'Port', exhaustive: true, assumptions: ['installed transports']);
+        $profile = $program->withConfig(new DeriverConfig(evaluators: [$factory], extensions: new Contributions(providers: [$binding])));
+        $sites = $profile->calls('send');
+        self::assertCount(4, $sites);
+        self::assertNotSame($sites[0]->source->start, $sites[1]->source->start);
+        self::assertSame('Port::send', $program->derive(new CalleesQuery($program->calls('send')[0]))[0]->result);
+        self::assertSame(['Local::send', 'Cloud::send'], array_column(iterator_to_array($profile->derive(new CalleesQuery($sites[0]))), 'result'));
+        self::assertSame('Local::send', $profile->derive(new CalleesQuery($sites[2]))[0]->result);
+        self::assertSame('Other::send', $profile->derive(new CalleesQuery($sites[3]))[0]->result);
+        $local = $profile->derive(new ParameterQuery('Local::send', 'v'));
+        $cloud = $profile->derive(new ParameterQuery('Cloud::send', 'v'));
+        $other = $profile->derive(new ParameterQuery('Other::send', 'v'));
+        self::assertEqualsCanonicalizing(['first', 'second', 'third'], array_column(iterator_to_array($local), 'result'));
+        self::assertSame(['first', 'second'], array_column(iterator_to_array($cloud), 'result'));
+        self::assertSame(['other'], array_column(iterator_to_array($other), 'result'));
     }
 
     public function testAnAliasIsScopedInBothDirectionsEvenWhenImplementationsReturnTheSameValue(): void
