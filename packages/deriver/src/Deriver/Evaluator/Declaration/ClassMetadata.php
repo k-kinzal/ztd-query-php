@@ -9,7 +9,7 @@ use Deriver\Deriver\Evaluator\Term;
 /**
  * Class and composed trait facts; inherited members remain on the named parent.
  * Doc comments are raw source text for integrations that read annotations; Deriver never interprets them.
- * @visibility root
+ * @visibility public
  * @example Inspecting captured class identity
  *     (new \Deriver\Deriver\Evaluator\Declaration\ClassMetadata("User"))->name // => "User"
  */

@@ -33,18 +33,21 @@ final class ConditionalEvaluator
         $condition = (new \Deriver\Deriver\Evaluator\Predicate\Branch($this->engine))->condition($frame, $instruction->operands[2], $depth);
         $branches = [];
         $guards = [];
+        $selector = (new \Deriver\Deriver\Evaluator\Predicate\Selection($this->engine))->key($frame, $instruction->operands[2]);
         foreach ((new \Deriver\Deriver\Evaluator\Enumeration\Choices($this->engine->context->provenance))->alternatives($condition) as [$test, $guard]) {
             $testTruth = (new Operations())->truth($test);
             foreach ([true, false] as $expected) {
                 if ($testTruth !== null && $testTruth !== $expected) {
                     continue;
                 }
-                $guard[$frame->identity . ':condition:' . $instruction->operands[2]] = $expected;
-                $guards[] = $guard;
-                $branches[] = function (int $wanted = 3, ?\Deriver\Deriver\Evaluator\Enumeration\Finite\Demand $finite = null) use ($frame, $instruction, $depth, $expected, $test, $truth): Term {
+                if (isset($guard[$selector]) && $guard[$selector] !== $expected) {
+                    continue;
+                }
+                $guards[] = $guard + [$selector => $expected];
+                $branches[] = function (int $wanted = 3, ?\Deriver\Deriver\Evaluator\Enumeration\Finite\Demand $finite = null) use ($frame, $instruction, $depth, $expected, $test, $truth, $selector): Term {
                     $value = ($truth ? (new \Deriver\Deriver\Evaluator\Predicate\Truth($this->engine, $wanted, $finite))->value($frame, $instruction->operands[$expected ? 0 : 1], $depth) : $this->engine->value($frame, $instruction->operands[$expected ? 0 : 1], $depth));
                     $value = $this->engine->context->provenance->operation((new \Deriver\Deriver\Evaluator\Search\Interruption())->guard($value, $test), [$test], 'selection');
-                    $value = $this->engine->context->provenance->wrap($value, \Deriver\Deriver\Evaluator\Evidence\EvidenceKind::Choice, $instruction->source, ['selector' => $frame->identity . ':condition:' . $instruction->operands[2], 'branch' => $expected]);
+                    $value = $this->engine->context->provenance->wrap($value, \Deriver\Deriver\Evaluator\Evidence\EvidenceKind::Choice, $instruction->source, ['selector' => $selector, 'branch' => $expected]);
 
                     return $value;
                 };
@@ -54,9 +57,8 @@ final class ConditionalEvaluator
         if ($truth) {
             return (new \Deriver\Deriver\Evaluator\Predicate\Projection($this->engine->context->provenance, $finite))->collect($branches, $wanted);
         }
-        $values = $this->engine->context->search->all($branches);
-        $alternatives = array_map(static fn (Term $value, array $guard): array => [$value, $guard], $values, $guards);
-        return (new \Deriver\Deriver\Evaluator\Enumeration\Choices($this->engine->context->provenance))->make($alternatives);
+        $context = $this->engine->context;
+        return $context->controller->choose($context, $frame, 'condition', $branches, $guards);
     }
 
     /**
@@ -64,7 +66,7 @@ final class ConditionalEvaluator
      */
     public function alternatives(\Deriver\Deriver\Evaluator\Scope\Frame $frame, Instruction $instruction, int $depth, bool $truth, int $wanted, ?\Deriver\Deriver\Evaluator\Enumeration\Finite\Demand $finite = null): Term
     {
-        $selector = $frame->identity . ':condition:' . $instruction->operands[2];
+        $selector = (new \Deriver\Deriver\Evaluator\Predicate\Selection($this->engine))->key($frame, $instruction->operands[2]);
         $branches = [];
         foreach ([true, false] as $expected) {
             $branches[] = fn (int $wanted = 3, ?\Deriver\Deriver\Evaluator\Enumeration\Finite\Demand $finite = null): Term => $this->engine->context->provenance->wrap(
@@ -77,10 +79,8 @@ final class ConditionalEvaluator
         if ($truth) {
             return (new \Deriver\Deriver\Evaluator\Predicate\Projection($this->engine->context->provenance, $finite))->collect($branches, $wanted);
         }
-        $values = $this->engine->context->search->all($branches);
-        return (new \Deriver\Deriver\Evaluator\Enumeration\Choices($this->engine->context->provenance))->make([
-            [$values[0], [$selector => true]], [$values[1], [$selector => false]],
-        ]);
+        $context = $this->engine->context;
+        return $context->controller->choose($context, $frame, 'condition', $branches, [[$selector => true], [$selector => false]]);
     }
 
 }

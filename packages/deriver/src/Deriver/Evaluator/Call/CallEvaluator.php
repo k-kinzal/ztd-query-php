@@ -9,7 +9,7 @@ use Deriver\Exception\EvaluationException;
 /**
  * Supplies API meaning as a declarative plan; the core binds and evaluates calls.
  *
- * @visibility root
+ * @visibility public
  * @example Describing a evaluator identity
  *     (new \Deriver\Deriver\Evaluator\Call\CallDescriptor('keys', '1', 'key'))->id // => 'keys'
  */

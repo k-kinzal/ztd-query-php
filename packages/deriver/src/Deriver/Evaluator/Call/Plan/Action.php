@@ -9,7 +9,7 @@ use Deriver\Deriver\Evaluator\Call\Plan\Location\LocationRef;
 /**
  * An ordered state effect, callback invocation, branch, or completion.
  *
- * @visibility root
+ * @visibility public
  * @example Returning a bound input
  *     \Deriver\Deriver\Evaluator\Call\Plan\Action::returns(\Deriver\Deriver\Evaluator\Call\Plan\Expression::parameter('id'))->operation === \Deriver\Deriver\Evaluator\Call\Plan\ActionKind::Return // => true
  */

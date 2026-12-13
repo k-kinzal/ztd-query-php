@@ -10,7 +10,7 @@ use Deriver\Deriver\Evaluator\Term;
 /**
  * A pure plan expression referencing parameters, state, or registered operations.
  *
- * @visibility root
+ * @visibility public
  * @example Keeping a symbolic parameter
  *     \Deriver\Deriver\Evaluator\Call\Plan\Expression::parameter('id')->name // => 'id'
  */

@@ -44,7 +44,7 @@ final class BodiesTest extends TestCase
         $source = 'function work(){return missing();}function target(){return work();}';
         $configuration = new DeriverConfig();
         $budget = new Budget();
-        $contributions = new Contributions(evaluators: [new class (new CallDescriptor('work', '1', 'work'), new SemanticPlan([])) implements CallEvaluator {
+        $contributions = new Contributions(evaluators: [new class (new CallDescriptor('work', '1', 'work', replaceSource: true), new SemanticPlan([])) implements CallEvaluator {
             /**
              * @param CallDescriptor $metadata Stable evaluator registration
              * @param SemanticPlan $plan Ordered API semantics

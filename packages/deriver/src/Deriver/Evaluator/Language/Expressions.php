@@ -165,7 +165,7 @@ final class Expressions
     public function copy(Frame $frame, Instruction $instruction, int $depth): Term
     {
         $value = $this->engine->value($frame, $instruction->operands[0], $depth);
-        return (new Choices($this->engine->context->provenance))->apply('clone', [$value], static fn (array $values): Term => $values[0]->kind === TermKind::Object ? new Term(TermKind::Object, $frame->identity . ':' . $instruction->id, [$values[0]], $values[0]->attributes + ['copy_of' => $values[0]->literal, 'copy_context' => $frame->identity, 'copy_at' => $instruction->result]) : new Term(TermKind::Clone, operands: $values), $this->engine->context->budget->partitions);
+        return (new Choices($this->engine->context->provenance))->apply('clone', [$value], static fn (array $values): Term => $values[0]->kind === TermKind::Object ? new Term(TermKind::Object, $frame->identity . ':' . $instruction->id, [$values[0]], [...$values[0]->attributes, 'copy_of' => $values[0]->literal, 'copy_context' => $frame->identity, 'copy_at' => $instruction->result]) : new Term(TermKind::Clone, operands: $values), $this->engine->context->budget->partitions);
     }
 
     /**

@@ -6,7 +6,7 @@ namespace Deriver\Deriver\Evaluator\Call\Provider;
 
 /**
  * An explicitly installed, versioned source of analysis contracts.
- * @visibility root
+ * @visibility public
  * @example Provider contracts are explicitly registered
  *     (new \Deriver\Deriver\Contributions())->providers // => []
  */

@@ -109,4 +109,11 @@ final class CandidateCollectorTest extends TestCase
         self::assertSame('candidate.php', $proof->root->source->path);
         self::assertSame('target', $proof->root->attributes['owner']);
     }
+
+    public function testValueUnwrapsASingleReturnElement(): void
+    {
+        $context = new \Deriver\Deriver\Evaluator\Scope\Context(new DefinitionIndex(new Index('s', [])), new EvaluatorConfig(), new Evaluators(), new Budget());
+        $tuple = new Term(\Deriver\Deriver\Evaluator\TermKind::Tuple, operands: ['return' => Term::constant(30)]);
+        self::assertSame(30, (new \Deriver\Deriver\Publication\CandidateCollector())->value(new ReturnQuery('f'), $tuple, $context)->literal);
+    }
 }

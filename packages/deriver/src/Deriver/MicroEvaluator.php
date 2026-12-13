@@ -26,6 +26,7 @@ final class MicroEvaluator
 
     /**
      * @param Closure(Evaluation): ?Term $evaluate Trusted evaluation code; never application source
+     * @param string $configuration Digest of external facts read by this rule
      * @throws InvalidInputException If identity or source range is invalid
      */
     public function __construct(
@@ -38,6 +39,7 @@ final class MicroEvaluator
         public readonly ?string $path = null,
         public readonly ?int $start = null,
         public readonly ?int $end = null,
+        public readonly string $configuration = '',
     ) {
         if ($id === '' || $version === '' || $operation === EvaluationOperation::Function && ltrim($name, '\\') === '' || $start !== null && $start < 0 || $end !== null && $end < ($start ?? 0)) {
             throw new InvalidInputException('Micro evaluators require an identity, a valid operation name and a valid source range.');

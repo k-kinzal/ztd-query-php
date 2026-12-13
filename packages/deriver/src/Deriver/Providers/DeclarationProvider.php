@@ -8,7 +8,7 @@ use Deriver\Deriver\Sources\Sources;
 
 /**
  * Provides captured declarations as data; Source::declarationsOnly keeps signatures separate from bodies.
- * @visibility root
+ * @visibility public
  * @example Providers are installed explicitly
  *     (new \Deriver\Deriver\Contributions())->providers // => []
  */

@@ -9,7 +9,7 @@ use Deriver\Deriver\Evaluator\Term;
 
 /**
  * Signature-normalized abstract inputs with an explicit distinction between preparation and evaluated calls.
- * @visibility root
+ * @visibility public
  * @example Normalizing formal names
  *     $bindings = \Deriver\Deriver\Evaluator\Call\ArgumentBindings::formal(new \Deriver\Deriver\Evaluator\Declaration\Signature([new \Deriver\Deriver\Evaluator\Declaration\Parameter('id')]));
  *     $bindings->arguments['id']->name // => 'id'

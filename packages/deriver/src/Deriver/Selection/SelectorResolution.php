@@ -21,19 +21,36 @@ use Deriver\Exception\InvalidInputException;
  */
 final class SelectorResolution
 {
-    private readonly string $directory;
+    private readonly CallObservations $observations;
+
+    /**
+     * Source base directory captured before any queries or profile changes.
+     */
+    public readonly string $directory;
+    /**
+     * @var array<string, list<string>> Captured paths by absolute spelling
+     */
+    private array $paths = [];
+    /**
+     * @var array<string, array<string, list<Observation>>> Lowered call positions for requested owners only
+     */
+    private array $locations = [];
 
     /**
      * @param Index $program Captured declarations and lazy graphs
      * @throws InvalidInputException If the source base directory cannot be determined
      */
-    public function __construct(private readonly Index $program)
+    public function __construct(public readonly Index $program, ?string $directory = null, ?CallObservations $observations = null)
     {
-        $directory = getcwd();
+        $this->observations = $observations ?? new CallObservations($program);
+        $directory ??= getcwd();
         if ($directory === false) {
             throw new InvalidInputException('Cannot resolve the current directory for source selectors.');
         }
         $this->directory = $directory;
+        foreach ($program->files as $source) {
+            $this->paths[$this->absolute($source->path)][] = $source->path;
+        }
     }
 
     /**
@@ -71,32 +88,49 @@ final class SelectorResolution
      */
     public function callAt(Query $query): Observation
     {
-        $cwd = $this->directory;
-        $absolute = static function (string $path) use ($cwd): string {
-            $path = str_replace('\\', '/', $path);
-            return Path::normalize(str_starts_with($path, '/') || preg_match('~\A[A-Za-z]:/~', $path) === 1 ? $path : $cwd . '/' . $path);
-        };
-        $path = $absolute($query->target);
-        $observations = new CallObservations($this->program);
         $matches = [];
-        foreach ($this->program->callOwners('*') as $owner) {
-            $declaration = $this->program->declarations[(new CallableIdentity())->key($owner)] ?? null;
-            if ($declaration === null || $absolute($declaration->path) !== $path) {
-                continue;
-            }
-            $callable = $this->program->callable($owner);
-            if ($callable === null) {
-                continue;
-            }
-            foreach ($observations->within($callable, '*') as $observation) {
-                if ($absolute($observation->source->path) === $path && $observation->source->line === $query->line && $observation->source->column === $query->column) {
-                    $matches[] = $observation;
-                }
+        foreach ($this->paths[$this->absolute($query->target)] ?? [] as $path) {
+            foreach ($this->program->ownersAt($path, $query->line ?? 0, $query->column ?? 0) as $owner) {
+                $this->locations[$owner] ??= $this->positions($owner);
+                array_push($matches, ...($this->locations[$owner][$query->line . ':' . $query->column] ?? []));
             }
         }
         if (count($matches) !== 1) {
             throw new InvalidInputException('Source selector must identify exactly one captured call: ' . $query->toString());
         }
         return $matches[0];
+    }
+
+    /**
+     * @return array<string, list<Observation>> Every occurrence, including calls sharing their starting position
+     */
+    public function positions(string $owner): array
+    {
+        $body = $this->program->callable($owner);
+        $positions = [];
+        if ($body !== null) {
+            foreach ($this->observations->within($body, '*') as $site) {
+                $positions[$site->source->line . ':' . $site->source->column][] = $site;
+            }
+        }
+        return $positions;
+    }
+
+    /**
+     * @return list<Observation> Calls filtered before lowering unrelated files
+     */
+    public function calls(string $symbol, ?string $path): array
+    {
+        $paths = $path === null ? null : ($this->paths[$this->absolute($path)] ?? []);
+        return $this->observations->find($symbol, $paths === null ? null : fn (string $owner): bool => in_array($this->program->declarations[(new CallableIdentity())->key($owner)]->path, $paths, true));
+    }
+
+    /**
+     * Resolves the spelling against the directory captured at preparation.
+     */
+    public function absolute(string $path): string
+    {
+        $path = str_replace('\\', '/', $path);
+        return Path::normalize(str_starts_with($path, '/') || preg_match('~\A[A-Za-z]:/~', $path) === 1 ? $path : $this->directory . '/' . $path);
     }
 }

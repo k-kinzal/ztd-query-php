@@ -100,7 +100,7 @@ final class PropertyEffects
         if ($reason !== null || ($caller->calls[$call->id] ?? 0) >= $engine->context->budget->recursion) {
             return new Term(\Deriver\Deriver\Evaluator\TermKind::PropertyWrite, $name, [$before], ['reason' => $reason ?? 'RECURSION_LIMIT']);
         }
-        $body = (new Bodies($engine))->select($caller, $call, $target, $depth - 1);
+        $body = (new Bodies($engine))->select($caller, $call, $target, $depth - 1, $called);
         $graph = $body->implementation;
         if ($graph instanceof Term) {
             return $body->replacement ? $before : new Term(\Deriver\Deriver\Evaluator\TermKind::PropertyWrite, $name, [$before, $graph]);

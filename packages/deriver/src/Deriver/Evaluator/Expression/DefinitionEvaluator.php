@@ -31,6 +31,13 @@ final class DefinitionEvaluator
         if ($instruction === null) {
             return $register === '' ? Term::constant(null) : $this->engine->context->reference($frame, $register, $frame->graph->body->source, reason: 'MISSING_DEFINITION');
         }
+        $context = $this->engine->context;
+        if ($context->controller->policy->before !== null || $context->stopReason === 'POLICY_STOP') {
+            $cut = $context->controller->before($context, $frame, $instruction, $depth);
+            if ($cut !== null) {
+                return $cut;
+            }
+        }
         if ($instruction->operation === 'constant') {
             $this->engine->context->record($frame, $instruction);
             $value = (new \Deriver\Deriver\Evaluator\Micro\Dispatch())->evaluate(new \Deriver\Deriver\Evaluator\Micro\Request($this->engine, $frame, $instruction, $depth), new \Deriver\Deriver\Evaluator\Micro\InstructionEvaluator());

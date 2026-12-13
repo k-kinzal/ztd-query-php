@@ -6,7 +6,9 @@ namespace Deriver\Deriver\Evaluator\Call\State;
 
 /**
  * Whether unavailable code may change a reachable evaluator state slot.
- * @visibility root
+ * @visibility public
+ * @example Reading a contract option
+ *     \Deriver\Deriver\Evaluator\Call\State\InvalidationPolicy::Havoc->value // => 'havoc'
  */
 enum InvalidationPolicy: string
 {
