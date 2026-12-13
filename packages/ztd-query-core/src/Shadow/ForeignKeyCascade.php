@@ -34,11 +34,13 @@ final class ForeignKeyCascade
      * @param ForeignKeyEnds $ends Answers which parent columns a key points at
      * @param ParentKeyLookup $parents Reports whether a referenced row is still there
      * @param RowMatch $rows Finds a row among rows
+     * @param bool $deferring Whether a key declared deferred is left for the commit to check
      */
     public function __construct(
         private readonly ForeignKeyEnds $ends,
         private readonly ParentKeyLookup $parents = new ParentKeyLookup(),
         private readonly RowMatch $rows = new RowMatch(),
+        private readonly bool $deferring = false,
     ) {
     }
 
@@ -170,7 +172,10 @@ final class ForeignKeyCascade
      *
      * Only CASCADE and SET NULL let the statement stand. Every other action —
      * RESTRICT, NO ACTION, SET DEFAULT — means the parent was not free to move,
-     * so the statement is refused rather than quietly rewritten.
+     * so the statement is refused rather than quietly rewritten. The exception is
+     * NO ACTION on a key whose check is deferred to the commit: the child is left
+     * referencing nothing, for the commit to refuse unless the transaction puts
+     * the parent back. RESTRICT is never deferred.
      *
      * @param Row $row Child row to rewrite
      * @param list<RowValue> $values Values to carry over, empty when the parent went
@@ -187,6 +192,9 @@ final class ForeignKeyCascade
         ReferentialAction $action,
         FollowedConstraint $constraint,
     ): array {
+        if ($action === ReferentialAction::NoAction && $this->deferring && $constraint->foreignKey->deferred) {
+            return $row;
+        }
         if ($action !== ReferentialAction::Cascade && $action !== ReferentialAction::SetNull) {
             throw ForeignKeyViolationException::of(
                 $constraint->sql,

@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableConstraintBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Platform;
+use SqlSemantics\QualifiedName;
+use SqlSemantics\Schema\ForeignKeyConstraint;
 use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\Span;
@@ -72,6 +75,54 @@ final class TableConstraintBinderTest extends TestCase
         self::assertCount(1, $res['checks']);
         self::assertSame('chk_pid', $res['checks'][0]->name);
         self::assertSame('pid > 0', $res['checks'][0]->expression);
+    }
+
+    /**
+     * @return iterable<string, array{string, array{bool, bool}}>
+     */
+    public static function providerDeferSubclauses(): iterable
+    {
+        yield 'DEFERRABLE INITIALLY DEFERRED' => ['DEFERRABLE INITIALLY DEFERRED', [true, true]];
+        yield 'DEFERRABLE INITIALLY IMMEDIATE' => ['DEFERRABLE INITIALLY IMMEDIATE', [true, false]];
+        yield 'DEFERRABLE alone' => ['DEFERRABLE', [true, false]];
+        yield 'NOT DEFERRABLE INITIALLY DEFERRED' => ['NOT DEFERRABLE INITIALLY DEFERRED', [false, true]];
+        yield 'NOT DEFERRABLE' => ['NOT DEFERRABLE', [false, false]];
+    }
+
+    /**
+     * @param array{bool, bool} $expected
+     */
+    #[DataProvider('providerDeferSubclauses')]
+    public function testDeferralReadsDeferrabilityAndInitialTiming(string $subclause, array $expected): void
+    {
+        $platform = Platform::shared();
+        $sql = "CREATE TABLE child (pid INT REFERENCES parent(id) $subclause)";
+        $node = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('defer_subclause')[0];
+
+        self::assertSame($expected, TableConstraintBinder::deferral($node));
+    }
+
+    public function testDeferredKeepsTheKeyAndSetsItsTiming(): void
+    {
+        $key = new ForeignKeyConstraint('fk', ['pid'], new QualifiedName(null, 'parent'), ['id'], ReferentialAction::Cascade, ReferentialAction::NoAction);
+
+        $deferred = TableConstraintBinder::deferred($key, true, true);
+
+        self::assertSame(['fk', ['pid'], 'parent', ['id'], ReferentialAction::Cascade, true, true], [$deferred->name, $deferred->columns, $deferred->referencedTable->name, $deferred->referencedColumns, $deferred->onDelete, $deferred->deferrable, $deferred->initiallyDeferred]);
+    }
+
+    public function testExtractInlineConstraintsAppliesADeferSubclauseToTheColumnsKeyOrHandsItOn(): void
+    {
+        $platform = Platform::shared();
+        $parser = $platform->parser($platform->profile(null, null, ParameterStyle::Native));
+        $pidSql = 'CREATE TABLE child (pid INT REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)';
+        $noteSql = 'CREATE TABLE child (note INT DEFERRABLE INITIALLY DEFERRED)';
+
+        $pid = TableConstraintBinder::extractInlineConstraints('pid', $parser->parse($pidSql)->find('carglist')[0], $pidSql);
+        $note = TableConstraintBinder::extractInlineConstraints('note', $parser->parse($noteSql)->find('carglist')[0], $noteSql);
+
+        self::assertSame([true, true, null], [$pid['foreignKeys'][0]->deferrable, $pid['foreignKeys'][0]->initiallyDeferred, $pid['earlierDeferral']]);
+        self::assertSame([[], [true, true]], [$note['foreignKeys'], $note['earlierDeferral']]);
     }
 
     public function testExtractTableConstraintsCapturesNamedTableConstraints(): void

@@ -49,6 +49,8 @@ final class ConstraintAlteration
                 $foreignKey->onDelete,
                 $foreignKey->onUpdate,
                 $foreignKey->span,
+                $foreignKey->deferrable,
+                $foreignKey->initiallyDeferred,
             );
         }
 
@@ -118,6 +120,8 @@ final class ConstraintAlteration
                 $foreignKey->onDelete,
                 $foreignKey->onUpdate,
                 $foreignKey->span,
+                $foreignKey->deferrable,
+                $foreignKey->initiallyDeferred,
             ),
             $foreignKeys,
         );

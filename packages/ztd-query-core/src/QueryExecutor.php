@@ -9,10 +9,12 @@ use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Connection\StatementInterface;
+use ZtdQuery\Exception\ForeignKeyViolationException;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\AbortingTransactions;
 use ZtdQuery\Platform\CopyTarget;
 use ZtdQuery\Platform\ForeignKeySetting;
 use ZtdQuery\Rewrite\CheckConstraintDialect;
@@ -43,6 +45,7 @@ final class QueryExecutor
     private readonly Session $session;
     private readonly SqlRewriter $rewriter;
     private readonly ShadowApplication $shadowApplication;
+    private readonly ReferentialIntegrityEnforcer $referentialIntegrity;
     private readonly RewriteRefusal $refusals;
 
     /**
@@ -61,12 +64,15 @@ final class QueryExecutor
             views: $platform->reflectViews($connection),
         );
         $this->rewriter = $platform->createRewriter($this->session->store(), $this->session->registry(), $this->session->views());
+        $session = $this->session;
+        $this->referentialIntegrity = new ReferentialIntegrityEnforcer(
+            $this->session->registry(),
+            $platform instanceof ForeignKeySetting ? static fn (): bool => $platform->enforcesForeignKeys($connection) : null,
+            static fn (): bool => $session->inTransaction(),
+        );
         $this->shadowApplication = new ShadowApplication(
             $this->session->store(),
-            new ReferentialIntegrityEnforcer(
-                $this->session->registry(),
-                $platform instanceof ForeignKeySetting ? static fn (): bool => $platform->enforcesForeignKeys($connection) : null,
-            ),
+            $this->referentialIntegrity,
             $this->session->registry(),
             $this->rewriter,
             $this->rewriter instanceof CheckConstraintDialect
@@ -146,6 +152,46 @@ final class QueryExecutor
     public function transactionStatement(string $sql): ?TransactionStatement
     {
         return $this->rewriter->transactionStatement($sql);
+    }
+
+    /**
+     * Refuses to commit the session's transaction while a key declared deferred is left dangling.
+     *
+     * A key declared `DEFERRABLE INITIALLY DEFERRED` is checked when the
+     * transaction commits, not at each statement. A database that aborts
+     * transactions ({@see AbortingTransactions}) ends the transaction when it
+     * refuses the commit, so the session's transaction is rolled back before
+     * the refusal is thrown; the caller rolls back the connection's. Any other
+     * leaves it open, as it was.
+     *
+     * @param TransactionStatement|null $statement Statement that would commit, or null for a commit through the driver
+     *
+     * @throws DatabaseException When a key declared deferred is left dangling
+     */
+    public function assertCommittable(?TransactionStatement $statement = null): void
+    {
+        $start = $this->session->transactionStart();
+        if ($start === null || ($statement !== null && !$this->session->commitsTransaction($statement))) {
+            return;
+        }
+
+        try {
+            $this->referentialIntegrity->assertDeferredHold($start, $this->session->store(), 'COMMIT');
+        } catch (ForeignKeyViolationException $refusal) {
+            if ($this->refusedCommitRollsBack()) {
+                $this->session->rollBackTransaction();
+            }
+
+            throw new DatabaseException($refusal->getMessage(), null, 0, $refusal);
+        }
+    }
+
+    /**
+     * Reports whether the database ends a transaction whose commit it refuses, rolling it back.
+     */
+    public function refusedCommitRollsBack(): bool
+    {
+        return $this->platform instanceof AbortingTransactions;
     }
 
     /**
