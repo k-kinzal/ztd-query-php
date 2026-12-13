@@ -1013,6 +1013,48 @@ SQL);
         $mutation->apply($shadowStore, []);
     }
 
+    public function testRewriteDropTemporaryTableDropsATableTheSessionCreatedTemporary(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new MySqlRewriter($store, $registry);
+        $rewriter->rewrite('CREATE TEMPORARY TABLE scratch (id INT)')->mutation()?->apply($store, []);
+
+        $rewriter->rewrite('DROP TEMPORARY TABLE scratch')->mutation()?->apply($store, []);
+
+        self::assertFalse($registry->has('scratch'));
+    }
+
+    public function testRewriteDropTemporaryTableRefusesATableTheSessionCreatedAsUnknown(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new MySqlRewriter($store, $registry);
+        $rewriter->rewrite('CREATE TABLE t2 (id INT)')->mutation()?->apply($store, []);
+
+        $this->expectExceptionObject(new UnknownSchemaException('DROP TEMPORARY TABLE t2', 't2', 'table'));
+
+        try {
+            $rewriter->rewrite('DROP TEMPORARY TABLE t2');
+        } finally {
+            self::assertTrue($registry->has('t2'));
+        }
+    }
+
+    public function testRewriteDropTemporaryTableIfExistsKeepsATableThatIsNotTemporary(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter($store, $registry);
+
+        $rewriter->rewrite('DROP TEMPORARY TABLE IF EXISTS users')->mutation()?->apply($store, []);
+
+        self::assertSame($definition, $registry->get('users'));
+    }
+
     public function testDropNonExistentTableThrowsUnknownSchemaException(): void
     {
         $shadowStore = new ShadowStore();
