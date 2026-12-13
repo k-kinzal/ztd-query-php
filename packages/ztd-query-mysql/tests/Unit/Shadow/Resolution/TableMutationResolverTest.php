@@ -232,7 +232,7 @@ final class TableMutationResolverTest extends TestCase
 
         self::assertEquals(
             new DropTableMutation('users', $registry, $sql),
-            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement->schemaEffects(), $sql),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement, $sql),
         );
     }
 
@@ -254,7 +254,7 @@ final class TableMutationResolverTest extends TestCase
                 new DropTableMutation('missing', $registry, $sql, true),
                 new DropTableMutation('users', $registry, $sql, true),
             ]),
-            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement->schemaEffects(), $sql),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement, $sql),
         );
     }
 
@@ -272,7 +272,7 @@ final class TableMutationResolverTest extends TestCase
         self::expectException(UnknownSchemaException::class);
         self::expectExceptionMessage('missing');
 
-        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement->schemaEffects(), $sql);
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement, $sql);
     }
 
     public function testResolveDropTableRejectsATableDroppedEarlier(): void
@@ -290,7 +290,7 @@ final class TableMutationResolverTest extends TestCase
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('Table was removed from the virtual schema');
 
-        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement->schemaEffects(), $sql);
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement, $sql);
     }
 
     public function testResolveTruncateEmptiesTheTable(): void
@@ -569,5 +569,85 @@ final class TableMutationResolverTest extends TestCase
         (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql)->apply(new ShadowStore(), []);
 
         self::assertSame(['u_chk_1', 'kept'], array_map(static fn (\ZtdQuery\Schema\CheckConstraint $check): ?string => $check->name, $registry->get('u')->checkConstraints ?? []));
+    }
+
+    #[TestWith(['CREATE TEMPORARY TABLE scratch (id INT)', true])]
+    #[TestWith(['CREATE TEMPORARY TABLE IF NOT EXISTS scratch (id INT)', true])]
+    #[TestWith(['CREATE TEMPORARY TABLE scratch LIKE users', true])]
+    #[TestWith(['CREATE TEMPORARY TABLE scratch AS SELECT id FROM users', true])]
+    #[TestWith(['CREATE TABLE scratch (id INT)', false])]
+    #[TestWith(['CREATE TABLE scratch LIKE users', false])]
+    #[TestWith(['CREATE TABLE scratch AS SELECT id FROM users', false])]
+    public function testResolveCreateTableCreatesATemporaryTableOnlyForCreateTemporaryTable(string $sql, bool $temporary): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition, true);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql)->apply(new ShadowStore(), [['id' => 1]]);
+
+        self::assertSame([true, $temporary], [$registry->has('scratch'), $registry->isTemporary('scratch')]);
+    }
+
+    public function testResolveDropTableOfATemporaryTableDropsOnlyATemporaryTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('scratch', $definition, true);
+        $registry->register('users', $definition);
+        $sql = 'DROP TEMPORARY TABLE IF EXISTS scratch, users';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertEquals(
+            new DropTablesMutation([
+                new DropTableMutation('scratch', $registry, $sql, true, true),
+                new DropTableMutation('users', $registry, $sql, true, true),
+            ]),
+            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement, $sql),
+        );
+    }
+
+    #[TestWith(['DROP TEMPORARY TABLE users', 'users'])]
+    #[TestWith(['DROP TEMPORARY TABLE scratch, users', 'users'])]
+    #[TestWith(['DROP TEMPORARY TABLE dropped', 'dropped'])]
+    #[TestWith(['DROP TEMPORARY TABLE missing', 'missing'])]
+    public function testResolveDropTableOfATemporaryTableRejectsATableThatIsNotTemporaryAsUnknown(string $sql, string $table): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('scratch', $definition, true);
+        $registry->register('users', $definition);
+        $registry->register('dropped', $definition);
+        $registry->markRemoved('dropped');
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        $this->expectExceptionObject(new UnknownSchemaException($sql, $table, 'table'));
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement, $sql);
+    }
+
+    #[TestWith(['DROP TEMPORARY TABLE scratch', true])]
+    #[TestWith(['DROP TEMPORARY TABLE IF EXISTS scratch, users', true])]
+    #[TestWith(['DROP TABLE scratch', false])]
+    #[TestWith(['DROP TABLE IF EXISTS scratch', false])]
+    public function testDropsTemporaryTablesAnswersWhetherTheStatementSaysTemporary(string $sql, bool $temporary): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($temporary, TableMutationResolver::dropsTemporaryTables($statement));
     }
 }

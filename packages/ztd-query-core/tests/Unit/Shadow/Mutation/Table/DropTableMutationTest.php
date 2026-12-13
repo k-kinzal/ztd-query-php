@@ -119,4 +119,56 @@ final class DropTableMutationTest extends TestCase
         self::assertNull($registry->get('users'));
         self::assertSame([], $store->get('users'));
     }
+
+    public function testApplyOfATemporaryDropRefusesATableThatIsNotTemporaryAndKeepsIt(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        $registry->register('users', $definition);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+
+        $this->expectExceptionObject(new SchemaNotFoundException('fixture statement', 'users'));
+
+        try {
+            (new DropTableMutation('users', $registry, 'fixture statement', false, true))->apply($store, []);
+        } finally {
+            self::assertSame([$definition, [['id' => 1]]], [$registry->get('users'), $store->get('users')]);
+        }
+    }
+
+    public function testApplyOfATemporaryDropWithIfExistsKeepsATableThatIsNotTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        $registry->register('users', $definition);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+
+        (new DropTableMutation('users', $registry, 'fixture statement', true, true))->apply($store, []);
+
+        self::assertSame([$definition, [['id' => 1]]], [$registry->get('users'), $store->get('users')]);
+    }
+
+    public function testApplyOfATemporaryDropDropsATemporaryTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []), true);
+        $store = new ShadowStore();
+        $store->set('scratch', [['id' => 1]]);
+
+        (new DropTableMutation('scratch', $registry, 'fixture statement', false, true))->apply($store, []);
+
+        self::assertSame([false, []], [$registry->has('scratch'), $store->get('scratch')]);
+    }
+
+    public function testApplyOfADropDropsATemporaryTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []), true);
+
+        (new DropTableMutation('scratch', $registry, 'fixture statement'))->apply(new ShadowStore(), []);
+
+        self::assertFalse($registry->has('scratch'));
+    }
 }

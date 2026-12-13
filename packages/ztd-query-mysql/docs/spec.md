@@ -192,7 +192,7 @@ ZTD manages DDL virtually within SchemaRegistry. Physical database schema is nev
 - `CREATE TABLE IF NOT EXISTS ...` - Conditional create
 - `CREATE TABLE ... LIKE ...` - Copy structure from existing table
 - `CREATE TABLE ... AS SELECT ...` - Create from query result
-- `CREATE TEMPORARY TABLE ...` - Temporary table (treated as normal)
+- `CREATE TEMPORARY TABLE ...` - Temporary table (treated as a normal table, except that `DROP TEMPORARY TABLE` drops only temporary tables)
 
 ### ALTER TABLE
 
@@ -256,7 +256,7 @@ them, so two strings a case-insensitive collation treats as equal are not a repe
 **Supported Syntax:**
 - `DROP TABLE ...`
 - `DROP TABLE IF EXISTS ...`
-- `DROP TEMPORARY TABLE ...`
+- `DROP TEMPORARY TABLE ...` - Drops only a table created with `CREATE TEMPORARY TABLE`; any other table is unknown, as MySQL reports it (error 1051), or left as it is with `IF EXISTS`
 
 ### Other DDL
 
