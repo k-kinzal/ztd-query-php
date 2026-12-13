@@ -85,8 +85,8 @@ final class MysqliTemporaryTableTest extends TestCase
         $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
         $raw = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         $raw->query('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
-        $raw->query("INSERT INTO users VALUES (1, 'a'), (2, 'b')");
         $connection = $ztd ? ZtdMysqli::fromMysqli($raw) : $raw;
+        $connection->query("INSERT INTO users VALUES (1, 'a'), (2, 'b')");
         try {
             array_map(static fn (string $statement): mysqli_result|bool => $connection->query($statement), $setup);
             $this->expectException(mysqli_sql_exception::class);
@@ -111,8 +111,8 @@ final class MysqliTemporaryTableTest extends TestCase
         $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
         $raw = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         $raw->query('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
-        $raw->query("INSERT INTO users VALUES (1, 'a'), (2, 'b')");
         $connection = $ztd ? ZtdMysqli::fromMysqli($raw) : $raw;
+        $connection->query("INSERT INTO users VALUES (1, 'a'), (2, 'b')");
         try {
             array_map(static fn (string $statement): mysqli_result|bool => $connection->query($statement), $setup);
             $connection->query($sql);
@@ -135,8 +135,8 @@ final class MysqliTemporaryTableTest extends TestCase
         $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
         $raw = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         $raw->query('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
-        $raw->query("INSERT INTO users VALUES (1, 'a'), (2, 'b')");
         $connection = $ztd ? ZtdMysqli::fromMysqli($raw) : $raw;
+        $connection->query("INSERT INTO users VALUES (1, 'a'), (2, 'b')");
         try {
             array_map(static fn (string $statement): mysqli_result|bool => $connection->query($statement), $setup);
             $connection->query($sql);
