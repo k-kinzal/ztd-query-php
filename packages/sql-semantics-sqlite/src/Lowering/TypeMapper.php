@@ -55,7 +55,8 @@ final class TypeMapper
      *
      * As in SQLite's sqlite3AddColumn(), a type of 16 or more bytes ending in `ALWAYS` loses it, and then a
      * trailing `GENERATED`: the parser reads those keywords of `GENERATED ALWAYS AS` as part of the type name. A
-     * quoted type then loses its quotes.
+     * quoted type then loses its quotes, and a type that still starts with a quoted string is that string alone, so
+     * `'text' (5)` records `text` and `"x" "real"` records `x`.
      */
     public static function declaredTypeText(string $raw): ?string
     {
@@ -65,9 +66,39 @@ final class TypeMapper
                 $raw = rtrim(substr($raw, 0, -9));
             }
         }
-        $raw = self::dequoteDeclaredType($raw);
+        $raw = self::leadingQuotedString(self::dequoteDeclaredType($raw));
 
         return $raw !== '' ? $raw : null;
+    }
+
+    /**
+     * Returns the quoted string a type starts with, unquoted, or the type unchanged when it does not start with one.
+     *
+     * Like SQLite's sqlite3Dequote(), which sqlite3AddColumn() applies to the type it records: the text after the
+     * closing quote is dropped, a doubled quote stands for one, and `[` is closed by `]`. A string without its
+     * closing quote runs to the end of the type.
+     *
+     * @see https://github.com/sqlite/sqlite/blob/version-3.47.2/src/build.c
+     */
+    public static function leadingQuotedString(string $raw): string
+    {
+        $quote = ['"' => '"', "'" => "'", '`' => '`', '[' => ']'][$raw[0] ?? ''] ?? null;
+        if ($quote === null) {
+            return $raw;
+        }
+        $value = '';
+        for ($i = 1, $length = strlen($raw); $i < $length; $i++) {
+            if ($raw[$i] !== $quote) {
+                $value .= $raw[$i];
+            } elseif (($raw[$i + 1] ?? '') === $quote) {
+                $value .= $quote;
+                $i++;
+            } else {
+                break;
+            }
+        }
+
+        return $value;
     }
 
     /**

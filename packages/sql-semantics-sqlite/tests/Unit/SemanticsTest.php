@@ -763,6 +763,36 @@ final class SemanticsTest extends TestCase
         self::assertSame($acceptsNull, $x->nullability === Nullability::Nullable);
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerDeclaredTypes(): array
+    {
+        return [
+            'plain' => ['VARCHAR(30)'],
+            'several words' => ['unsigned big int'],
+            'quoted' => ['"my type"'],
+            'quoted with numbers' => ["'text' (5)"],
+            'two quoted words' => ['"x" "real"'],
+            'doubled quote' => ["'a''b' x"],
+            'bracketed with numbers' => ['[x y] (3)'],
+            'before GENERATED ALWAYS' => ['INTEGER GENERATED ALWAYS AS (1)'],
+        ];
+    }
+
+    #[DataProvider('providerDeclaredTypes')]
+    public function testAnalyzeRecordsTheDeclaredTypeSqliteRecords(string $type): void
+    {
+        $ddl = "CREATE TABLE t (c {$type}, d INT)";
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec($ddl);
+        $rows = $pdo->query("SELECT type FROM pragma_table_xinfo('t')");
+        self::assertNotFalse($rows);
+
+        self::assertSame($rows->fetchColumn(), (new Semantics())->analyze($ddl)->declarations()[0]->columns[0]->type->declaredType);
+    }
+
     public function testInspectAcceptsTheTableOptionsSqliteKnows(): void
     {
         self::assertSame(StatementKind::CreateTable, (new Semantics())->inspect('CREATE TABLE t (id INTEGER PRIMARY KEY) without ROWID, Strict')->kind());
