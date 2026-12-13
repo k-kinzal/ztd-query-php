@@ -26,6 +26,10 @@ final class TypeDeclarationTest extends TestCase
             'several words' => ['unsigned big int', 'UNSIGNED BIG INT', null, null, null],
             'several words with a length' => ['native character(70)', 'NATIVE CHARACTER', 70, null, null],
             'generated column type' => ['INT GENERATED ALWAYS AS (1)', 'INT', null, null, null],
+            'quoted' => ['"my type"', 'MY TYPE', null, null, null],
+            'quoted with a length SQLite does not record' => ["'text' (5)", 'TEXT', null, null, null],
+            'quoted string before other words' => ['"x" "real"', 'X', null, null, null],
+            'quoted word after a name' => ["x 'y' (1)", "X 'Y'", 1, null, null],
             'no type' => ['', 'BLOB', null, null, null],
         ];
     }
@@ -39,13 +43,13 @@ final class TypeDeclarationTest extends TestCase
         self::assertSame([$name, $length, $precision, $scale], [$shape->type, $shape->length, $shape->precision, $shape->scale]);
     }
 
-    public function testNameUsesTheRecordedTypeWithoutParenthesesAndTheWordsWithThem(): void
+    public function testNameUsesTheRecordedTypeUnlessWordsPrecedeParentheses(): void
     {
         $statement = (new Semantics())->analyze('CREATE TABLE t (a INT GENERATED ALWAYS AS (1), b "my type"(5), c)');
         $definitions = $statement->tree()->find('columnname');
         $columns = $statement->declarations()[0]->columns;
 
-        self::assertSame(['INT', '"MY TYPE"', 'BLOB'], [
+        self::assertSame(['INT', 'MY TYPE', 'BLOB'], [
             (new Subject())->name($definitions[0], $columns[0]->type),
             (new Subject())->name($definitions[1], $columns[1]->type),
             (new Subject())->name($definitions[2], $columns[2]->type),

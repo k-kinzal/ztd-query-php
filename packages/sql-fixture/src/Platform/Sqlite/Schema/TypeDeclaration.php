@@ -15,8 +15,9 @@ use SqlSemantics\TypeHint;
  * The type is named by the type SQLite records for the column, in upper case and without the numbers in
  * parentheses, so `unsigned big int` is `UNSIGNED BIG INT` and `VARCHAR(30)` is `VARCHAR`: SQLite chooses the
  * affinity of a column from these words. A type written before `GENERATED ALWAYS AS` does not take in those
- * keywords, and a column written without a type is named `BLOB`, the affinity SQLite gives it. Lengths,
- * precisions and scales are the ones the analysis read.
+ * keywords, a type that starts with a quoted string is that string alone, as `'text' (5)` is `TEXT`, and a
+ * column written without a type is named `BLOB`, the affinity SQLite gives it. Lengths, precisions and scales are
+ * the ones the analysis read.
  *
  * @see https://www.sqlite.org/datatype3.html#determination_of_column_affinity
  * @visibility root
@@ -39,8 +40,9 @@ final class TypeDeclaration
     /**
      * Names the type, without the numbers in parentheses.
      *
-     * A type with numbers in parentheses ends with them, so it is named by the words of its `typename`. A type
-     * without them is the type the analysis recorded, which leaves out a trailing `GENERATED ALWAYS`.
+     * A type that starts with a quoted string is recorded as that string alone, and a type without numbers in
+     * parentheses as written, less a trailing `GENERATED ALWAYS`: both are the type the analysis recorded. Any
+     * other type ends with its numbers in parentheses, so it is named by the words of its `typename`.
      */
     public function name(Node $definition, TypeHint $hint): string
     {
@@ -49,14 +51,16 @@ final class TypeDeclaration
         foreach ($typetoken === null ? [] : $typetoken->children as $child) {
             $parenthesized = $parenthesized || ($child instanceof Token && $child->name === 'LP');
         }
-        if (!$parenthesized) {
+        $words = ($typetoken?->find('typename')[0] ?? null)?->tokens() ?? [];
+        $quoted = $words !== [] && in_array($words[0]->text[0] ?? '', ['"', "'", '`', '['], true);
+        if (!$parenthesized || $quoted) {
             return $hint->declaredType === null ? self::UNTYPED : strtoupper($hint->declaredType);
         }
 
-        $words = [];
-        foreach (($typetoken?->find('typename')[0] ?? null)?->tokens() ?? [] as $token) {
-            $words[] = strtoupper($token->text);
+        $names = [];
+        foreach ($words as $token) {
+            $names[] = strtoupper($token->text);
         }
-        return implode(' ', $words);
+        return implode(' ', $names);
     }
 }
