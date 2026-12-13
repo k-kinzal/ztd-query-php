@@ -1424,13 +1424,15 @@
             "dist": {
                 "type": "path",
                 "url": "../sql-fixture",
-                "reference": "509da2fe063b99e4553dfa2214d2f93bbca13304"
+                "reference": "b647c36877d1c59cfa66cbf68ddef6f3189bc684"
             },
             "require": {
                 "fakerphp/faker": "^1.23",
                 "k-kinzal/sql-parser": "dev-main",
                 "k-kinzal/sql-semantics": "dev-main",
                 "k-kinzal/sql-semantics-mysql": "dev-main",
+                "k-kinzal/sql-semantics-postgres": "dev-main",
+                "k-kinzal/sql-semantics-sqlite": "dev-main",
                 "php": "^8.1"
             },
             "require-dev": {
