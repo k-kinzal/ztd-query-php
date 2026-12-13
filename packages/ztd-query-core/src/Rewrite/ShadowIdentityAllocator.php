@@ -62,6 +62,18 @@ final class ShadowIdentityAllocator
     }
 
     /**
+     * Moves the next value of a column past a value a statement gives it, as a counter does that hands out values
+     * after the largest one written.
+     *
+     * The rows of one statement are not in the table yet when the next row is given a value, so a value an earlier row
+     * of the statement gives itself is told here.
+     */
+    public function observe(string $table, string $column, int $value): void
+    {
+        $this->projectionNextValues[$table][$column] = max($this->projectionNextValues[$table][$column] ?? 1, $value + 1);
+    }
+
+    /**
      * @param array<string, IdentityGenerationStrategy> $strategies
      * @param list<string> $providedColumns
      * @param array<int, Row> $existingRows

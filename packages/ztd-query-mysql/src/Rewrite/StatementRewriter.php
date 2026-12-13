@@ -167,6 +167,15 @@ final class StatementRewriter
     }
 
     /**
+     * Answers whether a 0 given to an AUTO_INCREMENT column generates a key, which it does unless the session's
+     * `sql_mode` has `NO_AUTO_VALUE_ON_ZERO`.
+     */
+    public function zeroGenerates(): bool
+    {
+        return !in_array('NO_AUTO_VALUE_ON_ZERO', array_map(static fn (string $mode): string => strtoupper(trim($mode)), explode(',', $this->analyzer->sqlMode())), true);
+    }
+
+    /**
      * Returns what stores a value a statement gives a column, reading names under the session's `sql_mode`.
      */
     public function storage(): ColumnStorage
@@ -205,7 +214,7 @@ final class StatementRewriter
     {
         $this->identities->beginProjection();
         $tokens = new StatementTokens($statement);
-        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, $tokens, $this->storage()))->of($insert, $source, $sql);
+        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, $tokens, $this->storage(), $this->zeroGenerates()))->of($insert, $source, $sql);
         if ($insert->upsert === null) {
             return $select;
         }

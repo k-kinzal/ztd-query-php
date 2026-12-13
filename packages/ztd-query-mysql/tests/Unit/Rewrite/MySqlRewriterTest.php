@@ -297,6 +297,8 @@ final class MySqlRewriterTest extends TestCase
     #[TestWith(['INSERT INTO t (id, v) VALUES (9, 5)', null])]
     #[TestWith(['INSERT INTO t (v) SELECT 1', 1])]
     #[TestWith(['UPDATE t SET v = 1', null])]
+    #[TestWith(['INSERT INTO t (id, v) VALUES (NULL, 5), (0, 6)', 1])]
+    #[TestWith(['INSERT INTO t (id, v) VALUES (9, 5), (NULL, 6)', 10])]
     public function testRewriteTellsTheFirstKeyAnInsertGenerates(string $sql, ?int $expected): void
     {
         $registry = new TableDefinitionRegistry();
