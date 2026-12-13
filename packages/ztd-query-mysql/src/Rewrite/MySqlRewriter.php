@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite;
 
+use SqlParser\Lexer\SourceException;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
@@ -213,11 +214,18 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
 
     /**
      * Answers whether a write leaves out the rows that break a constraint, with `IGNORE`.
+     *
+     * Only the statement's syntax tells, so the text is parsed and not analysed: the text may be the SELECT a write
+     * was rewritten to, which stores values in typed columns of nested common table expressions.
      */
     public function ignoresRows(string $sql): bool
     {
-        $statement = $this->analyzer->analyze($sql);
-        foreach ($statement === null ? [] : $statement->tree()->find('opt_ignore') as $modifier) {
+        try {
+            $tree = $this->analyzer->parser()->parse($sql);
+        } catch (SourceException) {
+            return false;
+        }
+        foreach ($tree->find('opt_ignore') as $modifier) {
             if ($modifier->tokens() !== []) {
                 return true;
             }

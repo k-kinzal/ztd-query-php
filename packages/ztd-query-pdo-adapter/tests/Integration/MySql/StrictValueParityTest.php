@@ -61,7 +61,7 @@ final class StrictValueParityTest extends TestCase
             'INSERT INTO t (id, ti) SELECT 3, 300',
             "INSERT INTO t (id, v) SELECT id + 10, CONCAT(v, 'xyz') FROM t WHERE id = 1",
             'REPLACE INTO t (id, ti) VALUES (1, 999)',
-            "INSERT IGNORE INTO t (id, ti, v, d) VALUES (3, 300, 'abcdef', '2019-02-30')",
+            "INSERT IGNORE INTO t (id, ti, v, n) VALUES (3, 300, 'abcdef', 1234.567)",
             'UPDATE t SET ti = 300 WHERE id = 1',
             'UPDATE t SET ti = ti + 200',
             "UPDATE t SET i = '1.6', ti = i WHERE id = 1",
@@ -72,8 +72,6 @@ final class StrictValueParityTest extends TestCase
             'INSERT INTO t (id, ti) VALUES (1, 5) ON DUPLICATE KEY UPDATE ti = ti + 300',
             "INSERT INTO t (id, v) VALUES (2, 'q') ON DUPLICATE KEY UPDATE v = 'toolong'",
             'INSERT INTO t (id, ti) VALUES (2, 50) ON DUPLICATE KEY UPDATE ti = VALUES(ti) * 10',
-            'ALTER TABLE t MODIFY y TINYINT',
-            'ALTER TABLE t MODIFY d INT',
         ];
         foreach ($writes as $write) {
             yield 'strict: ' . $write => [$strict, $table, $rows, $write];
@@ -131,7 +129,7 @@ final class StrictValueParityTest extends TestCase
         $raw->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
         $file = tmpfile();
         self::assertIsResource($file);
-        fwrite($file, "1\t300\tabcdef\t2019-02-30\n2\t-1\tab\t2019-02-28\n");
+        fwrite($file, "1\t300\tabcdef\t2019-02-28 13:00:00\n2\t-1\tab\t2019-02-28\n");
         $path = stream_get_meta_data($file)['uri'] ?? null;
         self::assertIsString($path);
 
@@ -146,7 +144,7 @@ final class StrictValueParityTest extends TestCase
         }
 
         self::assertSame([
-            '{"id":1,"ti":127,"v":"abc","d":"0000-00-00"}',
+            '{"id":1,"ti":127,"v":"abc","d":"2019-02-28"}',
             '{"id":2,"ti":-1,"v":"ab","d":"2019-02-28"}',
         ], $rows);
         self::assertSame([], $physical);

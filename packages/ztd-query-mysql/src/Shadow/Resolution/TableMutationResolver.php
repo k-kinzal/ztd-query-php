@@ -22,7 +22,6 @@ use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlteredTable;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\DropTablesMutation;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
-use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Schema\ColumnDeclaration as ColumnType;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\TableDefinition;
@@ -178,7 +177,7 @@ final class TableMutationResolver
             $targetName,
             $definition,
             $this->registry,
-            (new AlteredTable($this->castRenderer, new ColumnStorage($this->castRenderer, $this->analyzer->parser())))->select($effect, $altered, $definition, $tableName),
+            (new AlteredTable($this->castRenderer))->select($effect, $altered, $definition, $tableName),
         );
     }
 }

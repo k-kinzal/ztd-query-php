@@ -17,8 +17,7 @@ use ZtdQuery\Schema\TableDefinition;
 /**
  * Projects the rows of a table onto the columns an ALTER TABLE leaves it with.
  *
- * A kept column reads its value under its old name, converted to its new type when the statement redefines it, as
- * MySQL converts a value it writes to the column ({@see ColumnStorage::assign()}). An added
+ * A kept column reads its value under its old name, cast to its new type when the statement redefines it. An added
  * column reads its default; an AUTO_INCREMENT one numbers the rows from 1; without either, NULL, or, when it is NOT NULL, the implicit default MySQL fills existing
  * rows with: 0 for numbers, the empty string for strings, the first member of an ENUM, the JSON null, midnight for
  * a TIME and the zero timestamp for a TIMESTAMP. A DATE, a DATETIME and a spatial column have no implicit default a
@@ -31,15 +30,12 @@ final class AlteredTable
 {
     private MySqlIdentifierQuoter $quoter;
 
-    private ColumnStorage $storage;
-
     /**
-     * Binds the renderer of casts, and what stores a kept value in a redefined column.
+     * Binds the renderer of casts.
      */
-    public function __construct(CastRenderer $castRenderer, ?ColumnStorage $storage = null)
+    public function __construct(private CastRenderer $castRenderer)
     {
         $this->quoter = new MySqlIdentifierQuoter();
-        $this->storage = $storage ?? new ColumnStorage($castRenderer);
     }
 
     /**
@@ -49,7 +45,7 @@ final class AlteredTable
     {
         $selects = [];
         foreach ($altered->columns as $column) {
-            $selects[] = $this->value($effect, $column, $definition, $sourceTable) . ' AS ' . $this->quoter->quote($column->name);
+            $selects[] = $this->value($effect, $column, $definition) . ' AS ' . $this->quoter->quote($column->name);
         }
         return 'SELECT ' . implode(', ', $selects) . ' FROM ' . $this->quoter->quote($sourceTable);
     }
@@ -57,7 +53,7 @@ final class AlteredTable
     /**
      * Returns the value a column of the changed table holds for an existing row.
      */
-    public function value(SchemaEffect $effect, ColumnDeclaration $column, TableDefinition $definition, ?string $sourceTable = null): string
+    public function value(SchemaEffect $effect, ColumnDeclaration $column, TableDefinition $definition): string
     {
         $type = $definition->typedColumns[$column->name] ?? null;
         if ($column->generated) {
@@ -72,17 +68,14 @@ final class AlteredTable
         }
         if ($old === null) {
             $value = $column->defaultExpression ?? ($column->nullability === Nullability::NonNull ? $this->implicitDefault($column) : 'NULL');
-            return $type === null ? '(' . $value . ')' : $this->storage->render('(' . $value . ')', $type);
+            return $type === null ? '(' . $value . ')' : (new ColumnStorage($this->castRenderer))->render('(' . $value . ')', $type);
         }
         $value = $this->quoter->quote($old);
         $redefined = false;
         foreach (array_keys($effect->redefinedColumns) as $name) {
             $redefined = $redefined || strcasecmp($name, $old) === 0;
         }
-        if (!$redefined || $type === null) {
-            return $value;
-        }
-        return $this->storage->assign($sourceTable === null ? $value : $this->quoter->quote($sourceTable) . '.' . $value, $column->name, $type);
+        return $redefined && $type !== null ? (new ColumnStorage($this->castRenderer))->render($value, $type) : $value;
     }
 
     /**

@@ -221,8 +221,7 @@ ZTD manages DDL virtually within SchemaRegistry. Physical database schema is nev
 - `ALGORITHM = ...`, `LOCK = ...`, `WITH VALIDATION` - Accepted; they change how the server performs the change, not its result
 
 Several actions in one statement apply in order, as MySQL applies them. A column that is renamed, redefined or added
-takes its value from the column it replaces, converted to its new type as a write to that column converts it (see
-[Data Type Errors](#data-type-errors)), or its default.
+takes its value from the column it replaces, cast to its new type, or its default.
 
 The rows the table already holds are checked against what it declares afterwards, as MySQL checks them when it copies
 the table, and a statement they break is refused and leaves the table and its definition as they were:
@@ -614,6 +613,9 @@ it either.
 | Convertible value (`'1.6'` in an INT) | Stored as MySQL stores it: 2 | Stored as MySQL stores it: 2 |
 
 The refusal is the server's own error, with its SQLSTATE, error code and message, and the statement changes nothing.
+A zero date such a write stores reads back as NULL while `sql_mode` holds `NO_ZERO_DATE` or `NO_ZERO_IN_DATE`, as
+the shadow's rows are read through `CAST`. ALTER TABLE casts the values of a column it redefines, and does not store
+them in this way.
 The message differs from MySQL's in two ways: it always names row 1, and for a JSON column it names the column's
 table `__ztd_store`. The declared type of a TEXT, BLOB, ENUM, SET, spatial or VECTOR column is not used; its value is
 cast as before.

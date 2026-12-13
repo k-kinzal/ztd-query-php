@@ -2833,6 +2833,7 @@ SQL);
     #[TestWith(['UPDATE IGNORE t SET a = 1', true])]
     #[TestWith(['INSERT INTO t VALUES (1)', false])]
     #[TestWith(['NOT SQL', false])]
+    #[TestWith(["SELECT x.a FROM (SELECT (WITH RECURSIVE `s` (`l`, `a`) AS (SELECT 0, `j`.`v` FROM JSON_TABLE('[0]', '$[*]' COLUMNS (`v` INT PATH '$.none')) AS `j` UNION ALL SELECT 1, 300 FROM `s` WHERE `l` = 0) SELECT `a` FROM `s` WHERE `l` = 1) AS a) AS x", false])]
     public function testIgnoresRowsAnswersWhetherTheWriteSaysIgnore(string $sql, bool $expected): void
     {
         $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
