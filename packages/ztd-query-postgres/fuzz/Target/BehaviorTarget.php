@@ -17,6 +17,7 @@ use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultColumn;
 use ZtdQuery\Connection\StatementInterface;
 use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Platform\Postgres\PgSqlPlatform;
@@ -199,6 +200,28 @@ final class BehaviorTarget implements ConnectionInterface
             if ($cause instanceof UnknownSchemaException) {
                 return 'missing-table';
             }
+            if ($cause instanceof InvalidStatementException) {
+                return match ($cause->getReason()) {
+                    'unknown_table' => 'missing-table',
+                    'unknown_column' => 'missing-column',
+                    'ambiguous_column' => 'ambiguous-column',
+                    'duplicate_column' => 'duplicate-column',
+                    'column_count_mismatch' => 'column-count',
+                    'invalid_ordinal' => 'invalid-ordinal',
+                    'duplicate_alias' => 'duplicate-alias',
+                    'generated_column_write' => 'generated-column',
+                    'datatype_mismatch' => 'datatype-mismatch',
+                    'duplicate_check_constraint' => 'duplicate-constraint',
+                    default => 'invalid:' . $cause->getReason(),
+                };
+            }
+            if (!$cause instanceof PDOException && method_exists($cause, 'getSqlState')) {
+                $state = $cause->getSqlState();
+                $label = is_string($state) ? $this->statement($state, $cause->getMessage()) : null;
+                if ($label !== null) {
+                    return $label;
+                }
+            }
             if ($cause instanceof PDOException) {
                 $state = $cause->errorInfo[0] ?? '';
                 $code = $cause->errorInfo[1] ?? 0;
@@ -218,11 +241,39 @@ final class BehaviorTarget implements ConnectionInterface
                 if ($state === '42P01' || $code === 1146 || str_starts_with($message, 'no such table:')) {
                     return 'missing-table';
                 }
+                $label = $this->statement($state, $message);
+                if ($label !== null) {
+                    return $label;
+                }
                 $message = preg_replace('/\n(?:LINE [0-9]+:|POSITION:).*$/s', '', $message) ?? $message;
                 return $state . ':' . (is_scalar($code) ? (string) $code : '') . ':' . $message;
             }
         }
         return $failure::class . ':' . $failure->getMessage();
+    }
+
+    /**
+     * Name a PostgreSQL refusal of an invalid statement, by its SQLSTATE and, where the SQLSTATE also covers
+     * other failures, by its message; null for any other error.
+     * The message may carry the server's "ERROR:" prefix and the lines that follow it.
+     */
+    public function statement(string $state, string $message): ?string
+    {
+        $message = preg_replace('/^ERROR:\s+/', '', explode("\n", $message)[0]) ?? $message;
+        return match (true) {
+            $state === '42P01' => 'missing-table',
+            $state === '42703' => 'missing-column',
+            $state === '42702' => 'ambiguous-column',
+            $state === '42701',
+            $state === '42601' && preg_match('/^multiple assignments to same column "/', $message) === 1 => 'duplicate-column',
+            $state === '42601' && preg_match('/^(?:INSERT has more (?:expressions than target columns|target columns than expressions)|each (?:UNION|INTERSECT|EXCEPT) query must have the same number of columns)$/', $message) === 1 => 'column-count',
+            $state === '42P10' && preg_match('/^(?:ORDER|GROUP) BY position -?[0-9]+ is not in select list$/', $message) === 1 => 'invalid-ordinal',
+            $state === '42712' => 'duplicate-alias',
+            $state === '428C9' => 'generated-column',
+            $state === '42804' && preg_match('/^column ".+" is of type .+ but expression is of type .+$/', $message) === 1 => 'datatype-mismatch',
+            $state === '42710' && preg_match('/^check constraint ".+" already exists$/', $message) === 1 => 'duplicate-constraint',
+            default => null,
+        };
     }
 
     /**
