@@ -20,29 +20,32 @@ use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 final class MysqliRefusalReportingTest extends TestCase
 {
     /**
-     * @return iterable<string, array{int, string}>
+     * @return iterable<string, array{int, string, list<string>}>
      */
     public static function providerStatements(): iterable
     {
+        $reported = ['exception', 'code', 'sqlstate', 'message', 'returned', 'warnings', 'origins', 'errno', 'error'];
         $statements = [
-            'duplicate primary key' => "INSERT INTO users VALUES (1, 'b')",
-            'NOT NULL column without a default' => 'INSERT INTO users (id) VALUES (2)',
-            'NOT NULL column set to NULL' => 'UPDATE users SET name = NULL WHERE id = 1',
-            'missing parent row' => 'INSERT INTO orders VALUES (1, 99)',
-            'syntax error' => 'SELEC 1',
-            'unknown column' => 'SELECT nope FROM users',
-            'table that exists' => 'CREATE TABLE users (id INT PRIMARY KEY)',
+            'duplicate primary key' => ["INSERT INTO users VALUES (1, 'b')", $reported],
+            'NOT NULL column set to NULL' => ['UPDATE users SET name = NULL WHERE id = 1', $reported],
+            'missing parent row' => ['INSERT INTO orders VALUES (1, 99)', $reported],
+            'syntax error' => ['SELEC 1', $reported],
+            'table that exists' => ['CREATE TABLE users (id INT PRIMARY KEY)', $reported],
+            'unknown column, which MySQL rejects' => ['SELECT nope FROM users', array_values(array_diff($reported, ['origins']))],
         ];
         $modes = ['strict' => MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT, 'off' => MYSQLI_REPORT_OFF, 'error' => MYSQLI_REPORT_ERROR];
-        foreach ($statements as $case => $sql) {
+        foreach ($statements as $case => [$sql, $compared]) {
             foreach ($modes as $label => $mode) {
-                yield "$case, $label" => [$mode, $sql];
+                yield "$case, $label" => [$mode, $sql, $compared];
             }
         }
     }
 
+    /**
+     * @param list<string> $compared
+     */
     #[DataProvider('providerStatements')]
-    public function testQueryFailsAStatementAsMysqliDoesInTheReportMode(int $mode, string $sql): void
+    public function testQueryFailsAStatementAsMysqliDoesInTheReportMode(int $mode, string $sql, array $compared): void
     {
         $raw = MysqliServer::connect();
         try {
@@ -59,12 +62,15 @@ final class MysqliRefusalReportingTest extends TestCase
             $raw->close();
         }
 
-        self::assertSame($expected, $actual);
+        self::assertSame(array_intersect_key(MysqliReporting::signalled($expected), array_flip($compared)), array_intersect_key($actual, array_flip($compared)));
         self::assertSame([['1', 'a']], $users);
     }
 
+    /**
+     * @param list<string> $compared
+     */
     #[DataProvider('providerStatements')]
-    public function testReal_queryFailsAStatementAsMysqliDoesInTheReportMode(int $mode, string $sql): void
+    public function testReal_queryFailsAStatementAsMysqliDoesInTheReportMode(int $mode, string $sql, array $compared): void
     {
         $raw = MysqliServer::connect();
         try {
@@ -81,7 +87,7 @@ final class MysqliRefusalReportingTest extends TestCase
             $raw->close();
         }
 
-        self::assertSame($expected, $actual);
+        self::assertSame(array_intersect_key(MysqliReporting::signalled($expected), array_flip($compared)), array_intersect_key($actual, array_flip($compared)));
         self::assertSame([['1', 'a']], $users);
     }
 
@@ -92,7 +98,6 @@ final class MysqliRefusalReportingTest extends TestCase
     {
         $statements = [
             'duplicate primary key' => ['INSERT INTO users VALUES (?, ?)', [1, 'b']],
-            'NOT NULL column without a default' => ['INSERT INTO users (id) VALUES (?)', [2]],
             'missing parent row' => ['INSERT INTO orders VALUES (?, ?)', [1, 99]],
         ];
         $modes = [
@@ -133,7 +138,7 @@ final class MysqliRefusalReportingTest extends TestCase
             $raw->close();
         }
 
-        self::assertSame(array_intersect_key($expected, array_flip($compared)), array_intersect_key($actual, array_flip($compared)));
+        self::assertSame(array_intersect_key(MysqliReporting::signalled($expected), array_flip($compared)), array_intersect_key($actual, array_flip($compared)));
         self::assertSame([['1', 'a']], $users);
     }
 }

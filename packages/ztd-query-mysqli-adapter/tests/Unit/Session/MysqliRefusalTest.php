@@ -67,4 +67,17 @@ final class MysqliRefusalTest extends TestCase
 
         self::assertSame(['exception' => ZtdMysqliException::class, 'code' => 0, 'message' => 'Table other.contacts of a database other than the current one', 'warnings' => [], 'origins' => []], $outcome);
     }
+
+    public function testFailCutsAMessageLongerThanSignalTakesToItsFirst128CharactersInTheConnectionsError(): void
+    {
+        $connection = MysqliServer::connect();
+        $message = 'Cannot add or update a child row: a foreign key constraint fails (`test`.`orders`, CONSTRAINT `orders_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`))';
+        $error = new DatabaseError('23000', 1452, $message);
+        $refusal = new ZtdMysqliException('refused', 0, new DatabaseException($message, 1452, 0, null, $error));
+
+        $outcome = MysqliReporting::of(MYSQLI_REPORT_OFF, static fn (): bool => (new MysqliRefusal($connection))->fail($refusal, 'query'), $connection);
+        $connection->close();
+
+        self::assertSame(['returned' => false, 'warnings' => [], 'origins' => [], 'errno' => 1452, 'error' => mb_substr($message, 0, 128), 'sqlstate' => '23000'], $outcome);
+    }
 }

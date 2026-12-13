@@ -59,4 +59,26 @@ final class MysqliReporting
             'sqlstate' => $reporter?->sqlstate,
         ];
     }
+
+    /**
+     * The report with the error, and the text of each warning, cut to the 128 characters SIGNAL raises a message with.
+     *
+     * @param array<string, mixed> $report
+     *
+     * @return array<string, mixed>
+     */
+    public static function signalled(array $report): array
+    {
+        if (is_string($report['error'] ?? null)) {
+            $report['error'] = mb_substr($report['error'], 0, 128, 'UTF-8');
+        }
+        $warnings = [];
+        foreach (is_array($report['warnings'] ?? null) ? $report['warnings'] : [] as $warning) {
+            $parts = is_array($warning) && is_string($warning[1] ?? null) ? explode('): ', $warning[1], 2) : [];
+            $warnings[] = count($parts) === 2 ? [$warning[0], $parts[0] . '): ' . mb_substr($parts[1], 0, 128, 'UTF-8')] : $warning;
+        }
+        $report['warnings'] = $warnings;
+
+        return $report;
+    }
 }

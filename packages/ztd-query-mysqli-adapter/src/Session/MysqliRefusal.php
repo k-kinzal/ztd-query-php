@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace ZtdQuery\Adapter\Mysqli\Session;
 
 use mysqli;
+use mysqli_sql_exception;
 use ReflectionException;
 use ReflectionMethod;
+use ReflectionProperty;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 use ZtdQuery\Connection\Exception\DatabaseException;
 
@@ -17,6 +19,9 @@ use ZtdQuery\Connection\Exception\DatabaseException;
  * runs, so the server reports no error for it. The connection raises the refusal's error with SIGNAL instead, which
  * sets errno, error and sqlstate to MySQL's, throws a mysqli_sql_exception under MYSQLI_REPORT_STRICT, and raises a
  * warning under MYSQLI_REPORT_ERROR alone.
+ *
+ * SIGNAL takes a message of at most 128 characters, so a longer one, as a syntax error's or a foreign key's, is cut to
+ * its first 128 characters in error and in the warning; the mysqli_sql_exception carries it whole.
  *
  * @example Fail a refused query as MySQL fails it
  *     $container = \Testcontainers\Testcontainers::run(\Container\MySqlRelease::fromEnvironment());
@@ -44,9 +49,8 @@ final class MysqliRefusal
      *
      * The method names the call mysqli reports the error from, as query or real_query; it is given the SIGNAL.
      *
-     * Under MYSQLI_REPORT_STRICT the method throws the mysqli_sql_exception with MySQL's code, SQLSTATE and message.
-     *
      * @return false Under MYSQLI_REPORT_OFF and MYSQLI_REPORT_ERROR
+     * @throws mysqli_sql_exception Under MYSQLI_REPORT_STRICT, with MySQL's code, SQLSTATE and whole message
      * @throws ZtdMysqliException The refusal itself, when it answers no MySQL error or mysqli has no method of the name
      */
     public function fail(ZtdMysqliException $refusal, string $method): bool
@@ -56,16 +60,24 @@ final class MysqliRefusal
         if ($error === null || $error->driverErrorCode === null) {
             throw $refusal;
         }
+        $text = mb_substr($error->message, 0, 128, 'UTF-8');
         $signal = sprintf(
             "SIGNAL SQLSTATE '%s' SET MYSQL_ERRNO = %d, MESSAGE_TEXT = '%s'",
             mysqli_real_escape_string($this->connection, $error->sqlState),
             $error->driverErrorCode,
-            mysqli_real_escape_string($this->connection, $error->message),
+            mysqli_real_escape_string($this->connection, $text),
         );
         try {
             (new ReflectionMethod(mysqli::class, $method))->invoke($this->connection, $signal);
         } catch (ReflectionException) {
             throw $refusal;
+        } catch (mysqli_sql_exception $reported) {
+            if ($text === $error->message) {
+                throw $reported;
+            }
+            $whole = new mysqli_sql_exception($error->message, $reported->getCode());
+            (new ReflectionProperty(mysqli_sql_exception::class, 'sqlstate'))->setValue($whole, $reported->getSqlState());
+            throw $whole;
         }
 
         return false;
