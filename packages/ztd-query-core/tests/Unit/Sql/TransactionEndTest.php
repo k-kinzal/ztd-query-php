@@ -75,4 +75,39 @@ final class TransactionEndTest extends TestCase
 
         self::assertSame([true, false, false], [$outer->commits(), $inner->commits(), $unknown->commits()]);
     }
+
+    public function testPermittedAfterFailureOnlyForWhatEndsTheTransactionOrGoesBackToASavepoint(): void
+    {
+        $commit = new TransactionEnd(true, static fn (string $name): ?int => null);
+        $commit->commit();
+        $rollBack = new TransactionEnd(true, static fn (string $name): ?int => null);
+        $rollBack->rollBack();
+        $rollBackTo = new TransactionEnd(true, static fn (string $name): ?int => null);
+        $rollBackTo->rollBackTo('missing');
+        $savepoint = new TransactionEnd(true, static fn (string $name): ?int => null);
+        $savepoint->savepoint('s');
+        $release = new TransactionEnd(true, static fn (string $name): int => 0);
+        $release->release('s');
+        $begin = new TransactionEnd(true, static fn (string $name): ?int => null);
+        $begin->begin();
+
+        self::assertSame(
+            [true, true, true, false, false, false],
+            [$commit->permittedAfterFailure(), $rollBack->permittedAfterFailure(), $rollBackTo->permittedAfterFailure(), $savepoint->permittedAfterFailure(), $release->permittedAfterFailure(), $begin->permittedAfterFailure()],
+        );
+    }
+
+    public function testRecoversOnARollbackOrARollbackToADeclaredSavepoint(): void
+    {
+        $rollBack = new TransactionEnd(true, static fn (string $name): ?int => null);
+        $rollBack->rollBack();
+        $declared = new TransactionEnd(true, static fn (string $name): int => 1);
+        $declared->rollBackTo('s');
+        $missing = new TransactionEnd(true, static fn (string $name): ?int => null);
+        $missing->rollBackTo('s');
+        $commit = new TransactionEnd(true, static fn (string $name): ?int => null);
+        $commit->commit();
+
+        self::assertSame([true, true, false, false], [$rollBack->recovers(), $declared->recovers(), $missing->recovers(), $commit->recovers()]);
+    }
 }

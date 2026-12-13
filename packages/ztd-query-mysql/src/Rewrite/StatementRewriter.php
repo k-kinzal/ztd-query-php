@@ -18,6 +18,7 @@ use ZtdQuery\Platform\MySql\Rewrite\Analysis\RemovedTables;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\VisibleColumnRule;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
 use ZtdQuery\Platform\MySql\Rewrite\Projection\WriteSelect;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowCtes;
@@ -115,6 +116,7 @@ final class StatementRewriter
             return new RewritePlan($this->bound($this->read($statement), $statement), QueryKind::READ);
         }
         if ($kind === QueryKind::DDL_SIMULATED) {
+            (new VisibleColumnRule($this->analyzer->semantics()->profile()->grammar))->assertVisibleColumn($statement, $validator->errors($statement), $this->registry, $originalSql);
             $validator->assertValid($statement, $originalSql);
             return $this->schemaChange($statement, $context, $stmtSql, $originalSql);
         }

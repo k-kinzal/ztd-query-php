@@ -179,12 +179,72 @@ final class SessionTest extends TestCase
         self::assertSame([['id' => 1]], $session->transactionStart()?->get('items'));
     }
 
-    public function testCommitsTransactionAsksWithoutCarryingTheStatementOut(): void
+    public function testTransactionOutcomeAsksWithoutCarryingTheStatementOut(): void
     {
         $session = new Session();
         $session->beginTransaction();
 
-        self::assertSame([true, false], [$session->commitsTransaction(TransactionStatement::commit()), $session->commitsTransaction(TransactionStatement::rollback())]);
+        self::assertSame([true, false], [$session->transactionOutcome(TransactionStatement::commit())->commits(), $session->transactionOutcome(TransactionStatement::rollback())->commits()]);
         self::assertTrue($session->inTransaction());
+    }
+
+    public function testAbortTransactionMarksOnlyAnOpenTransaction(): void
+    {
+        $session = new Session();
+        $session->abortTransaction();
+        $outside = $session->isTransactionAborted();
+        $session->beginTransaction();
+        $session->abortTransaction();
+        $session->beginTransaction();
+
+        self::assertSame([false, true], [$outside, $session->isTransactionAborted()]);
+    }
+
+    public function testIsTransactionAbortedUntilTheTransactionIsRolledBackOrEnded(): void
+    {
+        $session = new Session();
+        $session->beginTransaction();
+        $session->abortTransaction();
+        $session->rollBackTransaction();
+        $rolledBack = $session->isTransactionAborted();
+        $session->beginTransaction();
+        $session->abortTransaction();
+        $session->commitTransaction();
+        $session->beginTransaction();
+
+        self::assertSame([false, false], [$rolledBack, $session->isTransactionAborted()]);
+    }
+
+    public function testCommitTransactionRollsBackAnAbortedTransaction(): void
+    {
+        $session = new Session();
+        $session->store()->set('items', [['id' => 1]]);
+        $session->beginTransaction();
+        $session->store()->insert('items', [['id' => 2]]);
+        $session->abortTransaction();
+
+        $session->commitTransaction();
+
+        self::assertSame([[['id' => 1]], false], [$session->store()->get('items'), $session->inTransaction()]);
+    }
+
+    public function testApplyTransactionStatementRecoversAtASavepointAndRollsBackAnAbortedCommit(): void
+    {
+        $session = new Session();
+        $session->store()->set('items', [['id' => 1]]);
+        $session->applyTransactionStatement(TransactionStatement::begin());
+        $session->store()->insert('items', [['id' => 2]]);
+        $session->applyTransactionStatement(TransactionStatement::savepoint('s'));
+        $session->store()->insert('items', [['id' => 3]]);
+        $session->abortTransaction();
+        $session->applyTransactionStatement(TransactionStatement::rollbackTo('missing'));
+        $stillAborted = $session->isTransactionAborted();
+        $session->applyTransactionStatement(TransactionStatement::rollbackTo('s'));
+        $recovered = !$session->isTransactionAborted();
+        $session->abortTransaction();
+        $session->applyTransactionStatement(TransactionStatement::commit());
+
+        self::assertSame([true, true], [$stillAborted, $recovered]);
+        self::assertSame([[['id' => 1]], false], [$session->store()->get('items'), $session->inTransaction()]);
     }
 }

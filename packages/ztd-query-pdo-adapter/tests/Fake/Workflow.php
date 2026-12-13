@@ -22,7 +22,8 @@ final class Workflow
      * `commit()` and `rollBack()` call those methods. A transaction statement or method is described by whether it
      * failed and whether a transaction is open after it, because the count of changed rows a driver reports for one
      * is left over from the last write. A SELECT is described by the rows it reads, any other statement by the count
-     * of rows it changed.
+     * of rows it changed. A statement is run with `query()`, or with `exec()` or `prepare()` and `execute()` when it is
+     * written after `exec: ` or `prepare: `.
      *
      * @param PDO $raw Connection the session is held on
      * @param PDO $pdo Connection the statements are run through: the same connection, or ZtdPdo wrapping it
@@ -39,9 +40,11 @@ final class Workflow
             if ($direct !== null) {
                 $raw->exec($direct);
             }
-            $outcomes[] = preg_match('/^\s*(?:BEGIN|START|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|beginTransaction\(\)|commit\(\)|rollBack\(\))/i', $sql) === 1
+            $method = preg_match('/^(exec|prepare): (.*)$/s', $sql, $match) === 1 ? $match[1] : 'query';
+            $sql = $match[2] ?? $sql;
+            $outcomes[] = preg_match('/^\s*(?:BEGIN|START|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE|beginTransaction\(\)|commit\(\)|rollBack\(\))/i', $sql) === 1
                 ? self::transaction($pdo, $sql)
-                : PostgreSqlParity::outcome($pdo, $sql, preg_match('/^\s*SELECT\b/i', $sql) !== 1);
+                : PostgreSqlParity::outcomeBy($pdo, $method, $sql, [], preg_match('/^\s*SELECT\b/i', $sql) !== 1);
         }
         $rows = [];
         foreach ($reads as $name => $sql) {
