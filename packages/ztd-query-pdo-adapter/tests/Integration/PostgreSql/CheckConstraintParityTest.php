@@ -30,6 +30,16 @@ final class CheckConstraintParityTest extends TestCase
     public static function providerStatements(): iterable
     {
         $rows = ['CREATE TABLE t (id INT PRIMARY KEY, a INT NOT NULL, b INT, c INT, CONSTRAINT cb CHECK (b > 0), CONSTRAINT cc CHECK (c > 0))', 'INSERT INTO t VALUES (1, 1, 1, 1), (2, 1, 1, 1), (5, 1, 1, 1)'];
+        $typed = ['CREATE TABLE t (id INT PRIMARY KEY, s TEXT, f BOOLEAN, n NUMERIC(6,2), d DATE, q INT, CONSTRAINT cq CHECK (q > 0))', 'INSERT INTO t VALUES (1, \'x\', true, 1, \'2024-01-02\', 1)'];
+        yield 'the failing row described: INSERT INTO t VALUES (3, 1, 1, -1), (4, 1, -1, 1)' => [[], $rows, 'INSERT INTO t VALUES (3, 1, 1, -1), (4, 1, -1, 1)', "violates check constraint \"cc\"\nDETAIL:  Failing row contains (3, 1, 1, -1)."];
+        yield 'the failing row described: UPDATE t SET b = -1 WHERE id = 2' => [[], $rows, 'UPDATE t SET b = -1 WHERE id = 2', "violates check constraint \"cb\"\nDETAIL:  Failing row contains (2, 1, -1, 1)."];
+        yield 'the failing row described: INSERT INTO t VALUES (2, \'a, "b"\', false, 2.5, \'2024-03-04\', -1)' => [[], $typed, 'INSERT INTO t VALUES (2, \'a, "b"\', false, 2.5, \'2024-03-04\', -1)', "violates check constraint \"cq\"\nDETAIL:  Failing row contains (2, a, \"b\", f, 2.50, 2024-03-04, -1)."];
+        yield 'the failing row described: INSERT INTO t (id, q) VALUES (2, -1)' => [[], $typed, 'INSERT INTO t (id, q) VALUES (2, -1)', "violates check constraint \"cq\"\nDETAIL:  Failing row contains (2, null, null, null, null, -1)."];
+        yield 'the failing row described: INSERT INTO t VALUES (2, repeat(\'é\', 40), true, 0, NULL, -1)' => [[], $typed, 'INSERT INTO t VALUES (2, repeat(\'é\', 40), true, 0, NULL, -1)', "violates check constraint \"cq\"\nDETAIL:  Failing row contains (2, " . str_repeat('é', 32) . '..., t, 0.00, null, -1).'];
+        $domain = ['CREATE DOMAIN posint AS INT CONSTRAINT posint_positive CHECK (VALUE > 0)', 'CREATE TABLE t (id INT PRIMARY KEY, q posint)'];
+        yield 'a domain of the database: INSERT INTO t VALUES (1, -1)' => [$domain, [], 'INSERT INTO t VALUES (1, -1)', 'value for domain posint violates check constraint "posint_positive"'];
+        yield 'a domain of the database: INSERT INTO t VALUES (1, 5), (2, NULL)' => [$domain, [], 'INSERT INTO t VALUES (1, 5), (2, NULL)', ''];
+        yield 'a domain of the database: UPDATE t SET q = q - 6' => [$domain, ['INSERT INTO t VALUES (1, 5)'], 'UPDATE t SET q = q - 6', 'value for domain posint violates check constraint "posint_positive"'];
         yield 'the first row refused: INSERT INTO t VALUES (3, 1, 1, -1), (4, 1, -1, 1)' => [[], $rows, 'INSERT INTO t VALUES (3, 1, 1, -1), (4, 1, -1, 1)', 'violates check constraint "cc"'];
         yield 'the first row refused: INSERT INTO t VALUES (3, 1, -1, 1), (1, 1, 1, 1)' => [[], $rows, 'INSERT INTO t VALUES (3, 1, -1, 1), (1, 1, 1, 1)', 'violates check constraint "cb"'];
         yield 'the first row refused: INSERT INTO t VALUES (3, 1, -1, 1), (4, NULL, 1, 1)' => [[], $rows, 'INSERT INTO t VALUES (3, 1, -1, 1), (4, NULL, 1, 1)', 'violates check constraint "cb"'];

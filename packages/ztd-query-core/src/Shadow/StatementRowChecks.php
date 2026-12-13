@@ -101,11 +101,37 @@ final class StatementRowChecks implements RowChecks
         foreach ($rows as $row) {
             $broken = $this->verdicts[$tableName][serialize($row)] ?? null;
             if ($broken !== null && isset($checks[$broken])) {
-                return $this->dialect->checkViolation($this->sql, $tableName, $checks[$broken], $altered);
+                return $this->dialect->checkViolation($this->sql, $tableName, $checks[$broken], $altered, $altered ? null : $this->failingRow($tableName, $row));
             }
         }
 
         return null;
+    }
+
+    /**
+     * Answers a row as the database describes it when it refuses the row, asking with the table holding only it.
+     *
+     * @param Row $row The row refused
+     *
+     * @return list<string|null>|null The value of each column as the database writes it, or null when the refusal does not describe the row
+     *
+     * @throws DatabaseException When the database cannot answer
+     */
+    public function failingRow(string $tableName, array $row): ?array
+    {
+        $columns = $this->registry->get($tableName)->columns ?? [];
+        if ($columns === []) {
+            return null;
+        }
+        $session = $this->store->snapshot();
+        $this->store->set($tableName, [$row]);
+        try {
+            $query = $this->dialect->failingRowQuery($tableName, $columns);
+        } finally {
+            $this->store->restore($session);
+        }
+
+        return $query === null ? null : $this->enforcer->values($query);
     }
 
     /**

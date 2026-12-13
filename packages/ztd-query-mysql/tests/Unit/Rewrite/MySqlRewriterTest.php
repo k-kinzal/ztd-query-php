@@ -2953,6 +2953,11 @@ SQL);
         self::assertStringContainsString('20', $query);
     }
 
+    public function testFailingRowQueryIsNullAsTheRefusalDoesNotDescribeTheRow(): void
+    {
+        self::assertNull((new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry()))->failingRowQuery('t', ['id']));
+    }
+
     public function testCheckViolationRefusesTheWriteWithError3819(): void
     {
         $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
