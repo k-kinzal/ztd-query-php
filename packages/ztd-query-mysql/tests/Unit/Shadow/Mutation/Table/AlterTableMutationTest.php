@@ -11,8 +11,11 @@ use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter;
+use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\TableDefinition;
@@ -20,7 +23,7 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\ShadowStore;
 
 #[CoversClass(AlterTableMutation::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
+#[UsesClass(MySqlColumnTypeMapper::class)]
 #[UsesClass(MySqlRewriter::class)]
 #[UsesClass(MySqlSchemaParser::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Table\AlteredTableRows::class)]
@@ -1933,7 +1936,7 @@ final class AlterTableMutationTest extends TestCase
 
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame(
-            "SELECT `id` AS `id`, CAST(`name` AS CHAR) AS `full_name`, CAST((X'616374697665') AS CHAR) AS `status` FROM `users`",
+            'SELECT `id` AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`users`.`name`', 'full_name', (new MySqlColumnTypeMapper())->map('VARCHAR(40)')) . " AS `full_name`, CAST((X'616374697665') AS CHAR) AS `status` FROM `users`",
             $mutation->resultSelect(),
         );
     }

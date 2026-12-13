@@ -10,12 +10,14 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
+use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\DropTablesMutation;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
@@ -41,7 +43,7 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
 #[CoversClass(MySqlMutationResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
+#[UsesClass(MySqlColumnTypeMapper::class)]
 #[UsesClass(MySqlSchemaParser::class)]
 #[UsesClass(MySqlCastRenderer::class)]
 #[UsesClass(MySqlIdentifierQuoter::class)]
@@ -1695,7 +1697,7 @@ final class MySqlMutationResolverTest extends TestCase
         $mutation = (new MySqlMutationResolver($shadowStore, $registry, $analyzer, new MySqlCastRenderer()))->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
-        self::assertSame('SELECT `id` AS `id`, CAST(`name` AS SIGNED) AS `name` FROM `users`', $mutation->resultSelect());
+        self::assertSame('SELECT `id` AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`users`.`name`', 'name', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `name` FROM `users`', $mutation->resultSelect());
     }
 
     public function testResolveStatementRejectsAWriteToAnUnknownTable(): void

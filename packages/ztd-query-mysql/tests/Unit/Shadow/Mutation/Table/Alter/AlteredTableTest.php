@@ -18,8 +18,10 @@ use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Span;
 use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
+use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlteredTable;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Schema\ColumnDeclaration as ColumnType;
 use ZtdQuery\Schema\ColumnTypeFamily;
@@ -59,7 +61,7 @@ final class AlteredTableTest extends TestCase
         );
 
         self::assertSame(
-            'SELECT `id` AS `id`, CAST(`name` AS CHAR) AS `full_name`, CAST((0) AS SIGNED) AS `age` FROM `users`',
+            'SELECT `id` AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`users`.`name`', 'full_name', (new MySqlColumnTypeMapper())->map('VARCHAR(40)')) . ' AS `full_name`, CAST((0) AS SIGNED) AS `age` FROM `users`',
             (new AlteredTable(new MySqlCastRenderer()))->select($effect, $altered, $definition, 'users'),
         );
     }
@@ -100,7 +102,7 @@ final class AlteredTableTest extends TestCase
         $definition = new TableDefinition(['name'], ['name' => 'INT'], [], [], [], ['name' => new ColumnType(ColumnTypeFamily::INTEGER, 'INT')]);
 
         self::assertSame(
-            'CAST(`name` AS SIGNED)',
+            (new ColumnStorage(new MySqlCastRenderer()))->assign('`name`', 'name', (new MySqlColumnTypeMapper())->map('INT')),
             (new AlteredTable(new MySqlCastRenderer()))->value($effect, new ColumnDeclaration('name', new TypeHint(TypeCategory::Integer, 'INT')), $definition),
         );
     }
