@@ -67,8 +67,10 @@ final class RowUpdates
     {
         $this->checks?->prepare($this->tableName, array_column($updates, 'row'));
         if ($this->definition === null || $this->primaryKeys === [] || !$store->has($this->tableName)) {
-            foreach ($updates as $update) {
-                $this->assertKeepsChecks($update['row']);
+            foreach ($updates as $index => $update) {
+                if (!$this->keepsChecks($update['row'])) {
+                    unset($updates[$index]);
+                }
             }
             $store->updateIdentified($this->tableName, array_values($updates), $this->primaryKeys);
 
@@ -132,7 +134,9 @@ final class RowUpdates
 
             throw new NotNullViolationException($this->sql, $this->tableName, $nullColumn);
         }
-        $this->assertKeepsChecks($row);
+        if (!$this->keepsChecks($row)) {
+            return null;
+        }
 
         $keys = $this->definition?->candidateKeys();
         $conflict = $keys?->findConflict($row, $others);
@@ -148,19 +152,27 @@ final class RowUpdates
     }
 
     /**
-     * Refuses a row that breaks a CHECK constraint, which the database checks after its NOT NULL columns and before
-     * its keys.
+     * Answers whether a row keeps the CHECK constraints of the table, which the database checks after its NOT NULL
+     * columns and before its keys. A row that breaks one is refused, unless the statement leaves such a row as it was
+     * (MySQL `UPDATE IGNORE`, SQLite `UPDATE OR IGNORE`).
      *
      * @param Row $row Row the update produced
      *
-     * @throws SimulationException When the row breaks a CHECK constraint
+     * @return bool False when the row breaks one and the statement leaves the row as it was
+     *
+     * @throws SimulationException When the row breaks a CHECK constraint and the statement refuses it
      */
-    public function assertKeepsChecks(array $row): void
+    public function keepsChecks(array $row): bool
     {
         $refusal = $this->checks?->refusal($this->tableName, $row);
-        if ($refusal !== null) {
-            throw $refusal;
+        if ($refusal === null) {
+            return true;
         }
+
+        return match ($this->action) {
+            UpdateConflictAction::Ignore, UpdateConflictAction::IgnoreDuplicates => false,
+            UpdateConflictAction::Abort, UpdateConflictAction::Replace => throw $refusal,
+        };
     }
 
     /**

@@ -223,20 +223,60 @@ final class RowUpdatesTest extends TestCase
         self::assertSame([4, 7], $updates->displaced(['id' => 1, 'email' => 'b'], [4 => ['id' => 1, 'email' => 'a'], 6 => ['id' => 2, 'email' => 'c'], 7 => ['id' => 3, 'email' => 'b']]));
     }
 
-    public function testAssertKeepsChecksRefusesARowTheChecksRefuse(): void
+    public function testKeepsChecksRefusesARowTheChecksRefuse(): void
     {
         $updates = new RowUpdates('t', ['id'], null, 'SQL', checks: new FakeRowChecks([['id' => 1]]));
 
         $this->expectExceptionMessage('broken c');
 
-        $updates->assertKeepsChecks(['id' => 1]);
+        $updates->keepsChecks(['id' => 1]);
     }
 
-    public function testAssertKeepsChecksKeepsARowWhenNothingAsks(): void
+    public function testKeepsChecksKeepsARowWhenNothingAsks(): void
     {
-        (new RowUpdates('t', ['id'], null, 'SQL'))->assertKeepsChecks(['id' => 1]);
+        self::assertTrue((new RowUpdates('t', ['id'], null, 'SQL'))->keepsChecks(['id' => 1]));
+    }
 
-        $this->expectNotToPerformAssertions();
+    public function testKeepsChecksLeavesARowAsItWasWhenTheStatementIgnoresIt(): void
+    {
+        $checks = new FakeRowChecks([['id' => 1]]);
+
+        self::assertFalse((new RowUpdates('t', ['id'], null, 'SQL', UpdateConflictAction::Ignore, checks: $checks))->keepsChecks(['id' => 1]));
+        self::assertFalse((new RowUpdates('t', ['id'], null, 'SQL', UpdateConflictAction::IgnoreDuplicates, checks: $checks))->keepsChecks(['id' => 1]));
+        self::assertTrue((new RowUpdates('t', ['id'], null, 'SQL', UpdateConflictAction::Ignore, checks: $checks))->keepsChecks(['id' => 2]));
+    }
+
+    public function testKeepsChecksRefusesARowUnderOrReplace(): void
+    {
+        $updates = new RowUpdates('t', ['id'], null, 'SQL', UpdateConflictAction::Replace, checks: new FakeRowChecks([['id' => 1]]));
+
+        $this->expectExceptionMessage('broken c');
+
+        $updates->keepsChecks(['id' => 1]);
+    }
+
+    public function testApplyLeavesTheRowsThatBreakACheckAsTheyWereWhenTheStatementIgnoresThem(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1], ['id' => 2, 'a' => 5]]);
+        $updates = new RowUpdates('t', ['id'], new TableDefinition(['id', 'a'], [], ['id'], [], []), 'SQL', UpdateConflictAction::IgnoreDuplicates, checks: new FakeRowChecks([['id' => 1, 'a' => 0]]));
+
+        $written = $updates->apply($store, [['row' => ['id' => 1, 'a' => 0], 'identity' => ['id' => 1]], ['row' => ['id' => 2, 'a' => 4], 'identity' => ['id' => 2]]]);
+
+        self::assertSame([1], $written);
+        self::assertSame([['id' => 1, 'a' => 1], ['id' => 2, 'a' => 4]], $store->get('t'));
+    }
+
+    public function testApplyLeavesTheRowsOfAnUndescribedTableThatBreakACheckAsTheyWere(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1], ['id' => 2, 'a' => 5]]);
+        $updates = new RowUpdates('t', ['id'], null, 'SQL', UpdateConflictAction::Ignore, checks: new FakeRowChecks([['id' => 1, 'a' => 0]]));
+
+        $written = $updates->apply($store, [['row' => ['id' => 1, 'a' => 0], 'identity' => ['id' => 1]], ['row' => ['id' => 2, 'a' => 4], 'identity' => ['id' => 2]]]);
+
+        self::assertSame([1], $written);
+        self::assertSame([['id' => 1, 'a' => 1], ['id' => 2, 'a' => 4]], $store->get('t'));
     }
 
     public function testAdmitRefusesANullBeforeACheckAndACheckBeforeAKey(): void

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace ZtdQuery\Shadow\Mutation\Row;
 
 use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\SimulationException;
+use ZtdQuery\Schema\Key\CandidateKeyConflict;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\ConflictSearch;
@@ -80,6 +82,7 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
      * @param bool $validateConstraints Whether to validate constraints.
      * @param CandidateKeySet|null $candidateKeys Candidate keys used for duplicate detection.
      * @param UpsertExpression|null $conflictPredicate Condition that controls candidate-key eligibility.
+     * @param bool $leavesOutBrokenRows Whether a row that breaks a constraint the statement checks is left out instead of refused (MySQL IGNORE, SQLite OR IGNORE).
      */
     public function __construct(
         string $tableName,
@@ -90,6 +93,7 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
         bool $validateConstraints = false,
         ?CandidateKeySet $candidateKeys = null,
         ?UpsertExpression $conflictPredicate = null,
+        private readonly bool $leavesOutBrokenRows = false,
     ) {
         $this->tableName = $tableName;
         $this->ignore = $ignore;
@@ -117,8 +121,11 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
      * `ON CONFLICT (id) DO NOTHING` ignores only `id`, is still refused.
      * Each row is checked as the database checks it: its NOT NULL columns,
      * then its CHECK constraints, even when it then collides on a key the
-     * statement ignores, then its keys.
+     * statement ignores, then its keys. A statement that leaves out the rows
+     * it would refuse, as MySQL `INSERT IGNORE` and SQLite `INSERT OR IGNORE`
+     * do, writes the rows before and after such a row.
      *
+     * @throws NotNullViolationException When a row would leave null in a column that takes none
      * @throws DuplicateKeyException When a row would collide with one already there on a candidate key
      * @throws SimulationException When a row breaks a CHECK constraint
      */
@@ -129,35 +136,13 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
         $this->checks?->prepare($this->tableName, $rows);
 
         foreach ($rows as $row) {
-            if ($this->validateConstraints && $this->tableDefinition !== null) {
-                $this->constraints->assertNoNullWhereNoneIsAllowed($row);
-            }
-            $refusal = $this->checks?->refusal($this->tableName, $row);
-            if ($refusal !== null) {
+            $conflict = $this->conflicts->of($row, $existingRows);
+            $refusal = $this->refusal($row, $conflict, $existingRows);
+            if ($refusal !== null && !$this->leavesOutBrokenRows) {
                 throw $refusal;
             }
-
-            $conflict = $this->conflicts->of($row, $existingRows);
-            if ($conflict !== null) {
-                if ($this->ignore) {
-                    continue;
-                }
-
-                if ($this->validateConstraints) {
-                    throw new DuplicateKeyException(
-                        $this->sql,
-                        $this->tableName,
-                        $conflict->keyName,
-                        $conflict->values
-                    );
-                }
-            }
-
-            $repeated = $this->validateConstraints
-                ? $this->tableDefinition?->candidateKeys()->findConflict($row, $existingRows)
-                : null;
-            if ($repeated !== null) {
-                throw new DuplicateKeyException($this->sql, $this->tableName, $repeated->keyName, $repeated->values);
+            if ($refusal !== null || ($conflict !== null && $this->ignore)) {
+                continue;
             }
 
             $filteredRows[] = $row;
@@ -165,6 +150,42 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
         }
 
         $store->insert($this->tableName, $filteredRows);
+    }
+
+    /**
+     * Answers why the table would not take a row, in the order the database checks: its NOT NULL columns, its CHECK
+     * constraints, then its keys. A collision on a key the statement ignores is not a refusal.
+     *
+     * @param Row $row Row that would be written
+     * @param CandidateKeyConflict|null $conflict Where the row collides on a key the statement names, or null when it does not
+     * @param array<int, Row> $existingRows Rows the table holds before it
+     *
+     * @return SimulationException|null The refusal, or null when the table takes the row or the statement ignores its collision
+     */
+    public function refusal(array $row, ?CandidateKeyConflict $conflict, array $existingRows): ?SimulationException
+    {
+        $nullColumn = $this->validateConstraints ? $this->constraints->nullColumn($row) : null;
+        if ($nullColumn !== null) {
+            return new NotNullViolationException($this->sql, $this->tableName, $nullColumn);
+        }
+        $refusal = $this->checks?->refusal($this->tableName, $row);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        if ($conflict !== null) {
+            if ($this->ignore || !$this->validateConstraints) {
+                return null;
+            }
+
+            return new DuplicateKeyException($this->sql, $this->tableName, $conflict->keyName, $conflict->values);
+        }
+
+        $repeated = $this->validateConstraints
+            ? $this->tableDefinition?->candidateKeys()->findConflict($row, $existingRows)
+            : null;
+
+        return $repeated === null ? null : new DuplicateKeyException($this->sql, $this->tableName, $repeated->keyName, $repeated->values);
     }
 
     /**

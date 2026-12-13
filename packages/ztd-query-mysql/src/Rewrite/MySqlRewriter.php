@@ -196,33 +196,12 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
     /**
      * Refuses a statement as MySQL refuses a row breaking a CHECK constraint: error 3819 naming the constraint.
      *
-     * `IGNORE` leaves such a row out with a warning, which ZTD does not simulate, so the statement is refused as
-     * unsupported instead.
-     *
      * {@inheritDoc}
      */
     public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
     {
         $name = $check->name ?? $tableName;
-        if (!$altered && $this->ignoresRows($sql)) {
-            return new UnsupportedSqlException($sql, 'IGNORE leaving out a row that breaks a CHECK constraint');
-        }
 
         return new CheckViolationException($sql, $tableName, $name, sprintf("Check constraint '%s' is violated.", $name), 'HY000', 3819);
-    }
-
-    /**
-     * Answers whether a write leaves out the rows that break a constraint, with `IGNORE`.
-     */
-    public function ignoresRows(string $sql): bool
-    {
-        $statement = $this->analyzer->analyze($sql);
-        foreach ($statement === null ? [] : $statement->tree()->find('opt_ignore') as $modifier) {
-            if ($modifier->tokens() !== []) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
