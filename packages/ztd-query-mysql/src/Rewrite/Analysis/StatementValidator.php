@@ -66,7 +66,12 @@ final class StatementValidator
     }
 
     /**
-     * Refuses a simulated write or schema change at the first error the analysis reports.
+     * Refuses a simulated write or schema change at the error MySQL raises first.
+     *
+     * MySQL checks a statement in three steps, and raises the first error of the first step that fails: it parses the
+     * statement, where a table or alias named twice is refused; it opens the tables, where an unknown one is refused;
+     * then it resolves the statement, where every other error is found. SQL Semantics reports the errors of a step in
+     * the order MySQL meets them, so the first error of the earliest step is the one refused.
      *
      * A table the session does not know is an error only when the statement updates, deletes from or changes it: as
      * before SQL Semantics read the statements, a write that only reads such a table is simulated, the unknown table
@@ -84,6 +89,7 @@ final class StatementValidator
             $this->errors($statement),
             static fn (Diagnostic $error): bool => $error->code !== DiagnosticCode::UnknownTable || $target !== '',
         ));
+        usort($errors, static fn (Diagnostic $a, Diagnostic $b): int => self::step($a->code) <=> self::step($b->code));
         $error = $errors[0] ?? null;
         if ($error === null) {
             return;
@@ -99,7 +105,29 @@ final class StatementValidator
             DiagnosticCode::InvalidOrdinal,
             DiagnosticCode::DuplicateAlias,
             DiagnosticCode::GeneratedColumnWrite,
-            DiagnosticCode::NonUpdatableTarget => new InvalidStatementException($sql, $error->code->value, $error->message),
+            DiagnosticCode::NonUpdatableTarget,
+            DiagnosticCode::InvalidRecursion => new InvalidStatementException($sql, $error->code->value, $error->message),
+        };
+    }
+
+    /**
+     * Answers the step of MySQL's checks that raises an error: 0 while parsing, 1 while opening the tables, 2 while
+     * resolving the statement.
+     */
+    public static function step(DiagnosticCode $code): int
+    {
+        return match ($code) {
+            DiagnosticCode::DuplicateAlias => 0,
+            DiagnosticCode::UnknownTable => 1,
+            DiagnosticCode::AmbiguousTable,
+            DiagnosticCode::UnknownColumn,
+            DiagnosticCode::AmbiguousColumn,
+            DiagnosticCode::DuplicateColumn,
+            DiagnosticCode::ColumnCountMismatch,
+            DiagnosticCode::InvalidOrdinal,
+            DiagnosticCode::GeneratedColumnWrite,
+            DiagnosticCode::NonUpdatableTarget,
+            DiagnosticCode::InvalidRecursion => 2,
         };
     }
 
