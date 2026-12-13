@@ -38,7 +38,7 @@ jobs:
           php-version: '8.5'
           extensions: ctype, date, dom, filter, hash, iconv, json, libxml, mbstring, pcntl, pcre, pdo, phar, reflection, simplexml, spl, tokenizer, xml, xmlwriter
           coverage: pcov
-          tools: infection:0.35.4
+          tools: infection:0.35.16
           ini-values: memory_limit=1G
       - name: Validate the Composer manifest and lock file
         run: composer validate --strict --no-check-publish

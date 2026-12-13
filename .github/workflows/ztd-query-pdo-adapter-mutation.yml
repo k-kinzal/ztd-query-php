@@ -40,7 +40,7 @@ jobs:
             phar, reflection, simplexml, spl, tokenizer, xml, xmlwriter
           coverage: pcov
           ini-values: memory_limit=512M
-          tools: infection:0.35.4
+          tools: infection:0.35.16
       - name: Validate Composer metadata
         run: composer validate --strict --no-check-publish
       - name: Install dependencies
