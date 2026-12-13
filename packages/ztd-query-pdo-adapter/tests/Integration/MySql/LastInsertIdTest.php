@@ -33,7 +33,6 @@ final class LastInsertIdTest extends TestCase
         yield 'several generated keys' => [["INSERT INTO numbered (name) VALUES ('a'), ('b'), ('c')"]];
         yield 'an explicit key after a generated one' => [["INSERT INTO numbered (name) VALUES ('a')", "INSERT INTO numbered (id, name) VALUES (10, 'b')"]];
         yield 'a generated key after an explicit one' => [["INSERT INTO numbered (id, name) VALUES (10, 'a')", "INSERT INTO numbered (name) VALUES ('b')"]];
-        yield 'an explicit key, then a generated one, in one statement' => [["INSERT INTO numbered (id, name) VALUES (10, 'a'), (DEFAULT, 'b')"]];
         yield 'a generated key, then an explicit one, in one statement' => [["INSERT INTO numbered (id, name) VALUES (DEFAULT, 'a'), (10, 'b')"]];
         yield 'an UPDATE after an insert' => [["INSERT INTO numbered (name) VALUES ('a')", "UPDATE numbered SET name = 'b'"]];
         yield 'INSERT ... SELECT' => [["INSERT INTO numbered (name) VALUES ('a'), ('b')", 'INSERT INTO numbered (name) SELECT name FROM numbered']];

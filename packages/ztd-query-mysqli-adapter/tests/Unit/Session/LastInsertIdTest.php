@@ -57,14 +57,15 @@ final class LastInsertIdTest extends TestCase
         }
     }
 
-    public function testRememberKeepsTheKeyOfAnInsertThatInsertedRowsOnly(): void
+    public function testRememberKeepsTheKeyOfAnInsertThatInsertedARowWithItOnly(): void
     {
         $native = MysqliServer::connect();
         try {
-            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 4), 0);
+            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 4), '0');
             $none = LastInsertId::of($native);
-            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 4), 2);
-            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED), 1);
+            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 4), '4');
+            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 5), '1');
+            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED), '0');
 
             self::assertSame([0, 4], [$none, LastInsertId::of($native)]);
         } finally {

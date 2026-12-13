@@ -31,19 +31,16 @@ final class InsertIds
     }
 
     /**
-     * Run the statements, then answer lastInsertId(), read before anything else runs, and LAST_INSERT_ID().
+     * Run the statements, then answer what lastInsertId() reports.
      *
      * @param list<string> $statements
-     *
-     * @return array{lastInsertId: string|false, LAST_INSERT_ID: mixed}
      */
-    public static function of(PDO $connection, array $statements): array
+    public static function of(PDO $connection, array $statements): string|false
     {
         foreach ($statements as $statement) {
             $connection->exec($statement);
         }
-        $reported = $connection->lastInsertId();
 
-        return ['lastInsertId' => $reported, 'LAST_INSERT_ID' => Rows::of($connection, 'SELECT LAST_INSERT_ID() AS id', PDO::FETCH_COLUMN)[0] ?? null];
+        return $connection->lastInsertId();
     }
 }

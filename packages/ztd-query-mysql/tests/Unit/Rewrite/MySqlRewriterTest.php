@@ -3032,4 +3032,15 @@ SQL);
 
         self::assertNull($rewriter->raisedRefusal("Unknown column 'x' in 'field list'"));
     }
+
+    public function testInsertIdOfAnswersTheFirstKeyAStatementGeneratedAndZeroAfterAnUpdate(): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+        $table = new \ZtdQuery\Schema\TableDefinition(['id'], [], ['id'], [], [], identityStrategies: ['id' => \ZtdQuery\Schema\Key\IdentityGenerationStrategy::Sequence]);
+        $inserted = new \ZtdQuery\Shadow\Mutation\MutationImpact(new InsertMutation('t'), [], [], [['id' => 1], ['id' => 2]]);
+        $updated = new \ZtdQuery\Shadow\Mutation\MutationImpact(new UpdateMutation('t', ['id']), [['id' => 1]], [], [['id' => 1]]);
+
+        self::assertSame('1', $rewriter->insertIdOf(1, $inserted, $table));
+        self::assertSame('0', $rewriter->insertIdOf(null, $updated, $table));
+    }
 }

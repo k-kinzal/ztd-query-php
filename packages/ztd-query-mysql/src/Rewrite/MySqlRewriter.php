@@ -14,6 +14,7 @@ use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
 use ZtdQuery\Platform\MySql\Rewrite\Error\MySqlErrors;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector;
+use ZtdQuery\Platform\MySql\Shadow\MySqlInsertId;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
@@ -27,8 +28,11 @@ use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\CheckConstraint;
+use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
+use ZtdQuery\Shadow\Mutation\InsertIdDialect;
+use ZtdQuery\Shadow\Mutation\MutationImpact;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Sql\TransactionStatement;
 
@@ -43,7 +47,7 @@ use ZtdQuery\Sql\TransactionStatement;
  *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
-final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect, ErrorDialect
+final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect, ErrorDialect, InsertIdDialect
 {
     private MySqlStatementAnalyzer $analyzer;
     private TableDefinitionRegistry $registry;
@@ -276,5 +280,22 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
     public function raisedRefusal(string $message): ?DatabaseError
     {
         return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * MySQL reports the first key a statement generated, not the last, and 0 after a write that inserted nothing.
+     *
+     * @visibility public
+     * @example Report the first key a multi-row insert generated
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $table = new \ZtdQuery\Schema\TableDefinition(['id'], [], ['id'], [], [], identityStrategies: ['id' => \ZtdQuery\Schema\Key\IdentityGenerationStrategy::Sequence]);
+     *     $inserted = new \ZtdQuery\Shadow\Mutation\MutationImpact(new \ZtdQuery\Shadow\Mutation\Row\InsertMutation('t'), [], [], [['id' => 1], ['id' => 2]]);
+     *     $rewriter->insertIdOf(1, $inserted, $table) // => '1'
+     */
+    public function insertIdOf(?int $generatedKey, MutationImpact $impact, ?TableDefinition $table): ?string
+    {
+        return (new MySqlInsertId())->of($generatedKey, $impact, $table);
     }
 }

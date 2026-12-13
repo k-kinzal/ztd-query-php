@@ -275,4 +275,17 @@ final class MutationImpactTest extends TestCase
         self::assertSame(1, $impact->affectedRowCount(AffectedRowsMode::Matched));
         self::assertSame([1 => ['id' => 3]], $impact->returningRows());
     }
+
+    public function testNewRowCountCountsOnlyTheRowsWrittenWithAValueNoRowHadBefore(): void
+    {
+        $mutation = new UpsertMutation('items', ['id']);
+        $store = new ShadowStore();
+        $store->set('items', [['id' => 1, 'name' => 'a']]);
+        $mutation->apply($store, [['id' => 1, 'name' => 'b'], ['id' => '2', 'name' => 'c']]);
+        $upsert = new MutationImpact($mutation, [['id' => 1, 'name' => 'a']], [], $store->get('items'));
+        $insert = new MutationImpact(new InsertMutation('items'), [['id' => 1]], [], [['id' => 1], ['id' => null], ['id' => 3]]);
+
+        self::assertSame(1, $upsert->newRowCount('id'));
+        self::assertSame(1, $insert->newRowCount('id'));
+    }
 }
