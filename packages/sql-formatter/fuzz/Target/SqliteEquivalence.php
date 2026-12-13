@@ -16,19 +16,20 @@ use SqlParser\Lexer\SourceException;
  * Runs a generated statement and its formatted text on SQLite and reports a different answer.
  *
  * Every statement runs on its own empty in-memory database, and file names it may carry,
- * such as the target of `ATTACH` or `VACUUM INTO`, resolve inside a scratch directory. A
- * mismatch is confirmed by running the original once more, so a statement that reads the
- * clock is not reported.
+ * such as the target of `ATTACH` or `VACUUM INTO`, resolve inside a scratch directory that
+ * is emptied before and after every statement, so no execution meets a file an earlier one
+ * wrote. A mismatch is confirmed by running the original once more, so a statement that
+ * reads the clock is not reported.
  */
 final class SqliteEquivalence
 {
     /**
-     * @param string $scratch Directory the process changes into while a statement runs
+     * @param ScratchDirectory $scratch Directory the statements run in, emptied around every one
      * @param Formatter $formatter The formatter under test
      * @param Style $style The layout preset in use, for findings
      */
     public function __construct(
-        private readonly string $scratch,
+        private readonly ScratchDirectory $scratch,
         private readonly Formatter $formatter,
         private readonly Style $style,
     ) {
@@ -70,15 +71,20 @@ final class SqliteEquivalence
     /**
      * Executes one statement on a new in-memory database and answers its rows, its affected row count, or its error.
      *
+     * A file the statement names exists only if the statement itself created it.
+     *
      * @return array{string, mixed}|array{string, int, string} ["ok", rows or count] or ["error", code, message]
      */
     public function execute(string $sql): array
     {
         $directory = getcwd();
-        if ($directory === false || !chdir($this->scratch)) {
-            fwrite(STDERR, "Cannot enter the scratch directory {$this->scratch}.\n");
+        $workspace = $this->scratch->prepare();
+        if ($directory === false || !chdir($workspace)) {
+            fwrite(STDERR, "Cannot enter the scratch directory {$workspace}.\n");
             exit(2);
         }
+        $pdo = null;
+        $statement = null;
         try {
             $pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
             $statement = $pdo->query($sql);
@@ -92,7 +98,10 @@ final class SqliteEquivalence
             $message = $rejection->errorInfo[2] ?? null;
             return ['error', is_int($code) ? $code : 0, trim(is_string($message) ? $message : $rejection->getMessage())];
         } finally {
+            $statement = null;
+            $pdo = null;
             chdir($directory);
+            $this->scratch->clear();
         }
     }
 }
