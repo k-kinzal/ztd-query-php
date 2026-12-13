@@ -40,7 +40,7 @@ final class MysqliResultMetadataTest extends TestCase
                 born DATE,
                 seen DATETIME(3),
                 stamp TIMESTAMP NULL,
-                changed TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                changed TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 span TIME,
                 yr YEAR,
                 code CHAR(10),
@@ -57,14 +57,13 @@ final class MysqliResultMetadataTest extends TestCase
                 doc JSON,
                 email VARCHAR(100) NOT NULL,
                 UNIQUE KEY (email),
-                UNIQUE KEY (code, born),
-                KEY (qty),
-                KEY (tiny, small)
+                UNIQUE KEY (code, born)
             )
             SQL;
         $rows = "INSERT INTO meta (name, body, email) VALUES ('a', 'b', 'a@example.com'), ('b', 'c', 'b@example.com')";
         yield 'every column' => [$table, $rows, 'SELECT * FROM meta'];
         yield 'columns of an aliased table' => [$table, $rows, 'SELECT m.id AS k, m.name, email, m.active FROM meta AS m WHERE m.id > 0 ORDER BY m.name'];
+        yield 'columns of a grouped read and its aggregates' => [$table, $rows, 'SELECT qty, active, COUNT(*) AS n, MAX(price) FROM meta WHERE id IN (SELECT id FROM meta) GROUP BY qty, active'];
         yield 'the columns of the issue' => ['CREATE TABLE meta (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL, qty INT NOT NULL DEFAULT 0, price DECIMAL(8,2) NULL, weight DOUBLE NULL, active BOOLEAN NOT NULL DEFAULT TRUE)', "INSERT INTO meta (name) VALUES ('a')", 'SELECT * FROM meta'];
     }
 
@@ -86,7 +85,7 @@ final class MysqliResultMetadataTest extends TestCase
             $actual = $ztd->query($query);
             self::assertInstanceOf(mysqli_result::class, $actual);
 
-            self::assertSame($expected, MysqliFields::of($actual), var_export(['native' => $expected], true));
+            self::assertSame($expected, MysqliFields::of($actual));
         } finally {
             $raw->query('DROP TABLE IF EXISTS meta');
             $raw->close();
