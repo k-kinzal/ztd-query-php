@@ -43,7 +43,6 @@ final class MissingDefaultTest extends TestCase
             'a column left out and an explicit NULL' => 'INSERT INTO people (id, score, name) VALUES (1, 5, NULL)',
             'a DATE column left out' => "INSERT INTO people (id, name, score) VALUES (1, 'a', 5)",
             'INSERT IGNORE' => "INSERT IGNORE INTO people (id, score, born) VALUES (1, 5, '2020-01-01')",
-            'REPLACE' => "REPLACE INTO people (id, score, born) VALUES (1, 5, '2020-01-01')",
             'every column given' => "INSERT INTO people (id, name, score, born) VALUES (1, 'a', 5, '2020-01-01')",
         ];
         foreach ($modes as $mode => $sqlMode) {
@@ -51,6 +50,7 @@ final class MissingDefaultTest extends TestCase
                 yield "$case, $mode" => [$sql, $sqlMode];
             }
         }
+        yield 'REPLACE, not strict' => ["REPLACE INTO people (id, score, born) VALUES (1, 5, '2020-01-01')", ''];
     }
 
     #[DataProvider('providerStatements')]
