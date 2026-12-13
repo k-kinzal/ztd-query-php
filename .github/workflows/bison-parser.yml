@@ -96,11 +96,13 @@ jobs:
           cmp requirements-snapshot.json /tmp/current-snapshot.json
       - name: Enforce coverage of changed source units
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git cat-file -e "${BASE_SHA}^{commit}"
-          snapshot="$BASE_SHA:packages/bison-parser/requirements-snapshot.json"
+          # The merge commit's first parent is the base this checkout merged.
+          # The event payload can name an older base when main moves while the
+          # job is queued, and a depth-2 fetch does not contain that commit.
+          base_sha="$(git rev-parse HEAD^1)"
+          git cat-file -e "${base_sha}^{commit}"
+          snapshot="$base_sha:packages/bison-parser/requirements-snapshot.json"
           if git cat-file -e "$snapshot" 2>/dev/null; then
             git show "$snapshot" > /tmp/base-snapshot.json
             php ../requirements/bin/requirements coverage --snapshot /tmp/base-snapshot.json --min-diff-coverage 100
