@@ -9,6 +9,7 @@ use mysqli;
 use mysqli_result;
 use mysqli_stmt;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
+use ZtdQuery\Adapter\Mysqli\Driver\MysqliLink;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Connection\Exception\DatabaseException;
@@ -31,22 +32,30 @@ final class ConnectionExecution
 
     private ?RewritePlan $asyncPlan = null;
 
+    private ?DescribedReads $reads = null;
+
+    private readonly MysqliLink $link;
+
     /**
-     * Create a shadow session for the supplied native connection.
+     * Create a shadow session for the supplied connection.
      *
-     * The session reads the schema the first time it is used, so the native
-     * connection may still be connected after this, as with mysqli_init().
+     * The session reads the schema the first time it is used, so the connection
+     * may still be connected after this, as with mysqli_init(). The connection may
+     * be a ZtdMysqli itself, whose methods apply ZTD, so it is driven through the
+     * native mysqli_* functions. A connection that owns the session, a ZtdMysqli, is
+     * referred to weakly, so that dropping it closes it as dropping a mysqli does.
      */
-    public function __construct(private readonly mysqli $mysqli, private readonly ?ZtdConfig $config = null, private readonly ?Platform $platform = null)
+    public function __construct(mysqli $mysqli, private readonly ?ZtdConfig $config = null, private readonly ?Platform $platform = null, bool $ownsSession = false)
     {
+        $this->link = new MysqliLink($mysqli, $ownsSession);
     }
 
     /**
-     * Return the wrapped native connection.
+     * Return the connection statements run on.
      */
     public function native(): mysqli
     {
-        return $this->mysqli;
+        return $this->link->connection();
     }
 
     /**
@@ -54,7 +63,21 @@ final class ConnectionExecution
      */
     public function executor(): QueryExecutor
     {
-        return $this->executor ??= new QueryExecutor(new MysqliConnection($this->mysqli), $this->platform ?? new MySqlPlatform(), $this->config ?? ZtdConfig::default());
+        return $this->executor ??= new QueryExecutor(new MysqliConnection($this->link), $this->platform ?? new MySqlPlatform(), $this->config ?? ZtdConfig::default());
+    }
+
+    /**
+     * Records that the connection's current database may have changed outside the statements the session reads.
+     *
+     * The session asks the server for its current database before it reads the next statement, and from then on
+     * reads and writes the tables of that database. A session not created yet reads it when it is.
+     */
+    public function currentDatabaseChanged(): void
+    {
+        $platform = $this->executor?->platform();
+        if ($platform instanceof MySqlPlatform) {
+            $platform->currentDatabaseChanged();
+        }
     }
 
     /**
@@ -63,33 +86,6 @@ final class ConnectionExecution
     public function simulatedAffectedRows(): ?int
     {
         return $this->ztdAffectedRowCount;
-    }
-
-    /**
-     * Prepare rewritten SQL and let the facade wrap the native statement.
-     *
-     * @param Closure(mysqli_stmt, QueryExecutor, RewritePlan): mysqli_stmt $wrap
-     *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
-     */
-    public function prepare(string $query, Closure $wrap): mysqli_stmt|false
-    {
-        if (!$this->executor()->session()->isEnabled()) {
-            return $this->mysqli->prepare($query);
-        }
-
-        try {
-            $plan = $this->executor()->rewrite($query);
-        } catch (DatabaseException $e) {
-            throw new ZtdMysqliException($e->getMessage(), 0, $e);
-        }
-
-        $stmt = $this->mysqli->prepare($plan->sql());
-        if ($stmt === false) {
-            return false;
-        }
-
-        return $wrap($stmt, $this->executor(), $plan);
     }
 
     /**
@@ -106,24 +102,25 @@ final class ConnectionExecution
     {
         $this->ztdAffectedRowCount = null;
         $this->asyncPlan = null;
+        $this->reads()->takeResultColumns();
         $plan = $this->plan($query);
         if (!$plan instanceof RewritePlan) {
-            return $this->passthrough($plan, $this->mysqli->query($query, $resultMode));
+            return $this->passthrough($plan, mysqli_query($this->native(), $query, $resultMode));
         }
         if (!$this->executor()->shouldExecute($plan)) {
             return false;
         }
         if (!$this->executor()->needsPostProcessing($plan)) {
-            return $this->mysqli->query($plan->sql(), $resultMode);
+            return $this->reads()->read($plan, $resultMode);
         }
         if (($resultMode & MYSQLI_ASYNC) !== 0) {
-            $submitted = $this->mysqli->query($plan->sql(), MYSQLI_ASYNC);
+            $submitted = mysqli_query($this->native(), $plan->sql(), MYSQLI_ASYNC);
             $this->asyncPlan = $submitted === false ? null : $plan;
 
             return $submitted;
         }
 
-        return $this->simulate($plan, $this->mysqli->query($plan->sql()));
+        return $this->simulate($plan, mysqli_query($this->native(), $plan->sql()));
     }
 
     /**
@@ -139,18 +136,27 @@ final class ConnectionExecution
     {
         $this->ztdAffectedRowCount = null;
         $this->asyncPlan = null;
+        $this->reads()->takeResultColumns();
         $plan = $this->plan($query);
         if (!$plan instanceof RewritePlan) {
-            return $this->passthrough($plan, $this->mysqli->real_query($query)) !== false;
+            return $this->passthrough($plan, mysqli_real_query($this->native(), $query)) !== false;
         }
         if (!$this->executor()->shouldExecute($plan)) {
             return false;
         }
         if (!$this->executor()->needsPostProcessing($plan)) {
-            return $this->mysqli->real_query($plan->sql());
+            return $this->reads()->send($plan, $this->reads()->describedColumns($plan));
         }
 
-        return $this->simulate($plan, $this->mysqli->query($plan->sql()));
+        return $this->simulate($plan, mysqli_query($this->native(), $plan->sql()));
+    }
+
+    /**
+     * The reads whose result columns ZTD describes, and the description of the result the connection holds unread.
+     */
+    public function reads(): DescribedReads
+    {
+        return $this->reads ??= new DescribedReads($this);
     }
 
     /**
@@ -162,7 +168,7 @@ final class ConnectionExecution
     {
         $plan = $this->asyncPlan;
         $this->asyncPlan = null;
-        $result = $this->mysqli->reap_async_query();
+        $result = mysqli_reap_async_query($this->native());
         if ($plan === null) {
             return $result;
         }
@@ -220,7 +226,7 @@ final class ConnectionExecution
             return false;
         }
         $native = $result instanceof mysqli_result ? $result : false;
-        $processed = (new MysqliResultProcessor())->process($this->executor(), $plan, $native, $this->mysqli->affected_rows);
+        $processed = (new MysqliResultProcessor())->process($this->executor(), $plan, $native, $this->native()->affected_rows);
         if ($native !== false) {
             $native->free();
         }
@@ -235,7 +241,7 @@ final class ConnectionExecution
     public function beginTransaction(int $flags = 0, ?string $name = null): bool
     {
         $session = $this->executor()->session();
-        $result = $this->mysqli->begin_transaction($flags, $name);
+        $result = mysqli_begin_transaction($this->native(), $flags, $name);
         if ($result) {
             $session->beginTransaction();
         }
@@ -249,7 +255,7 @@ final class ConnectionExecution
     public function commit(int $flags = 0, ?string $name = null): bool
     {
         $session = $this->executor()->session();
-        $result = $this->mysqli->commit($flags, $name);
+        $result = mysqli_commit($this->native(), $flags, $name);
         if ($result) {
             $session->commitTransaction();
         }
@@ -263,7 +269,7 @@ final class ConnectionExecution
     public function rollBack(int $flags = 0, ?string $name = null): bool
     {
         $session = $this->executor()->session();
-        $result = $this->mysqli->rollback($flags, $name);
+        $result = mysqli_rollback($this->native(), $flags, $name);
         if ($result) {
             $session->rollBackTransaction();
         }
@@ -277,7 +283,7 @@ final class ConnectionExecution
     public function autocommit(bool $enable): bool
     {
         $session = $this->executor()->session();
-        $result = $this->mysqli->autocommit($enable);
+        $result = mysqli_autocommit($this->native(), $enable);
         if ($result) {
             if ($enable) {
                 $session->commitTransaction();
@@ -295,7 +301,7 @@ final class ConnectionExecution
     public function releaseSavepoint(string $name): bool
     {
         $session = $this->executor()->session();
-        $result = $this->mysqli->release_savepoint($name);
+        $result = mysqli_release_savepoint($this->native(), $name);
         if ($result) {
             $session->applyTransactionStatement(TransactionStatement::release($name));
         }
@@ -309,7 +315,7 @@ final class ConnectionExecution
     public function savepoint(string $name): bool
     {
         $session = $this->executor()->session();
-        $result = $this->mysqli->savepoint($name);
+        $result = mysqli_savepoint($this->native(), $name);
         if ($result) {
             $session->applyTransactionStatement(TransactionStatement::savepoint($name));
         }
@@ -340,9 +346,8 @@ final class ConnectionExecution
     /**
      * Get the affected row count from the last ZTD or regular operation.
      *
-     * Note: Direct property access ($this->affected_rows) is not supported
-     * because PHP's C extension property handler for mysqli takes precedence
-     * over __get when the parent constructor was not called. Use this method instead.
+     * The affected_rows property is the one the server reported for the SQL ZTD ran,
+     * which for a simulated write is the statement that read its rows back.
      */
     public function affectedRows(): int
     {
@@ -350,6 +355,6 @@ final class ConnectionExecution
             return $this->ztdAffectedRowCount;
         }
 
-        return (int) $this->mysqli->affected_rows;
+        return (int) $this->native()->affected_rows;
     }
 }

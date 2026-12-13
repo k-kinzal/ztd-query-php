@@ -8,17 +8,20 @@ use Container\Endpoint;
 use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
-use mysqli_stmt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Testcontainers\Testcontainers;
+use Tests\Fake\MysqliServer;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution;
+use ZtdQuery\Adapter\Mysqli\Session\DescribedReads;
+use ZtdQuery\Adapter\Mysqli\Session\MysqliDescribedResult;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
+use ZtdQuery\Adapter\Mysqli\Session\ResultColumns;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -32,6 +35,9 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(MysqliResultColumnExtractor::class)]
 #[UsesClass(MysqliResultProcessor::class)]
 #[UsesClass(ZtdMysqliException::class)]
+#[UsesClass(MysqliDescribedResult::class)]
+#[UsesClass(DescribedReads::class)]
+#[UsesClass(ResultColumns::class)]
 final class ConnectionExecutionTest extends TestCase
 {
     public function testNativeReturnsTheProvidedConnection(): void
@@ -69,6 +75,31 @@ final class ConnectionExecutionTest extends TestCase
         }
     }
 
+    public function testCurrentDatabaseChangedMakesTheSessionReadTheTablesOfTheDatabaseSwitchedTo(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $other = 'switch_' . bin2hex(random_bytes(6));
+        $native->query("CREATE DATABASE `$other`");
+        try {
+            $execution = new ConnectionExecution($native);
+            $execution->currentDatabaseChanged();
+            $execution->executor()->execStatement('CREATE TABLE contacts (id INT PRIMARY KEY)');
+            $execution->executor()->execStatement('INSERT INTO contacts VALUES (1)');
+            $before = $execution->executor()->rewrite('SELECT * FROM contacts')->sql();
+            $native->select_db($other);
+            $execution->currentDatabaseChanged();
+            $after = $execution->executor()->rewrite('SELECT * FROM contacts')->sql();
+
+            self::assertStringStartsWith('WITH `contacts` AS', $before);
+            self::assertSame('SELECT * FROM contacts', $after);
+        } finally {
+            $native->query("DROP DATABASE IF EXISTS `$other`");
+            $native->close();
+        }
+    }
+
     public function testSimulatedAffectedRowsStartsWithoutAnOverride(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
@@ -79,29 +110,6 @@ final class ConnectionExecutionTest extends TestCase
             $execution = new ConnectionExecution($native);
 
             self::assertNull($execution->simulatedAffectedRows());
-        } finally {
-            $native->close();
-        }
-    }
-
-    public function testPreparePreservesTheWrappingCallback(): void
-    {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
-        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-        $native->set_charset('utf8mb4');
-        try {
-            $execution = new ConnectionExecution($native);
-
-            $wrapped = false;
-            $stmt = $execution->prepare('SELECT 7 AS id', static function (mysqli_stmt $statement) use (&$wrapped): mysqli_stmt {
-                $wrapped = true;
-                return $statement;
-            });
-            self::assertTrue($wrapped);
-            self::assertInstanceOf(mysqli_stmt::class, $stmt);
-            self::assertTrue($stmt->execute());
-            $stmt->close();
         } finally {
             $native->close();
         }
@@ -688,6 +696,18 @@ final class ConnectionExecutionTest extends TestCase
         } finally {
             $native->query('DROP TABLE items');
             $later->close();
+            $native->close();
+        }
+    }
+
+    public function testReadsAnswersTheSameDescribedReadsEachTime(): void
+    {
+        $native = MysqliServer::connect();
+        try {
+            $execution = new ConnectionExecution($native);
+
+            self::assertSame($execution->reads(), $execution->reads());
+        } finally {
             $native->close();
         }
     }

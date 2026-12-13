@@ -39,7 +39,7 @@ final class ConnectionExecutionTest extends TestCase
         $statement = $execution->query('SELECT 7 AS id', PDO::FETCH_COLUMN, [1], static function (string $query) use ($native, &$queries): PDOStatement|false {
             $queries[] = $query;
             return $native->prepare("SELECT 9 AS id, 'Ada' AS name");
-        });
+        }, static fn (PDOStatement $prepared): bool => $prepared->execute());
         self::assertSame(['SELECT 7 AS id'], $queries);
         self::assertNotFalse($statement);
         self::assertSame(['Ada'], $statement->fetchAll());
@@ -157,5 +157,51 @@ final class ConnectionExecutionTest extends TestCase
 
         self::assertSame("SELECT meta ?? 'a', meta ??| b", (new ConnectionExecution($native, null, new StubPlatform($rewriter, compiler: new PgSqlPdoParameterBindingCompiler())))->literal("SELECT meta ? 'a', meta ?| b"));
         self::assertSame("SELECT meta ? 'a'", (new ConnectionExecution($native, null, new StubPlatform($rewriter)))->literal("SELECT meta ? 'a'"));
+    }
+
+    public function testErrorsAnswersWhatTheConnectionLastFailedWith(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+        $execution = new ConnectionExecution($native);
+        $execution->exec('CREATE TABLE users (id INTEGER PRIMARY KEY)', static fn (string $query): int|false => $native->exec($query));
+        $execution->exec('INSERT INTO users VALUES (1)', static fn (string $query): int|false => $native->exec($query));
+
+        self::assertFalse($execution->exec('INSERT INTO users VALUES (1)', static fn (string $query): int|false => $native->exec($query)));
+        self::assertSame(['23000', 19, 'UNIQUE constraint failed: users.id'], $execution->errors()->recorded());
+    }
+
+    public function testAssertCommittableRefusesACommitWhileADeferredKeyDangles(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $native->exec('PRAGMA foreign_keys = ON');
+        $native->exec('CREATE TABLE orders (id INTEGER PRIMARY KEY)');
+        $native->exec('CREATE TABLE items (id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id) DEFERRABLE INITIALLY DEFERRED)');
+        $execution = new ConnectionExecution($native);
+        self::assertTrue($execution->beginTransaction());
+        self::assertSame(1, $execution->executor()->execStatement('INSERT INTO items VALUES (1, 9)'));
+
+        self::assertTrue($execution->assertCommittable(\ZtdQuery\Sql\TransactionStatement::savepoint('a')));
+        $this->expectException(ZtdPdoException::class);
+        $this->expectExceptionMessage('SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed');
+
+        $execution->commit();
+    }
+
+    public function testTransactionRunsTheStatementAndAppliesItToTheSession(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $execution = new ConnectionExecution($native);
+        $ran = [];
+
+        $result = $execution->transaction(\ZtdQuery\Sql\TransactionStatement::begin(), 'BEGIN', 'PDO::exec()', static function (string $sql) use ($native, &$ran): int|false {
+            $ran[] = $sql;
+
+            return $native->exec($sql);
+        });
+
+        self::assertSame([0, ['BEGIN'], true], [$result, $ran, $execution->executor()->session()->inTransaction()]);
+        $this->expectException(PDOException::class);
+
+        $execution->transaction(\ZtdQuery\Sql\TransactionStatement::release('missing'), 'RELEASE missing', 'PDO::exec()', static fn (string $sql): int|false => $native->exec($sql));
     }
 }

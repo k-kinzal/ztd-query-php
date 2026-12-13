@@ -48,6 +48,7 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer::class)]
 #[UsesClass(AlterTableMutation::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class MySqlMutationResolverTest extends TestCase
 {
     public function testResolveInsertReturnsInsertMutation(): void
@@ -755,7 +756,7 @@ final class MySqlMutationResolverTest extends TestCase
         $statement = $analyzer->analyze($sql, $context);
         self::assertNotNull($statement);
 
-        $this->expectException(\ZtdQuery\Exception\UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $resolver->resolveStatement($statement, $sql, $context);
     }
 

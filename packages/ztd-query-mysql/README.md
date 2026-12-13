@@ -98,7 +98,7 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 
 Statements are read with the MySQL grammar of the connected server's version, under its session `sql_mode` (`ANSI_QUOTES`, for example, makes double-quoted text an identifier), so a statement the server would not parse is not rewritten either.
 
-The tables ZTD holds belong to the connection's current database. A table qualified with another database, such as `other.users`, is not one of them: it is unknown to the session, and `unknownSchemaBehavior` decides what happens. When the connection has no current database, a table qualified with any database is the held table of that name.
+The tables ZTD holds belong to a database, and a statement reads and writes those of the connection's current database: after `USE` (which runs on the server) or `mysqli::select_db()`, it sees the tables of the database switched to, and the tables of the previous one are kept for when the connection switches back. A table qualified with another database, such as `other.users`, is not one of them: when the session holds a table of that name in that database, the statement is refused as unsupported, as is a statement that creates a table in another database; otherwise the table is unknown to the session, and `unknownSchemaBehavior` decides what happens. When the connection has no current database, a table qualified with any database is the held table of that name.
 
 Unsupported statements are handled as configured by `unsupportedBehavior`. The full specification is in [docs/spec.md](docs/spec.md).
 

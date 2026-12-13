@@ -9,11 +9,15 @@ use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Connection\StatementInterface;
-use ZtdQuery\Exception\InvalidStatementException;
-use ZtdQuery\Exception\RemovedTableException;
+use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
+use ZtdQuery\Exception\ForeignKeyViolationException;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\AbortingTransactions;
 use ZtdQuery\Platform\CopyTarget;
+use ZtdQuery\Platform\ForeignKeySetting;
 use ZtdQuery\Rewrite\CheckConstraintDialect;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -42,7 +46,9 @@ final class QueryExecutor
     private readonly Session $session;
     private readonly SqlRewriter $rewriter;
     private readonly ShadowApplication $shadowApplication;
+    private readonly ReferentialIntegrityEnforcer $referentialIntegrity;
     private readonly RewriteRefusal $refusals;
+    private readonly ?ErrorDialect $errors;
 
     /**
      * Reflect a fresh catalog unless the caller supplies virtual session state.
@@ -60,16 +66,24 @@ final class QueryExecutor
             views: $platform->reflectViews($connection),
         );
         $this->rewriter = $platform->createRewriter($this->session->store(), $this->session->registry(), $this->session->views());
+        $this->errors = $this->rewriter instanceof ErrorDialect ? $this->rewriter : null;
+        $session = $this->session;
+        $this->referentialIntegrity = new ReferentialIntegrityEnforcer(
+            $this->session->registry(),
+            $platform instanceof ForeignKeySetting ? static fn (): bool => $platform->enforcesForeignKeys($connection) : null,
+            static fn (): bool => $session->inTransaction(),
+        );
         $this->shadowApplication = new ShadowApplication(
             $this->session->store(),
-            new ReferentialIntegrityEnforcer($this->session->registry()),
+            $this->referentialIntegrity,
             $this->session->registry(),
             $this->rewriter,
             $this->rewriter instanceof CheckConstraintDialect
                 ? new CheckConstraintEnforcer($this->session->store(), $this->session->registry(), $this->rewriter, $connection)
                 : null,
+            $this->errors,
         );
-        $this->refusals = new RewriteRefusal($config);
+        $this->refusals = new RewriteRefusal($config, $this->errors);
     }
 
     /**
@@ -145,6 +159,89 @@ final class QueryExecutor
     }
 
     /**
+     * Refuses to commit the session's transaction while a key declared deferred is left dangling.
+     *
+     * A key declared `DEFERRABLE INITIALLY DEFERRED` is checked when the
+     * transaction commits, not at each statement. A database that aborts
+     * transactions ({@see AbortingTransactions}) ends the transaction when it
+     * refuses the commit, so the session's transaction is rolled back before
+     * the refusal is thrown; the caller rolls back the connection's. Any other
+     * leaves it open, as it was.
+     *
+     * @param TransactionStatement|null $statement Statement that would commit, or null for a commit through the driver
+     *
+     * @throws DatabaseException When a key declared deferred is left dangling
+     */
+    public function assertCommittable(?TransactionStatement $statement = null): void
+    {
+        $start = $this->session->transactionStart();
+        if (
+            $start === null
+            || $this->session->isTransactionAborted()
+            || ($statement !== null && !$this->session->transactionOutcome($statement)->commits())
+        ) {
+            return;
+        }
+
+        try {
+            $this->referentialIntegrity->assertDeferredHold($start, $this->session->store(), 'COMMIT');
+        } catch (ForeignKeyViolationException $refusal) {
+            if ($this->refusedCommitRollsBack()) {
+                $this->session->rollBackTransaction();
+            }
+
+            throw DatabaseException::refusing($refusal, $this->errors);
+        }
+    }
+
+    /**
+     * Marks the session's transaction aborted where the database aborts a transaction once a statement in it fails.
+     *
+     * PostgreSQL does ({@see AbortingTransactions}): after a failed statement
+     * it refuses every statement until the transaction is rolled back, or
+     * rolled back to a savepoint declared before the failure, and a COMMIT
+     * rolls it back. MySQL and SQLite let the transaction go on, so nothing is
+     * marked for them.
+     */
+    public function abortTransaction(): void
+    {
+        if ($this->platform instanceof AbortingTransactions) {
+            $this->session->abortTransaction();
+        }
+    }
+
+    /**
+     * Refuses a statement in a transaction a failed statement has aborted, as PostgreSQL refuses it.
+     *
+     * COMMIT, ROLLBACK and ROLLBACK TO SAVEPOINT may still run.
+     *
+     * @param TransactionStatement|null $statement Statement about to run, when it is a transaction statement
+     *
+     * @throws DatabaseException When the transaction is aborted and the statement may not run in it
+     */
+    public function assertNotAborted(?TransactionStatement $statement = null): void
+    {
+        if (
+            !$this->session->isTransactionAborted()
+            || ($statement !== null && $this->session->transactionOutcome($statement)->permittedAfterFailure())
+        ) {
+            return;
+        }
+
+        $message = 'current transaction is aborted, commands ignored until end of transaction block';
+
+        throw new DatabaseException($message, databaseError: new DatabaseError('25P02', null, $message));
+    }
+
+    /**
+     * Reports whether the database ends a transaction whose commit it refuses, rolling it back.
+     */
+    public function refusedCommitRollsBack(): bool
+    {
+        return $this->platform instanceof AbortingTransactions;
+    }
+
+    /**
      * Answers what a COPY statement is written against, where everything it needs is known.
      *
      * @param string $relation Relation as the statement named it
@@ -170,27 +267,43 @@ final class QueryExecutor
      * Rewrite SQL using the configured rewriter.
      *
      * Applies the configured refusal policy to unsupported SQL and unknown schemas.
-     * A statement the platform refuses as invalid is refused whatever the policy:
-     * ignoring it would let a write the database cannot carry out pass unnoticed.
-     * So is a statement naming a table the session dropped, with the database's
-     * own message and error code: letting it through would reach the physical
-     * table the session dropped.
+     * Any other refusal is refused whatever the policy: a statement the platform
+     * refuses as invalid would let a write the database cannot carry out pass
+     * unnoticed, and a statement naming a table the session dropped would reach
+     * the physical table the session dropped. A refusal is passed on with what
+     * the database reports for the statement, where the platform knows it.
      *
-     * @throws DatabaseException When config is Exception mode and rewrite fails, or the platform refuses the statement as invalid or as naming a dropped table.
+     * @throws DatabaseException When config is Exception mode and rewrite fails, or the platform refuses the statement.
      */
     public function rewrite(string $sql): RewritePlan
     {
         try {
             return $this->rewriter->rewrite($sql);
-        } catch (InvalidStatementException $e) {
-            throw new DatabaseException($e->getMessage(), null, 0, $e);
-        } catch (RemovedTableException $e) {
-            throw new DatabaseException($e->getMessage(), $e->getDriverErrorCode(), 0, $e);
         } catch (UnsupportedSqlException $e) {
             return $this->refusals->forUnsupported($e, $sql);
         } catch (UnknownSchemaException $e) {
             return $this->refusals->forUnknownSchema($e, $sql, $this->rewriter->emptyResultSelect());
+        } catch (SimulationException $e) {
+            throw DatabaseException::refusing($e, $this->errors);
         }
+    }
+
+    /**
+     * Answers the refusal a failure the database reported for a rewritten statement stands for.
+     *
+     * ZTD decides some refusals while the database runs the rewritten statement, by making the database
+     * fail it with a message ZTD chose. An adapter asks here before it presents a failure of a rewritten
+     * statement, so that such a refusal is presented as what the database reports for the statement as
+     * written.
+     *
+     * @param string $message The message the database reported, as the driver gives it
+     *
+     * @return DatabaseError|null What the database reports for the statement as written, or null when the
+     *     message is the database's own
+     */
+    public function raisedRefusal(string $message): ?DatabaseError
+    {
+        return $this->errors?->raisedRefusal($message);
     }
 
     /**
@@ -289,11 +402,11 @@ final class QueryExecutor
 
         $mutation = $plan->requireMutation();
 
-        $resultSet = $this->resultSelectRunner->runResultSet(
-            $plan->sql(),
-            fn (string $s) => $this->connection->query($s),
-            $this->platform->resultColumnTypeResolver(),
-        );
+        $statement = $this->connection->query($plan->sql());
+        if ($statement === false) {
+            return false;
+        }
+        $resultSet = $this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver());
         $impact = $this->applyShadow($mutation, $resultSet, $sql);
 
         return $impact->affectedRowCount($plan->affectedRowsMode());

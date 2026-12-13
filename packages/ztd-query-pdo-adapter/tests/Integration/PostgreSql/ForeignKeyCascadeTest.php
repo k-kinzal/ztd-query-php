@@ -56,7 +56,12 @@ final class ForeignKeyCascadeTest extends TestCase
                 $ztdPdo->exec('INSERT INTO employees VALUES (11, 999)');
                 self::fail('Expected foreign-key validation to reject the orphan row.');
             } catch (ZtdPdoException $exception) {
-                self::assertStringContainsString("Foreign key constraint 'fk_department' violated", $exception->getMessage());
+                self::assertSame('23503', $exception->getCode());
+                self::assertSame(
+                    "SQLSTATE[23503]: Foreign key violation: 7 ERROR:  insert or update on table \"employees\" violates foreign key constraint \"fk_department\"\n"
+                    . 'DETAIL:  Key (department_id)=(999) is not present in table "departments".',
+                    $exception->getMessage(),
+                );
             }
             $employees = $ztdPdo->query('SELECT id, department_id FROM employees ORDER BY id');
             self::assertNotFalse($employees);

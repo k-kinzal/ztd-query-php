@@ -77,4 +77,25 @@ final class ForeignKeyViolationExceptionTest extends TestCase
 
         self::assertSame('', $exception->getReferencedColumn());
     }
+
+    public function testGetValuesReturnsTheKeyValues(): void
+    {
+        $exception = ForeignKeyViolationException::of('INSERT INTO c VALUES (1, 9)', 'c', 'c_ibfk_1', 'p', ['id'], [9]);
+
+        self::assertSame([9], $exception->getValues());
+    }
+
+    public function testIsStillReferencedIsFalseForAChildRowWithoutItsParent(): void
+    {
+        $exception = ForeignKeyViolationException::of('INSERT INTO c VALUES (1, 9)', 'c', 'c_ibfk_1', 'p', ['id'], [9]);
+
+        self::assertFalse($exception->isStillReferenced());
+    }
+
+    public function testIsStillReferencedIsTrueForAParentRowAChildNames(): void
+    {
+        $exception = ForeignKeyViolationException::of('DELETE FROM p', 'c', 'c_ibfk_1', 'p', ['id'], [1], true);
+
+        self::assertTrue($exception->isStillReferenced());
+    }
 }

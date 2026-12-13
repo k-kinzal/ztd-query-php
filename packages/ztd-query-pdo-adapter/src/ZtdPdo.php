@@ -11,6 +11,7 @@ use ReflectionClass;
 use RuntimeException;
 use SensitiveParameter;
 use ZtdQuery\Adapter\Pdo\Session\ConnectionExecution;
+use ZtdQuery\Adapter\Pdo\Session\ErrorReporting;
 use ZtdQuery\Adapter\Pdo\Session\PreparedQuery;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Platform;
@@ -168,8 +169,8 @@ class ZtdPdo extends PDO
         return $this->execution->prepare(
             $query,
             $options,
-            static fn (PDOStatement $statement, QueryExecutor $executor, RewritePlan $plan, PreparedQuery $prepared, int $mode): PDOStatement =>
-                new ZtdPdoStatement($statement, $executor, $plan, $prepared, $mode),
+            static fn (PDOStatement $statement, QueryExecutor $executor, ?RewritePlan $plan, PreparedQuery $prepared, int $mode, ErrorReporting $reporting): PDOStatement =>
+                new ZtdPdoStatement($statement, $executor, $plan, $prepared, $mode, $reporting),
         );
     }
 
@@ -193,7 +194,13 @@ class ZtdPdo extends PDO
     #[Override]
     public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
     {
-        return $this->execution->query($query, $fetchMode, $fetchModeArgs, $this->prepare(...));
+        return $this->execution->query(
+            $query,
+            $fetchMode,
+            $fetchModeArgs,
+            $this->prepare(...),
+            static fn (PDOStatement $statement): bool => $statement instanceof ZtdPdoStatement ? $statement->execution()->execute(null, 'PDO::query()') : $statement->execute(),
+        );
     }
 
     /**
@@ -349,7 +356,7 @@ class ZtdPdo extends PDO
     #[Override]
     public function errorCode(): ?string
     {
-        return $this->execution->native()->errorCode();
+        return $this->execution->errors()->recorded()[0] ?? $this->execution->native()->errorCode();
     }
 
     /**
@@ -366,10 +373,7 @@ class ZtdPdo extends PDO
     #[Override]
     public function errorInfo(): array
     {
-        /**
-         * @var array{0: string|null, 1: int|null, 2: string|null}
-         */
-        return $this->execution->native()->errorInfo();
+        return $this->execution->errors()->info($this->execution->native());
     }
 
     /**
@@ -382,6 +386,8 @@ class ZtdPdo extends PDO
     #[Override]
     public function getAttribute(int $attribute): mixed
     {
+        $this->execution->errors()->delegate();
+
         return $this->execution->native()->getAttribute($attribute);
     }
 
@@ -396,6 +402,8 @@ class ZtdPdo extends PDO
     #[Override]
     public function setAttribute(int $attribute, mixed $value): bool
     {
+        $this->execution->errors()->delegate();
+
         return $this->execution->native()->setAttribute($attribute, $value);
     }
 
@@ -409,6 +417,8 @@ class ZtdPdo extends PDO
     #[Override]
     public function quote(string $string, int $type = PDO::PARAM_STR): string|false
     {
+        $this->execution->errors()->delegate();
+
         return $this->execution->native()->quote($string, $type);
     }
 

@@ -44,9 +44,9 @@ final class UserQueryTest extends TestCase
 }
 ```
 
-`ZtdMysqli::fromMysqli($mysqli)` wraps an existing connection instead of opening a new one, and `disableZtd()` and `enableZtd()` switch between the physical database and the session. Read the number of affected rows with `lastAffectedRows()`; the `affected_rows` property is not available on a `ZtdMysqli`.
+`ZtdMysqli::fromMysqli($mysqli)` wraps an existing connection instead of opening a new one, and `disableZtd()` and `enableZtd()` switch between the physical database and the session. A `ZtdMysqli` created with connection arguments, or connected with `real_connect()`, is itself the connection, so its properties (`errno`, `error`, `sqlstate`, `field_count`, `server_info`, ...) and those of its statements are the native ones; the wrapper `fromMysqli()` returns is not connected itself, so read them on the connection it wraps. The properties describe the SQL ZTD sent: after a simulated write, `affected_rows`, `insert_id`, `field_count` and `info` describe the SELECT that read the write's rows back. Read the number of rows a simulated write affected with `lastAffectedRows()`.
 
-`query()` and `real_query()` send the rewritten SQL over the text protocol, as mysqli does, so a statement the prepared-statement protocol refuses, such as `SHOW WARNINGS`, runs as it would natively, and the values of a result have the same types. A simulated write answers `true`, and after `real_query()` a read's result is taken with `store_result()` or `use_result()`. A query sent with `MYSQLI_ASYNC` is reaped with `reap_async_query()`, and a simulated write is applied to the session then. Poll a `ZtdMysqli` with `ZtdMysqli::poll()`: `mysqli_poll()` and `mysqli::poll()` do not reach the connection it wraps.
+`query()` and `real_query()` send the rewritten SQL over the text protocol, as mysqli does, so a statement the prepared-statement protocol refuses, such as `SHOW WARNINGS`, runs as it would natively, and the values of a result have the same types. A simulated write answers `true`, and after `real_query()` a read's result is taken with `store_result()` or `use_result()`. A query sent with `MYSQLI_ASYNC` is reaped with `reap_async_query()`, and a simulated write is applied to the session then. `mysqli_poll()` polls a `ZtdMysqli` that is itself the connection; poll the wrapper `fromMysqli()` returns with `ZtdMysqli::poll()`, which polls the connection it wraps.
 
 `multi_query()` runs its statements one at a time: the first at once, and each of the rest when `next_result()` moves to it, so every statement sees the writes of the ones before it. A statement prepared through `stmt_init()` and `mysqli_stmt::prepare()` runs against the session as one from `prepare()` does. `new ZtdMysqli()` without connection arguments leaves the connection unconnected, as `mysqli_init()` does, so `options()` can be set before `real_connect()`; the schema is read the first time ZTD is used.
 
@@ -75,7 +75,7 @@ $config = new ZtdConfig(
 $mysqli = new ZtdMysqli($host, $user, $password, $database, config: $config);
 ```
 
-`Ignore` skips the statement, `Notice` skips it and raises a PHP notice, and `Exception` throws an exception.
+`Ignore` skips the statement, `Notice` skips it and raises a PHP notice, and `Exception` throws an exception, except that SQL ZTD cannot parse fails as MySQL fails a syntax error, in the mode `mysqli_report()` set.
 
 ## SQL Support
 

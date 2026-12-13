@@ -650,4 +650,20 @@ class MySqlQueryGuardTest extends TestCase
 
         self::assertSame($expected, MySqlQueryGuard::root($statement)?->name);
     }
+
+    public function testSwitchesDatabaseAnswersWhetherTheStatementIsUseWhichRunsAsWritten(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $guard = new MySqlQueryGuard($analyzer);
+        $use = $analyzer->analyze('USE `tenant b`');
+        $set = $analyzer->analyze('SET NAMES utf8mb4');
+        self::assertNotNull($use);
+        self::assertNotNull($set);
+
+        self::assertSame(QueryKind::READ, $guard->kindOf($use));
+        self::assertTrue($guard->runsAsWritten($use));
+        self::assertTrue($guard->switchesDatabase($use));
+        self::assertNull($guard->kindOf($set));
+        self::assertFalse($guard->switchesDatabase($set));
+    }
 }

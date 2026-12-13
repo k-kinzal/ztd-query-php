@@ -82,6 +82,18 @@ final class StatementAnalysisBuilderTest extends TestCase
         self::assertTrue($builder->build()->hasErrors());
     }
 
+    public function testInsertErrorRecordsTheErrorBeforeTheOneAtThePosition(): void
+    {
+        $builder = new StatementAnalysisBuilder(new Span(0, 10));
+        $builder->addError(DiagnosticCode::UnknownColumn, 'first', new Span(0, 3));
+        $builder->addError(DiagnosticCode::NonUpdatableTarget, 'second', new Span(4, 6));
+
+        $builder->insertError(1, DiagnosticCode::InvalidRecursion, 'inserted', new Span(0, 10));
+
+        self::assertSame(['first', 'inserted', 'second'], array_map(static fn (Diagnostic $diagnostic): string => $diagnostic->message, $builder->build()->diagnostics));
+        self::assertSame(DiagnosticSeverity::Error, $builder->diagnostics[1]->severity);
+    }
+
     public function testAddParameterRecordsMarker(): void
     {
         $builder = new StatementAnalysisBuilder(new Span(0, 10));

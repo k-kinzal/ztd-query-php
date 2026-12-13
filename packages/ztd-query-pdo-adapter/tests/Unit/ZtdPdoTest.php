@@ -355,4 +355,58 @@ final class ZtdPdoTest extends TestCase
         self::assertNotFalse($physical);
         self::assertSame([], $physical->fetchAll());
     }
+
+    public function testErrorInfoAnswersWhatTheDatabaseReportsForAWriteZtdRefusesInSilentMode(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+        $native->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
+        $ztdPdo = ZtdPdo::fromPdo($native);
+        $ztdPdo->exec("INSERT INTO users VALUES (1, 'ada')");
+
+        self::assertFalse($ztdPdo->exec("INSERT INTO users VALUES (1, 'grace')"));
+        self::assertSame('23000', $ztdPdo->errorCode());
+        self::assertSame(['23000', 19, 'UNIQUE constraint failed: users.id'], $ztdPdo->errorInfo());
+        self::assertFalse($ztdPdo->query('SELEC 1'));
+        self::assertSame(['HY000', 1, 'near "SELEC": syntax error'], $ztdPdo->errorInfo());
+        self::assertNotFalse($ztdPdo->query('SELECT 1'));
+        self::assertSame(['00000', null, null], $ztdPdo->errorInfo());
+    }
+
+    public function testExecRaisesARefusalAsTheDatabaseErrorInExceptionMode(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $native->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
+        $ztdPdo = ZtdPdo::fromPdo($native);
+
+        try {
+            $ztdPdo->exec('INSERT INTO users VALUES (1, NULL)');
+            self::fail('The NULL was written.');
+        } catch (ZtdPdoException $exception) {
+            self::assertSame('SQLSTATE[23000]: Integrity constraint violation: 19 NOT NULL constraint failed: users.name', $exception->getMessage());
+            self::assertSame('23000', $exception->getCode());
+            self::assertSame(['23000', 19, 'NOT NULL constraint failed: users.name'], $exception->errorInfo);
+        }
+        self::assertSame(['23000', 19, 'NOT NULL constraint failed: users.name'], $ztdPdo->errorInfo());
+    }
+
+    public function testExecWarnsOnceAboutARefusalInWarningMode(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_WARNING]);
+        $native->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
+        $ztdPdo = ZtdPdo::fromPdo($native);
+        $warnings = [];
+        set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
+
+            return true;
+        });
+        try {
+            $result = $ztdPdo->exec('INSERT INTO users VALUES (1, NULL)');
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertFalse($result);
+        self::assertSame(['PDO::exec(): SQLSTATE[23000]: Integrity constraint violation: 19 NOT NULL constraint failed: users.name'], $warnings);
+    }
 }

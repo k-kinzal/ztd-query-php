@@ -5,16 +5,21 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Platform\MySql\Statement;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\StatementRewriter;
+use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
@@ -139,8 +144,8 @@ final class StatementRewriterTest extends TestCase
 
         $select = $rewriter->insert($statement, $clause, $relations, $source, $sql);
 
-        self::assertStringContainsString("CAST('Bob' AS CHAR) AS `name`", $select->select);
-        self::assertStringContainsString('CAST(2 AS SIGNED) AS `id`', $select->select);
+        self::assertStringContainsString((new ColumnStorage(new MySqlCastRenderer()))->assign("'Bob'", 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`', $select->select);
+        self::assertStringContainsString((new ColumnStorage(new MySqlCastRenderer()))->assign('2', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`', $select->select);
     }
 
     public function testSchemaChange(): void
@@ -171,6 +176,36 @@ final class StatementRewriterTest extends TestCase
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
         self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
         self::assertStringEndsWith('SELECT `id` AS `id` FROM `users`', $plan->sql());
+    }
+
+    #[TestWith(['8.0.44', 'unknown_column', "Key column 'x' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'unknown_column', "Key column 'x' doesn't exist in table."])]
+    #[TestWith(['8.1.0', 'no_visible_column', 'A table must have at least one visible column.'])]
+    #[TestWith(['9.0.1', 'no_visible_column', 'A table must have at least one visible column.'])]
+    #[TestWith(['9.1.0', 'no_visible_column', 'A table must have at least one visible column.'])]
+    public function testRewriteStatementRefusesACreateTableWithoutAColumnAsTheServerReleaseDoes(string $version, string $reason, string $message): void
+    {
+        $analyzer = new MySqlStatementAnalyzer($version);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $sql = 'CREATE TABLE t (FOREIGN KEY (x) REFERENCES t ON DELETE RESTRICT)';
+
+        $this->expectExceptionObject(new InvalidStatementException($sql, $reason, $message));
+
+        $rewriter->rewriteStatement($sql, $sql);
     }
 
     public function testShadowed(): void
@@ -246,6 +281,63 @@ final class StatementRewriterTest extends TestCase
         $plan = $rewriter->write($statement, 'INSERT INTO users VALUES (1)');
 
         self::assertInstanceOf(InsertMutation::class, $plan->mutation());
-        self::assertStringContainsString('CAST(1 AS SIGNED) AS `id`', $plan->sql());
+        self::assertStringContainsString((new ColumnStorage(new MySqlCastRenderer()))->assign('1', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`', $plan->sql());
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string}>
+     */
+    public static function providerLenient(): iterable
+    {
+        yield 'IGNORE in strict mode' => ['STRICT_TRANS_TABLES,NO_ZERO_DATE,strict_all_tables', 'INSERT IGNORE INTO users VALUES (1)', 'SELECT 1 AS `id` UNION ALL SELECT 2 AS `id`', "SELECT /*+ SET_VAR(sql_mode = 'NO_ZERO_DATE') */ 1 AS `id` UNION ALL SELECT 2 AS `id`"];
+        yield 'IGNORE in strict mode alone' => ['STRICT_TRANS_TABLES', 'UPDATE IGNORE users SET id = 1', 'SELECT 1 AS `id`', "SELECT /*+ SET_VAR(sql_mode = '') */ 1 AS `id`"];
+        yield 'no IGNORE' => ['STRICT_TRANS_TABLES', 'INSERT INTO users VALUES (1)', 'SELECT 1 AS `id`', 'SELECT 1 AS `id`'];
+        yield 'IGNORE outside strict mode' => ['NO_ZERO_DATE', 'UPDATE IGNORE users SET id = 1', 'SELECT 1 AS `id`', 'SELECT 1 AS `id`'];
+        yield 'a select that does not begin with SELECT' => ['STRICT_TRANS_TABLES', 'INSERT IGNORE INTO users VALUES (1)', '(SELECT 1 AS `id`)', '(SELECT 1 AS `id`)'];
+    }
+
+    #[DataProvider('providerLenient')]
+    public function testLenient(string $sqlMode, string $sql, string $select, string $expected): void
+    {
+        $analyzer = new MySqlStatementAnalyzer(null, null, null, $sqlMode);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, $rewriter->lenient($select, $statement));
+    }
+
+    public function testStorage(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $type = (new MySqlColumnTypeMapper())->map('INT');
+
+        self::assertSame(
+            (new ColumnStorage(new MySqlCastRenderer()))->assign("'1.6'", 'n', $type),
+            $rewriter->storage()->assign("'1.6'", 'n', $type),
+        );
     }
 }

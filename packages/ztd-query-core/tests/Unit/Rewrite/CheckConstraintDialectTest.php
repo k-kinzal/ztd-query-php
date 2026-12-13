@@ -27,4 +27,9 @@ final class CheckConstraintDialectTest extends TestCase
         self::assertInstanceOf(CheckViolationException::class, $refusal);
         self::assertSame('broken a', $refusal->getMessage());
     }
+
+    public function testFailingRowQueryIsNullWhereTheRefusalDoesNotDescribeTheRow(): void
+    {
+        self::assertNull((new FakeCheckDialect())->failingRowQuery('t', ['x']));
+    }
 }
