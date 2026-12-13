@@ -97,7 +97,8 @@ final class SimulatedMySqlConnection extends PDO
             $this->closed = true;
             throw self::failure('HY000', 2013, 'Lost connection to MySQL server during query');
         } elseif ($statement === 'SET PERSIST TRANSACTION READ ONLY') {
-            return $this->warn();
+            $this->warn();
+            return false;
         } elseif ($statement === 'WARN THEN ANSWER') {
             $this->warn();
         } elseif ($statement === 'SELEC 1') {
@@ -116,9 +117,9 @@ final class SimulatedMySqlConnection extends PDO
     }
 
     /**
-     * Raises a genuine PDO warning, the way a driver reports a reply it cannot read, and answers nothing.
+     * Raises a genuine PDO warning, the way a driver reports a reply it cannot read.
      */
-    public function warn(): false
+    public function warn(): void
     {
         $this->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_WARNING);
         try {
@@ -129,7 +130,6 @@ final class SimulatedMySqlConnection extends PDO
         if ($answer !== false) {
             throw self::failure('HY000', 0, 'SQLite answered a statement it should refuse');
         }
-        return false;
     }
 
     /**
