@@ -26,7 +26,8 @@ final class MysqliVisibleColumnTest extends TestCase
     {
         return [
             // The statement, then MySQL's error number and message with 8.0 and 8.4, then with 8.1 to 8.3 and 9.0 and
-            // later; a null error number means MySQL accepts the statement. The database holds the table `users`.
+            // later; a null error number means MySQL accepts the statement. The database holds the table `users`. ZTD
+            // raises error 4028 as MySQL raises it, and refuses the others as invalid statements with MySQL's message.
             '#1539 only a FOREIGN KEY naming an unknown column' => ['CREATE TABLE t (FOREIGN KEY (x) REFERENCES t ON DELETE RESTRICT)', 1072, "Key column 'x' doesn't exist in table", 4028, 'A table must have at least one visible column.'],
             'only a functional index naming an unknown column' => ['CREATE TABLE t (INDEX ((x + 1)))', 1054, "Unknown column 'x'", 4028, 'A table must have at least one visible column.'],
             'an invisible column and a key naming an unknown column' => ['CREATE TABLE t (a INT INVISIBLE, PRIMARY KEY (x))', 1072, "Key column 'x' doesn't exist in table", 4028, 'A table must have at least one visible column.'],
@@ -96,7 +97,8 @@ final class MysqliVisibleColumnTest extends TestCase
         try {
             $ztd = ZtdMysqli::fromMysqli($raw);
 
-            $this->expectExceptionMessage('ZTD Invalid Statement: ' . $message);
+            $this->expectExceptionCode($error === 4028 ? 4028 : 0);
+            $this->expectExceptionMessage(($error === 4028 ? '' : 'ZTD Invalid Statement: ') . $message);
 
             $ztd->query($sql);
         } finally {
