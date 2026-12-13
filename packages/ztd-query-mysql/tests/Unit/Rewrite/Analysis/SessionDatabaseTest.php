@@ -11,6 +11,7 @@ use Tests\Fake\FakeMySqlServer;
 use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
+use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector;
@@ -23,6 +24,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(MySqlSchemaParser::class)]
 #[UsesClass(MySqlSchemaReflector::class)]
 #[UsesClass(MySqlColumnTypeMapper::class)]
+#[UsesClass(MySqlQueryGuard::class)]
 final class SessionDatabaseTest extends TestCase
 {
     public function testFollowReadsAndWritesTheTablesOfTheDatabaseTheServerSwitchedTo(): void
@@ -80,6 +82,23 @@ final class SessionDatabaseTest extends TestCase
         $database->follow();
 
         self::assertSame('a', $analyzer->database());
+    }
+
+    public function testRanAsWrittenRecordsAChangeForUseAndNotForOtherStatements(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $database = new SessionDatabase($analyzer, new ShadowStore(), new TableDefinitionRegistry(), new ViewDefinitionSet());
+        $explain = $analyzer->analyze('EXPLAIN SELECT 1');
+        $use = $analyzer->analyze('USE b');
+        self::assertNotNull($explain);
+        self::assertNotNull($use);
+
+        $database->ranAsWritten($explain);
+        $afterExplain = $database->pending();
+        $database->ranAsWritten($use);
+
+        self::assertFalse($afterExplain);
+        self::assertTrue($database->pending());
     }
 
     public function testUseKeepsWhatTheSessionHoldsOfADatabaseItReturnsTo(): void

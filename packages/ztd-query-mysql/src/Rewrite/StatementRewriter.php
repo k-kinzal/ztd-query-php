@@ -97,9 +97,7 @@ final class StatementRewriter
             throw new UnsupportedSqlException($originalSql, 'Statement type not supported');
         }
         if ($this->guard->runsAsWritten($statement)) {
-            if ($this->guard->switchesDatabase($statement)) {
-                $this->database?->changed();
-            }
+            $this->database?->ranAsWritten($statement);
             return new RewritePlan($stmtSql, QueryKind::READ);
         }
         if ($this->guard->loadsData($statement)) {

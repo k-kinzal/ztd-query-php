@@ -6,6 +6,7 @@ namespace ZtdQuery\Platform\MySql\Rewrite\Analysis;
 
 use SqlSemantics\Platform\MySql\Statement;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
@@ -60,6 +61,16 @@ final class SessionDatabase
     public function changed(): void
     {
         $this->changed = true;
+    }
+
+    /**
+     * Records that the server's current database may have changed when a statement run as written is `USE`.
+     */
+    public function ranAsWritten(Statement $statement): void
+    {
+        if ((new MySqlQueryGuard($this->analyzer))->switchesDatabase($statement)) {
+            $this->changed = true;
+        }
     }
 
     /**
