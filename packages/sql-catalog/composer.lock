@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "3a7cdae8c9c7747f81f7663474bf8e57",
+    "content-hash": "9f84e1c98ce7e7b740f43b1d1cfb49ee",
     "packages": [
         {
             "name": "k-kinzal/deriver",
