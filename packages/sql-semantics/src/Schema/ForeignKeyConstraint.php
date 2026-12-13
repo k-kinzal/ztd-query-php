@@ -24,6 +24,8 @@ final class ForeignKeyConstraint
      * @param ?ReferentialAction $onDelete          Action taken when a referenced row is deleted.
      * @param ?ReferentialAction $onUpdate          Action taken when a referenced key is updated.
      * @param ?Span              $span              Source span of the constraint clause.
+     * @param bool               $deferrable        Whether the constraint is declared `DEFERRABLE`, as the dialect reads it.
+     * @param bool               $initiallyDeferred Whether the constraint is declared `INITIALLY DEFERRED`.
      */
     public function __construct(
         public readonly ?string $name,
@@ -33,6 +35,8 @@ final class ForeignKeyConstraint
         public readonly ?ReferentialAction $onDelete = null,
         public readonly ?ReferentialAction $onUpdate = null,
         public readonly ?Span $span = null,
+        public readonly bool $deferrable = false,
+        public readonly bool $initiallyDeferred = false,
     ) {
     }
 }

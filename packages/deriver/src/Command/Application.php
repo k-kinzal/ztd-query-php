@@ -20,7 +20,7 @@ final class Application extends ConsoleApplication
     public function __construct()
     {
         parent::__construct('deliver');
-        $this->add(new DeriveCommand());
+        $this->addCommands([new DeriveCommand()]);
         $this->setDefaultCommand('deliver', true);
     }
 }

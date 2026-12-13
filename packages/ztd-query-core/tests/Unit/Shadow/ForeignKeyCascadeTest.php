@@ -259,4 +259,16 @@ final class ForeignKeyCascadeTest extends TestCase
 
         self::assertTrue($children->areUnchanged());
     }
+
+    public function testApplyActionLeavesTheChildDanglingWhereNoActionIsDeferred(): void
+    {
+        $cascade = new ForeignKeyCascade(new ForeignKeyEnds(new TableDefinitionRegistry()), deferring: true);
+        $deferred = new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], deferred: true);
+
+        $row = $cascade->applyAction(['id' => 10, 'parent_id' => 1], [], ReferentialAction::NoAction, new FollowedConstraint('children', 'fk', $deferred, 'DELETE'));
+        $this->expectException(ForeignKeyViolationException::class);
+
+        self::assertSame(['id' => 10, 'parent_id' => 1], $row);
+        $cascade->applyAction(['id' => 10, 'parent_id' => 1], [], ReferentialAction::Restrict, new FollowedConstraint('children', 'fk', $deferred, 'DELETE'));
+    }
 }

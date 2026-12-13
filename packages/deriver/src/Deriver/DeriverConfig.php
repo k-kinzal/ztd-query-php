@@ -21,6 +21,8 @@ final class DeriverConfig
      * @param array<string, scalar|array<array-key, mixed>|null> $environment Explicit globals keyed by PHP variable name (such as $_GET), and getenv inputs keyed by environment name (such as APP_ENV)
      * @param bool $standardEvaluators Whether built-in function evaluators are enabled
      * @param list<MicroEvaluator> $evaluators Application micro evaluators, converted during preparation
+     * @param Contributions|null $extensions Explicit declarations, call plans, dispatch, state and environment contracts
+     * @param bool $correlatePredicates Share decisions for repeated reads of an unmodified parameter in one invocation
      * @throws InvalidInputException If settings are invalid
      */
     public function __construct(
@@ -30,6 +32,8 @@ final class DeriverConfig
         public readonly array $environment = [],
         public readonly bool $standardEvaluators = true,
         public readonly array $evaluators = [],
+        public readonly ?Contributions $extensions = null,
+        public readonly bool $correlatePredicates = false,
     ) {
         if (preg_match('/\A[1-9][0-9]*\.[0-9]+\z/', $phpVersion) !== 1) {
             throw new InvalidInputException('PHP version must use major.minor notation.');

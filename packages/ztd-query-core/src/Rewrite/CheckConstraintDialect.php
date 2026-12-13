@@ -27,14 +27,27 @@ interface CheckConstraintDialect
     public function checkQuery(string $tableName, array $checks): string;
 
     /**
+     * Returns a query, already rewritten against the session's rows, whose only row holds the value of each column
+     * named, written as the database writes it when it describes a row it refuses, or NULL; or null when the
+     * database's refusal does not describe the row.
+     *
+     * @param string $tableName The table whose only row is described
+     * @param list<string> $columns The columns of the table, in the order the database lists them
+     *
+     * @return string|null The query to run, or null when there is nothing to ask
+     */
+    public function failingRowQuery(string $tableName, array $columns): ?string;
+
+    /**
      * Returns the refusal the database gives a statement that leaves a row breaking a constraint.
      *
      * @param string $sql The statement being refused
      * @param string $tableName The table whose constraint a row breaks
      * @param CheckConstraint $check The constraint the database reports
      * @param bool $altered Whether the statement changed what the table declares, rather than only its rows
+     * @param list<string|null>|null $failingRow The row that breaks it, as failingRowQuery() wrote it, or null when it is not described
      *
      * @return SimulationException The refusal
      */
-    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException;
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException;
 }

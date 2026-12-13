@@ -76,6 +76,17 @@ final class MySqlSchemaReflector implements SchemaReflector, ViewReflector
     }
 
     /**
+     * Returns the session's current database, or null when none is selected or it could not be read.
+     */
+    public function currentDatabase(): ?string
+    {
+        $statement = $this->connection->query('SELECT DATABASE() AS ztd_database');
+        $database = $statement === false ? null : ($statement->fetchAll()[0]['ztd_database'] ?? null);
+
+        return is_string($database) && $database !== '' ? $database : null;
+    }
+
+    /**
      * {@inheritDoc}
      */
     public function reflectViews(): array

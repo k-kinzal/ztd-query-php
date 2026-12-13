@@ -6,7 +6,7 @@ namespace Deriver\Deriver\Providers;
 
 /**
  * Provides a captured environment; the core never reads the host environment.
- * @visibility root
+ * @visibility public
  * @example Providers are installed explicitly
  *     (new \Deriver\Deriver\Contributions())->providers // => []
  */

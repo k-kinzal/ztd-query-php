@@ -256,7 +256,7 @@ final class DeriverTest extends TestCase
     /**
      * @throws \phpmock\MockEnabledException
      */
-    public function testOnlyPreparationAndDerivationArePublic(): void
+    public function testPublicSurfaceKeepsTheProgramAndEvaluationStatePrivate(): void
     {
         $workingDirectory = '/project';
         $filesystem = vfsStream::setup('project');
@@ -275,7 +275,7 @@ final class DeriverTest extends TestCase
         $deriver = Deriver::prepare([]);
         $methods = get_class_methods($deriver);
         sort($methods);
-        self::assertSame(['derive', 'prepare'], $methods);
+        self::assertSame(['calls', 'coverage', 'declarations', 'derive', 'entries', 'expressions', 'prepare', 'withConfig'], $methods);
         self::assertSame([], get_object_vars($deriver));
     }
     /**
@@ -973,5 +973,49 @@ final class DeriverTest extends TestCase
     {
         Mock::disableAll();
         parent::tearDown();
+    }
+
+    public function testWithConfigRebindsTheEnvironmentToExistingBytes(): void
+    {
+        $program = Deriver::prepare(new Sources([new Source('source.php', '<?php function f(){return getenv("MODE");}')]), new DeriverConfig(environment: ['MODE' => 'a']));
+        $other = $program->withConfig(new DeriverConfig(environment: ['MODE' => 'b']));
+        self::assertSame('b', $other->derive('f#return')[0]->result);
+        self::assertSame('a', $program->derive('f#return')[0]->result);
+    }
+
+    public function testCallsReturnSourceOccurrencesWithNamedArguments(): void
+    {
+        $program = Deriver::prepare(new Sources([new Source('a.php', '<?php function f(){sink(id: 2);}')]));
+        $site = $program->calls('sink')[0];
+        self::assertSame('f', $site->callable);
+        self::assertSame($site->argument(0), $site->argument('id'));
+    }
+
+    public function testDeclarationsExposeSignaturesAndMissingSymbols(): void
+    {
+        $program = Deriver::prepare(new Sources([new Source('a.php', '<?php function f(int $id){}')]));
+        self::assertSame('int', $program->declarations()->signature('f')?->parameters[0]->type);
+        self::assertNull($program->declarations()->signature('absent'));
+    }
+
+    public function testEntriesAreExplicitFactsSeparateFromSourceDeclarations(): void
+    {
+        $program = Deriver::prepare(new Sources([new Source('a.php', '<?php function f(){}')]));
+        self::assertSame([], $program->entries());
+    }
+
+    public function testExpressionsIdentifyExactByteRangesOnly(): void
+    {
+        $program = Deriver::prepare(new Sources([new Source('a.php', '<?php function f(){return 42;}')]));
+        self::assertCount(1, $program->expressions('f', 26, 28));
+        self::assertSame([], $program->expressions('f', 26, 27));
+    }
+
+    public function testCoverageAcceptsTheSameNamesAsTheCommand(): void
+    {
+        self::assertTrue(Deriver::coverage('witnesses')->witnesses());
+        self::assertFalse(Deriver::coverage('origins')->witnesses());
+        $this->expectException(InvalidInputException::class);
+        Deriver::coverage('unknown');
     }
 }

@@ -7,7 +7,7 @@ namespace Deriver\Deriver\Evaluator\Request;
 /**
  * An immutable request for a value or state at an identified program position.
  *
- * @visibility root
+ * @visibility public
  * @example Creating a return request
  *     $query = new \Deriver\Deriver\Evaluator\Request\ReturnQuery('run');
  *     $query->scope()->mode // => 'symbolic'

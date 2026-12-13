@@ -27,7 +27,7 @@ final class Interruption
             }
             $seen[$node] = true;
             $reason = $node->attributes['reason'] ?? null;
-            if (is_string($reason) && in_array($reason, ['BUDGET_EXCEEDED', 'DEPTH_LIMIT', 'RECURSION_LIMIT', 'ITERATION_LIMIT', 'ENUMERATION_LIMIT'], true)) {
+            if (is_string($reason) && in_array($reason, ['BUDGET_EXCEEDED', 'DEPTH_LIMIT', 'RECURSION_LIMIT', 'ITERATION_LIMIT', 'ENUMERATION_LIMIT', 'POLICY_CUT', 'POLICY_STOP'], true)) {
                 return $reason;
             }
             array_push($pending, ...array_values($node->operands));

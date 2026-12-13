@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Binding\TableReference;
@@ -50,13 +51,29 @@ final class MergeClauseBinderTest extends TestCase
         self::assertSame([], MergeClauseBinder::collectMergeWhenClauses(null));
     }
 
-    public function testBindMergeWhenClauseHandlesDoNothing(): void
+    #[TestWith(['pg-16.6'])]
+    #[TestWith(['pg-17.2'])]
+    public function testBindMergeWhenClauseHandlesDoNothing(string $grammar): void
     {
         $sql = 'MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DO NOTHING';
-        $when = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('merge_when_clause')[0];
+        $when = (new PostgreSqlParser($grammar))->parse($sql)->find('merge_when_clause')[0];
         $bound = MergeClauseBinder::bindMergeWhenClause($when);
 
         self::assertTrue($bound->matched);
         self::assertSame(MergeActionKind::DoNothing, $bound->action);
+    }
+
+    #[TestWith(['pg-16.6', 'WHEN MATCHED THEN DELETE', true])]
+    #[TestWith(['pg-16.6', 'WHEN NOT MATCHED THEN DO NOTHING', false])]
+    #[TestWith(['pg-17.2', 'WHEN MATCHED THEN DELETE', true])]
+    #[TestWith(['pg-17.2', 'WHEN NOT MATCHED THEN DO NOTHING', false])]
+    #[TestWith(['pg-17.2', 'WHEN NOT MATCHED BY TARGET THEN DO NOTHING', false])]
+    #[TestWith(['pg-17.2', 'WHEN NOT MATCHED BY SOURCE THEN DELETE', false])]
+    public function testBindMergeWhenClauseReadsMatchedInEveryGrammarRelease(string $grammar, string $when, bool $matched): void
+    {
+        $sql = 'MERGE INTO t USING s ON t.id = s.id ' . $when;
+        $node = (new PostgreSqlParser($grammar))->parse($sql)->find('merge_when_clause')[0];
+
+        self::assertSame($matched, MergeClauseBinder::bindMergeWhenClause($node)->matched);
     }
 }

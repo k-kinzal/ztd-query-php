@@ -54,7 +54,7 @@ final class InsertMutationResolverTest extends TestCase
         );
     }
 
-    public function testResolveInsertIgnoreSkipsRowsThatCollideOnTheKeys(): void
+    public function testResolveInsertIgnoreLeavesOutRowsThatCollideOnTheKeysOrBreakACheck(): void
     {
         $analyzer = new MySqlStatementAnalyzer();
         $registry = new TableDefinitionRegistry();
@@ -69,7 +69,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new InsertMutation('users', ['id'], true, $definition, $sql, false, $definition->candidateKeys()),
+            new InsertMutation('users', ['id'], true, $definition, $sql, false, $definition->candidateKeys(), leavesOutBrokenRows: true),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }

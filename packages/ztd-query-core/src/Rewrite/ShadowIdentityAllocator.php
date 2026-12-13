@@ -30,6 +30,8 @@ final class ShadowIdentityAllocator
     /** @var array<string, array<string, int>> */
     private array $projectionNextValues = [];
 
+    private ?int $firstGenerated = null;
+
     /**
      * Begin projection.
      *
@@ -37,6 +39,17 @@ final class ShadowIdentityAllocator
     public function beginProjection(): void
     {
         $this->projectionNextValues = $this->committedNextValues;
+        $this->firstGenerated = null;
+    }
+
+    /**
+     * Answers the first value the projection begun last handed out, or null when it handed out none.
+     *
+     * It is the key a database reports for a statement that generated keys, as MySQL's LAST_INSERT_ID() does.
+     */
+    public function firstGenerated(): ?int
+    {
+        return $this->firstGenerated;
     }
 
     /**
@@ -46,6 +59,18 @@ final class ShadowIdentityAllocator
     public function commitProjection(): void
     {
         $this->committedNextValues = $this->projectionNextValues;
+    }
+
+    /**
+     * Moves the next value of a column past a value a statement gives it, as a counter does that hands out values
+     * after the largest one written.
+     *
+     * The rows of one statement are not in the table yet when the next row is given a value, so a value an earlier row
+     * of the statement gives itself is told here.
+     */
+    public function observe(string $table, string $column, int $value): void
+    {
+        $this->projectionNextValues[$table][$column] = max($this->projectionNextValues[$table][$column] ?? 1, $value + 1);
     }
 
     /**
@@ -69,6 +94,7 @@ final class ShadowIdentityAllocator
             $next = $this->nextValue($table, $column, $strategy, $existingRows);
             $allocated[$column] = $next;
             $this->projectionNextValues[$table][$column] = $next + 1;
+            $this->firstGenerated ??= $next;
         }
 
         return $allocated;
@@ -94,6 +120,7 @@ final class ShadowIdentityAllocator
             $next = $this->nextValue($table, $column, $strategy, $existingRows);
             $this->projectionNextValues[$table][$column] = $next;
             $starts[$column] = $next;
+            $this->firstGenerated ??= $next;
         }
 
         return $starts;

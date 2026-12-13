@@ -128,7 +128,7 @@ final class PropertyOriginsTest extends TestCase
     }
     public function testSelectedWritesNeverEnterAReplacedBody(): void
     {
-        $evaluator = new class (new CallDescriptor('change', '1', 'Box::change'), new SemanticPlan([])) implements CallEvaluator {
+        $evaluator = new class (new CallDescriptor('change', '1', 'Box::change', replaceSource: true), new SemanticPlan([])) implements CallEvaluator {
             /**
              * @param CallDescriptor $metadata Stable evaluator registration
              * @param SemanticPlan $plan Ordered API semantics

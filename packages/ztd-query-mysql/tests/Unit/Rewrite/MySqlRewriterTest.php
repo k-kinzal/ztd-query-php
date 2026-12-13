@@ -8,15 +8,20 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter;
+use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Schema\View\MySqlViewDefinitionParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Rewrite\QueryKind;
+use ZtdQuery\Schema\ResultColumnOrigin;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
@@ -40,20 +45,28 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
 #[CoversClass(MySqlRewriter::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector::class)]
+#[UsesClass(MySqlColumnTypeMapper::class)]
 #[UsesClass(MySqlLoadDataProjector::class)]
 #[UsesClass(MySqlSchemaParser::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Transaction\MySqlTransactionStatementParser::class)]
 #[UsesClass(AlterTableMutation::class)]
-#[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer::class)]
+#[UsesClass(MySqlCastRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer::class)]
 #[UsesClass(MySqlViewDefinitionParser::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\StatementRewriter::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Analysis\ResultColumnOrigins::class)]
+#[UsesClass(ResultColumnOrigin::class)]
 #[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
 #[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 #[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Error\MySqlErrors::class)]
+#[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
+#[UsesClass(\ZtdQuery\Exception\NotNullViolationException::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class MySqlRewriterTest extends TestCase
 {
     public function testPartitionSelectionUsesRegisteredPartitionMetadata(): void
@@ -158,7 +171,7 @@ final class MySqlRewriterTest extends TestCase
         $sql = $rewriter->rewrite('UPDATE t SET id = 30 ORDER BY id DESC LIMIT 1')->sql();
 
         self::assertStringEndsWith(
-            'SELECT CAST(30 AS SIGNED) AS `id`, `t`.`v`, `t`.`id` AS `__ztd_original_id` FROM (SELECT * FROM t ORDER BY id DESC LIMIT 1) AS `t`',
+            'SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('30', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`, `t`.`v`, `t`.`id` AS `__ztd_original_id` FROM (SELECT * FROM t ORDER BY id DESC LIMIT 1) AS `t`',
             $sql,
         );
     }
@@ -264,6 +277,39 @@ final class MySqlRewriterTest extends TestCase
         self::assertSame(QueryKind::READ, $plan->kind());
     }
 
+    public function testRewriteReadTellsTheSessionTableColumnEachResultColumnReads(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite('SELECT v AS value, id + 1 FROM t');
+
+        self::assertEquals([new ResultColumnOrigin(null, 't', 'v'), null], $plan->resultColumns());
+    }
+
+    /**
+     * @param int|null $expected
+     */
+    #[TestWith(['INSERT INTO t (v) VALUES (5), (6)', 1])]
+    #[TestWith(['INSERT INTO t (id, v) VALUES (9, 5)', null])]
+    #[TestWith(['INSERT INTO t (v) SELECT 1', 1])]
+    #[TestWith(['UPDATE t SET v = 1', null])]
+    #[TestWith(['INSERT INTO t (id, v) VALUES (NULL, 5), (0, 6)', 1])]
+    #[TestWith(['INSERT INTO t (id, v) VALUES (9, 5), (NULL, 6)', 10])]
+    public function testRewriteTellsTheFirstKeyAnInsertGenerates(string $sql, ?int $expected): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        self::assertSame($expected, $rewriter->rewrite($sql)->generatedKey());
+    }
+
     public function testRewriteRefusesAnAssignmentOfAColumnTheWrittenTableDoesNotHave(): void
     {
         $registry = new TableDefinitionRegistry();
@@ -277,6 +323,39 @@ final class MySqlRewriterTest extends TestCase
         $rewriter->rewrite('UPDATE t JOIN nosuch ON 1 SET v = 2, w = 3');
     }
 
+    #[TestWith(['CREATE TABLE users LIKE users', 'duplicate_alias', "Not unique table/alias: 'users'."])]
+    #[TestWith(['CREATE TEMPORARY TABLE users LIKE users', 'duplicate_alias', "Not unique table/alias: 'users'."])]
+    #[TestWith(['CREATE TABLE IF NOT EXISTS users LIKE users', 'duplicate_alias', "Not unique table/alias: 'users'."])]
+    #[TestWith(['CREATE TABLE missing LIKE missing', 'duplicate_alias', "Not unique table/alias: 'missing'."])]
+    #[TestWith(['WITH RECURSIVE users AS (TABLE users) DELETE FROM users', 'invalid_recursion', "Recursive Common Table Expression 'users' should contain a UNION."])]
+    #[TestWith(['WITH RECURSIVE _x AS (TABLE _x) DELETE FROM _x', 'invalid_recursion', "Recursive Common Table Expression '_x' should contain a UNION."])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT id FROM r) UPDATE users JOIN r ON 1 SET users.id = 2', 'invalid_recursion', "Recursive Common Table Expression 'r' should contain a UNION."])]
+    public function testRewriteRefusesAStatementForTheReasonMySqlGivesFirst(string $sql, string $reason, string $detail): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $this->expectExceptionObject(new InvalidStatementException($sql, $reason, $detail));
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testRewriteRefusesACreateTableLikeOfAMissingTableBeforeATargetThatExists(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $this->expectExceptionObject(new UnknownSchemaException('CREATE TABLE users LIKE missing', 'missing', 'table'));
+
+        $rewriter->rewrite('CREATE TABLE users LIKE missing');
+    }
+
     public function testRewriteSimulatesAJoinedUpdateWhoseAssignmentsNameColumnsOfTheWrittenTable(): void
     {
         $registry = new TableDefinitionRegistry();
@@ -288,7 +367,7 @@ final class MySqlRewriterTest extends TestCase
         $plan = $rewriter->rewrite('UPDATE t JOIN nosuch ON nosuch.id = t.id SET v = 2');
 
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
-        self::assertStringEndsWith('SELECT CAST(2 AS SIGNED) AS `v`, `t`.`id`, `t`.`id` AS `__ztd_original_id` FROM t JOIN nosuch ON nosuch.id = t.id', $plan->sql());
+        self::assertStringEndsWith('SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('2', 'v', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `v`, `t`.`id`, `t`.`id` AS `__ztd_original_id` FROM t JOIN nosuch ON nosuch.id = t.id', $plan->sql());
     }
 
     #[TestWith(['SELECT app.users.id FROM app.users', QueryKind::READ])]
@@ -335,6 +414,73 @@ final class MySqlRewriterTest extends TestCase
         $this->expectException(UnknownSchemaException::class);
 
         $rewriter->rewrite('INSERT INTO other.users (id, v) VALUES (1, 2)');
+    }
+
+    public function testRewriteReadsTheTablesOfTheDatabaseUseSwitchedTo(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $connection = new \Tests\Fake\FakeMySqlServer('a', ['a' => ['contacts'], 'b' => ['contacts']]);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE contacts (id INT PRIMARY KEY, name VARCHAR(30) NOT NULL)');
+        self::assertNotNull($definition);
+        $registry->register('contacts', $definition);
+        $store->set('contacts', [['id' => 1, 'name' => 'tenant-a']]);
+        $rewriter = new MySqlRewriter($store, $registry, null, $analyzer, null, new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector($connection, $analyzer));
+
+        $use = $rewriter->rewrite('USE b');
+        $connection->database = 'b';
+        $inB = $rewriter->rewrite('SELECT name FROM contacts')->sql();
+        $rewriter->rewrite('USE a');
+        $connection->database = 'a';
+        $inA = $rewriter->rewrite('SELECT name FROM contacts')->sql();
+
+        self::assertSame(QueryKind::READ, $use->kind());
+        self::assertSame('USE b', $use->sql());
+        self::assertStringNotContainsString('tenant-a', $inB);
+        self::assertStringContainsString('tenant-a', $inA);
+    }
+
+    public function testCurrentDatabaseChangedMakesTheRewriterFollowADatabaseTheClientSwitchedOutsideSql(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $connection = new \Tests\Fake\FakeMySqlServer('a', ['b' => ['contacts']]);
+        $store = new ShadowStore();
+        $store->set('contacts', [['id' => 1, 'name' => 'tenant-a']]);
+        $rewriter = new MySqlRewriter($store, new TableDefinitionRegistry(), null, $analyzer, null, new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector($connection, $analyzer));
+
+        $connection->database = 'b';
+        $rewriter->currentDatabaseChanged();
+        $sql = $rewriter->rewrite('SELECT name FROM contacts')->sql();
+
+        self::assertSame('b', $analyzer->database());
+        self::assertStringNotContainsString('tenant-a', $sql);
+    }
+
+    public function testRewriteRefusesATableOfADatabaseTheSessionSwitchedFrom(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $connection = new \Tests\Fake\FakeMySqlServer('a', ['b' => ['contacts']]);
+        $store = new ShadowStore();
+        $store->set('contacts', [['id' => 1, 'name' => 'tenant-a']]);
+        $rewriter = new MySqlRewriter($store, new TableDefinitionRegistry(), null, $analyzer, null, new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector($connection, $analyzer));
+        $rewriter->rewrite('USE b');
+        $connection->database = 'b';
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('Table a.contacts of a database other than the current one');
+        $rewriter->rewrite('SELECT name FROM a.contacts');
+    }
+
+    public function testRewriteMultipleRefusesStatementsAfterUse(): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+        self::assertSame(2, $rewriter->rewriteMultiple('SELECT 1; USE b')->count());
+
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('USE followed by other statements in one multi-statement');
+        $rewriter->rewriteMultiple('USE b; SELECT 1');
     }
 
     public function testRegisteredViewIsKnownAndMaterialized(): void
@@ -976,6 +1122,48 @@ SQL);
         $mutation->apply($shadowStore, []);
     }
 
+    public function testRewriteDropTemporaryTableDropsATableTheSessionCreatedTemporary(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new MySqlRewriter($store, $registry);
+        $rewriter->rewrite('CREATE TEMPORARY TABLE scratch (id INT)')->mutation()?->apply($store, []);
+
+        $rewriter->rewrite('DROP TEMPORARY TABLE scratch')->mutation()?->apply($store, []);
+
+        self::assertFalse($registry->has('scratch'));
+    }
+
+    public function testRewriteDropTemporaryTableRefusesATableTheSessionCreatedAsUnknown(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new MySqlRewriter($store, $registry);
+        $rewriter->rewrite('CREATE TABLE t2 (id INT)')->mutation()?->apply($store, []);
+
+        $this->expectExceptionObject(new UnknownSchemaException('DROP TEMPORARY TABLE t2', 't2', 'table'));
+
+        try {
+            $rewriter->rewrite('DROP TEMPORARY TABLE t2');
+        } finally {
+            self::assertTrue($registry->has('t2'));
+        }
+    }
+
+    public function testRewriteDropTemporaryTableIfExistsKeepsATableThatIsNotTemporary(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter($store, $registry);
+
+        $rewriter->rewrite('DROP TEMPORARY TABLE IF EXISTS users')->mutation()?->apply($store, []);
+
+        self::assertSame($definition, $registry->get('users'));
+    }
+
     public function testDropNonExistentTableThrowsUnknownSchemaException(): void
     {
         $shadowStore = new ShadowStore();
@@ -1393,7 +1581,7 @@ SQL);
 
         $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+        self::expectException(InvalidStatementException::class);
 
         $rewriter->rewrite('REPLACE INTO users (id, name) VALUES (1)');
     }
@@ -1821,7 +2009,7 @@ SQL);
 
         $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
+        self::expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $rewriter->rewrite('CREATE TABLE users (id INT, name VARCHAR(255))');
     }
 
@@ -2805,6 +2993,11 @@ SQL);
         self::assertStringContainsString('20', $query);
     }
 
+    public function testFailingRowQueryIsNullAsTheRefusalDoesNotDescribeTheRow(): void
+    {
+        self::assertNull((new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry()))->failingRowQuery('t', ['id']));
+    }
+
     public function testCheckViolationRefusesTheWriteWithError3819(): void
     {
         $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
@@ -2817,23 +3010,28 @@ SQL);
         self::assertSame(3819, $refusal->getDriverErrorCode());
     }
 
-    public function testCheckViolationRefusesIgnoreAsUnsupportedButNotAnAlteredTable(): void
+    public function testCheckViolationNamesTheConstraintAnIgnoringStatementBreaks(): void
     {
         $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
-        $check = new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0');
 
-        self::assertInstanceOf(UnsupportedSqlException::class, $rewriter->checkViolation('INSERT IGNORE INTO t VALUES (-1)', 't', $check, false));
-        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $rewriter->checkViolation('ALTER IGNORE TABLE t ADD CHECK (qty > 0)', 't', $check, true));
+        $refusal = $rewriter->checkViolation('INSERT IGNORE INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0'), false);
+
+        self::assertSame("Check constraint 't_chk_1' is violated.", $refusal->getMessage());
     }
 
-    #[TestWith(['INSERT IGNORE INTO t VALUES (1)', true])]
-    #[TestWith(['UPDATE IGNORE t SET a = 1', true])]
-    #[TestWith(['INSERT INTO t VALUES (1)', false])]
-    #[TestWith(['NOT SQL', false])]
-    public function testIgnoresRowsAnswersWhetherTheWriteSaysIgnore(string $sql, bool $expected): void
+    public function testRefusalWordsARefusalAsMySqlWordsTheSameError(): void
     {
         $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
 
-        self::assertSame($expected, $rewriter->ignoresRows($sql));
+        $error = $rewriter->refusal(new \ZtdQuery\Exception\NotNullViolationException('INSERT INTO t VALUES (NULL)', 't', 'id'));
+
+        self::assertEquals(new \ZtdQuery\Exception\Database\DatabaseError('23000', 1048, "Column 'id' cannot be null"), $error);
+    }
+
+    public function testRaisedRefusalIsNullForEveryMessage(): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+
+        self::assertNull($rewriter->raisedRefusal("Unknown column 'x' in 'field list'"));
     }
 }

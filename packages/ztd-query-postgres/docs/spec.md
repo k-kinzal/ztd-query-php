@@ -803,7 +803,7 @@ A table dropped in the session is gone for the session, whatever the physical da
 
 | Operation | Detection | Behavior |
 |-----------|-----------|----------|
-| CREATE TABLE existing_table | ZTD | `UnsupportedSqlException` (Table already exists) |
+| CREATE TABLE existing_table | ZTD | `TableAlreadyExistsException` |
 | CREATE TABLE IF NOT EXISTS | ZTD | No action (table already exists) |
 
 ### Data Type Errors
@@ -840,9 +840,9 @@ SELECT
 | A constraint whose condition is NULL for the row | Database | The row is kept, as PostgreSQL keeps it |
 | CREATE TABLE giving two constraints the same name | ZTD | Refused: `check constraint "<name>" already exists` |
 
-**Design Decision:** ZTD does not interpret the condition itself. After a statement is simulated, ZTD asks the database whether the rows the table now holds keep its constraints, with one query over the shadowed table. PostgreSQL evaluates the constraints in the byte order of their names and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
+**Design Decision:** ZTD does not interpret the condition itself. ZTD asks the database about each row a statement writes, as PostgreSQL checks it: after the row's NOT NULL columns and before its keys, and for the row an upsert proposes even when it conflicts. The statement is refused for the first row, in the order ZTD writes the rows, that breaks a constraint. The rows of a statement are asked about together, with one query over the shadowed table when none of them breaks one. PostgreSQL evaluates the constraints in the byte order of their names and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
 
-An unnamed constraint gets the name PostgreSQL gives it: `<table>_<column>_check` when its condition names one column of the table, `<table>_check` otherwise, with a number after `check` when a constraint declared before it took the name, cut to 63 bytes as PostgreSQL cuts it. `CREATE TABLE ... (LIKE ...)` copies the constraints only with `INCLUDING CONSTRAINTS` or `INCLUDING ALL`, and a partition keeps the constraints of its parent. The constraints of a table the session did not create are read from the physical table. The `DETAIL` line PostgreSQL adds, with the failing row, is not given.
+An unnamed constraint gets the name PostgreSQL gives it: `<table>_<column>_check` when its condition names one column of the table, `<table>_check` otherwise, with a number after `check` when a constraint declared before it took the name, cut to 63 bytes as PostgreSQL cuts it. `CREATE TABLE ... (LIKE ...)` copies the constraints only with `INCLUDING CONSTRAINTS` or `INCLUDING ALL`, and a partition keeps the constraints of its parent. The constraints of a table the session did not create are read from the physical table. The refusal ends with the `DETAIL` line PostgreSQL adds, `Failing row contains (<values>).`, each value written as PostgreSQL writes it: NULL as `null`, a value longer than 64 bytes cut there with `...`.
 
 ### Schema Reflection
 
@@ -867,7 +867,7 @@ The database only runs the SELECT a write is turned into, so ZTD checks the rows
 | `ON CONFLICT DO UPDATE` | A row that conflicts on nothing the target names is inserted and checked like an `INSERT`; the updated row must not repeat any key another row holds | `NotNullViolationException`, `DuplicateKeyException` |
 | `ON CONFLICT DO UPDATE` of a row the statement already inserted or updated | Refused as PostgreSQL refuses it (SQLSTATE 21000) | `RowAffectedTwiceException` |
 
-Deferrable constraints are checked as if they were not deferrable.
+A foreign key declared `INITIALLY DEFERRED` is checked when the transaction commits, and a `COMMIT` it refuses rolls the transaction back, as PostgreSQL does; `SET CONSTRAINTS` is not supported. Every other deferrable constraint is checked as if it were not deferrable.
 
 An `UPDATE` is checked row by row, in the order the rows are read back, as PostgreSQL checks a constraint that is not deferrable: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
 

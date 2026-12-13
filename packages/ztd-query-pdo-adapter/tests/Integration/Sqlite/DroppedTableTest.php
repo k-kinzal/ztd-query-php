@@ -53,8 +53,8 @@ final class DroppedTableTest extends TestCase
 
         $refusal = Failure::of($ztd, $sql);
 
-        self::assertSame('no such table: users', $refusal);
-        self::assertStringContainsString($refusal, Failure::of($native, $sql));
+        self::assertSame('SQLSTATE[HY000]: General error: 1 no such table: users', $refusal);
+        self::assertSame(Failure::of($native, $sql), $refusal);
     }
 
     public function testATableCreatedAgainAfterItWasDroppedStartsEmpty(): void

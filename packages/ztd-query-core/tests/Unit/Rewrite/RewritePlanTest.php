@@ -14,12 +14,14 @@ use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\ReturningProjection;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Schema\Key\CandidateKeySet;
+use ZtdQuery\Schema\ResultColumnOrigin;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 
 #[UsesClass(InsertMutation::class)]
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(ReturningProjection::class)]
 #[CoversClass(RewritePlan::class)]
+#[UsesClass(ResultColumnOrigin::class)]
 #[UsesClass(UnsupportedSqlException::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\ConflictSearch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
@@ -33,6 +35,23 @@ final class RewritePlanTest extends TestCase
         self::assertSame('SELECT 1', $plan->sql());
         self::assertSame(QueryKind::READ, $plan->kind());
         self::assertSame($mutation, $plan->mutation());
+    }
+
+    public function testResultColumnsAnswersTheOriginOfEachResultColumnAndNoneByDefault(): void
+    {
+        $origin = new ResultColumnOrigin('shop', 'users', 'id');
+        $plan = new RewritePlan('SELECT 1', QueryKind::READ, resultColumns: [$origin, null]);
+
+        self::assertSame([$origin, null], $plan->resultColumns());
+        self::assertSame([], (new RewritePlan('SELECT 1', QueryKind::READ))->resultColumns());
+    }
+
+    public function testGeneratedKeyAnswersTheFirstKeyTheStatementGeneratesAndNoneByDefault(): void
+    {
+        $plan = new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 7);
+
+        self::assertSame(7, $plan->generatedKey());
+        self::assertNull((new RewritePlan('SELECT 1', QueryKind::READ))->generatedKey());
     }
 
     public function testMutationPlanWithoutMutation(): void

@@ -46,7 +46,7 @@ final class MySqlMutationResolver
      *
      * @throws UnknownSchemaException When the statement targets a table the session does not know.
      * @throws UnsupportedSqlException When the statement cannot be simulated.
-     * @throws InvalidStatementException When the statement would leave a table without a column.
+     * @throws InvalidStatementException When two CHECK constraints would share a name, or a CHECK constraint would name a column the statement drops or renames.
      */
     public function resolveStatement(Statement $statement, string $sql, ?AnalysisContext $context = null): ?ShadowMutation
     {
@@ -61,7 +61,7 @@ final class MySqlMutationResolver
             $statement->tree()->find('truncate_stmt') !== [] => $tables->resolveTruncate($statement, $sql),
             $effect === null => null,
             $statement->kind() === StatementKind::CreateTable => $tables->resolveCreateTable($statement, $effect, $sql),
-            $statement->kind() === StatementKind::DropTable => $tables->resolveDropTable($statement->schemaEffects(), $sql),
+            $statement->kind() === StatementKind::DropTable => $tables->resolveDropTable($statement, $sql),
             $statement->kind() === StatementKind::AlterTable => $tables->resolveAlterTable($statement, $effect, $context ?? $this->analyzer->semantics()->context([]), $sql),
             default => null,
         };

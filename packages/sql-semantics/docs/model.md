@@ -155,7 +155,7 @@ Each `Diagnostic` records:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `code` | `DiagnosticCode` | `UnknownTable`, `AmbiguousTable`, `UnknownColumn`, `AmbiguousColumn`, `DuplicateColumn`, `ColumnCountMismatch`, `InvalidOrdinal`, `DuplicateAlias`, `GeneratedColumnWrite` (an `INSERT` or `UPDATE` assigns a value other than `DEFAULT` to a generated column), or `NonUpdatableTarget` (an `UPDATE` or `DELETE` names a CTE or derived table as its target, which MySQL rejects) |
+| `code` | `DiagnosticCode` | `UnknownTable`, `AmbiguousTable`, `UnknownColumn`, `AmbiguousColumn`, `DuplicateColumn`, `ColumnCountMismatch`, `InvalidOrdinal`, `DuplicateAlias`, `GeneratedColumnWrite` (an `INSERT` or `UPDATE` assigns a value other than `DEFAULT` to a generated column), `NonUpdatableTarget` (an `UPDATE` or `DELETE` names a CTE or derived table as its target, which MySQL rejects), or `InvalidRecursion` (a recursive CTE whose query the server cannot evaluate recursively, such as one without a `UNION`, which MySQL rejects) |
 | `message` | `string` | Human-readable description |
 | `span` | `?Span` | Source byte span of the offending token or clause |
 | `severity` | `DiagnosticSeverity` | `Error` or `Warning` |

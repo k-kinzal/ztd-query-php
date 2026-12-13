@@ -52,7 +52,7 @@ Lines and byte columns start at `1`. The position must identify the start of the
 
 Paths in queries are relative to the command's working directory, even when a configuration file is used. The file must be included by the [file selection](cli.md#file-selection); putting its path in a query does not select it automatically. Quote the whole query in the shell, with no additional quotes around its path.
 
-Only the selectors listed above are supported; each can have a caller path prefix. A query may produce several candidates or retain unresolved inputs; see [reports](reports.md).
+Each string selector above can have a caller path prefix. In PHP, [typed requests](profiles.md) can also select a call by its handle, keep several observations together, project a field, ask for state at a point or request possible callees. Use a handle to distinguish chained calls that share a start position. A query can produce several candidates or retain unresolved inputs. See [reports](reports.md).
 
 ## Candidate dependencies
 

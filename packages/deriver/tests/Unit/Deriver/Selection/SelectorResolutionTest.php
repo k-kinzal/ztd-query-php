@@ -112,4 +112,32 @@ final class SelectorResolutionTest extends TestCase
             yield $query => [$query];
         }
     }
+
+    public function testCallsFilterByFileBeforeOpeningOtherBodies(): void
+    {
+        $parser = new Parser(new ParserConfig('8.3'));
+        $index = new Index('s', [
+            (new Resolver())->resolve($parser->parse(new Source('a.php', '<?php function f(){sink();}'))),
+            (new Resolver())->resolve($parser->parse(new Source('b.php', '<?php function g(){sink();}'))),
+        ]);
+        $resolver = new SelectorResolution($index, '/project');
+        self::assertSame('g', $resolver->calls('sink', '/project/b.php')[0]->callable);
+        self::assertSame(1, $index->graphCount());
+    }
+
+    public function testPositionsKeepMultipleCallsStartingAtTheSameByte(): void
+    {
+        $source = new Source('f.php', '<?php function f($x){$x->a()->b();}');
+        $index = new Index('s', [(new Resolver())->resolve((new Parser(new ParserConfig('8.3')))->parse($source))]);
+        $resolver = new SelectorResolution($index, '/project');
+        self::assertCount(2, $resolver->positions('f')['1:22']);
+        self::assertSame([], $resolver->positions('missing'));
+    }
+
+    public function testAbsoluteResolvesAgainstCapturedDirectory(): void
+    {
+        $resolver = new SelectorResolution(new Index('s', []), '/project');
+        self::assertSame('/project/a.php', $resolver->absolute('src/../a.php'));
+        self::assertSame('/other/a.php', $resolver->absolute('/other/a.php'));
+    }
 }

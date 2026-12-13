@@ -2,6 +2,8 @@
 
 Pass `--config FILE` to read YAML settings. Configuration files are not discovered automatically. Without this option, the command uses defaults.
 
+The CLI takes its coverage mode from `--coverage`. For custom entry points, dispatch rules, operation evaluators or search callbacks, build a [profile in PHP](profiles.md) and pass a [search policy](search.md) to `derive`. These extensions run as trusted application code. YAML accepts only the data fields listed here.
+
 ## Example
 
 Save these settings as `deliver.yaml`:

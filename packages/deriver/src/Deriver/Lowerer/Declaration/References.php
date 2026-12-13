@@ -21,6 +21,10 @@ final class References
      */
     private array $calls = [];
     /**
+     * @var array<string, array<int, string|list<string>>> Owners at a call's starting byte, including composed traits
+     */
+    private array $locations = [];
+    /**
      * @var array<string, true>
      */
     private array $lexicalConstructors = [];
@@ -72,7 +76,10 @@ final class References
             if ($node !== $source->node && $this->nested($node, $source)) {
                 continue;
             }
-            $this->call($node, $source->symbol);
+            if ($node instanceof Expr\CallLike) {
+                $this->locate($source, $node->getStartFilePos());
+                $this->call($node, $source->symbol);
+            }
             $this->property($node, $source->symbol);
             if (str_starts_with($source->symbol, 'script:') && $node instanceof Expr\Variable) {
                 if (is_string($node->name)) {
@@ -83,6 +90,32 @@ final class References
             }
             array_push($pending, ...array_reverse($inspection->children($node)));
         }
+    }
+
+    /**
+     * Avoids a per-call array allocation for the common single owner.
+     */
+    public function locate(CallableSource $source, int $start): void
+    {
+        $existing = $this->locations[$source->path][$start] ?? null;
+        if ($existing === null) {
+            $this->locations[$source->path][$start] = $source->symbol;
+        } elseif ($existing !== $source->symbol) {
+            $owners = is_string($existing) ? [$existing] : $existing;
+            if (!in_array($source->symbol, $owners, true)) {
+                $this->locations[$source->path][$start] = [...$owners, $source->symbol];
+            }
+        }
+    }
+
+    /**
+     * @return list<string> Owners whose lowered calls can begin at this byte
+     */
+    public function at(string $path, int $line, int $column): array
+    {
+        $start = $this->index->lineMaps[$path]->starts[$line - 1] ?? null;
+        $owners = $start === null ? [] : ($this->locations[$path][$start + ($column - 1)] ?? []);
+        return is_string($owners) ? [$owners] : $owners;
     }
 
     /**
@@ -124,8 +157,12 @@ final class References
                     }
                 }
             }
-        } elseif ($node instanceof Expr\New_ && $node->class instanceof Node\Name) {
+        } elseif ($node instanceof Expr\New_) {
             $this->calls['*'][$owner] = true;
+            if (!$node->class instanceof Node\Name) {
+                $this->calls[''][$owner] = true;
+                return;
+            }
             $this->calls[$identity->key($node->class->toString() . '::__construct')][$owner] = true;
             if ($node->class->isSpecialClassName()) {
                 $this->lexicalConstructors[$owner] = true;

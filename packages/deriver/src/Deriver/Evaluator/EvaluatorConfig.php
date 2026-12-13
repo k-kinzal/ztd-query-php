@@ -18,6 +18,11 @@ final class EvaluatorConfig
     public readonly array $evaluators;
 
     /**
+     * @var array<string, array<string, list<Micro\ConfiguredEvaluator>>> Priority-ordered rules per operation and spelling
+     */
+    public readonly array $byOperation;
+
+    /**
      * Whether a configured evaluator can request predicate dependencies.
      */
     public readonly bool $hasBranchEvaluators;
@@ -32,6 +37,8 @@ final class EvaluatorConfig
         public readonly array $environment = [],
         public readonly bool $standardEvaluators = true,
         array $evaluators = [],
+        public readonly bool $correlatePredicates = false,
+        bool $hasRefinements = false,
     ) {
         $selectors = [];
         $identities = [];
@@ -45,6 +52,11 @@ final class EvaluatorConfig
         }
         usort($evaluators, static fn ($left, $right): int => $right->priority <=> $left->priority);
         $this->evaluators = $evaluators;
-        $this->hasBranchEvaluators = count(array_filter($evaluators, static fn (Micro\ConfiguredEvaluator $evaluator): bool => $evaluator->operation === 'branch')) > 0;
+        $byOperation = [];
+        foreach ($evaluators as $evaluator) {
+            $byOperation[$evaluator->operation][$evaluator->name][] = $evaluator;
+        }
+        $this->byOperation = $byOperation;
+        $this->hasBranchEvaluators = isset($byOperation['branch']) || $hasRefinements;
     }
 }

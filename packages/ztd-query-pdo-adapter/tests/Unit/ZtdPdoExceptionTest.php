@@ -89,4 +89,16 @@ final class ZtdPdoExceptionTest extends TestCase
         self::assertSame(9, $exception->getCode());
         self::assertNull($exception->errorInfo);
     }
+
+    public function testReportedCarriesTheSqlStateAndErrorInformationAsPdoDoes(): void
+    {
+        $previous = new RuntimeException('refused');
+
+        $exception = ZtdPdoException::reported('SQLSTATE[23000]: Integrity constraint violation: 19 m', ['23000', 19, 'm'], $previous);
+
+        self::assertSame('SQLSTATE[23000]: Integrity constraint violation: 19 m', $exception->getMessage());
+        self::assertSame('23000', $exception->getCode());
+        self::assertSame(['23000', 19, 'm'], $exception->errorInfo);
+        self::assertSame($previous, $exception->getPrevious());
+    }
 }

@@ -8,7 +8,7 @@ use Deriver\Deriver\Evaluator\Term;
 
 /**
  * One guarded call target with an optional replacement receiver binding.
- * @visibility root
+ * @visibility public
  * @example Naming an implementation
  *     (new \Deriver\Deriver\Evaluator\Call\Provider\DispatchTarget('Service::run'))->symbol // => 'Service::run'
  */

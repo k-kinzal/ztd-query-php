@@ -6,6 +6,9 @@ namespace ZtdQuery\Exception;
 
 /**
  * Exception thrown when a FOREIGN KEY constraint is violated.
+ *
+ * @template TValue = mixed
+ * @phpstan-type KeyValues list<TValue>
  */
 final class ForeignKeyViolationException extends SimulationException
 {
@@ -45,6 +48,9 @@ final class ForeignKeyViolationException extends SimulationException
      * @param string $constraintName Constraint that was not honoured
      * @param string $referencedTable Table the key points at
      * @param list<string> $referencedColumns Columns it points at
+     * @param KeyValues $values Values of the key in the child row, or empty when they are not known
+     * @param bool $stillReferenced Whether a referenced row the statement deleted or changed is still pointed at,
+     *     rather than a child row pointing at no row
      *
      * @return self Exception naming the constraint and what it points at
      */
@@ -54,6 +60,8 @@ final class ForeignKeyViolationException extends SimulationException
         string $constraintName,
         string $referencedTable,
         array $referencedColumns,
+        array $values = [],
+        bool $stillReferenced = false,
     ): self {
         return new self(
             $sql,
@@ -61,6 +69,8 @@ final class ForeignKeyViolationException extends SimulationException
             $constraintName,
             $referencedTable,
             $referencedColumns[0] ?? '',
+            $values,
+            $stillReferenced,
         );
     }
 
@@ -70,13 +80,17 @@ final class ForeignKeyViolationException extends SimulationException
      * @param string $constraintName The name of the foreign key constraint.
      * @param string $referencedTable The name of the referenced table.
      * @param string $referencedColumn The name of the referenced column.
+     * @param KeyValues $values Values of the key in the child row, or empty when they are not known
+     * @param bool $stillReferenced Whether a referenced row the statement deleted or changed is still pointed at
      */
     public function __construct(
         string $sql,
         string $tableName,
         string $constraintName,
         string $referencedTable,
-        string $referencedColumn
+        string $referencedColumn,
+        private readonly array $values = [],
+        private readonly bool $stillReferenced = false,
     ) {
         parent::__construct(sprintf(
             "Foreign key constraint '%s' violated: referenced row not found in '%s.%s'.",
@@ -129,5 +143,25 @@ final class ForeignKeyViolationException extends SimulationException
     public function getReferencedColumn(): string
     {
         return $this->referencedColumn;
+    }
+
+    /**
+     * Answers the values of the key in the child row.
+     *
+     * @return KeyValues The values, in the order of the key's columns, or empty when they are not known
+     */
+    public function getValues(): array
+    {
+        return $this->values;
+    }
+
+    /**
+     * Answers whether the statement deleted or changed a referenced row that a child row still points at.
+     *
+     * @return bool True for a referenced row that is still pointed at, false for a child row pointing at no row
+     */
+    public function isStillReferenced(): bool
+    {
+        return $this->stillReferenced;
     }
 }

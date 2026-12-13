@@ -9,11 +9,10 @@ use Deriver\Exception\InvalidInputException;
 /**
  * A declared application entry and its explicitly supplied initial inputs.
  *
- * Properties give the receiver object its initial state. Each key names a declared instance
- * property as seen from the entry method's class; unspecified properties stay symbolic values
- * of their declared types, and a supplied value must satisfy the declared type.
+ * Properties describe initial state for reads on the receiver. The consumer supplies
+ * values consistent with the entry signature and declared property types.
  *
- * @visibility root
+ * @visibility public
  * @example Declaring an entry
  *     (new \Deriver\Deriver\Evaluator\Request\EntryPoint('App\\run'))->symbol // => 'App\\run'
  * @example Supplying the receiver's initial property values
@@ -28,7 +27,7 @@ final class EntryPoint
      * @param \Deriver\Deriver\Evaluator\Term|null $receiver Initial receiver identity, if supplied
      * @param array<string, \Deriver\Deriver\Evaluator\Term> $properties Initial receiver property values keyed by property name
      * @param array<string, \Deriver\Deriver\Evaluator\Term> $captures Explicit lexical captures for closure entries; omitted captures remain symbolic and undeclared names are rejected at derivation
-     * @param bool $symbolicArguments Whether omitted parameters range over all valid inputs, including enum cases
+     * @param bool $symbolicArguments Whether omitted parameters remain external inputs instead of selecting defaults
      * @throws InvalidInputException If a property key is not a PHP property name
      */
     public function __construct(

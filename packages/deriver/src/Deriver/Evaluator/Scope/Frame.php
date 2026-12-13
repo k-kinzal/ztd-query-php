@@ -37,6 +37,14 @@ final class Frame
     }
 
     /**
+     * Explicit framework inputs remain independent of ordinary source invocations.
+     */
+    public function discoversCallers(): bool
+    {
+        return !$this->invocation && !str_starts_with($this->identity, 'entry:');
+    }
+
+    /**
 
      * Selects one loop-carried definition version without advancing application state.
 

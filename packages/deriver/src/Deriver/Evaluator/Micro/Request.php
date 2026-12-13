@@ -25,7 +25,7 @@ final class Request
      * Captures one evaluation site without evaluating its children.
      * @throws EvaluationContractException If no operation site is supplied
      */
-    public function __construct(public readonly Evaluator $engine, public readonly Frame $frame, public readonly ?Instruction $instruction, public readonly int $depth, public readonly ?string $function = null, public readonly ?Site $site = null)
+    public function __construct(public readonly Evaluator $engine, public readonly Frame $frame, public readonly ?Instruction $instruction, public readonly int $depth, public readonly ?string $function = null, public readonly ?Site $site = null, public readonly ?Term $receiver = null)
     {
         if ($site === null && $instruction === null) {
             throw new EvaluationContractException('An evaluation request requires an operation site.');

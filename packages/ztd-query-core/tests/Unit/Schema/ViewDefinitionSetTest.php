@@ -104,4 +104,19 @@ final class ViewDefinitionSetTest extends TestCase
     {
         self::assertSame([], (new ViewDefinitionSet())->orderedDefinitions());
     }
+
+    public function testUseNamespaceKeepsTheViewsOfEachNamespaceApart(): void
+    {
+        $definitions = new ViewDefinitionSet();
+        $view = new ViewDefinition('active users query', ['users']);
+        $definitions->register('active_users', $view);
+
+        $definitions->useNamespace('b');
+        self::assertFalse($definitions->has('active_users'));
+        self::assertFalse($definitions->hasAnyViews());
+        $definitions->useNamespace('b');
+
+        $definitions->useNamespace(null);
+        self::assertSame(['active_users' => $view], $definitions->orderedDefinitions());
+    }
 }

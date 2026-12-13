@@ -77,6 +77,12 @@ $provider = new FixtureProvider($faker, dialect: 'mysql', version: 'mysql-8.0.44
 $provider->getVersion(); // 'mysql-8.0.44'
 ```
 
+Each statement is analyzed with [SQL Semantics](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md), using the grammar of the selected release:
+
+- A statement the release cannot parse throws `InvalidSqlException`. So does a statement the server refuses because a column is defined twice or a key names a column the table lacks.
+- Names are read as the server stores them. PostgreSQL folds unquoted names to lowercase, so `CREATE TABLE Users (ID int)` defines the table `users` with the column `id`.
+- Generated rows leave out the columns the server fills: `AUTO_INCREMENT` columns in MySQL, serial and identity columns in PostgreSQL, and the `INTEGER PRIMARY KEY` that aliases the rowid in SQLite. They also leave out generated columns.
+
 `DatabaseFixtureProvider` detects the release of the connected server:
 
 ```php

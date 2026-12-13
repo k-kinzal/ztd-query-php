@@ -14,10 +14,13 @@ use SqlSemantics\Span;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Projection\UpsertProjection;
 use ZtdQuery\Platform\MySql\Rewrite\Projection\WriteSelect;
+use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\ShadowStore;
@@ -74,10 +77,11 @@ final class UpsertProjectionTest extends TestCase
 
         $existing = ' FROM `years` AS `__ztd_existing` WHERE ((`__ztd_existing`.`id` = `__ztd_incoming`.`id`)) LIMIT 1)';
         $incoming = '(CAST(CAST(`__ztd_incoming`.`y` AS UNSIGNED) AS YEAR))';
+        $year = (new ColumnStorage(new MySqlCastRenderer()))->assign($incoming, 'y', (new MySqlColumnTypeMapper())->map('YEAR'));
         self::assertSame(
             'SELECT `__ztd_incoming`.`id` AS `id`, `__ztd_incoming`.`y` AS `y`, `__ztd_incoming`.`n` AS `n`,'
-            . " (SELECT LPAD(CAST(CAST($incoming AS YEAR) AS CHAR), 4, '0')" . $existing . ' AS `__ztd_upsert_value_0`,'
-            . " (SELECT CAST(((CAST($incoming AS YEAR)) + 1) AS SIGNED)" . $existing . ' AS `__ztd_upsert_value_1`'
+            . ' (SELECT ' . $year . $existing . ' AS `__ztd_upsert_value_0`,'
+            . ' (SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('((CAST(CAST(' . $year . ' AS UNSIGNED) AS YEAR)) + 1)', 'n', (new MySqlColumnTypeMapper())->map('INT')) . $existing . ' AS `__ztd_upsert_value_1`'
             . ' FROM (SELECT 1 AS `id`) AS `__ztd_incoming`',
             $select->select,
         );
@@ -226,5 +230,16 @@ final class UpsertProjectionTest extends TestCase
             $projection->conflict([['a', 'b'], [], ['c']]),
         );
         self::assertSame('FALSE', $projection->conflict([[]]));
+    }
+
+    public function testDeclaredName(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO years (y) VALUES (1) ON DUPLICATE KEY UPDATE y = 2');
+        self::assertNotNull($statement);
+        $projection = new UpsertProjection($statement, SourceText::of($statement), new StatementTokens($statement));
+        $type = (new MySqlColumnTypeMapper())->map('INT');
+
+        self::assertSame('Year', $projection->declaredName('YEAR', ['Year' => $type]));
+        self::assertSame('other', $projection->declaredName('other', ['Year' => $type]));
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Rewrite;
 
 use RuntimeException;
+use ZtdQuery\Schema\ResultColumnOrigin;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 
 /**
@@ -38,11 +39,20 @@ final class RewritePlan
     private AffectedRowsMode $affectedRowsMode;
 
     /**
+     * @var list<ResultColumnOrigin|null>
+     */
+    private array $resultColumns;
+
+    private ?int $generatedKey;
+
+    /**
      * @param string $sql Rewritten SQL.
      * @param QueryKind $kind Classified kind of the statement.
      * @param ShadowMutation|null $mutation Optional mutation to apply after execution.
      * @param ReturningProjection|null $returningProjection Optional client-visible write projection.
      * @param AffectedRowsMode $affectedRowsMode Observable affected-row convention.
+     * @param list<ResultColumnOrigin|null> $resultColumns The session table column each result column reads as it is, null for the others.
+     * @param int|null $generatedKey The first key the statement generates for the rows it inserts, or null when it generates none.
      */
     public function __construct(
         string $sql,
@@ -50,12 +60,16 @@ final class RewritePlan
         ?ShadowMutation $mutation = null,
         ?ReturningProjection $returningProjection = null,
         AffectedRowsMode $affectedRowsMode = AffectedRowsMode::Changed,
+        array $resultColumns = [],
+        ?int $generatedKey = null,
     ) {
         $this->sql = $sql;
         $this->kind = $kind;
         $this->mutation = $mutation;
         $this->returningProjection = $returningProjection;
         $this->affectedRowsMode = $affectedRowsMode;
+        $this->resultColumns = $resultColumns;
+        $this->generatedKey = $generatedKey;
     }
 
     /**
@@ -120,5 +134,28 @@ final class RewritePlan
     public function affectedRowsMode(): AffectedRowsMode
     {
         return $this->affectedRowsMode;
+    }
+
+    /**
+     * The session table column each result column of a read reads as it is, by position.
+     *
+     * A column computed from others, or read from anything but a session table, has null. A plan
+     * that does not know its result columns has none at all.
+     *
+     * @return list<ResultColumnOrigin|null>
+     */
+    public function resultColumns(): array
+    {
+        return $this->resultColumns;
+    }
+
+    /**
+     * Answers the first key the statement generates for the rows it inserts, or null when it generates none.
+     *
+     * It is what MySQL's LAST_INSERT_ID() answers after the statement, when the statement inserts a row.
+     */
+    public function generatedKey(): ?int
+    {
+        return $this->generatedKey;
     }
 }

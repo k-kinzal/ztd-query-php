@@ -306,4 +306,63 @@ class ShadowStoreTest extends TestCase
 
         self::assertSame([['id' => 2, 'name' => 'a'], ['id' => 3, 'name' => 'b'], ['id' => 4, 'name' => 'c']], $store->get('t'));
     }
+
+    public function testUseNamespaceKeepsTheTablesOfEachNamespaceApart(): void
+    {
+        $store = new ShadowStore();
+        $store->set('contacts', [['id' => 1, 'name' => 'tenant-a']]);
+
+        $store->useNamespace('b');
+        self::assertSame('b', $store->namespace());
+        self::assertFalse($store->has('contacts'));
+        $store->set('contacts', [['id' => 2, 'name' => 'tenant-b']]);
+        self::assertSame(['contacts' => [['id' => 1, 'name' => 'tenant-a']]], $store->getAllIn(null));
+        self::assertSame([], $store->getAllIn('c'));
+        $store->useNamespace('b');
+
+        $store->useNamespace(null);
+        self::assertNull($store->namespace());
+        self::assertSame([['id' => 1, 'name' => 'tenant-a']], $store->get('contacts'));
+        self::assertSame(['contacts' => [['id' => 2, 'name' => 'tenant-b']]], $store->getAllIn('b'));
+        self::assertSame(['contacts' => [['id' => 1, 'name' => 'tenant-a']]], $store->getAllIn(null));
+    }
+
+    public function testRestoreRestoresEveryNamespaceAndKeepsTheCurrentOne(): void
+    {
+        $store = new ShadowStore();
+        $store->set('contacts', [['id' => 1]]);
+        $snapshot = $store->snapshot();
+        $store->useNamespace('b');
+        $store->set('contacts', [['id' => 2]]);
+        $store->useNamespace(null);
+        $store->set('contacts', [['id' => 3]]);
+        $store->useNamespace('b');
+
+        $store->restore($snapshot);
+
+        self::assertSame('b', $store->namespace());
+        self::assertFalse($store->has('contacts'));
+        $store->useNamespace(null);
+        self::assertSame([['id' => 1]], $store->get('contacts'));
+        $store->clear();
+        self::assertSame([], $store->getAllIn('b'));
+    }
+
+    public function testNamespaceAnswersTheNamespaceTheStoreReadsAndWrites(): void
+    {
+        $store = new ShadowStore();
+        self::assertNull($store->namespace());
+        $store->useNamespace('b');
+        self::assertSame('b', $store->namespace());
+    }
+
+    public function testGetAllInAnswersTheTablesOfAnyNamespace(): void
+    {
+        $store = new ShadowStore();
+        $store->set('contacts', [['id' => 1]]);
+        $store->useNamespace('b');
+
+        self::assertSame(['contacts' => [['id' => 1]]], $store->getAllIn(null));
+        self::assertSame([], $store->getAllIn('b'));
+    }
 }

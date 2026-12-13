@@ -63,12 +63,12 @@ final class Enumerator
     }
 
     /**
-
+     * Keeps the evidence and guards of a buffered final group on overflow.
      * @param array{Term, array<string, bool|string>} $current
-
+     * @param list<array{Term, array<string, bool|string>}> $buffer
      */
-    public function remainder(array $current): Term
+    public function remainder(array $current, array $buffer = []): Term
     {
-        return (new Choices())->make([$current, ...array_reverse($this->pending)]);
+        return (new Choices())->make([...$buffer, $current, ...array_reverse($this->pending)]);
     }
 }

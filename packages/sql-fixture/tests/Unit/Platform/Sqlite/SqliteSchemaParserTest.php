@@ -19,15 +19,16 @@ use SqlFixture\Schema\TableSchema;
 #[UsesClass(SchemaParseException::class)]
 #[CoversClass(\SqlFixture\Platform\Sqlite\Schema\ColumnParser::class)]
 #[CoversClass(\SqlFixture\Platform\Sqlite\Schema\DefaultExpression::class)]
-#[CoversClass(\SqlFixture\Platform\Sqlite\Schema\DefinitionList::class)]
-#[CoversClass(\SqlFixture\Platform\Sqlite\Schema\TableSyntax::class)]
+#[CoversClass(\SqlFixture\Platform\Sqlite\Schema\TableDefinition::class)]
 #[CoversClass(\SqlFixture\Platform\Sqlite\Schema\TypeDeclaration::class)]
-#[CoversClass(\SqlFixture\Schema\DefinitionSegments::class)]
 #[UsesClass(\SqlFixture\Schema\SchemaParserInterface::class)]
 #[UsesClass(\SqlFixture\Schema\TypeShape::class)]
 #[UsesClass(\SqlFixture\Schema\Exception\InvalidSqlException::class)]
 #[UsesClass(\SqlFixture\Schema\Exception\ExpectedCreateTableException::class)]
 #[UsesClass(\SqlFixture\Schema\Exception\MissingColumnDefinitionsException::class)]
+#[UsesClass(\SqlFixture\Version\ServerVersion::class)]
+#[UsesClass(\SqlFixture\Version\Releases::class)]
+#[UsesClass(\SqlFixture\Version\UnsupportedVersionException::class)]
 final class SqliteSchemaParserTest extends TestCase
 {
     #[Test]
@@ -118,8 +119,31 @@ final class SqliteSchemaParserTest extends TestCase
         $schema = (new SqliteSchemaParser())->parse($sql);
 
         self::assertSame(['a', 'b'], $schema->primaryKeys);
+        self::assertFalse($schema->columns['a']->autoIncrement);
+        self::assertTrue($schema->columns['a']->nullable);
+        self::assertTrue($schema->columns['b']->nullable);
+    }
+
+    #[Test]
+    public function testParseWithoutRowidPrimaryKeyIsNotNull(): void
+    {
+        $sql = 'CREATE TABLE test (a INTEGER, b TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID';
+        $schema = (new SqliteSchemaParser())->parse($sql);
+
+        self::assertSame(['a', 'b'], $schema->primaryKeys);
+        self::assertFalse($schema->columns['a']->autoIncrement);
         self::assertFalse($schema->columns['a']->nullable);
         self::assertFalse($schema->columns['b']->nullable);
+    }
+
+    #[Test]
+    public function testParseSingleIntegerTableLevelPrimaryKeyIsFilledWithTheRowid(): void
+    {
+        $sql = 'CREATE TABLE test (a INTEGER, b TEXT, PRIMARY KEY (a DESC))';
+        $schema = (new SqliteSchemaParser())->parse($sql);
+
+        self::assertTrue($schema->columns['a']->autoIncrement);
+        self::assertFalse($schema->columns['a']->nullable);
     }
 
     #[Test]
@@ -262,9 +286,9 @@ final class SqliteSchemaParserTest extends TestCase
     }
 
     #[Test]
-    public function testThrowsExceptionForEmptyTable(): void
+    public function testRejectsATableWithoutColumnsAsSqliteDoes(): void
     {
-        $this->expectException(\SqlFixture\Schema\Exception\MissingColumnDefinitionsException::class);
+        $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
         (new SqliteSchemaParser())->parse('CREATE TABLE test ()');
     }
 
@@ -311,7 +335,7 @@ final class SqliteSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (flag INTEGER DEFAULT 1)';
         $schema = (new SqliteSchemaParser())->parse($sql);
 
-        self::assertTrue($schema->columns['flag']->default);
+        self::assertSame(1, $schema->columns['flag']->default);
     }
 
     #[Test]
@@ -320,7 +344,7 @@ final class SqliteSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (flag INTEGER DEFAULT 0)';
         $schema = (new SqliteSchemaParser())->parse($sql);
 
-        self::assertFalse($schema->columns['flag']->default);
+        self::assertSame(0, $schema->columns['flag']->default);
     }
 
     #[Test]
@@ -356,17 +380,17 @@ final class SqliteSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (val INTEGER DEFAULT (1+2))';
         $schema = (new SqliteSchemaParser())->parse($sql);
 
-        self::assertSame('(1+2)', $schema->columns['val']->default);
+        self::assertSame('1+2', $schema->columns['val']->default);
     }
 
     #[Test]
-    public function testParseIntegerPrimaryKeyNotAutoincrement(): void
+    public function testParseIntegerPrimaryKeyDescIsNotFilledWithTheRowid(): void
     {
-        $sql = 'CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT)';
+        $sql = 'CREATE TABLE test (id INTEGER PRIMARY KEY DESC, name TEXT)';
         $schema = (new SqliteSchemaParser())->parse($sql);
 
         self::assertFalse($schema->columns['id']->autoIncrement);
-        self::assertFalse($schema->columns['id']->nullable);
+        self::assertTrue($schema->columns['id']->nullable);
     }
 
     #[Test]
@@ -385,7 +409,7 @@ final class SqliteSchemaParserTest extends TestCase
         $schema = (new SqliteSchemaParser())->parse($sql);
 
         self::assertFalse($schema->columns['code']->autoIncrement);
-        self::assertFalse($schema->columns['code']->nullable);
+        self::assertTrue($schema->columns['code']->nullable);
     }
 
     #[Test]
@@ -530,11 +554,11 @@ final class SqliteSchemaParserTest extends TestCase
     }
 
     #[Test]
-    public function testParseIntegerPrimaryKeyWithoutAutoincrementIsNotAutoIncrement(): void
+    public function testParseIntegerPrimaryKeyWithoutAutoincrementIsFilledWithTheRowid(): void
     {
         $sql = 'CREATE TABLE test (id INTEGER PRIMARY KEY)';
         $schema = (new SqliteSchemaParser())->parse($sql);
-        self::assertFalse($schema->columns['id']->autoIncrement);
+        self::assertTrue($schema->columns['id']->autoIncrement);
     }
 
     #[Test]
@@ -543,7 +567,7 @@ final class SqliteSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (code TEXT PRIMARY KEY, name TEXT)';
         $schema = (new SqliteSchemaParser())->parse($sql);
         self::assertFalse($schema->columns['code']->autoIncrement);
-        self::assertFalse($schema->columns['code']->nullable);
+        self::assertTrue($schema->columns['code']->nullable);
     }
 
     #[Test]
@@ -611,7 +635,8 @@ final class SqliteSchemaParserTest extends TestCase
         $schema = (new SqliteSchemaParser())->parse($sql);
 
         self::assertSame(['a', 'b'], $schema->primaryKeys);
-        self::assertFalse($schema->columns['a']->nullable);
+        self::assertTrue($schema->columns['a']->nullable);
+        self::assertFalse($schema->columns['a']->autoIncrement);
     }
 
     #[Test]
@@ -673,7 +698,7 @@ final class SqliteSchemaParserTest extends TestCase
         self::assertSame('current_timestamp', $schema->columns['col_ts']->default);
         self::assertSame('current_date', $schema->columns['col_date']->default);
         self::assertSame('current_time', $schema->columns['col_time']->default);
-        self::assertSame('(1+2)', $schema->columns['col_expr']->default);
+        self::assertSame('1+2', $schema->columns['col_expr']->default);
     }
 
     #[Test]
@@ -760,37 +785,33 @@ final class SqliteSchemaParserTest extends TestCase
     }
 
     #[Test]
-    public function testParseConstraintBeforeColumn(): void
-    {
-        $sql = <<<'SQL'
-            CREATE TABLE test (
-                id INTEGER,
-                PRIMARY KEY (id),
-                name TEXT NOT NULL
-            )
-            SQL;
-
-        $schema = (new SqliteSchemaParser())->parse($sql);
-
-        self::assertCount(2, $schema->columns);
-        self::assertArrayHasKey('id', $schema->columns);
-        self::assertArrayHasKey('name', $schema->columns);
-        self::assertSame('TEXT', $schema->columns['name']->type);
-        self::assertFalse($schema->columns['name']->nullable);
-    }
-
-    #[Test]
-    public function testParseMultipleConstraintsBetweenColumns(): void
+    public function testRejectsAColumnAfterATableConstraintAsSqliteDoes(): void
     {
         $sql = <<<'SQL'
             CREATE TABLE test (
                 id INTEGER,
                 CONSTRAINT pk PRIMARY KEY (id),
                 UNIQUE (id),
+                name TEXT NOT NULL
+            )
+            SQL;
+
+        $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
+        (new SqliteSchemaParser())->parse($sql);
+    }
+
+    #[Test]
+    public function testParseMultipleConstraintsAfterColumns(): void
+    {
+        $sql = <<<'SQL'
+            CREATE TABLE test (
+                id INTEGER,
                 name TEXT NOT NULL,
                 email TEXT,
-                CHECK (name <> ''),
-                age INTEGER
+                age INTEGER,
+                CONSTRAINT pk PRIMARY KEY (id),
+                UNIQUE (id),
+                CHECK (name <> '')
             )
             SQL;
 
@@ -801,6 +822,7 @@ final class SqliteSchemaParserTest extends TestCase
         self::assertArrayHasKey('email', $schema->columns);
         self::assertArrayHasKey('age', $schema->columns);
         self::assertSame('INTEGER', $schema->columns['age']->type);
+        self::assertSame(['id'], $schema->primaryKeys);
     }
 
     #[Test]
@@ -811,7 +833,7 @@ final class SqliteSchemaParserTest extends TestCase
 
         self::assertFalse($schema->columns['code']->autoIncrement);
         self::assertSame('TEXT', $schema->columns['code']->type);
-        self::assertFalse($schema->columns['code']->nullable);
+        self::assertTrue($schema->columns['code']->nullable);
     }
 
     #[Test]
@@ -839,7 +861,7 @@ final class SqliteSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (val INTEGER DEFAULT (10 * 2))';
         $schema = (new SqliteSchemaParser())->parse($sql);
 
-        self::assertSame('(10 * 2)', $schema->columns['val']->default);
+        self::assertSame('10 * 2', $schema->columns['val']->default);
     }
 
     #[Test]
@@ -917,7 +939,7 @@ final class SqliteSchemaParserTest extends TestCase
     }
 
     #[Test]
-    public function testParseIntegerPrimaryKeyWithTextPrimaryKeyElseBranch(): void
+    public function testRejectsASecondPrimaryKeyAsSqliteDoes(): void
     {
         $sql = <<<'SQL'
             CREATE TABLE test (
@@ -927,10 +949,8 @@ final class SqliteSchemaParserTest extends TestCase
             )
             SQL;
 
-        $schema = (new SqliteSchemaParser())->parse($sql);
-
-        self::assertTrue($schema->columns['id']->autoIncrement);
-        self::assertFalse($schema->columns['code']->autoIncrement);
+        $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
+        (new SqliteSchemaParser())->parse($sql);
     }
 
     #[Test]
@@ -948,7 +968,7 @@ final class SqliteSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (user_id INTEGER DEFAULT 1 REFERENCES users(id))';
         $schema = (new SqliteSchemaParser())->parse($sql);
 
-        self::assertTrue($schema->columns['user_id']->default);
+        self::assertSame(1, $schema->columns['user_id']->default);
     }
 
     #[Test]
@@ -978,5 +998,70 @@ final class SqliteSchemaParserTest extends TestCase
         $schema = (new SqliteSchemaParser())->parse($sql);
 
         self::assertSame('test', $schema->tableName);
+    }
+
+    #[Test]
+    public function testRejectsAColumnDefinedTwiceAsSqliteDoes(): void
+    {
+        try {
+            (new SqliteSchemaParser())->parse('CREATE TABLE test (id INTEGER, id TEXT)');
+            self::fail('A column defined twice was accepted');
+        } catch (\SqlFixture\Schema\Exception\InvalidSqlException $e) {
+            self::assertInstanceOf(\SqlSemantics\AnalysisException::class, $e->getPrevious());
+        }
+    }
+
+    #[Test]
+    public function testRejectsAStatementThatIsNotCreateTable(): void
+    {
+        $this->expectException(\SqlFixture\Schema\Exception\ExpectedCreateTableException::class);
+        (new SqliteSchemaParser())->parse('CREATE VIEW v AS SELECT 1 AS a');
+    }
+
+    #[Test]
+    public function testRejectsAnEmptyStatement(): void
+    {
+        $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
+        $this->expectExceptionMessage('No statements found');
+        (new SqliteSchemaParser())->parse('-- nothing');
+    }
+
+    #[Test]
+    public function testRejectsAReleaseThatIsNotSupported(): void
+    {
+        $this->expectException(\SqlFixture\Version\UnsupportedVersionException::class);
+        new SqliteSchemaParser('sqlite-3.8.0');
+    }
+
+    #[Test]
+    public function testReadsTheTypeSqliteRecords(): void
+    {
+        $schema = (new SqliteSchemaParser('sqlite-3.47.2'))->parse(
+            'CREATE TABLE test (a INT GENERATED ALWAYS AS (1) VIRTUAL, b unsigned big int, c VARCHAR ( 10 ), d AS (2))',
+        );
+
+        self::assertSame('INT', $schema->columns['a']->type);
+        self::assertTrue($schema->columns['a']->generated);
+        self::assertSame('UNSIGNED BIG INT', $schema->columns['b']->type);
+        self::assertSame('VARCHAR', $schema->columns['c']->type);
+        self::assertSame(10, $schema->columns['c']->length);
+        self::assertSame('BLOB', $schema->columns['d']->type);
+        self::assertTrue($schema->columns['d']->generated);
+    }
+
+    #[Test]
+    public function testReadsDefaultsAsSqliteStoresThem(): void
+    {
+        $schema = (new SqliteSchemaParser())->parse(
+            "CREATE TABLE test (a DEFAULT abc, b DEFAULT \"dq\", c DEFAULT 0x10, d DEFAULT (-(4)), e DEFAULT 'it''s', f DEFAULT TRUE, g DEFAULT x'00')",
+        );
+
+        self::assertSame('abc', $schema->columns['a']->default);
+        self::assertSame('dq', $schema->columns['b']->default);
+        self::assertSame(16, $schema->columns['c']->default);
+        self::assertSame(-4, $schema->columns['d']->default);
+        self::assertSame("it's", $schema->columns['e']->default);
+        self::assertTrue($schema->columns['f']->default);
+        self::assertSame("x'00'", $schema->columns['g']->default);
     }
 }

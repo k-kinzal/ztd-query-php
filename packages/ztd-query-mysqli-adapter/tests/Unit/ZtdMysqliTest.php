@@ -16,11 +16,11 @@ use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Testcontainers\Testcontainers;
+use Tests\Fake\MysqliProperties;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliPoll;
-use ZtdQuery\Adapter\Mysqli\Native\MysqliPropertyReader;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliStatementBindingBridge;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
@@ -43,7 +43,6 @@ use ZtdQuery\Sql\TransactionStatement;
 #[CoversClass(\ZtdQuery\Adapter\Mysqli\Session\MultiQueryExecution::class)]
 #[Large]
 #[UsesClass(MysqliConnection::class)]
-#[UsesClass(MysqliPropertyReader::class)]
 #[UsesClass(MysqliPoll::class)]
 #[UsesClass(ZtdMysqliStatement::class)]
 #[UsesClass(\ZtdQuery\Adapter\Mysqli\Session\StatementExecution::class)]
@@ -546,6 +545,21 @@ final class ZtdMysqliTest extends TestCase
             $ztd->query('CREATE TEMPORARY TABLE counts (id INT)');
             self::assertTrue($ztd->query('INSERT INTO counts VALUES (1), (2)'));
             self::assertSame(2, $ztd->lastAffectedRows());
+        } finally {
+            $connection->close();
+        }
+    }
+
+    public function testLastInsertIdAnswersTheKeyTheLastSimulatedInsertGenerated(): void
+    {
+        $connection = \Tests\Fake\MysqliServer::connect();
+        try {
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            self::assertSame(0, $ztd->lastInsertId());
+            $ztd->query('CREATE TABLE numbered (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(5))');
+            $ztd->query("INSERT INTO numbered (name) VALUES ('a'), ('b')");
+
+            self::assertSame(1, $ztd->lastInsertId());
         } finally {
             $connection->close();
         }
@@ -1393,6 +1407,114 @@ final class ZtdMysqliTest extends TestCase
             $nativeTarget->close();
             $adapterTarget->close();
             $connection->close();
+        }
+    }
+
+    public function testConnectionPropertiesAfterAReadAreTheNativeOnes(): void
+    {
+        $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
+        $table = 'items_' . bin2hex(random_bytes(4));
+        $ddl = "CREATE TABLE $table (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL)";
+        $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $ztd->query($ddl);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->query($ddl);
+        try {
+            $read = static function (mysqli $connection) use ($table): array {
+                $connection->query("INSERT INTO $table (name) VALUES ('a'), ('b')");
+                $result = $connection->query("SELECT id, name FROM $table ORDER BY id");
+                self::assertInstanceOf(mysqli_result::class, $result);
+                $properties = MysqliProperties::connection($connection);
+                $result->free();
+
+                return $properties;
+            };
+            self::assertSame($read($native), $read($ztd));
+            self::assertSame($native->server_info, $ztd->server_info);
+            self::assertSame($native->server_version, $ztd->server_version);
+            self::assertSame($native->protocol_version, $ztd->protocol_version);
+            self::assertSame($native->host_info, $ztd->host_info);
+            self::assertSame($native->client_info, $ztd->client_info);
+            self::assertNotSame($native->thread_id, $ztd->thread_id);
+        } finally {
+            $native->query("DROP TABLE $table");
+            $native->close();
+            $ztd->close();
+        }
+    }
+
+    public function testAFailedQueryLeavesTheServerErrorWithReportingOff(): void
+    {
+        $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
+        $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $missing = 'missing_' . bin2hex(random_bytes(4));
+        mysqli_report(MYSQLI_REPORT_OFF);
+        try {
+            $fail = static function (mysqli $connection) use ($missing): array {
+                $connection->query('SELECT 1, 2, 3');
+
+                return [$connection->query("SELECT * FROM $missing"), MysqliProperties::connection($connection)];
+            };
+            $expected = $fail($native);
+            self::assertFalse($expected[0]);
+            self::assertSame([1146, "Table '{$endpoint->database}.$missing' doesn't exist", '42S02'], [$expected[1]['errno'], $expected[1]['error'], $expected[1]['sqlstate']]);
+            self::assertSame($expected, $fail($ztd));
+        } finally {
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+            $native->close();
+            $ztd->close();
+        }
+    }
+
+    public function testAFailedPrepareLeavesTheServerErrorWithReportingOff(): void
+    {
+        $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
+        $table = 'items_' . bin2hex(random_bytes(4));
+        $ddl = "CREATE TABLE $table (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL)";
+        $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $ztd->query($ddl);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->query($ddl);
+        mysqli_report(MYSQLI_REPORT_OFF);
+        try {
+            $fail = static function (mysqli $connection) use ($table): array {
+                $connection->query('SELECT 1, 2, 3');
+
+                return [$connection->prepare("SELECT nope FROM $table"), MysqliProperties::connection($connection)];
+            };
+            $expected = $fail($native);
+            self::assertFalse($expected[0]);
+            self::assertSame([1054, "Unknown column 'nope' in 'field list'", '42S22'], [$expected[1]['errno'], $expected[1]['error'], $expected[1]['sqlstate']]);
+            self::assertSame($expected, $fail($ztd));
+        } finally {
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+            $native->query("DROP TABLE $table");
+            $native->close();
+            $ztd->close();
+        }
+    }
+
+    public function testMysqli_pollPollsTheZtdMysqliItself(): void
+    {
+        $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
+        $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        try {
+            $poll = static function (mysqli $connection): void {
+                self::assertTrue($connection->query("SELECT 'ready' AS name", MYSQLI_ASYNC));
+                $read = $error = $reject = [$connection];
+                self::assertSame(1, mysqli_poll($read, $error, $reject, 5));
+                self::assertSame([1, 0, 0], [count($read), count($error), count($reject)]);
+                $result = $connection->reap_async_query();
+                self::assertInstanceOf(mysqli_result::class, $result);
+                self::assertSame([['name' => 'ready']], $result->fetch_all(MYSQLI_ASSOC));
+            };
+            $poll($native);
+            $poll($ztd);
+        } finally {
+            $native->close();
+            $ztd->close();
         }
     }
 }

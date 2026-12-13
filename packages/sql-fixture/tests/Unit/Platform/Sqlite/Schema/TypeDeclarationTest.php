@@ -5,34 +5,54 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Sqlite\Schema;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SqlFixture\Platform\Sqlite\Schema\TypeDeclaration as Subject;
+use SqlSemantics\Platform\Sqlite\Semantics;
 
 #[CoversClass(Subject::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\SqlFixture\Schema\TypeShape::class)]
 final class TypeDeclarationTest extends TestCase
 {
-    public function testExtractTypeStopsAtConstraints(): void
+    /**
+     * @return array<string, array{string, string, ?int, ?int, ?int}>
+     */
+    public static function providerTypes(): array
     {
-        self::assertSame('VARCHAR', (new Subject())->extractType('varchar(10) NOT NULL'));
+        return [
+            'length before a constraint' => ['varchar(10) NOT NULL', 'VARCHAR', 10, null, null],
+            'precision and scale' => ['NUMERIC(8, 2)', 'NUMERIC', null, 8, 2],
+            'constraint is not a type parameter' => ['INTEGER CHECK (c IN (1, 2))', 'INTEGER', null, null, null],
+            'several words' => ['unsigned big int', 'UNSIGNED BIG INT', null, null, null],
+            'several words with a length' => ['native character(70)', 'NATIVE CHARACTER', 70, null, null],
+            'generated column type' => ['INT GENERATED ALWAYS AS (1)', 'INT', null, null, null],
+            'quoted' => ['"my type"', 'MY TYPE', null, null, null],
+            'quoted with a length SQLite does not record' => ["'text' (5)", 'TEXT', null, null, null],
+            'quoted string before other words' => ['"x" "real"', 'X', null, null, null],
+            'quoted word after a name' => ["x 'y' (1)", "X 'Y'", 1, null, null],
+            'no type' => ['', 'BLOB', null, null, null],
+        ];
     }
 
-    public function testParseExtractsNumericAndStringDimensions(): void
+    #[DataProvider('providerTypes')]
+    public function testParseReadsTheTypeSqliteRecords(string $type, string $name, ?int $length, ?int $precision, ?int $scale): void
     {
-        $decimal = (new Subject())->parse('NUMERIC(8, 2)');
-        self::assertSame('NUMERIC', $decimal->type);
-        self::assertSame(8, $decimal->precision);
-        self::assertSame(2, $decimal->scale);
-        self::assertSame(10, (new Subject())->parse('VARCHAR(10)')->length);
+        $statement = (new Semantics())->analyze("CREATE TABLE t (c {$type})");
+        $shape = (new Subject())->parse($statement->tree()->find('columnname')[0], $statement->declarations()[0]->columns[0]->type);
+
+        self::assertSame([$name, $length, $precision, $scale], [$shape->type, $shape->length, $shape->precision, $shape->scale]);
     }
 
-    public function testParseDoesNotConsumeAConstraintAsATypeParameter(): void
+    public function testNameUsesTheRecordedTypeUnlessWordsPrecedeParentheses(): void
     {
-        $shape = (new Subject())->parse('INTEGER CHECK (value IN (1, 2))');
-        self::assertSame('INTEGER', $shape->type);
-        self::assertNull($shape->length);
-        self::assertNull($shape->precision);
-        self::assertNull($shape->scale);
-        self::assertSame('BLOB', (new Subject())->extractType(''));
+        $statement = (new Semantics())->analyze('CREATE TABLE t (a INT GENERATED ALWAYS AS (1), b "my type"(5), c)');
+        $definitions = $statement->tree()->find('columnname');
+        $columns = $statement->declarations()[0]->columns;
+
+        self::assertSame(['INT', 'MY TYPE', 'BLOB'], [
+            (new Subject())->name($definitions[0], $columns[0]->type),
+            (new Subject())->name($definitions[1], $columns[1]->type),
+            (new Subject())->name($definitions[2], $columns[2]->type),
+        ]);
     }
 }

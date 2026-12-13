@@ -139,4 +139,14 @@ final class SlotsTest extends TestCase
         $v = (new Slots($e))->initial(new Frame($graph, 'source:' . $symbol), $receiver, 'example.slot');
         self::assertSame($receiver, $v->operands[0]);
     }
+
+    public function testCopiedKeepsMissingInitialStateOpen(): void
+    {
+        $engine = new Evaluator(new Context(new DefinitionIndex(new Index('s', [])), new EvaluatorConfig(), new Evaluators(), new Budget()));
+        $source = new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1);
+        $body = new \Deriver\Deriver\Evaluator\Index\BodyIndex(new \Deriver\Deriver\Lowerer\Graph\CallableGraph('f', [], [], $source));
+        $copy = (new Slots($engine))->copied(new Frame($body, 'f'), Term::parameter('copy'), 'cache.ttl', 0, 0, 5);
+        self::assertSame(TermKind::StateRead, $copy->kind);
+        self::assertSame('EXTERNAL_STATE', $copy->operands[1]->attributes['reason']);
+    }
 }

@@ -152,4 +152,24 @@ final class CreateTableLikeMutationTest extends TestCase
 
         $mutation->apply($store, []);
     }
+
+    public function testApplyRegistersATemporaryCopyAsTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+
+        (new CreateTableLikeMutation('scratch', 'users', $registry, false, null, true))->apply(new ShadowStore(), []);
+
+        self::assertTrue($registry->isTemporary('scratch'));
+    }
+
+    public function testApplyRegistersACopyOfATemporaryTableAsNotTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+
+        (new CreateTableLikeMutation('users_backup', 'scratch', $registry))->apply(new ShadowStore(), []);
+
+        self::assertFalse($registry->isTemporary('users_backup'));
+    }
 }

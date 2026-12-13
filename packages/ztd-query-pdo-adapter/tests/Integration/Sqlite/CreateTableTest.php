@@ -101,7 +101,8 @@ final class CreateTableTest extends TestCase
             $ztdPdo->exec('CREATE TABLE g (id GENERATED ALWAYS AS (1))');
             self::fail('A table of only generated columns was created.');
         } catch (ZtdPdoException $exception) {
-            self::assertStringStartsWith('ZTD Invalid Statement:', $exception->getMessage());
+            self::assertSame('SQLSTATE[HY000]: General error: 1 must have at least one non-generated column', $exception->getMessage());
+            self::assertSame(['HY000', 1, 'must have at least one non-generated column'], $exception->errorInfo);
         }
     }
 }

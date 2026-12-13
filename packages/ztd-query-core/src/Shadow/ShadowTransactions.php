@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace ZtdQuery\Shadow;
 
 use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Sql\TransactionEnd;
+use ZtdQuery\Sql\TransactionStatement;
 use ZtdQuery\Sql\TransactionTarget;
 
 /**
@@ -43,6 +45,42 @@ final class ShadowTransactions implements TransactionTarget
         private readonly ShadowStore $store,
         private readonly ?TableDefinitionRegistry $registry = null,
     ) {
+    }
+
+    /**
+     * Reports whether a transaction is open: one begun, or begun by a savepoint.
+     */
+    public function isOpen(): bool
+    {
+        return $this->savepoints !== [];
+    }
+
+    /**
+     * Answers the rows as they were when the open transaction began.
+     *
+     * @return ShadowStore|null The rows, or null when no transaction is open
+     */
+    public function start(): ?ShadowStore
+    {
+        return ($this->savepoints[0] ?? null)?->rows();
+    }
+
+    /**
+     * Answers what a statement would do to the open transaction, without carrying it out.
+     *
+     * A COMMIT commits, and so does releasing the savepoint the transaction
+     * was begun by, which leaves nothing open.
+     *
+     * @param TransactionStatement $statement Statement to ask about
+     *
+     * @return TransactionEnd What it would do
+     */
+    public function outcomeOf(TransactionStatement $statement): TransactionEnd
+    {
+        $end = new TransactionEnd($this->isOpen(), $this->positionOf(...));
+        $statement->apply($end);
+
+        return $end;
     }
 
     /**

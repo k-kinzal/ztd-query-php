@@ -6,7 +6,9 @@ namespace Deriver\Deriver\Evaluator\Call\Plan\Location;
 
 /**
  * The storage addressed by a declarative evaluator location.
- * @visibility root
+ * @visibility public
+ * @example Reading a contract option
+ *     \Deriver\Deriver\Evaluator\Call\Plan\Location\LocationKind::Parameter->value // => 'parameter'
  */
 enum LocationKind: string
 {
