@@ -237,9 +237,10 @@ Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, ind
 
 `ADD COLUMN` refuses the columns SQLite refuses to add, with SQLite's own message in an `InvalidStatementException`:
 a `PRIMARY KEY` or `UNIQUE` column always; and, when the table holds a row, a `REFERENCES` column with a default
-other than NULL (ZTD enforces foreign keys as `PRAGMA foreign_keys = ON` does), a `NOT NULL` column whose default is
-NULL, a column whose default is not a constant (such as `CURRENT_TIMESTAMP` or an expression in parentheses), and a
-`STORED` generated column. A refused statement leaves the table as it was.
+other than NULL (only while the connection's `foreign_keys` setting is on; this refusal is a database error that
+quotes SQLite's message), a `NOT NULL` column whose default is NULL, a column whose default is not a constant (such as
+`CURRENT_TIMESTAMP` or an expression in parentheses), and a `STORED` generated column. A refused statement leaves the
+table as it was.
 
 **Design Decision:** SQLite's ALTER TABLE is intentionally limited compared to MySQL/PostgreSQL. The grammar defines exactly 4 operations and ZTD supports all of them. Operations not listed above throw `UnsupportedSqlException`.
 
@@ -633,10 +634,10 @@ A table dropped or renamed in the session is gone for the session under its old 
 | INSERT, UPDATE, upsert or INSERT OR REPLACE writing a row that breaks a constraint | Database | Refused: `CHECK constraint failed: <name>` (SQLSTATE `23000`, result code 19) |
 | ALTER TABLE ADD COLUMN whose constraint a row of the table breaks | Database | Refused: `CHECK constraint failed` (SQLSTATE `HY000`, result code 1) |
 | A constraint whose condition is NULL for the row | Database | The row is kept, as SQLite keeps it |
-| INSERT OR IGNORE or UPDATE OR IGNORE writing a row that breaks a constraint | ZTD | Refused as unsupported: SQLite leaves the row out, which ZTD does not simulate |
+| INSERT OR IGNORE or UPDATE OR IGNORE writing a row that breaks a constraint | Database | The row is left out, or left as it was, as SQLite leaves it; an upsert's update that breaks one is still refused, as SQLite refuses it |
 | ALTER TABLE DROP COLUMN of a column a constraint names | ZTD | Refused: `error in table <table> after drop column: no such column: <column>` |
 
-**Design Decision:** ZTD does not interpret the condition itself. After a statement is simulated, ZTD asks the database whether the rows the table now holds keep its constraints, with one query over the shadowed table. SQLite evaluates the constraints in declaration order and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
+**Design Decision:** ZTD does not interpret the condition itself. ZTD asks the database about each row a statement writes, as SQLite checks it: after the row's NOT NULL columns and before its keys, and for the row an upsert proposes even when it conflicts. The statement is refused for the first row, in the order ZTD writes the rows, that breaks a constraint. The rows of a statement are asked about together, with one query over the shadowed table when none of them breaks one. SQLite evaluates the constraints in declaration order and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
 
 A constraint is reported by the name SQLite gives it: the name of the last `CONSTRAINT <name>` before it in the same column definition, or before it in the table constraints since the last comma; otherwise the text of its condition. `ALTER TABLE ... RENAME COLUMN` renames the column in the conditions, as SQLite rewrites them. The constraints of a table the session did not create are read from the physical table.
 
@@ -720,10 +721,9 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 8. **TCL not ignored** - Unlike MySQL/PostgreSQL, transaction statements are treated as unsupported, not silently ignored.
 9. **Limited ALTER TABLE** - Only ADD COLUMN, DROP COLUMN, RENAME TABLE, and RENAME COLUMN are supported (all 4 grammar alternatives).
 10. **No stored procedures / functions** - SQLite has no server-side programming.
-11. **OR IGNORE and CHECK constraints** - A row `OR IGNORE` would leave out because it breaks a CHECK constraint is refused as unsupported.
-12. **Triggers** - Not simulated.
-13. **Type affinity** - A BLOB whose bytes are valid text is read back as text (see [Column Affinity](#column-affinity)).
-14. **Virtual tables** - FTS, R-Tree, and other virtual table modules are unsupported.
+11. **Triggers** - Not simulated.
+12. **Type affinity** - A BLOB whose bytes are valid text is read back as text (see [Column Affinity](#column-affinity)).
+13. **Virtual tables** - FTS, R-Tree, and other virtual table modules are unsupported.
 
 ---
 

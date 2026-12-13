@@ -169,4 +169,21 @@ final class ConnectionExecutionTest extends TestCase
         self::assertFalse($execution->exec('INSERT INTO users VALUES (1)', static fn (string $query): int|false => $native->exec($query)));
         self::assertSame(['23000', 19, 'UNIQUE constraint failed: users.id'], $execution->errors()->recorded());
     }
+
+    public function testAssertCommittableRefusesACommitWhileADeferredKeyDangles(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $native->exec('PRAGMA foreign_keys = ON');
+        $native->exec('CREATE TABLE orders (id INTEGER PRIMARY KEY)');
+        $native->exec('CREATE TABLE items (id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id) DEFERRABLE INITIALLY DEFERRED)');
+        $execution = new ConnectionExecution($native);
+        self::assertTrue($execution->beginTransaction());
+        self::assertSame(1, $execution->executor()->execStatement('INSERT INTO items VALUES (1, 9)'));
+
+        self::assertTrue($execution->assertCommittable(\ZtdQuery\Sql\TransactionStatement::savepoint('a')));
+        $this->expectException(ZtdPdoException::class);
+        $this->expectExceptionMessage('SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed');
+
+        $execution->commit();
+    }
 }

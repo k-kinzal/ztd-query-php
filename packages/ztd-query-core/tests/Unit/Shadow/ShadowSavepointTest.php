@@ -76,4 +76,17 @@ final class ShadowSavepointTest extends TestCase
     {
         self::assertSame('sp1', ShadowSavepoint::of('sp1', new ShadowStore(), null)->name);
     }
+
+    public function testRowsAnswersACopyOfTheRowsAsTheyWere(): void
+    {
+        $store = new ShadowStore();
+        $store->set('order', [['id' => 1]]);
+        $savepoint = ShadowSavepoint::of(null, $store, null);
+        $store->set('order', [['id' => 2]]);
+
+        $rows = $savepoint->rows();
+        $rows->set('order', [['id' => 3]]);
+
+        self::assertSame([['id' => 1]], $savepoint->rows()->get('order'));
+    }
 }

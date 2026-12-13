@@ -7,8 +7,10 @@ namespace ZtdQuery\Shadow\Mutation\Row;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\MissingPrimaryKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\TableDefinition;
+use ZtdQuery\Shadow\Mutation\RowChecks;
 use ZtdQuery\Shadow\Mutation\RowConstraints;
 use ZtdQuery\Shadow\Row\RowMatch;
 use ZtdQuery\Shadow\ShadowStore;
@@ -34,6 +36,7 @@ final class RowUpdates
      * @param string $sql Statement being simulated, for the refusal
      * @param UpdateConflictAction $action What to do with a row the table would not accept
      * @param RowMatch $match Finds the row an update replaces
+     * @param RowChecks|null $checks Answers whether a row keeps the CHECK constraints of the table, or null when nothing asks
      */
     public function __construct(
         private readonly string $tableName,
@@ -42,6 +45,7 @@ final class RowUpdates
         private readonly string $sql,
         private readonly UpdateConflictAction $action = UpdateConflictAction::Abort,
         private readonly RowMatch $match = new RowMatch(),
+        private readonly ?RowChecks $checks = null,
     ) {
     }
 
@@ -57,10 +61,17 @@ final class RowUpdates
      * @throws NotNullViolationException When a row would leave null in a column that takes none
      * @throws MissingPrimaryKeyException When the table declares no key to find a row by
      * @throws UnsupportedSqlException When the statement asks for a default ZTD cannot work out
+     * @throws SimulationException When a row breaks a CHECK constraint
      */
     public function apply(ShadowStore $store, array $updates): array
     {
+        $this->checks?->prepare($this->tableName, array_column($updates, 'row'));
         if ($this->definition === null || $this->primaryKeys === [] || !$store->has($this->tableName)) {
+            foreach ($updates as $index => $update) {
+                if (!$this->keepsChecks($update['row'])) {
+                    unset($updates[$index]);
+                }
+            }
             $store->updateIdentified($this->tableName, array_values($updates), $this->primaryKeys);
 
             return array_keys($updates);
@@ -107,6 +118,7 @@ final class RowUpdates
      * @throws DuplicateKeyException When the row would repeat a key and the statement refuses it
      * @throws NotNullViolationException When the row would leave null where none is allowed and the statement refuses it
      * @throws UnsupportedSqlException When the statement asks for a column default in place of the null
+     * @throws SimulationException When the row breaks a CHECK constraint
      */
     public function admit(array $row, array $others): ?array
     {
@@ -122,6 +134,9 @@ final class RowUpdates
 
             throw new NotNullViolationException($this->sql, $this->tableName, $nullColumn, $row);
         }
+        if (!$this->keepsChecks($row)) {
+            return null;
+        }
 
         $keys = $this->definition?->candidateKeys();
         $conflict = $keys?->findConflict($row, $others);
@@ -133,6 +148,30 @@ final class RowUpdates
             UpdateConflictAction::Abort => throw new DuplicateKeyException($this->sql, $this->tableName, $conflict->keyName, $conflict->values),
             UpdateConflictAction::Ignore, UpdateConflictAction::IgnoreDuplicates => null,
             UpdateConflictAction::Replace => $this->displaced($row, $others),
+        };
+    }
+
+    /**
+     * Answers whether a row keeps the CHECK constraints of the table, which the database checks after its NOT NULL
+     * columns and before its keys. A row that breaks one is refused, unless the statement leaves such a row as it was
+     * (MySQL `UPDATE IGNORE`, SQLite `UPDATE OR IGNORE`).
+     *
+     * @param Row $row Row the update produced
+     *
+     * @return bool False when the row breaks one and the statement leaves the row as it was
+     *
+     * @throws SimulationException When the row breaks a CHECK constraint and the statement refuses it
+     */
+    public function keepsChecks(array $row): bool
+    {
+        $refusal = $this->checks?->refusal($this->tableName, $row);
+        if ($refusal === null) {
+            return true;
+        }
+
+        return match ($this->action) {
+            UpdateConflictAction::Ignore, UpdateConflictAction::IgnoreDuplicates => false,
+            UpdateConflictAction::Abort, UpdateConflictAction::Replace => throw $refusal,
         };
     }
 

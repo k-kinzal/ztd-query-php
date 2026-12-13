@@ -25,6 +25,7 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeySet::class)]
 #[UsesClass(\ZtdQuery\Shadow\ShadowSavepoint::class)]
 #[UsesClass(TransactionStatement::class)]
+#[UsesClass(\ZtdQuery\Sql\TransactionEnd::class)]
 final class SessionTest extends TestCase
 {
     public function testStoreRegistryViewsAndTableDefinitionBelongToOneSession(): void
@@ -153,5 +154,37 @@ final class SessionTest extends TestCase
         $second = new Session();
         $first->rememberInsertId('7');
         self::assertFalse($second->lastInsertId());
+    }
+
+    public function testInTransactionFollowsTheShadowTransaction(): void
+    {
+        $session = new Session();
+        $before = $session->inTransaction();
+        $session->beginTransaction();
+        $during = $session->inTransaction();
+        $session->commitTransaction();
+
+        self::assertSame([false, true, false], [$before, $during, $session->inTransaction()]);
+    }
+
+    public function testTransactionStartAnswersTheRowsTheTransactionBeganWith(): void
+    {
+        $session = new Session();
+        $session->store()->set('items', [['id' => 1]]);
+        $none = $session->transactionStart();
+        $session->beginTransaction();
+        $session->store()->insert('items', [['id' => 2]]);
+
+        self::assertNull($none);
+        self::assertSame([['id' => 1]], $session->transactionStart()?->get('items'));
+    }
+
+    public function testCommitsTransactionAsksWithoutCarryingTheStatementOut(): void
+    {
+        $session = new Session();
+        $session->beginTransaction();
+
+        self::assertSame([true, false], [$session->commitsTransaction(TransactionStatement::commit()), $session->commitsTransaction(TransactionStatement::rollback())]);
+        self::assertTrue($session->inTransaction());
     }
 }

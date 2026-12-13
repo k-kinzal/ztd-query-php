@@ -130,6 +130,32 @@ final class Session
     }
 
     /**
+     * Reports whether a transaction is open over the shadow state.
+     */
+    public function inTransaction(): bool
+    {
+        return $this->transactions->isOpen();
+    }
+
+    /**
+     * Answers the rows as they were when the open transaction began.
+     *
+     * @return ShadowStore|null The rows, or null when no transaction is open
+     */
+    public function transactionStart(): ?ShadowStore
+    {
+        return $this->transactions->start();
+    }
+
+    /**
+     * Reports whether a transaction statement would commit the open transaction.
+     */
+    public function commitsTransaction(TransactionStatement $statement): bool
+    {
+        return $this->transactions->committedBy($statement);
+    }
+
+    /**
      * Applies a parsed transaction statement to this session's shadow state.
      */
     public function applyTransactionStatement(TransactionStatement $statement): void

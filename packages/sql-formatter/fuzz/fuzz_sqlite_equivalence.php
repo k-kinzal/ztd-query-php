@@ -19,6 +19,7 @@
 declare(strict_types=1);
 
 use Faker\Factory;
+use Fuzz\Target\ScratchDirectory;
 use Fuzz\Target\SqliteEquivalence;
 use SqlFaker\Generation\Choice\BytePlanCompiler;
 use SqlFaker\Generation\Coverage\GrammarCoverage;
@@ -55,7 +56,7 @@ $coverage = getenv('SQLFAKER_COVERAGE') === '0' ? null : new GrammarCoverage(__D
 $provider = new SqliteProvider(Factory::create(), $grammarVersion, $coverage);
 $planner = $provider->planner();
 $constraints = GenerationPlan::fromRule('cmd')->requiringNonEmpty();
-$target = new SqliteEquivalence($scratch, new Formatter(new SqliteParser($grammarVersion), new FormatOptions($style)), $style);
+$target = new SqliteEquivalence(new ScratchDirectory($scratch), new Formatter(new SqliteParser($grammarVersion), new FormatOptions($style)), $style);
 
 fwrite(STDERR, "Starting fuzzer...\n\n");
 

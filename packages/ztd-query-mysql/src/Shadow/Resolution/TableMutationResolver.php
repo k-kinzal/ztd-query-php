@@ -9,7 +9,6 @@ use SqlSemantics\Platform\MySql\Statement;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\SchemaEffect;
-use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Exception\UnknownSchemaException;
@@ -55,29 +54,31 @@ final class TableMutationResolver
     /**
      * Resolves CREATE TABLE, CREATE TABLE ... LIKE and CREATE TABLE ... AS SELECT.
      *
-     * A table needs a column; MySQL refuses one whose every column is invisible or that has none.
+     * A table without a visible column is refused before, by {@see \ZtdQuery\Platform\MySql\Rewrite\Analysis\VisibleColumnRule}.
+     * MySQL opens the table LIKE copies before it checks that the table it creates does not exist, so a missing
+     * source is reported first, whether or not the statement says IF NOT EXISTS.
      *
      * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS.
      * @throws UnsupportedSqlException When CREATE TABLE ... AS SELECT also defines columns.
      * @throws UnknownSchemaException When the table LIKE copies does not exist.
-     * @throws InvalidStatementException When the table would have no column, or two CHECK constraints share a name.
+     * @throws InvalidStatementException When two CHECK constraints share a name.
      */
     public function resolveCreateTable(Statement $statement, SchemaEffect $effect, string $sql): ShadowMutation
     {
         $lookup = new MutationTableLookup($this->registry);
         $tableName = $lookup->tableName($effect->target->name);
-        if (!$effect->conditional && $this->registry->has($tableName)) {
-            throw new TableAlreadyExistsException($sql, $tableName);
-        }
         $create = $statement->tree()->find('create_table_stmt')[0] ?? null;
         $source = $create !== null && in_array('LIKE', array_map(static fn ($part): string => $part->name, $create->children), true)
             ? $statement->tableReferences()[0] ?? null
             : null;
-        if ($source !== null) {
-            $sourceName = $lookup->tableName($source->name->name);
-            if (!$this->registry->has($sourceName)) {
-                throw new UnknownSchemaException($sql, $sourceName, 'table');
-            }
+        $sourceName = $source === null ? null : $lookup->tableName($source->name->name);
+        if ($sourceName !== null && !$this->registry->has($sourceName)) {
+            throw new UnknownSchemaException($sql, $sourceName, 'table');
+        }
+        if (!$effect->conditional && $this->registry->has($tableName)) {
+            throw new TableAlreadyExistsException($sql, $tableName);
+        }
+        if ($sourceName !== null) {
             return new CreateTableLikeMutation(
                 $tableName,
                 $sourceName,
@@ -93,9 +94,6 @@ final class TableMutationResolver
                 throw new UnsupportedSqlException($sql, 'CREATE TABLE ... AS SELECT with column definitions');
             }
             return new CreateTableAsSelectMutation($tableName, $columns, $this->registry, new ColumnType(ColumnTypeFamily::STRING, 'VARCHAR'), $effect->conditional);
-        }
-        if ($columns === []) {
-            throw new InvalidStatementException($sql, 'no_visible_column', 'A table must have at least one visible column.', new DatabaseError('HY000', 4028, 'A table must have at least one visible column.'));
         }
         $definition = (new MySqlSchemaParser($this->analyzer))->fromStatement($statement);
         (new AlteredChecks(new CheckConstraints($this->analyzer)))->distinct($definition->checkConstraints ?? [], $sql);

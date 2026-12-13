@@ -7,6 +7,7 @@ namespace ZtdQuery\Shadow\Mutation;
 use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\RowSet;
@@ -18,7 +19,7 @@ use ZtdQuery\Shadow\ShadowStore;
  *
  * @phpstan-import-type Row from TableDefinition
  */
-final class UpsertMutation implements DataMutation
+final class UpsertMutation implements DataMutation, RowCheckedMutation
 {
     /**
      * Target table to upsert into.
@@ -68,6 +69,11 @@ final class UpsertMutation implements DataMutation
     private UpsertUpdate $update;
 
     /**
+     * Answers whether a row keeps the CHECK constraints of the table, or null when nothing asks.
+     */
+    private ?RowChecks $checks = null;
+
+    /**
      * @param string $tableName Target table.
      * @param array<int, string> $primaryKeys Primary key columns.
      * @param array<int, string> $updateColumns Columns to update on duplicate.
@@ -79,6 +85,7 @@ final class UpsertMutation implements DataMutation
      * @param string $sql Statement being simulated, for the refusal.
      * @param bool $ignore Whether an update that would repeat a key leaves the row as it was (MySQL INSERT IGNORE).
      * @param bool $touchesEachRowOnce Whether a row the statement already inserted or updated may not be updated again (PostgreSQL).
+     * @param bool $leavesOutBrokenProposals Whether a proposed row that breaks a NOT NULL or CHECK constraint, or repeats a key the conflict is not found by, is left out instead of refused (SQLite `INSERT OR IGNORE`).
      */
     public function __construct(
         string $tableName,
@@ -95,6 +102,7 @@ final class UpsertMutation implements DataMutation
         private readonly string $sql = '',
         private readonly bool $ignore = false,
         private readonly bool $touchesEachRowOnce = false,
+        private readonly bool $leavesOutBrokenProposals = false,
     ) {
         $this->resultRows = new RowSet();
         $this->tableName = $tableName;
@@ -122,13 +130,28 @@ final class UpsertMutation implements DataMutation
 
     /**
      * {@inheritDoc}
+     */
+    public function checkRowsWith(RowChecks $checks): void
+    {
+        $this->checks = $checks;
+    }
+
+    /**
+     * {@inheritDoc}
      *
      * Rows are written one at a time, as a database writes them. A row that
      * conflicts on nothing the statement names is inserted, so it must not
      * leave null where none is allowed nor repeat any key of the table; a row
      * that does conflict updates the row it conflicts with, which must then
-     * not repeat a key any other row holds.
+     * not repeat a key any other row holds. The row the statement proposes is
+     * checked against the CHECK constraints before its conflict is looked
+     * for, as the database checks it, and the row an update produces is
+     * checked again. MySQL `INSERT IGNORE` leaves out a proposed row that
+     * breaks a CHECK constraint and leaves a row as it was when its update
+     * would break one; SQLite `INSERT OR IGNORE` leaves out a proposed row
+     * that breaks a constraint but still refuses an update that does.
      *
+     * @throws SimulationException When a proposed or updated row breaks a CHECK constraint
      * @throws UnsupportedSqlException When an assignment is written in a way ZTD cannot work out
      * @throws NotNullViolationException When a row would leave null in a column that takes none
      * @throws DuplicateKeyException When a row would repeat a key another row holds
@@ -141,9 +164,12 @@ final class UpsertMutation implements DataMutation
         $resultRows = [];
         $this->resultRows = new RowSet();
         $constraints = new RowConstraints($this->ignore ? null : $this->tableDefinition, $this->tableName, $this->sql);
+        $this->prepareChecks($rows);
         foreach ($rows as $row) {
             $incomingRow = $this->update->incomingRow($row);
-            $constraints->assertNoNullWhereNoneIsAllowed($incomingRow);
+            if (!$this->admitsProposal($incomingRow, $existingRows, $constraints)) {
+                continue;
+            }
             $conflict = $this->conflicts->of($incomingRow, $existingRows);
             if ($conflict === null) {
                 $this->assertNoRepeatedKey($incomingRow, $existingRows);
@@ -167,7 +193,7 @@ final class UpsertMutation implements DataMutation
             $constraints->assertNoNullWhereNoneIsAllowed($updatedRow);
             $others = $existingRows;
             unset($others[$index]);
-            if ($this->ignore && $this->tableDefinition?->candidateKeys()->findConflict($updatedRow, $others) !== null) {
+            if (!$this->keepsChecks($updatedRow, $this->ignore) || ($this->ignore && $this->tableDefinition?->candidateKeys()->findConflict($updatedRow, $others) !== null)) {
                 continue;
             }
             $this->assertNoRepeatedKey($updatedRow, $others);
@@ -178,6 +204,72 @@ final class UpsertMutation implements DataMutation
         }
 
         $store->set($this->tableName, $existingRows);
+    }
+
+    /**
+     * Asks about every row the statement proposes together, before any of them is written.
+     *
+     * @param array<int, Row> $rows Rows as they arrived, carrying what the database worked out
+     */
+    public function prepareChecks(array $rows): void
+    {
+        if ($this->checks === null) {
+            return;
+        }
+        $incomingRows = [];
+        foreach ($rows as $row) {
+            $incomingRows[] = $this->update->incomingRow($row);
+        }
+        $this->checks->prepare($this->tableName, $incomingRows);
+    }
+
+    /**
+     * Answers whether a proposed row goes on to look for its conflict, checking it as the database does: its NOT NULL
+     * columns, its CHECK constraints, and, under SQLite `OR IGNORE`, a key the conflict is not found by.
+     *
+     * @param Row $row Row the statement proposes
+     * @param array<int, Row> $existingRows Rows the table holds before it
+     * @param RowConstraints $constraints Constraints the row is checked against
+     *
+     * @return bool False when the row breaks one and the statement leaves it out
+     *
+     * @throws NotNullViolationException When the row would leave null in a column that takes none and the statement refuses it
+     * @throws SimulationException When the row breaks a CHECK constraint and the statement refuses it
+     */
+    public function admitsProposal(array $row, array $existingRows, RowConstraints $constraints): bool
+    {
+        if ($constraints->nullColumn($row) !== null && $this->leavesOutBrokenProposals) {
+            return false;
+        }
+        $constraints->assertNoNullWhereNoneIsAllowed($row);
+        if (!$this->keepsChecks($row, $this->ignore || $this->leavesOutBrokenProposals)) {
+            return false;
+        }
+
+        return !$this->leavesOutBrokenProposals
+            || $this->conflicts->of($row, $existingRows) !== null
+            || $this->tableDefinition?->candidateKeys()->findConflict($row, $existingRows) === null;
+    }
+
+    /**
+     * Answers whether a row keeps the CHECK constraints of the table, which the database checks after its NOT NULL
+     * columns and before its keys.
+     *
+     * @param Row $row Row that would be written
+     * @param bool $leavesOut Whether the statement leaves out a row that breaks one instead of refusing it
+     *
+     * @return bool False when the row breaks one and the statement leaves it out
+     *
+     * @throws SimulationException When the row breaks a CHECK constraint and the statement refuses it
+     */
+    public function keepsChecks(array $row, bool $leavesOut): bool
+    {
+        $refusal = $this->checks?->refusal($this->tableName, $row);
+        if ($refusal !== null && !$leavesOut) {
+            throw $refusal;
+        }
+
+        return $refusal === null;
     }
 
     /**

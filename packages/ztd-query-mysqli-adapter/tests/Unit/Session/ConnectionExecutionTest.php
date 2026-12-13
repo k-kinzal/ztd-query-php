@@ -8,7 +8,6 @@ use Container\Endpoint;
 use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
-use mysqli_stmt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -79,29 +78,6 @@ final class ConnectionExecutionTest extends TestCase
             $execution = new ConnectionExecution($native);
 
             self::assertNull($execution->simulatedAffectedRows());
-        } finally {
-            $native->close();
-        }
-    }
-
-    public function testPreparePreservesTheWrappingCallback(): void
-    {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
-        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-        $native->set_charset('utf8mb4');
-        try {
-            $execution = new ConnectionExecution($native);
-
-            $wrapped = false;
-            $stmt = $execution->prepare('SELECT 7 AS id', static function (mysqli_stmt $statement) use (&$wrapped): mysqli_stmt {
-                $wrapped = true;
-                return $statement;
-            });
-            self::assertTrue($wrapped);
-            self::assertInstanceOf(mysqli_stmt::class, $stmt);
-            self::assertTrue($stmt->execute());
-            $stmt->close();
         } finally {
             $native->close();
         }

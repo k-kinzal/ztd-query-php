@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Shadow\Resolution;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\InvalidStatementException;
@@ -144,6 +145,25 @@ final class TableMutationResolverTest extends TestCase
         (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
     }
 
+    #[TestWith(['CREATE TABLE users LIKE missing'])]
+    #[TestWith(['CREATE TABLE IF NOT EXISTS users LIKE missing'])]
+    public function testResolveCreateTableLikeRejectsAnUnknownSourceBeforeATargetThatExists(string $sql): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectExceptionObject(new UnknownSchemaException($sql, 'missing', 'table'));
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
+    }
+
     public function testResolveCreateTableAsSelectDeclaresTheColumnsTheQueryReturns(): void
     {
         $analyzer = new MySqlStatementAnalyzer();
@@ -180,22 +200,6 @@ final class TableMutationResolverTest extends TestCase
 
         self::expectException(UnsupportedSqlException::class);
         self::expectExceptionMessage('CREATE TABLE ... AS SELECT with column definitions');
-
-        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
-    }
-
-    public function testResolveCreateTableRejectsATableWithoutAColumn(): void
-    {
-        $analyzer = new MySqlStatementAnalyzer();
-        $registry = new TableDefinitionRegistry();
-        $sql = 'CREATE TABLE t (CHECK (1 > 0))';
-        $statement = $analyzer->analyze($sql);
-        self::assertNotNull($statement);
-        $effect = $statement->schemaEffects()[0] ?? null;
-        self::assertNotNull($effect);
-
-        self::expectException(InvalidStatementException::class);
-        self::expectExceptionMessage('A table must have at least one visible column.');
 
         (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
     }
