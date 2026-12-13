@@ -25,7 +25,15 @@ final class FakeCheckDialect implements CheckConstraintDialect
     /**
      * {@inheritDoc}
      */
-    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    public function failingRowQuery(string $tableName, array $columns): ?string
+    {
+        return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException
     {
         return new CheckViolationException($sql, $tableName, $check->name ?? '', ($altered ? 'altered ' : 'broken ') . ($check->name ?? ''), 'HY000', 3819);
     }

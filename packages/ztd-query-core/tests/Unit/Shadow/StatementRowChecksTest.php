@@ -110,6 +110,36 @@ final class StatementRowChecksTest extends TestCase
         self::assertSame('altered a', $refusal?->getMessage());
     }
 
+    public function testFirstRefusalDescribesTheRowItRefusesWhereTheDatabaseDoes(): void
+    {
+        $session = new EvaluatedChecks([new CheckConstraint('a', 'qty > 0')], describesRows: true);
+        $session->store->set('t', [['qty' => 1]]);
+
+        $refusal = $session->statement()->firstRefusal('t', [['qty' => 3], ['qty' => -1]], false);
+
+        self::assertSame('broken a (-1)', $refusal?->getMessage());
+        self::assertSame([['qty' => 1]], $session->store->get('t'));
+    }
+
+    public function testFirstRefusalDoesNotDescribeARowOfAnAlteredTable(): void
+    {
+        $refusal = (new EvaluatedChecks([new CheckConstraint('a', 'qty > 0')], describesRows: true))->statement()->firstRefusal('t', [['qty' => -1]], true);
+
+        self::assertSame('altered a', $refusal?->getMessage());
+    }
+
+    public function testFailingRowAnswersTheRowAsTheDatabaseDescribesIt(): void
+    {
+        self::assertSame([null], (new EvaluatedChecks([], describesRows: true))->statement()->failingRow('t', ['qty' => null]));
+        self::assertSame(['7'], (new EvaluatedChecks([], describesRows: true))->statement()->failingRow('t', ['qty' => 7]));
+    }
+
+    public function testFailingRowIsNullWhereTheRefusalDoesNotDescribeTheRow(): void
+    {
+        self::assertNull((new EvaluatedChecks([]))->statement()->failingRow('t', ['qty' => 7]));
+        self::assertNull((new EvaluatedChecks([]))->statement()->failingRow('u', ['qty' => 7]));
+    }
+
     public function testEnforcedChecksForgetsTheAnswersGivenForConstraintsTheTableNoLongerHas(): void
     {
         $session = new EvaluatedChecks([new CheckConstraint('a', 'qty > 0'), new CheckConstraint('b', 'qty < 9')]);

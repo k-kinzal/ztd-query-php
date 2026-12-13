@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\MySql\Rewrite;
 
 use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
+use ZtdQuery\Platform\MySql\Rewrite\Error\MySqlErrors;
+use ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
@@ -38,14 +43,19 @@ use ZtdQuery\Sql\TransactionStatement;
  *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
-final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect
+final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect, ErrorDialect
 {
     private MySqlStatementAnalyzer $analyzer;
+    private TableDefinitionRegistry $registry;
     private StatementRewriter $statements;
     private ShadowIdentityAllocator $identities;
+    private SessionDatabase $database;
 
     /**
      * Binds the session state the rewrites read and change, and the analyzer that reads the server's SQL.
+     *
+     * With a reflector of the session's connection, the session follows the server's current database: the tables of
+     * each database are kept apart, and a statement reads and writes those of the database current when it runs.
      *
      * @visibility public
      * @example Bind schema and shadow data
@@ -58,20 +68,36 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
         ?ViewDefinitionSet $views = null,
         ?MySqlStatementAnalyzer $analyzer = null,
         ?CastRenderer $castRenderer = null,
+        ?MySqlSchemaReflector $reflector = null,
     ) {
         $this->analyzer = $analyzer ?? new MySqlStatementAnalyzer();
+        $this->registry = $registry;
         $castRenderer ??= new MySqlCastRenderer();
+        $views ??= new ViewDefinitionSet();
         $this->identities = new ShadowIdentityAllocator();
+        $this->database = new SessionDatabase($this->analyzer, $shadowStore, $registry, $views, $reflector);
         $this->statements = new StatementRewriter(
             $this->analyzer,
             new MySqlQueryGuard($this->analyzer),
             new MySqlMutationResolver($shadowStore, $registry, $this->analyzer, $castRenderer),
             $registry,
             $shadowStore,
-            $views ?? new ViewDefinitionSet(),
+            $views,
             $this->identities,
             $castRenderer,
+            $this->database,
         );
+    }
+
+    /**
+     * Records that the client may have switched the session's current database outside SQL, as
+     * `mysqli::select_db()` and `mysqli::change_user()` do.
+     *
+     * The rewriter asks the server for its current database before it reads the next statement.
+     */
+    public function currentDatabaseChanged(): void
+    {
+        $this->database->changed();
     }
 
     /**
@@ -100,6 +126,7 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
      */
     public function rewrite(string $sql): RewritePlan
     {
+        $this->database->follow();
         $statements = $this->analyzer->split($sql);
         if ($statements === []) {
             throw new UnsupportedSqlException($sql, 'Empty or unparseable');
@@ -124,12 +151,16 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
      */
     public function rewriteMultiple(string $sql): MultiRewritePlan
     {
+        $this->database->follow();
         $statements = $this->splitStatements($sql);
         if ($statements === []) {
             throw new UnsupportedSqlException($sql, 'Empty or unparseable');
         }
         $plans = [];
         foreach ($statements as $statement) {
+            if ($this->database->pending()) {
+                throw new UnsupportedSqlException($sql, 'USE followed by other statements in one multi-statement');
+            }
             $plans[] = $this->statements->rewriteStatement($statement, $statement);
         }
         return new MultiRewritePlan($plans);
@@ -194,14 +225,56 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
     }
 
     /**
+     * MySQL does not describe the row it refuses, so there is nothing to ask.
+     *
+     * {@inheritDoc}
+     */
+    public function failingRowQuery(string $tableName, array $columns): ?string
+    {
+        return null;
+    }
+
+    /**
      * Refuses a statement as MySQL refuses a row breaking a CHECK constraint: error 3819 naming the constraint.
      *
      * {@inheritDoc}
      */
-    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException
     {
         $name = $check->name ?? $tableName;
 
         return new CheckViolationException($sql, $tableName, $name, sprintf("Check constraint '%s' is violated.", $name), 'HY000', 3819);
+    }
+    /**
+     * Words a refusal as MySQL words the error it reports for the same statement, naming tables in the current
+     * database.
+     *
+     * {@inheritDoc}
+     *
+     * @visibility public
+     * @example Word a repeated key as MySQL error 1062
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $error = $rewriter->refusal(new \ZtdQuery\Exception\DuplicateKeyException('INSERT INTO t VALUES (1)', 't', 'PRIMARY', ['id' => 1]));
+     *     $error?->driverErrorCode // => 1062
+     *     $error?->message // => "Duplicate entry '1' for key 't.PRIMARY'"
+     */
+    public function refusal(SimulationException $refusal): ?DatabaseError
+    {
+        return (new MySqlErrors($this->registry, $this->analyzer->database()))->refusal($refusal);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * ZTD makes MySQL fail no rewritten statement in its place, so no failure stands for a refusal.
+     *
+     * @visibility public
+     * @example No MySQL error stands for a refusal
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $rewriter->raisedRefusal("Unknown column 'x' in 'field list'") // => null
+     */
+    public function raisedRefusal(string $message): ?DatabaseError
+    {
+        return null;
     }
 }

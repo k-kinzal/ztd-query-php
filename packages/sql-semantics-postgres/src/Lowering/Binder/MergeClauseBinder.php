@@ -79,11 +79,16 @@ final class MergeClauseBinder
 
     /**
      * Binds a single PostgreSQL `merge_when_clause` node into a `MergeWhenClause`.
+     *
+     * PostgreSQL 17 spells `WHEN [NOT] MATCHED [BY ...]` in its own node; PostgreSQL 16 writes
+     * `WHEN [NOT] MATCHED` as tokens of the clause itself, so `NOT` is looked for wherever the release puts it.
      */
     public static function bindMergeWhenClause(Node $whenNode): MergeWhenClause
     {
-        $tgtMatched = NameCodec::childNode($whenNode, 'merge_when_tgt_matched');
-        $matched = $tgtMatched !== null && !NameCodec::hasToken($tgtMatched, 'NOT');
+        $matchKind = NameCodec::childNode($whenNode, 'merge_when_tgt_matched')
+            ?? NameCodec::childNode($whenNode, 'merge_when_tgt_not_matched')
+            ?? $whenNode;
+        $matched = !NameCodec::hasToken($matchKind, 'NOT');
         $optCond = NameCodec::childNode($whenNode, 'opt_merge_when_condition');
         $condExpr = $optCond !== null ? NameCodec::childNode($optCond, 'a_expr') : null;
         $condSpan = $condExpr !== null ? NameCodec::spanOf($condExpr) : null;

@@ -192,7 +192,7 @@ ZTD manages DDL virtually within SchemaRegistry. Physical database schema is nev
 - `CREATE TABLE IF NOT EXISTS ...` - Conditional create
 - `CREATE TABLE ... LIKE ...` - Copy structure from existing table
 - `CREATE TABLE ... AS SELECT ...` - Create from query result
-- `CREATE TEMPORARY TABLE ...` - Temporary table (treated as normal)
+- `CREATE TEMPORARY TABLE ...` - Temporary table (treated as a normal table, except that `DROP TEMPORARY TABLE` drops only temporary tables)
 
 ### ALTER TABLE
 
@@ -256,7 +256,7 @@ them, so two strings a case-insensitive collation treats as equal are not a repe
 **Supported Syntax:**
 - `DROP TABLE ...`
 - `DROP TABLE IF EXISTS ...`
-- `DROP TEMPORARY TABLE ...`
+- `DROP TEMPORARY TABLE ...` - Drops only a table created with `CREATE TEMPORARY TABLE`; any other table is unknown, as MySQL reports it (error 1051), or left as it is with `IF EXISTS`
 
 ### Other DDL
 
@@ -325,9 +325,10 @@ them, so two strings a case-insensitive collation treats as equal are not a repe
 | Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception/passthrough) |
 
 **Unsupported Statements:**
-- `USE ...` - Database switch
 - `SET NAMES/CHARACTER SET ...` - Charset setting
 - `SET [GLOBAL/SESSION] ...` - Variable setting
+
+`USE ...` runs on the server as written. The session keeps the tables of each database apart and, from the next statement, reads and writes those of the database the server switched to.
 
 ### Maintenance / Locking / Cache / Server Admin
 
@@ -599,34 +600,43 @@ The constraints are read from `CREATE TABLE`, `ALTER TABLE` and, for a table the
 
 ### Data Type Errors
 
-ZTD applies CAST to all values in INSERT/UPDATE based on SchemaRegistry metadata. Type conversion errors are detected by the database.
+ZTD has the server store each value an INSERT, REPLACE, UPDATE, ON DUPLICATE KEY UPDATE or LOAD DATA writes in a
+field declared with the column's type, so the value is converted, and refused, as MySQL converts and refuses a value
+it writes to that column under the session's `sql_mode`. A default is not converted again, as MySQL does not convert
+it either.
 
-| Scenario | Detection | Behavior |
-|----------|-----------|----------|
-| Type mismatch (convertible) | Database | Implicit conversion via CAST |
-| Type mismatch (not convertible) | Database | PDOException from CAST failure |
-| Value out of range | Database | PDOException from database |
-| Invalid date/time format | Database | PDOException from database |
+| Scenario | Strict `sql_mode` | Otherwise, or with `IGNORE` |
+|----------|-------------------|-----------------------------|
+| Number out of range (`300` in a TINYINT, `100` in a YEAR) | Refused: error 1264, SQLSTATE `22003` | The nearest value in range, or 0000 for a YEAR |
+| String too long (`'abcdef'` in a VARCHAR(3)) | Refused: error 1406, SQLSTATE `22001` | The string cut to the column's length |
+| Invalid date or time (`'2019-02-30'` in a DATE) | Refused: error 1292, SQLSTATE `22007` | The zero value |
+| Text that is not a number (`'abc'` in an INT) | Refused: error 1366, SQLSTATE `HY000` | 0, or the leading number |
+| Convertible value (`'1.6'` in an INT) | Stored as MySQL stores it: 2 | Stored as MySQL stores it: 2 |
 
-**Design Decision:** ZTD uses schema metadata to apply appropriate CAST expressions to all values. This mimics MySQL's implicit type conversion behavior and delegates error detection to the database.
+The refusal is the server's own error, with its SQLSTATE, error code and message, and the statement changes nothing.
+A zero date such a write stores reads back as NULL while `sql_mode` holds `NO_ZERO_DATE` or `NO_ZERO_IN_DATE`, as
+the shadow's rows are read through `CAST`. ALTER TABLE casts the values of a column it redefines, and does not store
+them in this way.
+The message differs from MySQL's in two ways: it always names row 1, and for a JSON column it names the column's
+table `__ztd_store`. The declared type of a TEXT, BLOB, ENUM, SET, spatial or VECTOR column is not used; its value is
+cast as before.
 
 **Example:**
 ```sql
--- Schema: users (id INT, name VARCHAR(255), created_at DATETIME)
+-- Schema: users (id INT, age TINYINT)
 -- Original
-INSERT INTO users (id, name, created_at) VALUES ('123', 'Alice', '2024-01-01')
+INSERT INTO users (id, age) VALUES (1, 300)
 
--- Result Select (with CAST)
+-- Result Select: the value of age is stored in a TINYINT field
 SELECT
-  CAST('123' AS SIGNED) AS id,
-  CAST('Alice' AS CHAR(255)) AS name,
-  CAST('2024-01-01' AS DATETIME) AS created_at
+  CAST((WITH RECURSIVE `__ztd_store` (`__ztd_level`, `id`) AS (... `__ztd_value` INT ...) ...) AS SIGNED) AS `id`,
+  CAST((WITH RECURSIVE `__ztd_store` (`__ztd_level`, `age`) AS (... `__ztd_value` TINYINT ...) ...) AS SIGNED) AS `age`
 
--- '123' is successfully converted to 123
--- 'not_a_number' would cause: PDOException: Truncated incorrect INTEGER value
+-- Strict: SQLSTATE[22003]: 1264 Out of range value for column 'age' at row 1
+-- Otherwise: age is 127
 ```
 
-An UPDATE, and the assignments of ON DUPLICATE KEY UPDATE, cast what they assign in the same way, so `UPDATE t SET i = 1.6`
+An UPDATE, and the assignments of ON DUPLICATE KEY UPDATE, store what they assign in the same way, so `UPDATE t SET i = 1.6`
 on an INT column stores 2, and an assignment that reads a column assigned before it reads the converted value. An
 UPDATE that leaves a row as it was once converted, such as `UPDATE t SET y = 26` on a row whose YEAR column holds 2026,
 changes no row.

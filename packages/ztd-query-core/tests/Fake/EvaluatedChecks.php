@@ -33,8 +33,9 @@ final class EvaluatedChecks
 
     /**
      * @param list<CheckConstraint> $checks The constraints `t` declares on its column `qty`
+     * @param bool $describesRows Whether a refusal describes the row it refuses
      */
-    public function __construct(array $checks)
+    public function __construct(array $checks, private readonly bool $describesRows = false)
     {
         $this->store = new ShadowStore();
         $this->registry = new TableDefinitionRegistry();
@@ -47,7 +48,7 @@ final class EvaluatedChecks
      */
     public function enforcer(): CheckConstraintEnforcer
     {
-        return new CheckConstraintEnforcer($this->store, $this->registry, new EvaluatingCheckDialect($this->store, $this->connection), $this->connection);
+        return new CheckConstraintEnforcer($this->store, $this->registry, new EvaluatingCheckDialect($this->store, $this->connection, $this->describesRows), $this->connection);
     }
 
     /**

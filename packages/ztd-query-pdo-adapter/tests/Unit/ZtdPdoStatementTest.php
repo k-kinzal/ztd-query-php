@@ -638,4 +638,29 @@ final class ZtdPdoStatementTest extends TestCase
         self::assertSame(['id' => 7, 'name' => 'Ada'], get_object_vars($row));
         self::assertFalse($statement->fetchObject());
     }
+
+    public function testExecutionAnswersTheExecutionBehindTheStatement(): void
+    {
+        $native = new PDO('sqlite::memory:');
+        $inner = $native->prepare('SELECT 1 AS id');
+        self::assertNotFalse($inner);
+        $executor = new QueryExecutor(new \ZtdQuery\Adapter\Pdo\Driver\PdoConnection($native), new \ZtdQuery\Platform\Sqlite\SqlitePlatform(), ZtdConfig::default());
+        $statement = new ZtdPdoStatement($inner, $executor, null);
+
+        self::assertSame($inner, $statement->execution()->native());
+    }
+
+    public function testErrorInfoAnswersWhatTheDatabaseReportsForAWriteZtdRefuses(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+        $native->exec('CREATE TABLE users (id INTEGER PRIMARY KEY)');
+        $pdo = ZtdPdo::fromPdo($native);
+        $pdo->exec('INSERT INTO users VALUES (1)');
+        $statement = $pdo->prepare('INSERT INTO users VALUES (?)');
+        self::assertNotFalse($statement);
+
+        self::assertFalse($statement->execute([1]));
+        self::assertSame('23000', $statement->errorCode());
+        self::assertSame(['23000', 19, 'UNIQUE constraint failed: users.id'], $statement->errorInfo());
+    }
 }

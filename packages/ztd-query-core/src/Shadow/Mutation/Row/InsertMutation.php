@@ -166,7 +166,7 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
     {
         $nullColumn = $this->validateConstraints ? $this->constraints->nullColumn($row) : null;
         if ($nullColumn !== null) {
-            return new NotNullViolationException($this->sql, $this->tableName, $nullColumn);
+            return new NotNullViolationException($this->sql, $this->tableName, $nullColumn, $row);
         }
         $refusal = $this->checks?->refusal($this->tableName, $row);
         if ($refusal !== null) {

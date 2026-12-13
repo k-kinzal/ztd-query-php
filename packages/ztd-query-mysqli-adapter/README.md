@@ -75,7 +75,7 @@ $config = new ZtdConfig(
 $mysqli = new ZtdMysqli($host, $user, $password, $database, config: $config);
 ```
 
-`Ignore` skips the statement, `Notice` skips it and raises a PHP notice, and `Exception` throws an exception.
+`Ignore` skips the statement, `Notice` skips it and raises a PHP notice, and `Exception` throws an exception, except that SQL ZTD cannot parse fails as MySQL fails a syntax error, in the mode `mysqli_report()` set.
 
 ## SQL Support
 

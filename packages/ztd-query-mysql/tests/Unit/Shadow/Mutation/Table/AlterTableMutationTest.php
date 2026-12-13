@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Shadow\Mutation\Table;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\InvalidStatementException;
@@ -2030,5 +2031,25 @@ final class AlterTableMutationTest extends TestCase
 
         self::assertSame(['ch_ibfk_1'], array_keys($registry->get('ch')->foreignKeys ?? []));
         self::assertSame([['id' => 1, 'parent_id' => 1], ['id' => 2, 'parent_id' => null]], $store->get('ch'));
+    }
+
+    #[TestWith(['ALTER TABLE scratch ADD COLUMN email VARCHAR(255)', 'scratch', true])]
+    #[TestWith(['ALTER TABLE scratch RENAME TO renamed', 'renamed', true])]
+    #[TestWith(['ALTER TABLE users ADD COLUMN email VARCHAR(255)', 'users', false])]
+    #[TestWith(['ALTER TABLE users RENAME TO renamed', 'renamed', false])]
+    public function testApplyKeepsWhetherTheTableIsTemporary(string $sql, string $table, bool $temporary): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('scratch', $definition, true);
+        $registry->register('users', $definition);
+        $store = new ShadowStore();
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite($sql)->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $mutation->apply($store, []);
+
+        self::assertSame([true, $temporary], [$registry->has($table), $registry->isTemporary($table)]);
     }
 }

@@ -146,6 +146,26 @@ final class CheckConstraintEnforcerTest extends TestCase
         $enforcer->brokenKey('P');
     }
 
+    public function testValuesReadsTheFirstRowAsText(): void
+    {
+        $connection = new FakeConnection(['P' => [['a' => '2', 'b' => null, 'c' => 3, 'd' => 1.5]], 'R' => []]);
+        $enforcer = new CheckConstraintEnforcer(new ShadowStore(), new TableDefinitionRegistry(), new FakeCheckDialect(), $connection);
+
+        self::assertSame(['2', null, '3', '1.5'], $enforcer->values('P'));
+        self::assertSame([], $enforcer->values('R'));
+    }
+
+    public function testValuesFailsWhenTheDatabaseCannotAnswer(): void
+    {
+        $connection = new FakeConnection();
+        $connection->failOnQuery('P');
+        $enforcer = new CheckConstraintEnforcer(new ShadowStore(), new TableDefinitionRegistry(), new FakeCheckDialect(), $connection);
+
+        $this->expectException(DatabaseException::class);
+
+        $enforcer->values('P');
+    }
+
     public function testForStatementReturnsRowChecksThatRefuseWithTheStatement(): void
     {
         $store = new ShadowStore();

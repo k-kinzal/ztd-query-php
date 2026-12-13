@@ -8,6 +8,7 @@ use Container\Endpoint;
 use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
+use mysqli_sql_exception;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
 use Testcontainers\Testcontainers;
@@ -53,8 +54,13 @@ final class MysqliForeignKeyCascadeTest extends TestCase
             try {
                 $ztdMysqli->query('INSERT INTO employees VALUES (11, 999)');
                 self::fail('Expected foreign-key validation to reject the orphan row.');
-            } catch (ZtdMysqliException $exception) {
-                self::assertStringContainsString("Foreign key constraint 'fk_department' violated", $exception->getMessage());
+            } catch (mysqli_sql_exception $exception) {
+                self::assertSame([1452, '23000'], [$exception->getCode(), $exception->getSqlState()]);
+                self::assertStringContainsString(
+                    'Cannot add or update a child row: a foreign key constraint fails (`' . $endpoint->database . '`.`employees`, CONSTRAINT `fk_department` '
+                    . 'FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE CASCADE ON UPDATE CASCADE)',
+                    $exception->getMessage(),
+                );
             }
             $employees = $ztdMysqli->query('SELECT id, department_id FROM employees ORDER BY id');
             self::assertInstanceOf(mysqli_result::class, $employees);

@@ -32,6 +32,8 @@ final class ConnectionExecution
 
     private ?RewritePlan $asyncPlan = null;
 
+    private ?DescribedReads $reads = null;
+
     private readonly MysqliLink $link;
 
     /**
@@ -65,6 +67,20 @@ final class ConnectionExecution
     }
 
     /**
+     * Records that the connection's current database may have changed outside the statements the session reads.
+     *
+     * The session asks the server for its current database before it reads the next statement, and from then on
+     * reads and writes the tables of that database. A session not created yet reads it when it is.
+     */
+    public function currentDatabaseChanged(): void
+    {
+        $platform = $this->executor?->platform();
+        if ($platform instanceof MySqlPlatform) {
+            $platform->currentDatabaseChanged();
+        }
+    }
+
+    /**
      * Return the simulated count when native affected_rows must be overridden.
      */
     public function simulatedAffectedRows(): ?int
@@ -86,6 +102,7 @@ final class ConnectionExecution
     {
         $this->ztdAffectedRowCount = null;
         $this->asyncPlan = null;
+        $this->reads()->takeResultColumns();
         $plan = $this->plan($query);
         if (!$plan instanceof RewritePlan) {
             return $this->passthrough($plan, mysqli_query($this->native(), $query, $resultMode));
@@ -94,7 +111,7 @@ final class ConnectionExecution
             return false;
         }
         if (!$this->executor()->needsPostProcessing($plan)) {
-            return mysqli_query($this->native(), $plan->sql(), $resultMode);
+            return $this->reads()->read($plan, $resultMode);
         }
         if (($resultMode & MYSQLI_ASYNC) !== 0) {
             $submitted = mysqli_query($this->native(), $plan->sql(), MYSQLI_ASYNC);
@@ -119,6 +136,7 @@ final class ConnectionExecution
     {
         $this->ztdAffectedRowCount = null;
         $this->asyncPlan = null;
+        $this->reads()->takeResultColumns();
         $plan = $this->plan($query);
         if (!$plan instanceof RewritePlan) {
             return $this->passthrough($plan, mysqli_real_query($this->native(), $query)) !== false;
@@ -127,10 +145,18 @@ final class ConnectionExecution
             return false;
         }
         if (!$this->executor()->needsPostProcessing($plan)) {
-            return mysqli_real_query($this->native(), $plan->sql());
+            return $this->reads()->send($plan, $this->reads()->describedColumns($plan));
         }
 
         return $this->simulate($plan, mysqli_query($this->native(), $plan->sql()));
+    }
+
+    /**
+     * The reads whose result columns ZTD describes, and the description of the result the connection holds unread.
+     */
+    public function reads(): DescribedReads
+    {
+        return $this->reads ??= new DescribedReads($this);
     }
 
     /**
