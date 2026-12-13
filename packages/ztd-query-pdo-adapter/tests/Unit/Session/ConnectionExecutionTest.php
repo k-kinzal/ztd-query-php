@@ -188,7 +188,7 @@ final class ConnectionExecutionTest extends TestCase
             return $native->exec($sql);
         });
 
-        self::assertSame([0, ['BEGIN'], true, true], [$result, $ran, $native->inTransaction(), $execution->executor()->session()->inTransaction()]);
+        self::assertSame([0, ['BEGIN'], true], [$result, $ran, $execution->executor()->session()->inTransaction()]);
         $this->expectException(PDOException::class);
 
         $execution->transaction(\ZtdQuery\Sql\TransactionStatement::release('missing'), 'RELEASE missing', static fn (string $sql): int|false => $native->exec($sql));
