@@ -201,7 +201,7 @@ final class BehaviorTarget implements ConnectionInterface
                 return 'missing-table';
             }
             if ($cause instanceof InvalidStatementException) {
-                return match ($cause->getReason()) {
+                $label = match ($cause->getReason()) {
                     'unknown_table' => 'missing-table',
                     'unknown_column' => 'missing-column',
                     'ambiguous_column' => 'ambiguous-column',
@@ -214,6 +214,7 @@ final class BehaviorTarget implements ConnectionInterface
                     'duplicate_check_constraint' => 'duplicate-constraint',
                     default => 'invalid:' . $cause->getReason(),
                 };
+                return $this->subject($label, $cause->getMessage());
             }
             if (!$cause instanceof PDOException && method_exists($cause, 'getSqlState')) {
                 $state = $cause->getSqlState();
@@ -260,7 +261,7 @@ final class BehaviorTarget implements ConnectionInterface
     public function statement(string $state, string $message): ?string
     {
         $message = preg_replace('/^ERROR:\s+/', '', explode("\n", $message)[0]) ?? $message;
-        return match (true) {
+        $label = match (true) {
             $state === '42P01' => 'missing-table',
             $state === '42703' => 'missing-column',
             $state === '42702' => 'ambiguous-column',
@@ -274,6 +275,26 @@ final class BehaviorTarget implements ConnectionInterface
             $state === '42710' && preg_match('/^check constraint ".+" already exists$/', $message) === 1 => 'duplicate-constraint',
             default => null,
         };
+        return $label === null ? null : $this->subject($label, $message);
+    }
+
+    /**
+     * Add what a refusal names, its first quoted name or its position, so that refusals naming different
+     * objects differ; a missing table, a count mismatch and an unmapped reason are left as they are.
+     * PostgreSQL names a qualified missing column without quotes, as in `column items.nope does not exist`.
+     */
+    public function subject(string $label, string $message): string
+    {
+        if (in_array($label, ['missing-table', 'column-count'], true) || str_starts_with($label, 'invalid:')) {
+            return $label;
+        }
+        if (preg_match('/^column ([^"\s]+) does not exist$/', $message, $match) === 1) {
+            return $label . ' "' . $match[1] . '"';
+        }
+        if (preg_match('/(?:ORDER|GROUP) BY position -?[0-9]+|"[^"]*"/', $message, $match) === 1) {
+            return $label . ' ' . $match[0];
+        }
+        return $label;
     }
 
     /**
