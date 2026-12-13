@@ -78,7 +78,7 @@
 <span class="src-line" id="L40"><a class="ln" href="#L40">40</a><span class="tok-com"> *     $ztd-&gt;query(&#039;SELECT name FROM contacts&#039;)-&gt;fetch_all(MYSQLI_ASSOC) // =&gt; [[&#039;name&#039; =&gt; &#039;Alice&#039;]]</span></span>
 <span class="src-line" id="L41"><a class="ln" href="#L41">41</a><span class="tok-com"> *     $native-&gt;query(&#039;SELECT name FROM contacts&#039;)-&gt;fetch_all(MYSQLI_ASSOC) // =&gt; []</span></span>
 <span class="src-line" id="L42"><a class="ln" href="#L42">42</a><span class="tok-com"> *     $native-&gt;query(&#039;DROP TABLE contacts&#039;);</span></span>
-<span class="src-line" id="L43"><a class="ln" href="#L43">43</a><span class="tok-com"> *     $container-&gt;stop();</span></span>
+<span class="src-line" id="L43"><a class="ln" href="#L43">43</a><span class="tok-com"> *     $native-&gt;close();</span></span>
 <span class="src-line" id="L44"><a class="ln" href="#L44">44</a><span class="tok-com"> */</span></span>
 <span class="src-line" id="L45"><a class="ln" href="#L45">45</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">ZtdMysqliStatement</span> <span class="tok-kw">extends</span> <span class="tok-id">MysqliStatementBindingBridge</span></span>
 <span class="src-line" id="L46"><a class="ln" href="#L46">46</a>{</span>
@@ -296,23 +296,27 @@
 <span class="src-line" id="L258"><a class="ln" href="#L258">258</a></span>
 <span class="src-line" id="L259"><a class="ln" href="#L259">259</a>    <span class="tok-com">/**</span></span>
 <span class="src-line" id="L260"><a class="ln" href="#L260">260</a><span class="tok-com">     * {@inheritDoc}</span></span>
-<span class="src-line" id="L261"><a class="ln" href="#L261">261</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L262"><a class="ln" href="#L262">262</a>    #[<span class="tok-id">Override</span>]</span>
-<span class="src-line" id="L263"><a class="ln" href="#L263">263</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">prepare</span>(<span class="tok-id">string</span> <span class="tok-var">$query</span>): <span class="tok-id">bool</span></span>
-<span class="src-line" id="L264"><a class="ln" href="#L264">264</a>    {</span>
-<span class="src-line" id="L265"><a class="ln" href="#L265">265</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">prepare</span>(<span class="tok-var">$query</span>);</span>
-<span class="src-line" id="L266"><a class="ln" href="#L266">266</a>    }</span>
-<span class="src-line" id="L267"><a class="ln" href="#L267">267</a></span>
-<span class="src-line" id="L268"><a class="ln" href="#L268">268</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L269"><a class="ln" href="#L269">269</a><span class="tok-com">     * {@inheritDoc}</span></span>
-<span class="src-line" id="L270"><a class="ln" href="#L270">270</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L271"><a class="ln" href="#L271">271</a>    #[<span class="tok-id">Override</span>]</span>
-<span class="src-line" id="L272"><a class="ln" href="#L272">272</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">send_long_data</span>(<span class="tok-id">int</span> <span class="tok-var">$param_num</span>, <span class="tok-id">string</span> <span class="tok-var">$data</span>): <span class="tok-id">bool</span></span>
-<span class="src-line" id="L273"><a class="ln" href="#L273">273</a>    {</span>
-<span class="src-line" id="L274"><a class="ln" href="#L274">274</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">send_long_data</span>(<span class="tok-var">$param_num</span>, <span class="tok-var">$data</span>);</span>
-<span class="src-line" id="L275"><a class="ln" href="#L275">275</a>    }</span>
-<span class="src-line" id="L276"><a class="ln" href="#L276">276</a>}</span>
-<span class="src-line" id="L277"><a class="ln" href="#L277">277</a></span>
+<span class="src-line" id="L261"><a class="ln" href="#L261">261</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L262"><a class="ln" href="#L262">262</a><span class="tok-com">     * The statement is prepared with the SQL ZTD rewrites it to, as ZtdMysqli::prepare() does.</span></span>
+<span class="src-line" id="L263"><a class="ln" href="#L263">263</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L264"><a class="ln" href="#L264">264</a><span class="tok-com">     * @throws ZtdMysqliException When ZTD cannot rewrite the statement.</span></span>
+<span class="src-line" id="L265"><a class="ln" href="#L265">265</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L266"><a class="ln" href="#L266">266</a>    #[<span class="tok-id">Override</span>]</span>
+<span class="src-line" id="L267"><a class="ln" href="#L267">267</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">prepare</span>(<span class="tok-id">string</span> <span class="tok-var">$query</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L268"><a class="ln" href="#L268">268</a>    {</span>
+<span class="src-line" id="L269"><a class="ln" href="#L269">269</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">prepare</span>(<span class="tok-var">$query</span>);</span>
+<span class="src-line" id="L270"><a class="ln" href="#L270">270</a>    }</span>
+<span class="src-line" id="L271"><a class="ln" href="#L271">271</a></span>
+<span class="src-line" id="L272"><a class="ln" href="#L272">272</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L273"><a class="ln" href="#L273">273</a><span class="tok-com">     * {@inheritDoc}</span></span>
+<span class="src-line" id="L274"><a class="ln" href="#L274">274</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L275"><a class="ln" href="#L275">275</a>    #[<span class="tok-id">Override</span>]</span>
+<span class="src-line" id="L276"><a class="ln" href="#L276">276</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">send_long_data</span>(<span class="tok-id">int</span> <span class="tok-var">$param_num</span>, <span class="tok-id">string</span> <span class="tok-var">$data</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L277"><a class="ln" href="#L277">277</a>    {</span>
+<span class="src-line" id="L278"><a class="ln" href="#L278">278</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">send_long_data</span>(<span class="tok-var">$param_num</span>, <span class="tok-var">$data</span>);</span>
+<span class="src-line" id="L279"><a class="ln" href="#L279">279</a>    }</span>
+<span class="src-line" id="L280"><a class="ln" href="#L280">280</a>}</span>
+<span class="src-line" id="L281"><a class="ln" href="#L281">281</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

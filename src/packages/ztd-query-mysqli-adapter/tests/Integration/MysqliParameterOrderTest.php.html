@@ -60,30 +60,28 @@
 <span class="src-line" id="L22"><a class="ln" href="#L22">22</a>    {</span>
 <span class="src-line" id="L23"><a class="ln" href="#L23">23</a>        <span class="tok-var">$endpoint</span> = <span class="tok-id">Testcontainers</span>::<span class="tok-id">run</span>(<span class="tok-id">MySqlRelease</span>::<span class="tok-id">fromEnvironment</span>())-&gt;<span class="tok-id">getData</span>(<span class="tok-id">Endpoint</span>::<span class="tok-kw">class</span>);</span>
 <span class="src-line" id="L24"><a class="ln" href="#L24">24</a>        <span class="tok-var">$raw</span> = <span class="tok-kw">new</span> <span class="tok-id">mysqli</span>(<span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">host</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">username</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">password</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">database</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">port</span>);</span>
-<span class="src-line" id="L25"><a class="ln" href="#L25">25</a>        <span class="tok-var">$database</span> = <span class="tok-str">&#039;ztd_&#039;</span> . <span class="tok-id">bin2hex</span>(<span class="tok-id">random_bytes</span>(<span class="tok-num">8</span>));</span>
-<span class="src-line" id="L26"><a class="ln" href="#L26">26</a>        <span class="tok-var">$raw</span>-&gt;<span class="tok-id">query</span>(<span class="tok-id">sprintf</span>(<span class="tok-str">&#039;CREATE DATABASE `%s`&#039;</span>, <span class="tok-var">$database</span>));</span>
-<span class="src-line" id="L27"><a class="ln" href="#L27">27</a>        <span class="tok-var">$raw</span>-&gt;<span class="tok-id">select_db</span>(<span class="tok-var">$database</span>);</span>
-<span class="src-line" id="L28"><a class="ln" href="#L28">28</a>        <span class="tok-kw">try</span> {</span>
-<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>            <span class="tok-var">$raw</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&#039;CREATE TABLE accounts (id INT PRIMARY KEY, name VARCHAR(20), score INT)&#039;</span>);</span>
-<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>            <span class="tok-var">$ztd</span> = <span class="tok-id">ZtdMysqli</span>::<span class="tok-id">fromMysqli</span>(<span class="tok-var">$raw</span>);</span>
-<span class="src-line" id="L31"><a class="ln" href="#L31">31</a></span>
-<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>            <span class="tok-var">$statement</span> = <span class="tok-var">$ztd</span>-&gt;<span class="tok-id">prepare</span>(<span class="tok-str">&#039;INSERT INTO accounts (name, score, id) VALUES (?, ?, ?)&#039;</span>);</span>
-<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>            <span class="tok-id">self</span>::<span class="tok-id">assertNotFalse</span>(<span class="tok-var">$statement</span>);</span>
-<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>            <span class="tok-var">$name</span> = <span class="tok-str">&#039;carol&#039;</span>;</span>
-<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>            <span class="tok-var">$score</span> = <span class="tok-num">30</span>;</span>
-<span class="src-line" id="L36"><a class="ln" href="#L36">36</a>            <span class="tok-var">$id</span> = <span class="tok-num">3</span>;</span>
-<span class="src-line" id="L37"><a class="ln" href="#L37">37</a>            <span class="tok-id">self</span>::<span class="tok-id">assertTrue</span>(<span class="tok-var">$statement</span>-&gt;<span class="tok-id">bind_param</span>(<span class="tok-str">&#039;sii&#039;</span>, <span class="tok-var">$name</span>, <span class="tok-var">$score</span>, <span class="tok-var">$id</span>));</span>
-<span class="src-line" id="L38"><a class="ln" href="#L38">38</a>            <span class="tok-id">self</span>::<span class="tok-id">assertTrue</span>(<span class="tok-var">$statement</span>-&gt;<span class="tok-id">execute</span>());</span>
-<span class="src-line" id="L39"><a class="ln" href="#L39">39</a></span>
-<span class="src-line" id="L40"><a class="ln" href="#L40">40</a>            <span class="tok-var">$result</span> = <span class="tok-var">$ztd</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&quot;SELECT CONCAT(id, &#039;:&#039;, name, &#039;:&#039;, score) AS row_value FROM accounts&quot;</span>);</span>
-<span class="src-line" id="L41"><a class="ln" href="#L41">41</a>            <span class="tok-id">self</span>::<span class="tok-id">assertInstanceOf</span>(<span class="tok-id">mysqli_result</span>::<span class="tok-kw">class</span>, <span class="tok-var">$result</span>);</span>
-<span class="src-line" id="L42"><a class="ln" href="#L42">42</a>            <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([[<span class="tok-str">&#039;row_value&#039;</span> =&gt; <span class="tok-str">&#039;3:carol:30&#039;</span>]], <span class="tok-var">$result</span>-&gt;<span class="tok-id">fetch_all</span>(<span class="tok-id">MYSQLI_ASSOC</span>));</span>
-<span class="src-line" id="L43"><a class="ln" href="#L43">43</a>        } <span class="tok-kw">finally</span> {</span>
-<span class="src-line" id="L44"><a class="ln" href="#L44">44</a>            <span class="tok-var">$raw</span>-&gt;<span class="tok-id">query</span>(<span class="tok-id">sprintf</span>(<span class="tok-str">&#039;DROP DATABASE IF EXISTS `%s`&#039;</span>, <span class="tok-var">$database</span>));</span>
-<span class="src-line" id="L45"><a class="ln" href="#L45">45</a>        }</span>
-<span class="src-line" id="L46"><a class="ln" href="#L46">46</a>    }</span>
-<span class="src-line" id="L47"><a class="ln" href="#L47">47</a>}</span>
-<span class="src-line" id="L48"><a class="ln" href="#L48">48</a></span>
+<span class="src-line" id="L25"><a class="ln" href="#L25">25</a>        <span class="tok-var">$raw</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&#039;CREATE TABLE accounts (id INT PRIMARY KEY, name VARCHAR(20), score INT)&#039;</span>);</span>
+<span class="src-line" id="L26"><a class="ln" href="#L26">26</a>        <span class="tok-kw">try</span> {</span>
+<span class="src-line" id="L27"><a class="ln" href="#L27">27</a>            <span class="tok-var">$ztd</span> = <span class="tok-id">ZtdMysqli</span>::<span class="tok-id">fromMysqli</span>(<span class="tok-var">$raw</span>);</span>
+<span class="src-line" id="L28"><a class="ln" href="#L28">28</a></span>
+<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>            <span class="tok-var">$statement</span> = <span class="tok-var">$ztd</span>-&gt;<span class="tok-id">prepare</span>(<span class="tok-str">&#039;INSERT INTO accounts (name, score, id) VALUES (?, ?, ?)&#039;</span>);</span>
+<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>            <span class="tok-id">self</span>::<span class="tok-id">assertNotFalse</span>(<span class="tok-var">$statement</span>);</span>
+<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>            <span class="tok-var">$name</span> = <span class="tok-str">&#039;carol&#039;</span>;</span>
+<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>            <span class="tok-var">$score</span> = <span class="tok-num">30</span>;</span>
+<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>            <span class="tok-var">$id</span> = <span class="tok-num">3</span>;</span>
+<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>            <span class="tok-id">self</span>::<span class="tok-id">assertTrue</span>(<span class="tok-var">$statement</span>-&gt;<span class="tok-id">bind_param</span>(<span class="tok-str">&#039;sii&#039;</span>, <span class="tok-var">$name</span>, <span class="tok-var">$score</span>, <span class="tok-var">$id</span>));</span>
+<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>            <span class="tok-id">self</span>::<span class="tok-id">assertTrue</span>(<span class="tok-var">$statement</span>-&gt;<span class="tok-id">execute</span>());</span>
+<span class="src-line" id="L36"><a class="ln" href="#L36">36</a></span>
+<span class="src-line" id="L37"><a class="ln" href="#L37">37</a>            <span class="tok-var">$result</span> = <span class="tok-var">$ztd</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&quot;SELECT CONCAT(id, &#039;:&#039;, name, &#039;:&#039;, score) AS row_value FROM accounts&quot;</span>);</span>
+<span class="src-line" id="L38"><a class="ln" href="#L38">38</a>            <span class="tok-id">self</span>::<span class="tok-id">assertInstanceOf</span>(<span class="tok-id">mysqli_result</span>::<span class="tok-kw">class</span>, <span class="tok-var">$result</span>);</span>
+<span class="src-line" id="L39"><a class="ln" href="#L39">39</a>            <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([[<span class="tok-str">&#039;row_value&#039;</span> =&gt; <span class="tok-str">&#039;3:carol:30&#039;</span>]], <span class="tok-var">$result</span>-&gt;<span class="tok-id">fetch_all</span>(<span class="tok-id">MYSQLI_ASSOC</span>));</span>
+<span class="src-line" id="L40"><a class="ln" href="#L40">40</a>        } <span class="tok-kw">finally</span> {</span>
+<span class="src-line" id="L41"><a class="ln" href="#L41">41</a>            <span class="tok-var">$raw</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&#039;DROP TABLE accounts&#039;</span>);</span>
+<span class="src-line" id="L42"><a class="ln" href="#L42">42</a>            <span class="tok-var">$raw</span>-&gt;<span class="tok-id">close</span>();</span>
+<span class="src-line" id="L43"><a class="ln" href="#L43">43</a>        }</span>
+<span class="src-line" id="L44"><a class="ln" href="#L44">44</a>    }</span>
+<span class="src-line" id="L45"><a class="ln" href="#L45">45</a>}</span>
+<span class="src-line" id="L46"><a class="ln" href="#L46">46</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

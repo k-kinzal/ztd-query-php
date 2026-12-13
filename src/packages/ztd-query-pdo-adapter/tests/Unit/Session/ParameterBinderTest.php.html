@@ -70,7 +70,7 @@
 <span class="src-line" id="L32"><a class="ln" href="#L32">32</a>        <span class="tok-id">self</span>::<span class="tok-id">assertNotFalse</span>(<span class="tok-var">$statement</span>);</span>
 <span class="src-line" id="L33"><a class="ln" href="#L33">33</a></span>
 <span class="src-line" id="L34"><a class="ln" href="#L34">34</a>        <span class="tok-id">self</span>::<span class="tok-id">assertTrue</span>((<span class="tok-kw">new</span> <span class="tok-id">ParameterBinder</span>())-&gt;<span class="tok-id">execute</span>(<span class="tok-var">$statement</span>, [<span class="tok-num">1</span>, <span class="tok-id">null</span>, <span class="tok-str">&#039;1&#039;</span>]));</span>
-<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-str">&#039;integer&#039;</span>, <span class="tok-str">&#039;null&#039;</span>, <span class="tok-str">&#039;text&#039;</span>], <span class="tok-var">$statement</span>-&gt;<span class="tok-id">fetch</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_NUM</span>));</span>
+<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-str">&#039;text&#039;</span>, <span class="tok-str">&#039;null&#039;</span>, <span class="tok-str">&#039;text&#039;</span>], <span class="tok-var">$statement</span>-&gt;<span class="tok-id">fetch</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_NUM</span>));</span>
 <span class="src-line" id="L36"><a class="ln" href="#L36">36</a>    }</span>
 <span class="src-line" id="L37"><a class="ln" href="#L37">37</a></span>
 <span class="src-line" id="L38"><a class="ln" href="#L38">38</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testExecuteBindsEveryKindAndNamesEveryNamedPlaceholder</span>(): <span class="tok-id">void</span></span>
@@ -93,7 +93,7 @@
 <span class="src-line" id="L55"><a class="ln" href="#L55">55</a>        ]));</span>
 <span class="src-line" id="L56"><a class="ln" href="#L56">56</a></span>
 <span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(</span>
-<span class="src-line" id="L58"><a class="ln" href="#L58">58</a>            [<span class="tok-str">&#039;null&#039;</span>, <span class="tok-str">&#039;integer&#039;</span>, <span class="tok-str">&#039;integer&#039;</span>, <span class="tok-str">&#039;blob&#039;</span>, <span class="tok-str">&#039;text&#039;</span>, <span class="tok-str">&#039;text&#039;</span>],</span>
+<span class="src-line" id="L58"><a class="ln" href="#L58">58</a>            [<span class="tok-str">&#039;null&#039;</span>, <span class="tok-str">&#039;text&#039;</span>, <span class="tok-str">&#039;text&#039;</span>, <span class="tok-str">&#039;blob&#039;</span>, <span class="tok-str">&#039;text&#039;</span>, <span class="tok-str">&#039;text&#039;</span>],</span>
 <span class="src-line" id="L59"><a class="ln" href="#L59">59</a>            <span class="tok-var">$statement</span>-&gt;<span class="tok-id">fetch</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_NUM</span>),</span>
 <span class="src-line" id="L60"><a class="ln" href="#L60">60</a>        );</span>
 <span class="src-line" id="L61"><a class="ln" href="#L61">61</a>        <span class="tok-id">fclose</span>(<span class="tok-var">$resource</span>);</span>

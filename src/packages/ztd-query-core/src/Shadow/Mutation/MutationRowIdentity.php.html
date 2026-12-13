@@ -104,32 +104,33 @@
 <span class="src-line" id="L66"><a class="ln" href="#L66">66</a><span class="tok-com">     * Splits a row into the row itself and the key it used to have.</span></span>
 <span class="src-line" id="L67"><a class="ln" href="#L67">67</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L68"><a class="ln" href="#L68">68</a><span class="tok-com">     * A key column the statement did not change carries no old value, so its</span></span>
-<span class="src-line" id="L69"><a class="ln" href="#L69">69</a><span class="tok-com">     * current one is the old one too.</span></span>
-<span class="src-line" id="L70"><a class="ln" href="#L70">70</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L71"><a class="ln" href="#L71">71</a><span class="tok-com">     * @param Row $row Row as the rewritten statement read it back</span></span>
-<span class="src-line" id="L72"><a class="ln" href="#L72">72</a><span class="tok-com">     * @param list&lt;string&gt; $primaryKeys Columns that identify one row</span></span>
-<span class="src-line" id="L73"><a class="ln" href="#L73">73</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L74"><a class="ln" href="#L74">74</a><span class="tok-com">     * @return array{row: Row, identity: Row} The row, and the key it used to have</span></span>
-<span class="src-line" id="L75"><a class="ln" href="#L75">75</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L76"><a class="ln" href="#L76">76</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">extract</span>(<span class="tok-kw">array</span> <span class="tok-var">$row</span>, <span class="tok-kw">array</span> <span class="tok-var">$primaryKeys</span>): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L77"><a class="ln" href="#L77">77</a>    {</span>
-<span class="src-line" id="L78"><a class="ln" href="#L78">78</a>        <span class="tok-var">$identity</span> = [];</span>
-<span class="src-line" id="L79"><a class="ln" href="#L79">79</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$primaryKeys</span> <span class="tok-kw">as</span> <span class="tok-var">$primaryKey</span>) {</span>
-<span class="src-line" id="L80"><a class="ln" href="#L80">80</a>            <span class="tok-var">$metadataColumn</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">column</span>(<span class="tok-var">$primaryKey</span>);</span>
-<span class="src-line" id="L81"><a class="ln" href="#L81">81</a>            <span class="tok-kw">if</span> (<span class="tok-id">array_key_exists</span>(<span class="tok-var">$metadataColumn</span>, <span class="tok-var">$row</span>)) {</span>
-<span class="src-line" id="L82"><a class="ln" href="#L82">82</a>                <span class="tok-var">$identity</span>[<span class="tok-var">$primaryKey</span>] = <span class="tok-var">$row</span>[<span class="tok-var">$metadataColumn</span>];</span>
-<span class="src-line" id="L83"><a class="ln" href="#L83">83</a>                <span class="tok-kw">unset</span>(<span class="tok-var">$row</span>[<span class="tok-var">$metadataColumn</span>]);</span>
-<span class="src-line" id="L84"><a class="ln" href="#L84">84</a>                <span class="tok-kw">continue</span>;</span>
-<span class="src-line" id="L85"><a class="ln" href="#L85">85</a>            }</span>
-<span class="src-line" id="L86"><a class="ln" href="#L86">86</a>            <span class="tok-kw">if</span> (<span class="tok-id">array_key_exists</span>(<span class="tok-var">$primaryKey</span>, <span class="tok-var">$row</span>)) {</span>
-<span class="src-line" id="L87"><a class="ln" href="#L87">87</a>                <span class="tok-var">$identity</span>[<span class="tok-var">$primaryKey</span>] = <span class="tok-var">$row</span>[<span class="tok-var">$primaryKey</span>];</span>
-<span class="src-line" id="L88"><a class="ln" href="#L88">88</a>            }</span>
-<span class="src-line" id="L89"><a class="ln" href="#L89">89</a>        }</span>
-<span class="src-line" id="L90"><a class="ln" href="#L90">90</a></span>
-<span class="src-line" id="L91"><a class="ln" href="#L91">91</a>        <span class="tok-kw">return</span> [<span class="tok-str">&#039;row&#039;</span> =&gt; <span class="tok-var">$row</span>, <span class="tok-str">&#039;identity&#039;</span> =&gt; <span class="tok-var">$identity</span>];</span>
-<span class="src-line" id="L92"><a class="ln" href="#L92">92</a>    }</span>
-<span class="src-line" id="L93"><a class="ln" href="#L93">93</a>}</span>
-<span class="src-line" id="L94"><a class="ln" href="#L94">94</a></span>
+<span class="src-line" id="L69"><a class="ln" href="#L69">69</a><span class="tok-com">     * current one is the old one too. Old values carried for columns that are</span></span>
+<span class="src-line" id="L70"><a class="ln" href="#L70">70</a><span class="tok-com">     * not asked for are taken off the row as well.</span></span>
+<span class="src-line" id="L71"><a class="ln" href="#L71">71</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L72"><a class="ln" href="#L72">72</a><span class="tok-com">     * @param Row $row Row as the rewritten statement read it back</span></span>
+<span class="src-line" id="L73"><a class="ln" href="#L73">73</a><span class="tok-com">     * @param list&lt;string&gt; $primaryKeys Columns that identify one row</span></span>
+<span class="src-line" id="L74"><a class="ln" href="#L74">74</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L75"><a class="ln" href="#L75">75</a><span class="tok-com">     * @return array{row: Row, identity: Row} The row, and the key it used to have</span></span>
+<span class="src-line" id="L76"><a class="ln" href="#L76">76</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L77"><a class="ln" href="#L77">77</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">extract</span>(<span class="tok-kw">array</span> <span class="tok-var">$row</span>, <span class="tok-kw">array</span> <span class="tok-var">$primaryKeys</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L78"><a class="ln" href="#L78">78</a>    {</span>
+<span class="src-line" id="L79"><a class="ln" href="#L79">79</a>        <span class="tok-var">$identity</span> = [];</span>
+<span class="src-line" id="L80"><a class="ln" href="#L80">80</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$primaryKeys</span> <span class="tok-kw">as</span> <span class="tok-var">$primaryKey</span>) {</span>
+<span class="src-line" id="L81"><a class="ln" href="#L81">81</a>            <span class="tok-var">$metadataColumn</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">column</span>(<span class="tok-var">$primaryKey</span>);</span>
+<span class="src-line" id="L82"><a class="ln" href="#L82">82</a>            <span class="tok-kw">if</span> (<span class="tok-id">array_key_exists</span>(<span class="tok-var">$metadataColumn</span>, <span class="tok-var">$row</span>)) {</span>
+<span class="src-line" id="L83"><a class="ln" href="#L83">83</a>                <span class="tok-var">$identity</span>[<span class="tok-var">$primaryKey</span>] = <span class="tok-var">$row</span>[<span class="tok-var">$metadataColumn</span>];</span>
+<span class="src-line" id="L84"><a class="ln" href="#L84">84</a>                <span class="tok-kw">unset</span>(<span class="tok-var">$row</span>[<span class="tok-var">$metadataColumn</span>]);</span>
+<span class="src-line" id="L85"><a class="ln" href="#L85">85</a>                <span class="tok-kw">continue</span>;</span>
+<span class="src-line" id="L86"><a class="ln" href="#L86">86</a>            }</span>
+<span class="src-line" id="L87"><a class="ln" href="#L87">87</a>            <span class="tok-kw">if</span> (<span class="tok-id">array_key_exists</span>(<span class="tok-var">$primaryKey</span>, <span class="tok-var">$row</span>)) {</span>
+<span class="src-line" id="L88"><a class="ln" href="#L88">88</a>                <span class="tok-var">$identity</span>[<span class="tok-var">$primaryKey</span>] = <span class="tok-var">$row</span>[<span class="tok-var">$primaryKey</span>];</span>
+<span class="src-line" id="L89"><a class="ln" href="#L89">89</a>            }</span>
+<span class="src-line" id="L90"><a class="ln" href="#L90">90</a>        }</span>
+<span class="src-line" id="L91"><a class="ln" href="#L91">91</a></span>
+<span class="src-line" id="L92"><a class="ln" href="#L92">92</a>        <span class="tok-kw">return</span> [<span class="tok-str">&#039;row&#039;</span> =&gt; <span class="tok-var">$this</span>-&gt;<span class="tok-id">strip</span>(<span class="tok-var">$row</span>), <span class="tok-str">&#039;identity&#039;</span> =&gt; <span class="tok-var">$identity</span>];</span>
+<span class="src-line" id="L93"><a class="ln" href="#L93">93</a>    }</span>
+<span class="src-line" id="L94"><a class="ln" href="#L94">94</a>}</span>
+<span class="src-line" id="L95"><a class="ln" href="#L95">95</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

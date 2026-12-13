@@ -302,7 +302,7 @@
 <span class="src-line" id="L264"><a class="ln" href="#L264">264</a>    {</span>
 <span class="src-line" id="L265"><a class="ln" href="#L265">265</a>        <span class="tok-var">$renderer</span> = <span class="tok-kw">new</span> <span class="tok-id">PgSqlCastRenderer</span>();</span>
 <span class="src-line" id="L266"><a class="ln" href="#L266">266</a>        <span class="tok-var">$type</span> = <span class="tok-kw">new</span> <span class="tok-id">ColumnDeclaration</span>(<span class="tok-id">ColumnTypeFamily</span>::<span class="tok-id">TIMESTAMP</span>, <span class="tok-str">&#039;TIMESTAMPTZ&#039;</span>);</span>
-<span class="src-line" id="L267"><a class="ln" href="#L267">267</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&#039;CAST(NULL AS TIMESTAMP)&#039;</span>, <span class="tok-var">$renderer</span>-&gt;<span class="tok-id">renderNullCast</span>(<span class="tok-var">$type</span>));</span>
+<span class="src-line" id="L267"><a class="ln" href="#L267">267</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&#039;CAST(NULL AS TIMESTAMP WITH TIME ZONE)&#039;</span>, <span class="tok-var">$renderer</span>-&gt;<span class="tok-id">renderNullCast</span>(<span class="tok-var">$type</span>));</span>
 <span class="src-line" id="L268"><a class="ln" href="#L268">268</a>    }</span>
 <span class="src-line" id="L269"><a class="ln" href="#L269">269</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testRenderNullCastBinary</span>(): <span class="tok-id">void</span></span>
 <span class="src-line" id="L270"><a class="ln" href="#L270">270</a>    {</span>

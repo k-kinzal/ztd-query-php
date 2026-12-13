@@ -94,7 +94,7 @@
 <span class="src-line" id="L56"><a class="ln" href="#L56">56</a>        <span class="tok-var">$tables</span> = <span class="tok-kw">new</span> <span class="tok-id">Resolution\TableMutationResolver</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">registry</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">analyzer</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">castRenderer</span>);</span>
 <span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        <span class="tok-kw">return</span> <span class="tok-kw">match</span> (<span class="tok-id">true</span>) {</span>
 <span class="src-line" id="L58"><a class="ln" href="#L58">58</a>            <span class="tok-var">$write</span> <span class="tok-kw">instanceof</span> <span class="tok-id">InsertClause</span> =&gt; (<span class="tok-kw">new</span> <span class="tok-id">Resolution\InsertMutationResolver</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">registry</span>))-&gt;<span class="tok-id">resolveInsert</span>(<span class="tok-var">$statement</span>, <span class="tok-var">$write</span>, <span class="tok-var">$sql</span>),</span>
-<span class="src-line" id="L59"><a class="ln" href="#L59">59</a>            <span class="tok-var">$write</span> <span class="tok-kw">instanceof</span> <span class="tok-id">UpdateClause</span> =&gt; <span class="tok-var">$rows</span>-&gt;<span class="tok-id">resolveUpdate</span>(<span class="tok-var">$write</span>-&gt;<span class="tok-id">targets</span>, <span class="tok-var">$sql</span>),</span>
+<span class="src-line" id="L59"><a class="ln" href="#L59">59</a>            <span class="tok-var">$write</span> <span class="tok-kw">instanceof</span> <span class="tok-id">UpdateClause</span> =&gt; <span class="tok-var">$rows</span>-&gt;<span class="tok-id">resolveUpdate</span>(<span class="tok-var">$write</span>-&gt;<span class="tok-id">targets</span>, <span class="tok-var">$sql</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">ignores</span>(<span class="tok-var">$statement</span>)),</span>
 <span class="src-line" id="L60"><a class="ln" href="#L60">60</a>            <span class="tok-var">$write</span> <span class="tok-kw">instanceof</span> <span class="tok-id">DeleteClause</span> =&gt; <span class="tok-var">$rows</span>-&gt;<span class="tok-id">resolveDelete</span>(<span class="tok-var">$write</span>-&gt;<span class="tok-id">targets</span>, <span class="tok-var">$sql</span>),</span>
 <span class="src-line" id="L61"><a class="ln" href="#L61">61</a>            <span class="tok-var">$statement</span>-&gt;<span class="tok-id">tree</span>()-&gt;<span class="tok-id">find</span>(<span class="tok-str">&#039;truncate_stmt&#039;</span>) !== [] =&gt; <span class="tok-var">$tables</span>-&gt;<span class="tok-id">resolveTruncate</span>(<span class="tok-var">$statement</span>, <span class="tok-var">$sql</span>),</span>
 <span class="src-line" id="L62"><a class="ln" href="#L62">62</a>            <span class="tok-var">$effect</span> === <span class="tok-id">null</span> =&gt; <span class="tok-id">null</span>,</span>
@@ -104,8 +104,22 @@
 <span class="src-line" id="L66"><a class="ln" href="#L66">66</a>            <span class="tok-kw">default</span> =&gt; <span class="tok-id">null</span>,</span>
 <span class="src-line" id="L67"><a class="ln" href="#L67">67</a>        };</span>
 <span class="src-line" id="L68"><a class="ln" href="#L68">68</a>    }</span>
-<span class="src-line" id="L69"><a class="ln" href="#L69">69</a>}</span>
-<span class="src-line" id="L70"><a class="ln" href="#L70">70</a></span>
+<span class="src-line" id="L69"><a class="ln" href="#L69">69</a></span>
+<span class="src-line" id="L70"><a class="ln" href="#L70">70</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L71"><a class="ln" href="#L71">71</a><span class="tok-com">     * Reports whether a write carries the `IGNORE` modifier, which turns the errors it would raise into warnings.</span></span>
+<span class="src-line" id="L72"><a class="ln" href="#L72">72</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L73"><a class="ln" href="#L73">73</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">ignores</span>(<span class="tok-id">Statement</span> <span class="tok-var">$statement</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L74"><a class="ln" href="#L74">74</a>    {</span>
+<span class="src-line" id="L75"><a class="ln" href="#L75">75</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$statement</span>-&gt;<span class="tok-id">tree</span>()-&gt;<span class="tok-id">find</span>(<span class="tok-str">&#039;opt_ignore&#039;</span>) <span class="tok-kw">as</span> <span class="tok-var">$modifier</span>) {</span>
+<span class="src-line" id="L76"><a class="ln" href="#L76">76</a>            <span class="tok-kw">if</span> (<span class="tok-var">$modifier</span>-&gt;<span class="tok-id">tokens</span>() !== []) {</span>
+<span class="src-line" id="L77"><a class="ln" href="#L77">77</a>                <span class="tok-kw">return</span> <span class="tok-id">true</span>;</span>
+<span class="src-line" id="L78"><a class="ln" href="#L78">78</a>            }</span>
+<span class="src-line" id="L79"><a class="ln" href="#L79">79</a>        }</span>
+<span class="src-line" id="L80"><a class="ln" href="#L80">80</a></span>
+<span class="src-line" id="L81"><a class="ln" href="#L81">81</a>        <span class="tok-kw">return</span> <span class="tok-id">false</span>;</span>
+<span class="src-line" id="L82"><a class="ln" href="#L82">82</a>    }</span>
+<span class="src-line" id="L83"><a class="ln" href="#L83">83</a>}</span>
+<span class="src-line" id="L84"><a class="ln" href="#L84">84</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
