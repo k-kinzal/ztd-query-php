@@ -175,4 +175,22 @@ final class ConnectionExecutionTest extends TestCase
 
         $execution->commit();
     }
+
+    public function testTransactionRunsTheStatementAndAppliesItToTheSession(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $execution = new ConnectionExecution($native);
+        $ran = [];
+
+        $result = $execution->transaction(\ZtdQuery\Sql\TransactionStatement::begin(), 'BEGIN', static function (string $sql) use ($native, &$ran): int|false {
+            $ran[] = $sql;
+
+            return $native->exec($sql);
+        });
+
+        self::assertSame([0, ['BEGIN'], true, true], [$result, $ran, $native->inTransaction(), $execution->executor()->session()->inTransaction()]);
+        $this->expectException(PDOException::class);
+
+        $execution->transaction(\ZtdQuery\Sql\TransactionStatement::release('missing'), 'RELEASE missing', static fn (string $sql): int|false => $native->exec($sql));
+    }
 }
