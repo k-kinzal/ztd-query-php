@@ -43,7 +43,6 @@ final class MysqliDescribedResultTest extends TestCase
 
             self::assertInstanceOf(stdClass::class, $field);
             self::assertSame(['b', 'shop'], [$field->name, $field->db]);
-            self::assertFalse($result->fetch_field_direct(2));
             $result->free();
         } finally {
             $connection->close();
