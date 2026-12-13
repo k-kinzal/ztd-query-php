@@ -38,22 +38,28 @@ final class UpsertProjection
 
     private MySqlIdentifierQuoter $quoter;
 
+    private ColumnStorage $storage;
+
     /**
-     * Binds the statement the assignments are read from and the renderer of casts.
+     * Binds the statement the assignments are read from, the renderer of casts and what stores a value an assignment
+     * gives a column.
      */
     public function __construct(
         private Statement $statement,
         private SourceText $source,
         private StatementTokens $tokens,
-        private CastRenderer $castRenderer = new MySqlCastRenderer(),
+        CastRenderer $castRenderer = new MySqlCastRenderer(),
+        ?ColumnStorage $storage = null,
     ) {
         $this->quoter = new MySqlIdentifierQuoter();
+        $this->storage = $storage ?? new ColumnStorage($castRenderer);
     }
 
     /**
      * Returns the incoming rows with what each would change, when the table has a key to collide on.
      *
-     * An assigned value is converted to the type of the column it is assigned, as MySQL stores it.
+     * An assigned value is converted to the type of the column it is assigned, as MySQL stores it
+     * ({@see ColumnStorage::assign()}); `DEFAULT` is the column's own default, only cast to the column's type.
      *
      * @param list<string> $tableColumns
      * @param list<list<string>> $candidateKeys
@@ -76,8 +82,12 @@ final class UpsertProjection
         foreach ($upsert->assignments as $index => $assignment) {
             $value = $assignment->isDefault ? 'DEFAULT(' . $existingAlias . '.' . $this->quoter->quote($assignment->column) . ')' : $this->bound($assignment->valueSpan, $insert, $upsert, $assigned, $columnTypes);
             $type = $this->typeOf($assignment->column, $columnTypes);
-            $assigned[strtolower($assignment->column)] = $type === null ? $value : $this->castRenderer->renderCast($value, $type);
-            $stored = $type === null ? $value : (new ColumnStorage($this->castRenderer))->render($value, $type);
+            $stored = match (true) {
+                $type === null => $value,
+                $assignment->isDefault => $this->storage->render($value, $type),
+                default => $this->storage->assign($value, $this->declaredName($assignment->column, $columnTypes), $type),
+            };
+            $assigned[strtolower($assignment->column)] = $type === null ? $value : $this->storage->read($stored, $type);
             $selects[] = '(SELECT ' . $stored . ' ' . $existing . ') AS ' . $this->quoter->quote($codec->valueColumn($index));
         }
         return new WriteSelect('SELECT ' . implode(', ', $selects) . ' FROM (' . $incoming->select . ') AS ' . $incomingAlias, $incoming->ctes);
@@ -92,7 +102,22 @@ final class UpsertProjection
     {
         $read = $this->quoter->quote(self::INCOMING) . '.' . $this->quoter->quote($column);
         $type = $this->typeOf($column, $columnTypes);
-        return $type === null ? $read : (new ColumnStorage($this->castRenderer))->read($read, $type);
+        return $type === null ? $read : $this->storage->read($read, $type);
+    }
+
+    /**
+     * Returns a column, named as an assignment names it, spelled as the table declares it.
+     *
+     * @param array<string, ColumnDeclaration> $columnTypes
+     */
+    public function declaredName(string $column, array $columnTypes): string
+    {
+        foreach (array_keys($columnTypes) as $name) {
+            if (strcasecmp($name, $column) === 0) {
+                return $name;
+            }
+        }
+        return $column;
     }
 
     /**

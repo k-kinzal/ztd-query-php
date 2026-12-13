@@ -250,4 +250,101 @@ final class TableDefinitionRegistryTest extends TestCase
         self::assertSame(['contacts' => $definition], $registry->getAllIn(null));
         self::assertSame([], $registry->getAllIn('b'));
     }
+
+    public function testUseNamespaceKeepsWhichTablesOfEachNamespaceAreTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+        $registry->useNamespace('b');
+        $registry->register('t', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+        $inB = $registry->isTemporary('t');
+
+        $registry->useNamespace(null);
+
+        self::assertFalse($inB);
+        self::assertTrue($registry->isTemporary('t'));
+    }
+
+    public function testIsTemporaryAnswersWhetherTheTableWasRegisteredAsTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('scratch', $definition, true);
+        $registry->register('users', $definition);
+
+        self::assertSame(
+            [true, false, false],
+            [$registry->isTemporary('scratch'), $registry->isTemporary('users'), $registry->isTemporary('nosuch')],
+        );
+    }
+
+    public function testRegisterReplacesWhetherTheTableIsTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('scratch', $definition, true);
+
+        $registry->register('scratch', $definition);
+
+        self::assertFalse($registry->isTemporary('scratch'));
+    }
+
+    public function testMarkRemovedForgetsThatTheTableWasTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+
+        $registry->markRemoved('scratch');
+
+        self::assertFalse($registry->isTemporary('scratch'));
+    }
+
+    public function testUnregisterForgetsThatTheTableWasTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+
+        $registry->unregister('scratch');
+
+        self::assertFalse($registry->isTemporary('scratch'));
+    }
+
+    public function testClearForgetsWhichTablesWereTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('scratch', $definition, true);
+        $registry->clear();
+
+        $registry->register('scratch', $definition);
+
+        self::assertFalse($registry->isTemporary('scratch'));
+    }
+
+    public function testRestorePutsBackWhichTablesWereTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('scratch', $definition, true);
+        $registry->register('users', $definition);
+        $snapshot = $registry->snapshot();
+        $registry->markRemoved('scratch');
+        $registry->register('scratch', $definition);
+        $registry->register('users', $definition, true);
+
+        $registry->restore($snapshot);
+
+        self::assertSame([true, false], [$registry->isTemporary('scratch'), $registry->isTemporary('users')]);
+    }
+
+    public function testSnapshotIsNotChangedByLaterTemporaryTables(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $snapshot = $registry->snapshot();
+
+        $registry->register('scratch', $definition, true);
+
+        self::assertFalse($snapshot->isTemporary('scratch'));
+    }
 }
