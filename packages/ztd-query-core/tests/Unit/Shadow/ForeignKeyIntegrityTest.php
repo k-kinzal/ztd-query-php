@@ -157,4 +157,23 @@ final class ForeignKeyIntegrityTest extends TestCase
 
         self::assertSame([[2, 'children', 'fk', 'parents', ['id']]], array_values($dangling));
     }
+
+    public function testAssertHoldsChecksOnlyTheKeysWhoseTimingItIsAskedAbout(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('children', new TableDefinition(['id', 'parent_id'], [], ['id'], [], [], foreignKeys: [
+            'fk' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], deferred: true),
+        ]));
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $store->set('children', []);
+        $before = $store->snapshot();
+        $store->insert('children', [['id' => 10, 'parent_id' => 99]]);
+        $integrity = new ForeignKeyIntegrity($registry, new ForeignKeyEnds($registry));
+
+        $integrity->assertHolds($store, 'INSERT', $before, false);
+        $this->expectException(ForeignKeyViolationException::class);
+
+        $integrity->assertHolds($store, 'COMMIT', $before, true);
+    }
 }

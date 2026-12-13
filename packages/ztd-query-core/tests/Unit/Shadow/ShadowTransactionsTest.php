@@ -11,6 +11,7 @@ use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTransactions;
+use ZtdQuery\Sql\TransactionStatement;
 
 #[CoversClass(ShadowTransactions::class)]
 #[UsesClass(ShadowStore::class)]
@@ -18,6 +19,8 @@ use ZtdQuery\Shadow\ShadowTransactions;
 #[UsesClass(TableDefinitionRegistry::class)]
 #[UsesClass(\ZtdQuery\Shadow\ShadowSavepoint::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
+#[UsesClass(\ZtdQuery\Shadow\TransactionEnd::class)]
+#[UsesClass(TransactionStatement::class)]
 final class ShadowTransactionsTest extends TestCase
 {
     public function testRollBackPutsBackTheRowsTheTablesAndWhatDescribesThem(): void
@@ -165,5 +168,54 @@ final class ShadowTransactionsTest extends TestCase
         $transactions->rollBack();
 
         self::assertSame([], $store->get('order'));
+    }
+
+    public function testIsOpenFromBeginOrAFirstSavepointUntilTheTransactionEnds(): void
+    {
+        $transactions = new ShadowTransactions(new ShadowStore());
+        $closed = $transactions->isOpen();
+        $transactions->savepoint('a');
+        $byASavepoint = $transactions->isOpen();
+        $transactions->release('a');
+        $released = $transactions->isOpen();
+        $transactions->begin();
+
+        self::assertSame([false, true, false, true], [$closed, $byASavepoint, $released, $transactions->isOpen()]);
+    }
+
+    public function testStartAnswersTheRowsAsTheTransactionFoundThem(): void
+    {
+        $store = new ShadowStore();
+        $store->set('items', [['id' => 1]]);
+        $transactions = new ShadowTransactions($store);
+        $none = $transactions->start();
+
+        $transactions->begin();
+        $store->insert('items', [['id' => 2]]);
+        $transactions->savepoint('a');
+        $store->insert('items', [['id' => 3]]);
+
+        self::assertNull($none);
+        self::assertSame([['id' => 1]], $transactions->start()?->get('items'));
+    }
+
+    public function testCommittedByIsTrueForWhatEndsTheTransactionKeepingItsWork(): void
+    {
+        $transactions = new ShadowTransactions(new ShadowStore());
+        $transactions->savepoint('outer');
+        $transactions->savepoint('inner');
+
+        self::assertSame(
+            [true, true, false, false, false, false],
+            [
+                $transactions->committedBy(TransactionStatement::commit()),
+                $transactions->committedBy(TransactionStatement::release('outer')),
+                $transactions->committedBy(TransactionStatement::release('inner')),
+                $transactions->committedBy(TransactionStatement::rollback()),
+                $transactions->committedBy(TransactionStatement::rollbackTo('outer')),
+                $transactions->committedBy(TransactionStatement::savepoint('third')),
+            ],
+        );
+        self::assertSame(1, $transactions->positionOf('inner'));
     }
 }

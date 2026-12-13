@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Fake;
 
 use PDO;
+use PDOException;
 use RuntimeException;
 
 /**
@@ -17,7 +18,11 @@ final class Workflow
      * Runs each step and answers its outcome, then the rows each query reads.
      *
      * A step is a statement to run on the connection under test, optionally after a statement run directly on the
-     * connection it wraps, which is how an application changes a setting ZTD does not see.
+     * connection it wraps, which is how an application changes a setting ZTD does not see. `beginTransaction()`,
+     * `commit()` and `rollBack()` call those methods. A transaction statement or method is described by whether it
+     * failed and whether a transaction is open after it, because the count of changed rows a driver reports for one
+     * is left over from the last write. A SELECT is described by the rows it reads, any other statement by the count
+     * of rows it changed.
      *
      * @param PDO $raw Connection the session is held on
      * @param PDO $pdo Connection the statements are run through: the same connection, or ZtdPdo wrapping it
@@ -34,7 +39,9 @@ final class Workflow
             if ($direct !== null) {
                 $raw->exec($direct);
             }
-            $outcomes[] = PostgreSqlParity::outcome($pdo, $sql, true);
+            $outcomes[] = preg_match('/^\s*(?:BEGIN|START|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|beginTransaction\(\)|commit\(\)|rollBack\(\))/i', $sql) === 1
+                ? self::transaction($pdo, $sql)
+                : PostgreSqlParity::outcome($pdo, $sql, preg_match('/^\s*SELECT\b/i', $sql) !== 1);
         }
         $rows = [];
         foreach ($reads as $name => $sql) {
@@ -42,5 +49,27 @@ final class Workflow
         }
 
         return [$outcomes, $rows];
+    }
+
+    /**
+     * Runs a transaction statement or method, and answers whether it failed and whether a transaction is open after it.
+     *
+     * @return array{string, bool}
+     */
+    public static function transaction(PDO $pdo, string $sql): array
+    {
+        try {
+            $result = match ($sql) {
+                'beginTransaction()' => $pdo->beginTransaction(),
+                'commit()' => $pdo->commit(),
+                'rollBack()' => $pdo->rollBack(),
+                default => $pdo->exec($sql) !== false,
+            };
+            $outcome = $result ? 'ok' : 'failed';
+        } catch (PDOException) {
+            $outcome = 'error';
+        }
+
+        return [$outcome, $pdo->inTransaction()];
     }
 }
