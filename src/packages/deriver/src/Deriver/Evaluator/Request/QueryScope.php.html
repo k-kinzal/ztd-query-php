@@ -45,9 +45,9 @@
 <span class="src-line" id="L7"><a class="ln" href="#L7">7</a><span class="tok-kw">use</span> <span class="tok-id">Deriver\Exception\InvalidInputException</span>;</span>
 <span class="src-line" id="L8"><a class="ln" href="#L8">8</a></span>
 <span class="src-line" id="L9"><a class="ln" href="#L9">9</a><span class="tok-com">/**</span></span>
-<span class="src-line" id="L10"><a class="ln" href="#L10">10</a><span class="tok-com"> * Separates arbitrary valid callable inputs from declared application entries.</span></span>
+<span class="src-line" id="L10"><a class="ln" href="#L10">10</a><span class="tok-com"> * Distinguishes discovery of captured callers from explicit application entries.</span></span>
 <span class="src-line" id="L11"><a class="ln" href="#L11">11</a><span class="tok-com"> *</span></span>
-<span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-com"> * @visibility root</span></span>
+<span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-com"> * @visibility public</span></span>
 <span class="src-line" id="L13"><a class="ln" href="#L13">13</a><span class="tok-com"> * @example Selecting symbolic inputs</span></span>
 <span class="src-line" id="L14"><a class="ln" href="#L14">14</a><span class="tok-com"> *     \Deriver\Deriver\Evaluator\Request\QueryScope::symbolic()-&gt;mode === \Deriver\Deriver\Evaluator\Request\ScopeMode::Symbolic // =&gt; true</span></span>
 <span class="src-line" id="L15"><a class="ln" href="#L15">15</a><span class="tok-com"> */</span></span>
@@ -63,7 +63,7 @@
 <span class="src-line" id="L25"><a class="ln" href="#L25">25</a>    }</span>
 <span class="src-line" id="L26"><a class="ln" href="#L26">26</a></span>
 <span class="src-line" id="L27"><a class="ln" href="#L27">27</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-com">     * Analyzes all valid inputs to the selected callable.</span></span>
+<span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-com">     * Searches captured callers and retains unresolved inputs symbolically.</span></span>
 <span class="src-line" id="L29"><a class="ln" href="#L29">29</a><span class="tok-com">     * @return self The symbolic scope</span></span>
 <span class="src-line" id="L30"><a class="ln" href="#L30">30</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L31"><a class="ln" href="#L31">31</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">symbolic</span>(): <span class="tok-id">self</span></span>

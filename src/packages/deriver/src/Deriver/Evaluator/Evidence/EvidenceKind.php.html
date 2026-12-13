@@ -54,20 +54,21 @@
 <span class="src-line" id="L16"><a class="ln" href="#L16">16</a>    <span class="tok-kw">case</span> <span class="tok-id">Call</span> = <span class="tok-str">&#039;call&#039;</span>;</span>
 <span class="src-line" id="L17"><a class="ln" href="#L17">17</a>    <span class="tok-kw">case</span> <span class="tok-id">Capture</span> = <span class="tok-str">&#039;capture&#039;</span>;</span>
 <span class="src-line" id="L18"><a class="ln" href="#L18">18</a>    <span class="tok-kw">case</span> <span class="tok-id">Choice</span> = <span class="tok-str">&#039;choice&#039;</span>;</span>
-<span class="src-line" id="L19"><a class="ln" href="#L19">19</a>    <span class="tok-kw">case</span> <span class="tok-id">ContextAnd</span> = <span class="tok-str">&#039;context-and&#039;</span>;</span>
-<span class="src-line" id="L20"><a class="ln" href="#L20">20</a>    <span class="tok-kw">case</span> <span class="tok-id">ContextAny</span> = <span class="tok-str">&#039;context-any&#039;</span>;</span>
-<span class="src-line" id="L21"><a class="ln" href="#L21">21</a>    <span class="tok-kw">case</span> <span class="tok-id">ContextCall</span> = <span class="tok-str">&#039;context-call&#039;</span>;</span>
-<span class="src-line" id="L22"><a class="ln" href="#L22">22</a>    <span class="tok-kw">case</span> <span class="tok-id">ContextOr</span> = <span class="tok-str">&#039;context-or&#039;</span>;</span>
-<span class="src-line" id="L23"><a class="ln" href="#L23">23</a>    <span class="tok-kw">case</span> <span class="tok-id">ExternalInput</span> = <span class="tok-str">&#039;external-input&#039;</span>;</span>
-<span class="src-line" id="L24"><a class="ln" href="#L24">24</a>    <span class="tok-kw">case</span> <span class="tok-id">EvaluatorApplication</span> = <span class="tok-str">&#039;evaluator-application&#039;</span>;</span>
-<span class="src-line" id="L25"><a class="ln" href="#L25">25</a>    <span class="tok-kw">case</span> <span class="tok-id">Observation</span> = <span class="tok-str">&#039;observation&#039;</span>;</span>
-<span class="src-line" id="L26"><a class="ln" href="#L26">26</a>    <span class="tok-kw">case</span> <span class="tok-id">Operation</span> = <span class="tok-str">&#039;operation&#039;</span>;</span>
-<span class="src-line" id="L27"><a class="ln" href="#L27">27</a>    <span class="tok-kw">case</span> <span class="tok-id">ReferenceExpansion</span> = <span class="tok-str">&#039;reference-expansion&#039;</span>;</span>
-<span class="src-line" id="L28"><a class="ln" href="#L28">28</a>    <span class="tok-kw">case</span> <span class="tok-id">SourceDefinition</span> = <span class="tok-str">&#039;source-definition&#039;</span>;</span>
-<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>    <span class="tok-kw">case</span> <span class="tok-id">StorageWrite</span> = <span class="tok-str">&#039;storage-write&#039;</span>;</span>
-<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>    <span class="tok-kw">case</span> <span class="tok-id">Unexpanded</span> = <span class="tok-str">&#039;unexpanded&#039;</span>;</span>
-<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>}</span>
-<span class="src-line" id="L32"><a class="ln" href="#L32">32</a></span>
+<span class="src-line" id="L19"><a class="ln" href="#L19">19</a>    <span class="tok-kw">case</span> <span class="tok-id">Dispatch</span> = <span class="tok-str">&#039;dispatch&#039;</span>;</span>
+<span class="src-line" id="L20"><a class="ln" href="#L20">20</a>    <span class="tok-kw">case</span> <span class="tok-id">ContextAnd</span> = <span class="tok-str">&#039;context-and&#039;</span>;</span>
+<span class="src-line" id="L21"><a class="ln" href="#L21">21</a>    <span class="tok-kw">case</span> <span class="tok-id">ContextAny</span> = <span class="tok-str">&#039;context-any&#039;</span>;</span>
+<span class="src-line" id="L22"><a class="ln" href="#L22">22</a>    <span class="tok-kw">case</span> <span class="tok-id">ContextCall</span> = <span class="tok-str">&#039;context-call&#039;</span>;</span>
+<span class="src-line" id="L23"><a class="ln" href="#L23">23</a>    <span class="tok-kw">case</span> <span class="tok-id">ContextOr</span> = <span class="tok-str">&#039;context-or&#039;</span>;</span>
+<span class="src-line" id="L24"><a class="ln" href="#L24">24</a>    <span class="tok-kw">case</span> <span class="tok-id">ExternalInput</span> = <span class="tok-str">&#039;external-input&#039;</span>;</span>
+<span class="src-line" id="L25"><a class="ln" href="#L25">25</a>    <span class="tok-kw">case</span> <span class="tok-id">EvaluatorApplication</span> = <span class="tok-str">&#039;evaluator-application&#039;</span>;</span>
+<span class="src-line" id="L26"><a class="ln" href="#L26">26</a>    <span class="tok-kw">case</span> <span class="tok-id">Observation</span> = <span class="tok-str">&#039;observation&#039;</span>;</span>
+<span class="src-line" id="L27"><a class="ln" href="#L27">27</a>    <span class="tok-kw">case</span> <span class="tok-id">Operation</span> = <span class="tok-str">&#039;operation&#039;</span>;</span>
+<span class="src-line" id="L28"><a class="ln" href="#L28">28</a>    <span class="tok-kw">case</span> <span class="tok-id">ReferenceExpansion</span> = <span class="tok-str">&#039;reference-expansion&#039;</span>;</span>
+<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>    <span class="tok-kw">case</span> <span class="tok-id">SourceDefinition</span> = <span class="tok-str">&#039;source-definition&#039;</span>;</span>
+<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>    <span class="tok-kw">case</span> <span class="tok-id">StorageWrite</span> = <span class="tok-str">&#039;storage-write&#039;</span>;</span>
+<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>    <span class="tok-kw">case</span> <span class="tok-id">Unexpanded</span> = <span class="tok-str">&#039;unexpanded&#039;</span>;</span>
+<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>}</span>
+<span class="src-line" id="L33"><a class="ln" href="#L33">33</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

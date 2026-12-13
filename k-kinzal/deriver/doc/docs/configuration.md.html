@@ -38,6 +38,7 @@
 <div class="symbol-head"><h1><span class="chip chip-kind k-document">document</span>Configuration</h1><div class="symbol-meta"><span class="source-link">docs/configuration.md</span></div></div>
 <section class="readme prose"><h2>Configuration</h2>
 <p>Pass <code>--config FILE</code> to read YAML settings. Configuration files are not discovered automatically. Without this option, the command uses defaults.</p>
+<p>The CLI takes its coverage mode from <code>--coverage</code>. For custom entry points, dispatch rules, operation evaluators or search callbacks, build a <a href="../../../../k-kinzal/deriver/doc/docs/profiles.md.html">profile in PHP</a> and pass a <a href="../../../../k-kinzal/deriver/doc/docs/search.md.html">search policy</a> to <code>derive</code>. These extensions run as trusted application code. YAML accepts only the data fields listed here.</p>
 <h3>Example</h3>
 <p>Save these settings as <code>deliver.yaml</code>:</p>
 <pre class="code"><code>paths: [src, lib]

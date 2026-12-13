@@ -277,18 +277,20 @@
 <span class="src-line" id="L239"><a class="ln" href="#L239">239</a>        <span class="tok-var">$scope</span> = <span class="tok-id">QueryScope</span>::<span class="tok-id">fromEntrypoints</span>([<span class="tok-var">$entry</span>]);</span>
 <span class="src-line" id="L240"><a class="ln" href="#L240">240</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-id">ScopeMode</span>::<span class="tok-id">Entrypoint</span>, <span class="tok-var">$scope</span>-&gt;<span class="tok-id">mode</span>);</span>
 <span class="src-line" id="L241"><a class="ln" href="#L241">241</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-var">$entry</span>], <span class="tok-var">$scope</span>-&gt;<span class="tok-id">entries</span>);</span>
-<span class="src-line" id="L242"><a class="ln" href="#L242">242</a>    }    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testThroughRetainsTheCallerPathWithoutFixingAnEntry</span>(): <span class="tok-id">void</span></span>
-<span class="src-line" id="L243"><a class="ln" href="#L243">243</a>    {</span>
-<span class="src-line" id="L244"><a class="ln" href="#L244">244</a>        <span class="tok-var">$path</span> = <span class="tok-kw">new</span> <span class="tok-id">Deriver\Evaluator\Request\CallPath</span>([<span class="tok-str">&#039;entry&#039;</span>,<span class="tok-str">&#039;...&#039;</span>,<span class="tok-str">&#039;bar&#039;</span>]);</span>
-<span class="src-line" id="L245"><a class="ln" href="#L245">245</a>        <span class="tok-var">$scope</span> = <span class="tok-id">QueryScope</span>::<span class="tok-id">through</span>(<span class="tok-var">$path</span>);</span>
-<span class="src-line" id="L246"><a class="ln" href="#L246">246</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-var">$path</span>, <span class="tok-var">$scope</span>-&gt;<span class="tok-id">path</span>);</span>
-<span class="src-line" id="L247"><a class="ln" href="#L247">247</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([], <span class="tok-var">$scope</span>-&gt;<span class="tok-id">entries</span>);</span>
-<span class="src-line" id="L248"><a class="ln" href="#L248">248</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-id">ScopeMode</span>::<span class="tok-id">Symbolic</span>, <span class="tok-var">$scope</span>-&gt;<span class="tok-id">mode</span>);</span>
-<span class="src-line" id="L249"><a class="ln" href="#L249">249</a>    }</span>
-<span class="src-line" id="L250"><a class="ln" href="#L250">250</a></span>
-<span class="src-line" id="L251"><a class="ln" href="#L251">251</a></span>
-<span class="src-line" id="L252"><a class="ln" href="#L252">252</a>}</span>
+<span class="src-line" id="L242"><a class="ln" href="#L242">242</a>    }</span>
+<span class="src-line" id="L243"><a class="ln" href="#L243">243</a></span>
+<span class="src-line" id="L244"><a class="ln" href="#L244">244</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testThroughRetainsTheCallerPathWithoutFixingAnEntry</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L245"><a class="ln" href="#L245">245</a>    {</span>
+<span class="src-line" id="L246"><a class="ln" href="#L246">246</a>        <span class="tok-var">$path</span> = <span class="tok-kw">new</span> <span class="tok-id">Deriver\Evaluator\Request\CallPath</span>([<span class="tok-str">&#039;entry&#039;</span>,<span class="tok-str">&#039;...&#039;</span>,<span class="tok-str">&#039;bar&#039;</span>]);</span>
+<span class="src-line" id="L247"><a class="ln" href="#L247">247</a>        <span class="tok-var">$scope</span> = <span class="tok-id">QueryScope</span>::<span class="tok-id">through</span>(<span class="tok-var">$path</span>);</span>
+<span class="src-line" id="L248"><a class="ln" href="#L248">248</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-var">$path</span>, <span class="tok-var">$scope</span>-&gt;<span class="tok-id">path</span>);</span>
+<span class="src-line" id="L249"><a class="ln" href="#L249">249</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([], <span class="tok-var">$scope</span>-&gt;<span class="tok-id">entries</span>);</span>
+<span class="src-line" id="L250"><a class="ln" href="#L250">250</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-id">ScopeMode</span>::<span class="tok-id">Symbolic</span>, <span class="tok-var">$scope</span>-&gt;<span class="tok-id">mode</span>);</span>
+<span class="src-line" id="L251"><a class="ln" href="#L251">251</a>    }</span>
+<span class="src-line" id="L252"><a class="ln" href="#L252">252</a></span>
 <span class="src-line" id="L253"><a class="ln" href="#L253">253</a></span>
+<span class="src-line" id="L254"><a class="ln" href="#L254">254</a>}</span>
+<span class="src-line" id="L255"><a class="ln" href="#L255">255</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

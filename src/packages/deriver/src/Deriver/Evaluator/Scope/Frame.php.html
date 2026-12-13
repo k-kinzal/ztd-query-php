@@ -75,20 +75,28 @@
 <span class="src-line" id="L37"><a class="ln" href="#L37">37</a>    }</span>
 <span class="src-line" id="L38"><a class="ln" href="#L38">38</a></span>
 <span class="src-line" id="L39"><a class="ln" href="#L39">39</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L40"><a class="ln" href="#L40">40</a></span>
-<span class="src-line" id="L41"><a class="ln" href="#L41">41</a><span class="tok-com">     * Selects one loop-carried definition version without advancing application state.</span></span>
-<span class="src-line" id="L42"><a class="ln" href="#L42">42</a></span>
-<span class="src-line" id="L43"><a class="ln" href="#L43">43</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L44"><a class="ln" href="#L44">44</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">iteration</span>(<span class="tok-id">int</span> <span class="tok-var">$header</span>, <span class="tok-id">int</span> <span class="tok-var">$iteration</span>): <span class="tok-id">self</span></span>
-<span class="src-line" id="L45"><a class="ln" href="#L45">45</a>    {</span>
-<span class="src-line" id="L46"><a class="ln" href="#L46">46</a>        <span class="tok-var">$versions</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">iterations</span>;</span>
-<span class="src-line" id="L47"><a class="ln" href="#L47">47</a>        <span class="tok-var">$versions</span>[<span class="tok-var">$header</span>] = <span class="tok-var">$iteration</span>;</span>
-<span class="src-line" id="L48"><a class="ln" href="#L48">48</a>        <span class="tok-id">ksort</span>(<span class="tok-var">$versions</span>);</span>
-<span class="src-line" id="L49"><a class="ln" href="#L49">49</a>        <span class="tok-var">$base</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">baseIdentity</span> ?? <span class="tok-var">$this</span>-&gt;<span class="tok-id">identity</span>;</span>
-<span class="src-line" id="L50"><a class="ln" href="#L50">50</a>        <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">self</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">graph</span>, <span class="tok-var">$base</span> . <span class="tok-str">&#039;:loops:&#039;</span> . <span class="tok-id">serialize</span>(<span class="tok-var">$versions</span>), <span class="tok-var">$this</span>-&gt;<span class="tok-id">bindings</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">properties</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">calls</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">invocation</span>, <span class="tok-var">$versions</span>, <span class="tok-var">$base</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">origin</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">calledClass</span>);</span>
-<span class="src-line" id="L51"><a class="ln" href="#L51">51</a>    }</span>
-<span class="src-line" id="L52"><a class="ln" href="#L52">52</a>}</span>
-<span class="src-line" id="L53"><a class="ln" href="#L53">53</a></span>
+<span class="src-line" id="L40"><a class="ln" href="#L40">40</a><span class="tok-com">     * Explicit framework inputs remain independent of ordinary source invocations.</span></span>
+<span class="src-line" id="L41"><a class="ln" href="#L41">41</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L42"><a class="ln" href="#L42">42</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">discoversCallers</span>(): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L43"><a class="ln" href="#L43">43</a>    {</span>
+<span class="src-line" id="L44"><a class="ln" href="#L44">44</a>        <span class="tok-kw">return</span> !<span class="tok-var">$this</span>-&gt;<span class="tok-id">invocation</span> &amp;&amp; !<span class="tok-id">str_starts_with</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">identity</span>, <span class="tok-str">&#039;entry:&#039;</span>);</span>
+<span class="src-line" id="L45"><a class="ln" href="#L45">45</a>    }</span>
+<span class="src-line" id="L46"><a class="ln" href="#L46">46</a></span>
+<span class="src-line" id="L47"><a class="ln" href="#L47">47</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L48"><a class="ln" href="#L48">48</a></span>
+<span class="src-line" id="L49"><a class="ln" href="#L49">49</a><span class="tok-com">     * Selects one loop-carried definition version without advancing application state.</span></span>
+<span class="src-line" id="L50"><a class="ln" href="#L50">50</a></span>
+<span class="src-line" id="L51"><a class="ln" href="#L51">51</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L52"><a class="ln" href="#L52">52</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">iteration</span>(<span class="tok-id">int</span> <span class="tok-var">$header</span>, <span class="tok-id">int</span> <span class="tok-var">$iteration</span>): <span class="tok-id">self</span></span>
+<span class="src-line" id="L53"><a class="ln" href="#L53">53</a>    {</span>
+<span class="src-line" id="L54"><a class="ln" href="#L54">54</a>        <span class="tok-var">$versions</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">iterations</span>;</span>
+<span class="src-line" id="L55"><a class="ln" href="#L55">55</a>        <span class="tok-var">$versions</span>[<span class="tok-var">$header</span>] = <span class="tok-var">$iteration</span>;</span>
+<span class="src-line" id="L56"><a class="ln" href="#L56">56</a>        <span class="tok-id">ksort</span>(<span class="tok-var">$versions</span>);</span>
+<span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        <span class="tok-var">$base</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">baseIdentity</span> ?? <span class="tok-var">$this</span>-&gt;<span class="tok-id">identity</span>;</span>
+<span class="src-line" id="L58"><a class="ln" href="#L58">58</a>        <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">self</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">graph</span>, <span class="tok-var">$base</span> . <span class="tok-str">&#039;:loops:&#039;</span> . <span class="tok-id">serialize</span>(<span class="tok-var">$versions</span>), <span class="tok-var">$this</span>-&gt;<span class="tok-id">bindings</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">properties</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">calls</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">invocation</span>, <span class="tok-var">$versions</span>, <span class="tok-var">$base</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">origin</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">calledClass</span>);</span>
+<span class="src-line" id="L59"><a class="ln" href="#L59">59</a>    }</span>
+<span class="src-line" id="L60"><a class="ln" href="#L60">60</a>}</span>
+<span class="src-line" id="L61"><a class="ln" href="#L61">61</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

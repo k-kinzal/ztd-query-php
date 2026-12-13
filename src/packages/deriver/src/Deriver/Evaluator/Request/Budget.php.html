@@ -47,7 +47,7 @@
 <span class="src-line" id="L9"><a class="ln" href="#L9">9</a><span class="tok-com">/**</span></span>
 <span class="src-line" id="L10"><a class="ln" href="#L10">10</a><span class="tok-com"> * Logical limits that preserve residual behavior when exhausted.</span></span>
 <span class="src-line" id="L11"><a class="ln" href="#L11">11</a><span class="tok-com"> *</span></span>
-<span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-com"> * @visibility root</span></span>
+<span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-com"> * @visibility public</span></span>
 <span class="src-line" id="L13"><a class="ln" href="#L13">13</a><span class="tok-com"> * @example Setting a reproducible small budget</span></span>
 <span class="src-line" id="L14"><a class="ln" href="#L14">14</a><span class="tok-com"> *     (new \Deriver\Deriver\Evaluator\Request\Budget(transfers: 100))-&gt;transfers // =&gt; 100</span></span>
 <span class="src-line" id="L15"><a class="ln" href="#L15">15</a><span class="tok-com"> */</span></span>
@@ -62,24 +62,25 @@
 <span class="src-line" id="L24"><a class="ln" href="#L24">24</a><span class="tok-com">     * @param int $symbolicRecursion Maximum active specializations of a recursive callable entered with symbolic inputs;</span></span>
 <span class="src-line" id="L25"><a class="ln" href="#L25">25</a><span class="tok-com">     *     each level of such recursion multiplies the paths to explore, unlike recursion over concrete values</span></span>
 <span class="src-line" id="L26"><a class="ln" href="#L26">26</a><span class="tok-com">     * @param int $maxDepth Maximum reference-to-origin expansions on each dependency branch; zero retains the observed reference</span></span>
-<span class="src-line" id="L27"><a class="ln" href="#L27">27</a><span class="tok-com">     * @throws InvalidInputException If a work budget is not positive or maxDepth is negative</span></span>
-<span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(</span>
-<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$transfers</span> = <span class="tok-num">100000</span>,</span>
-<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$partitions</span> = <span class="tok-num">32</span>,</span>
-<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$iterations</span> = <span class="tok-num">16</span>,</span>
-<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$recursion</span> = <span class="tok-num">64</span>,</span>
-<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$nodes</span> = <span class="tok-num">20000</span>,</span>
-<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$symbolicRecursion</span> = <span class="tok-num">4</span>,</span>
-<span class="src-line" id="L36"><a class="ln" href="#L36">36</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$maxDepth</span> = <span class="tok-num">64</span>,</span>
-<span class="src-line" id="L37"><a class="ln" href="#L37">37</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$maxCandidates</span> = <span class="tok-num">32</span>,</span>
-<span class="src-line" id="L38"><a class="ln" href="#L38">38</a>    ) {</span>
-<span class="src-line" id="L39"><a class="ln" href="#L39">39</a>        <span class="tok-kw">if</span> (<span class="tok-id">min</span>(<span class="tok-var">$transfers</span>, <span class="tok-var">$partitions</span>, <span class="tok-var">$iterations</span>, <span class="tok-var">$recursion</span>, <span class="tok-var">$nodes</span>, <span class="tok-var">$symbolicRecursion</span>, <span class="tok-var">$maxCandidates</span>) &lt; <span class="tok-num">1</span> || <span class="tok-var">$maxDepth</span> &lt; <span class="tok-num">0</span>) {</span>
-<span class="src-line" id="L40"><a class="ln" href="#L40">40</a>            <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">InvalidInputException</span>(<span class="tok-str">&#039;Every logical budget must be positive.&#039;</span>);</span>
-<span class="src-line" id="L41"><a class="ln" href="#L41">41</a>        }</span>
-<span class="src-line" id="L42"><a class="ln" href="#L42">42</a>    }</span>
-<span class="src-line" id="L43"><a class="ln" href="#L43">43</a>}</span>
-<span class="src-line" id="L44"><a class="ln" href="#L44">44</a></span>
+<span class="src-line" id="L27"><a class="ln" href="#L27">27</a><span class="tok-com">     * @param int $maxCandidates Maximum distinct published answers, including any retained remainder</span></span>
+<span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-com">     * @throws InvalidInputException If a work budget is not positive or maxDepth is negative</span></span>
+<span class="src-line" id="L29"><a class="ln" href="#L29">29</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(</span>
+<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$transfers</span> = <span class="tok-num">100000</span>,</span>
+<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$partitions</span> = <span class="tok-num">32</span>,</span>
+<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$iterations</span> = <span class="tok-num">16</span>,</span>
+<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$recursion</span> = <span class="tok-num">64</span>,</span>
+<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$nodes</span> = <span class="tok-num">20000</span>,</span>
+<span class="src-line" id="L36"><a class="ln" href="#L36">36</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$symbolicRecursion</span> = <span class="tok-num">4</span>,</span>
+<span class="src-line" id="L37"><a class="ln" href="#L37">37</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$maxDepth</span> = <span class="tok-num">64</span>,</span>
+<span class="src-line" id="L38"><a class="ln" href="#L38">38</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">int</span> <span class="tok-var">$maxCandidates</span> = <span class="tok-num">32</span>,</span>
+<span class="src-line" id="L39"><a class="ln" href="#L39">39</a>    ) {</span>
+<span class="src-line" id="L40"><a class="ln" href="#L40">40</a>        <span class="tok-kw">if</span> (<span class="tok-id">min</span>(<span class="tok-var">$transfers</span>, <span class="tok-var">$partitions</span>, <span class="tok-var">$iterations</span>, <span class="tok-var">$recursion</span>, <span class="tok-var">$nodes</span>, <span class="tok-var">$symbolicRecursion</span>, <span class="tok-var">$maxCandidates</span>) &lt; <span class="tok-num">1</span> || <span class="tok-var">$maxDepth</span> &lt; <span class="tok-num">0</span>) {</span>
+<span class="src-line" id="L41"><a class="ln" href="#L41">41</a>            <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">InvalidInputException</span>(<span class="tok-str">&#039;Every logical budget must be positive.&#039;</span>);</span>
+<span class="src-line" id="L42"><a class="ln" href="#L42">42</a>        }</span>
+<span class="src-line" id="L43"><a class="ln" href="#L43">43</a>    }</span>
+<span class="src-line" id="L44"><a class="ln" href="#L44">44</a>}</span>
+<span class="src-line" id="L45"><a class="ln" href="#L45">45</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
