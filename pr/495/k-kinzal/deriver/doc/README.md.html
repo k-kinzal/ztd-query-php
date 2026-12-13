@@ -29,17 +29,18 @@
 <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="../../../k-kinzal/deriver/index.html">k-kinzal/deriver</a><span class="breadcrumb-sep">::</span><span class="breadcrumb-current">README.md</span></nav>
 <div class="topbar-tools">
 <input class="input input-search" type="search" id="search" aria-label="Search documentation" placeholder="Search… ( / )" autocomplete="off" spellcheck="false">
-<span class="diff-range" title="Comparing dc1a495 to working tree">dc1a495 <span class="diff-arrow">→</span> working tree</span><div class="diff-modes" id="diff-modes" role="group" aria-label="Diff display mode"><button type="button" class="diff-mode" data-diff-mode="off" title="Documentation of the head revision, without diff marks">Off</button><button type="button" class="diff-mode" data-diff-mode="inline" title="Every page with additions and removals marked">Diff</button><button type="button" class="diff-mode" data-diff-mode="changes" title="Only what the head revision added, changed, or removed">Changes</button></div><a class="repo-link" href="https://github.com/k-kinzal/ztd-query-php" title="Repository: https://github.com/k-kinzal/ztd-query-php" rel="noreferrer">github.com</a>
+<span class="diff-range" title="Comparing fb8fdf2 to working tree">fb8fdf2 <span class="diff-arrow">→</span> working tree</span><div class="diff-modes" id="diff-modes" role="group" aria-label="Diff display mode"><button type="button" class="diff-mode" data-diff-mode="off" title="Documentation of the head revision, without diff marks">Off</button><button type="button" class="diff-mode" data-diff-mode="inline" title="Every page with additions and removals marked">Diff</button><button type="button" class="diff-mode" data-diff-mode="changes" title="Only what the head revision added, changed, or removed">Changes</button></div><a class="repo-link" href="https://github.com/k-kinzal/ztd-query-php" title="Repository: https://github.com/k-kinzal/ztd-query-php" rel="noreferrer">github.com</a>
 <button class="btn" type="button" id="theme-toggle" title="Toggle theme">◐</button>
 </div>
 </header>
 <div class="search-results" id="search-results" hidden></div>
 <main class="content" id="content">
-<p class="diff-empty" id="diff-empty" data-changes="Nothing on this page changed between dc1a495 and working tree." data-off="This page documents what dc1a495 had and working tree no longer has. Switch to Diff to read it." hidden></p>
+<p class="diff-empty" id="diff-empty" data-changes="Nothing on this page changed between fb8fdf2 and working tree." data-off="This page documents what fb8fdf2 had and working tree no longer has. Switch to Diff to read it." hidden></p>
 <div class="symbol-head"><h1><span class="chip chip-kind k-document">document</span>Deriver</h1><div class="symbol-meta"><span class="source-link">README.md</span></div></div>
 <section class="readme prose" data-diff="same"><div class="doc-block" data-diff="same"><h2>Deriver</h2>
 </div><div class="doc-block" data-diff="same"><p><a href="https://packagist.org/packages/k-kinzal/deriver"><span class="md-target" title="https://img.shields.io/packagist/dt/k-kinzal/deriver.svg?label=Packagist">Packagist Downloads</span></a> <a href="https://www.php.net/"><span class="md-target" title="https://img.shields.io/badge/PHP-8.1%2B-blue.svg">PHP Version</span></a> <a href="https://opensource.org/licenses/MIT"><span class="md-target" title="https://img.shields.io/badge/License-MIT-yellow.svg">License: MIT</span></a> <a href="https://k-kinzal.github.io/ztd-query-php/k-kinzal/deriver/"><span class="md-target" title="https://img.shields.io/badge/docs-deriver-0969da?logo=php&amp;logoColor=white">Docs</span></a> <a href="https://deepwiki.com/k-kinzal/ztd-query-php"><span class="md-target" title="https://deepwiki.com/badge.svg">Ask DeepWiki</span></a></p>
 </div><div class="doc-block" data-diff="same"><p>Deriver finds candidate values of PHP expressions without executing application code. Results retain unresolved inputs and the evidence behind each candidate.</p>
+</div><div class="doc-block" data-diff="same"><p>Deriver starts at an observation and follows the dependencies that can contribute to it. Your application can supply source and entry facts, model framework calls and state, and decide when the search has enough evidence. For example, a catalog can keep a known SQL prefix and mark an unknown helper. A call graph can ask for all modeled implementations of the same call. A cache audit can ask for a single field of a returned array.</p>
 </div><div class="doc-block" data-diff="same"><p>Candidates describe value alternatives without proving that their control-flow conditions hold. For example, <code>return false ? 1 : 2</code> yields both <code>1</code> and <code>2</code>. Conditions and loop counts are not evaluated merely to select candidates. Applications can supply evaluators or evaluate and filter the returned candidates themselves. See <a href="../../../k-kinzal/deriver/doc/docs/queries.md.html#candidate-dependencies">candidate dependencies</a>.</p>
 </div><div class="doc-block" data-diff="same"><h3>Requirements</h3>
 </div><div class="doc-block" data-diff="same"><ul><li>PHP 8.1+</li></ul>
@@ -61,6 +62,7 @@ Options:
       --include=INCLUDE          Root-relative include wildcard; repeat to combine patterns. Defaults to **/*.php. (multiple values allowed)
       --exclude=EXCLUDE          Root-relative exclude wildcard; exclusions win. (multiple values allowed)
       --php-version=PHP-VERSION  Target PHP major.minor version; defaults to the library setting.
+      --coverage=COVERAGE        Search for value witnesses or retain all reachable origins within the budget. [default: &quot;witnesses&quot;]
       --format=FORMAT            Report format: text or json. Defaults to text.
   -h, --help                     Display help for the given command. When no command is given display help for the deliver command
   -q, --quiet                    Do not output any message
@@ -69,8 +71,20 @@ Options:
   -n, --no-interaction           Do not ask any interactive question
   -v|vv|vvv, --verbose           Increase the verbosity of messages: 1 for normal output, 2 for more verbose output and 3 for debug</code></pre>
 </div><div class="doc-block" data-diff="same"><p>See the <a href="../../../k-kinzal/deriver/doc/docs/cli.md.html">command line</a>, <a href="../../../k-kinzal/deriver/doc/docs/configuration.md.html">configuration</a>, <a href="../../../k-kinzal/deriver/doc/docs/queries.md.html">queries</a>, and <a href="../../../k-kinzal/deriver/doc/docs/reports.md.html">reports</a>.</p>
+</div><div class="doc-block" data-diff="same"><h3>PHP API</h3>
+</div><div class="doc-block" data-diff="same"><p>Prepare a program once and reuse it for multiple observations. The same request can use different stopping conditions.</p>
+</div><div class="doc-block" data-diff="same"><pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">Deriver\Deriver</span>;
+<span class="tok-kw">use</span> <span class="tok-id">Deriver\Deriver\Evaluator\Search\Coverage</span>;
+<span class="tok-kw">use</span> <span class="tok-id">Deriver\Deriver\Evaluator\Search\Exploration</span>;
+
+<span class="tok-var">$program</span> = <span class="tok-id">Deriver</span>::<span class="tok-id">prepare</span>([<span class="tok-str">&#039;src/Answer.php&#039;</span>]);
+<span class="tok-var">$values</span> = <span class="tok-var">$program</span>-&gt;<span class="tok-id">derive</span>(<span class="tok-str">&#039;App\answer#return&#039;</span>);
+<span class="tok-var">$origins</span> = <span class="tok-var">$program</span>-&gt;<span class="tok-id">derive</span>(<span class="tok-str">&#039;App\answer#return&#039;</span>, <span class="tok-kw">new</span> <span class="tok-id">Exploration</span>(<span class="tok-id">Coverage</span>::<span class="tok-id">Origins</span>));</code></pre>
+</div><div class="doc-block" data-diff="same"><ul><li><a href="../../../k-kinzal/deriver/doc/docs/profiles.md.html">Build an analysis profile</a> to observe several inputs together, bind a framework call, supply entry facts or describe a state change.</li><li><a href="../../../k-kinzal/deriver/doc/docs/search.md.html">Choose what to explore</a> to stop at a dependency or after an alternative, inspect the remaining work and filter the results.</li><li><a href="../../../k-kinzal/deriver/doc/docs/evaluators.md.html">Define an evaluator</a> to replace an operation or refine branches using only the inputs you need.</li></ul>
+</div><div class="doc-block" data-diff="same"><h3>PHP manual coverage</h3>
+</div><div class="doc-block" data-diff="same"><p>The manual inventory tracks which PHP syntax and function entries have linked specifications. Its revision is independent of the PHP version you select for analysis. You can <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/deriver/requirements/manual/README.md">verify the pinned excerpts offline</a> in a source checkout.</p>
 </div><div class="doc-block" data-diff="same"><h3>License</h3>
-</div><div class="doc-block" data-diff="same"><p>MIT License. See <span class="md-target" title="LICENSE">LICENSE</span> for details.</p>
+</div><div class="doc-block" data-diff="same"><p>Deriver is available under the <span class="md-target" title="LICENSE">MIT License</span>. The PHP Documentation Group licenses the PHP Manual excerpts in the source repository under <a href="https://www.php.net/manual/en/copyright.php">CC BY 3.0 or later</a>.</p>
 </div></section>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
