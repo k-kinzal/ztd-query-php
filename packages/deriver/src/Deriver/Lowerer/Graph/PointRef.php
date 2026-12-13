@@ -7,7 +7,7 @@ namespace Deriver\Deriver\Lowerer\Graph;
 /**
  * A stable PointRef within a analysis snapshot.
  *
- * @visibility root
+ * @visibility public
  * @example Creating a reference
  *     $ref = new \Deriver\Deriver\Lowerer\Graph\PointRef(new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1), 'run', 'r1', \Deriver\Deriver\Lowerer\Graph\ObservationPhase::Before);
  *     $ref->callable // => 'run'

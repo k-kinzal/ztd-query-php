@@ -347,4 +347,15 @@ final class EvaluatorsTest extends TestCase
         self::assertSame($plan, $registry->evaluate('\F')->plan);
         self::assertNull($registry->evaluate('unknown')->plan);
     }
+
+    public function testProvidersForSkipsUnrelatedBindingsAndKeepsGeneralProvidersInOrder(): void
+    {
+        $one = new Deriver\Evaluator\Call\Provider\MethodBinding('one', '1', 'publish', ['Queue::send']);
+        $two = self::createStub(Deriver\Evaluator\Call\Provider\DispatchProvider::class);
+        $three = new Deriver\Evaluator\Call\Provider\MethodBinding('three', '1', 'read', ['Queue::consume']);
+        $registry = new Evaluators(contributions: new Registrations(providers: [$one, $two, $three]));
+        self::assertSame([$one, $two], array_values($registry->providersFor('PUBLISH')));
+        self::assertSame([$two, $three], array_values($registry->providersFor('read')));
+        self::assertSame([$two], array_values($registry->providersFor('other')));
+    }
 }

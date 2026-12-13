@@ -62,7 +62,7 @@ final class Edge
             }
             $value = $next($bound);
             return $this->engine->context->provenance->wrap($value, EvidenceKind::Call, $call->source, ['caller' => $caller->graph->body->symbol, 'callee' => $callee->body->symbol, 'call_site' => $call->source->id(), 'parent_context' => $caller->identity, 'context' => $bound->identity, 'called_class' => $bound->calledClass, 'lexical_class' => $callee->body->className, 'implementation' => $callee->body->source->id()]);
-        });
+        }, $callee->body->symbol);
     }
     /**
      * Prunes an excluded source position before opening its selected value.

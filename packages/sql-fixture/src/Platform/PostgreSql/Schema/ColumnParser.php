@@ -5,53 +5,38 @@ declare(strict_types=1);
 namespace SqlFixture\Platform\PostgreSql\Schema;
 
 use SqlFixture\Schema\ColumnDefinition;
+use SqlParser\Parser\Node;
+use SqlSemantics\Nullability;
+use SqlSemantics\Schema\ColumnDeclaration;
 
 /**
- * Reads a column declaration into a schema value.
+ * Translates a column the analysis declared into a fixture column definition.
+ *
+ * A serial column and an identity column are filled by PostgreSQL, so both are auto-increment columns. An identity
+ * column and a stored generated column are generated: a row cannot name them with a value of its own.
  *
  * @visibility root
  */
 final class ColumnParser
 {
     /**
-     * @param list<string> $tablePrimaryKeys
+     * Combines the declared column with the type written for it.
      */
-    public function parseColumnDefinition(string $definition, array $tablePrimaryKeys): ?ColumnDefinition
+    public function parseColumnDefinition(Node $tree, ColumnDeclaration $column, Node $typename): ColumnDefinition
     {
-        if (preg_match('/^"?(\w+)"?\s*(.*)/is', $definition, $matches) !== 1) {
-            return null;
-        }
-
-        $columnName = $matches[1];
-        $rest = trim($matches[2]);
-
-        $shape = (new TypeDeclaration())->parse($rest);
-        $type = $shape->type;
-        $autoIncrement = $shape->autoIncrement;
-
-        $upperRest = strtoupper($rest);
-        $nullable = !str_contains($upperRest, 'NOT NULL');
-
-        $isPrimaryKey = str_contains($upperRest, 'PRIMARY KEY') || in_array($columnName, $tablePrimaryKeys, true);
-        if ($isPrimaryKey) {
-            $nullable = false;
-        }
-
-        $default = (new DefaultExpression())->extractDefault($rest);
-
-        $generated = preg_match('/\bGENERATED\s+/i', $rest) === 1;
+        $shape = (new TypeDeclaration())->parse($typename, $column->type);
 
         return new ColumnDefinition(
-            name: $columnName,
-            type: $type,
+            name: $column->name,
+            type: $shape->type,
             length: $shape->length,
             precision: $shape->precision,
             scale: $shape->scale,
-            nullable: $nullable,
+            nullable: $column->nullability !== Nullability::NonNull,
             unsigned: false,
-            default: $default,
-            autoIncrement: $autoIncrement,
-            generated: $generated,
+            default: (new DefaultExpression())->extractDefault($tree, $column),
+            autoIncrement: $column->autoIncrement,
+            generated: $column->generated,
             enumValues: null,
         );
     }

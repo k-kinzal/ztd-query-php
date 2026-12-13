@@ -9,7 +9,7 @@ use Deriver\Deriver\Evaluator\Term;
 /**
  * One external API parameter; binding is performed by the core.
  *
- * @visibility root
+ * @visibility public
  * @example Inspecting the contract
  *     (new \Deriver\Deriver\Evaluator\Declaration\Parameter('id', 'int'))->name // => 'id'
  */

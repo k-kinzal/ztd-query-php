@@ -17,6 +17,10 @@ use WeakMap;
 final class Provenance
 {
     /**
+     * Number of finite domains closed by witnessing every requested value.
+     */
+    public int $witnessCompletions = 0;
+    /**
      * @var WeakMap<Term, Node> Proofs associated with immutable values in this analysis
      */
     private readonly WeakMap $nodes;

@@ -8,7 +8,7 @@ use Deriver\Deriver\Evaluator\Term;
 
 /**
  * Supplies an implied predicate under an explicitly observed condition.
- * @visibility root
+ * @visibility public
  * @example Refinements use immutable symbolic expressions
  *     \Deriver\Deriver\Evaluator\Term::parameter('id', 'int')->kind === \Deriver\Deriver\Evaluator\TermKind::Parameter // => true
  */

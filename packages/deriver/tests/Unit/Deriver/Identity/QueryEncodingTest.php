@@ -214,7 +214,9 @@ final class QueryEncodingTest extends TestCase
         $this->expectException(InvalidInputException::class);
         $this->expectExceptionMessage('Unsupported query implementation.');
         (new QueryEncoding())->record($query, new ValueGraph());
-    }    public function testKeyDistinguishesCallPathsAndTheirObservationAnchors(): void
+    }
+
+    public function testKeyDistinguishesCallPathsAndTheirObservationAnchors(): void
     {
         $path = new \Deriver\Deriver\Evaluator\Request\CallPath(['entry','...','bar']);
         $direct = new \Deriver\Deriver\Evaluator\Request\CallPath(['entry','bar']);

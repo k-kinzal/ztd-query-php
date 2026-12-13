@@ -9,7 +9,7 @@ use Deriver\Exception\InvalidInputException;
 /**
  * A source call or object creation site with references to its once-evaluated argument values.
  *
- * @visibility root
+ * @visibility public
  * @example Constructing an invocation point
  *     $source = new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1);
  *     $observation = new \Deriver\Deriver\Evaluator\Request\Observation\Observation($source, 'run', 'i1', 'sink', []);
@@ -26,8 +26,9 @@ final class Observation
      * @param \Deriver\Deriver\Lowerer\Graph\ExpressionRef|null $returned Return expression reference; the created object for `new`
      * @param \Deriver\Deriver\Lowerer\Graph\ExpressionRef|null $receiver Evaluated object or class operand for a method call; null for functions and `new`
      * @param string $operation Invocation kind: invoke, invoke-method, invoke-static, or new
+     * @param list<int> $unpacked Positions whose values are unpacked at the call
      */
-    public function __construct(public readonly \Deriver\Deriver\Sources\SourceRef $source, public readonly string $callable, public readonly string $instruction, public readonly string $target, public readonly array $arguments, public readonly ?\Deriver\Deriver\Lowerer\Graph\ExpressionRef $returned = null, public readonly ?\Deriver\Deriver\Lowerer\Graph\ExpressionRef $receiver = null, public readonly string $operation = 'invoke')
+    public function __construct(public readonly \Deriver\Deriver\Sources\SourceRef $source, public readonly string $callable, public readonly string $instruction, public readonly string $target, public readonly array $arguments, public readonly ?\Deriver\Deriver\Lowerer\Graph\ExpressionRef $returned = null, public readonly ?\Deriver\Deriver\Lowerer\Graph\ExpressionRef $receiver = null, public readonly string $operation = 'invoke', public readonly array $unpacked = [])
     {
     }
 

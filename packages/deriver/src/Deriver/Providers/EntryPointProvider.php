@@ -6,7 +6,7 @@ namespace Deriver\Deriver\Providers;
 
 /**
  * Provides explicit application entries and their initial arguments.
- * @visibility root
+ * @visibility public
  * @example Providers are installed explicitly
  *     (new \Deriver\Deriver\Contributions())->providers // => []
  */

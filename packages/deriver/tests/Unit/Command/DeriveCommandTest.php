@@ -26,4 +26,12 @@ final class DeriveCommandTest extends TestCase
         self::assertSame(2, $tester->execute(['query' => 'answer#return', '--config' => '/nonexistent-deriver-config/deliver.yaml'], ['capture_stderr_separately' => true]));
         self::assertStringContainsString('readable local YAML', $tester->getErrorOutput());
     }
+
+    public function testExecuteRejectsUnknownCoverage(): void
+    {
+        $tester = new CommandTester(new DeriveCommand());
+        self::assertSame(2, $tester->execute(['query' => 'answer#return', '--coverage' => 'guess'], ['capture_stderr_separately' => true]));
+        self::assertSame('', $tester->getDisplay());
+        self::assertStringContainsString('coverage must be witnesses or origins', $tester->getErrorOutput());
+    }
 }

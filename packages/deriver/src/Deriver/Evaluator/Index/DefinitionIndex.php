@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Deriver\Deriver\Evaluator\Index;
 
+use Deriver\Deriver\Evaluator\Call\Provider\DispatchProvider;
+use Deriver\Deriver\Evaluator\Call\Provider\IndexedDispatchProvider;
 use Deriver\Deriver\Lowerer\Declaration\CallableIdentity;
 use Deriver\Deriver\Lowerer\Declaration\Metadata\PropertyDeclaration;
 use Deriver\Deriver\Lowerer\Graph\Instruction;
@@ -15,11 +17,10 @@ use Deriver\Deriver\Lowerer\Graph\Program;
  * @visibility Deriver
  * @visibility parent
  * @visibility Deriver\Deriver
- * @visibility Deriver\Deriver
- * @visibility Deriver\Deriver
  */
 final class DefinitionIndex
 {
+    private readonly FunctionNames $functions;
     /**
      * @var array<string, BodyIndex>
      */
@@ -32,12 +33,17 @@ final class DefinitionIndex
      * @var array<string, list<array{BodyIndex, Instruction}>>
      */
     private array $writes = [];
+    /**
+     * @var array<string, array<string, true>> Reverse dispatch spellings by requested implementation
+     */
+    private array $selectors = [];
 
     /**
-     * Captures the dependencies used by this component.
+     * @param list<DispatchProvider> $dispatch Providers that can add reverse edges
      */
-    public function __construct(public readonly Program $program)
+    public function __construct(public readonly Program $program, private readonly array $dispatch = [], ?FunctionNames $functions = null)
     {
+        $this->functions = $functions ?? new FunctionNames($program);
     }
 
     /**
@@ -65,7 +71,7 @@ final class DefinitionIndex
         }
         $found = [];
         $selector = str_contains($symbol, '::') && !str_ends_with(strtolower($symbol), '::__construct') ? explode('::', $symbol)[1] : $symbol;
-        foreach ($this->program->callOwners($selector) as $owner) {
+        foreach ($this->owners($symbol, $selector) as $owner) {
             $graph = $this->graph($owner);
             if ($graph === null) {
                 continue;
@@ -73,12 +79,63 @@ final class DefinitionIndex
             foreach ($graph->definitions as $instruction) {
                 $target = $this->target($graph, $instruction);
                 $dynamicMethod = $instruction->operation === 'invoke-method' && str_contains($symbol, '::') && ($this->literal($graph, $instruction->operands[1]) === '' || strcasecmp($this->literal($graph, $instruction->operands[1]), $selector) === 0) && $this->compatible($target, $symbol);
-                if ($target !== '' && (new CallableIdentity())->key($target) === $key || $dynamicMethod) {
+                if ($target !== '' && (new CallableIdentity())->key($target) === $key || $dynamicMethod || $this->proposed($graph, $instruction, $symbol)) {
                     $found[] = [$graph, $instruction];
                 }
             }
         }
         return $this->callers[$key] = $found;
+    }
+
+    /**
+     * @return array<string, true> Additional spellings, or a wildcard for a dynamic provider
+     */
+    public function selectors(string $symbol): array
+    {
+        if (isset($this->selectors[$symbol])) {
+            return $this->selectors[$symbol];
+        }
+        $selectors = [];
+        foreach ($this->dispatch as $provider) {
+            if (!$provider instanceof IndexedDispatchProvider) {
+                return $this->selectors[$symbol] = ['*' => true];
+            }
+            foreach ($provider->methodsFor($symbol) as $method) {
+                $selectors[strtolower($method)] = true;
+            }
+        }
+        return $this->selectors[$symbol] = $selectors;
+    }
+
+    /**
+     * @return list<string> Source owners including provider aliases and dynamic method names
+     */
+    public function owners(string $symbol, string $selector): array
+    {
+        $owners = $this->program->callOwners($selector);
+        $selectors = $this->selectors($symbol);
+        if ($selectors === []) {
+            return $owners;
+        }
+        foreach (array_keys($selectors + ['' => true]) as $method) {
+            array_push($owners, ...$this->program->callOwners($method));
+        }
+        $owners = array_values(array_unique($owners));
+        sort($owners, SORT_STRING);
+        return $owners;
+    }
+
+    /**
+     * Admits possible provider edges for later receiver and context validation.
+     */
+    public function proposed(BodyIndex $graph, Instruction $call, string $symbol): bool
+    {
+        if ($this->dispatch === [] || !in_array($call->operation, ['invoke-method', 'invoke-static'], true)) {
+            return false;
+        }
+        $selectors = $this->selectors($symbol);
+        $name = strtolower($this->literal($graph, $call->operands[1]));
+        return $selectors !== [] && ($name === '' || isset($selectors['*']) || isset($selectors[$name]));
     }
 
     /**
@@ -110,11 +167,7 @@ final class DefinitionIndex
         $operation = $instruction->operation;
         if ($operation === 'invoke') {
             $name = $this->literal($graph, $instruction->operands[0] ?? '');
-            if ($name !== '' && $this->program->hasSymbol($name)) {
-                return $name;
-            }
-            $fallback = (string) ($instruction->attributes['fallback'] ?? '');
-            return $fallback !== '' ? $fallback : $name;
+            return $this->functions->resolve($name, $instruction);
         }
         if (!in_array($operation, ['invoke-method', 'invoke-static', 'new'], true)) {
             return '';

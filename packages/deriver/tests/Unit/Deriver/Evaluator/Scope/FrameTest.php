@@ -58,4 +58,13 @@ final class FrameTest extends TestCase
         self::assertSame([1 => 2], $next->iterations);
         self::assertNotSame($f->identity, $next->identity);
     }
+
+    public function testDiscoversCallersLeavesExplicitInputsAtTheirBoundary(): void
+    {
+        $source = new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1);
+        $body = new \Deriver\Deriver\Evaluator\Index\BodyIndex(new \Deriver\Deriver\Lowerer\Graph\CallableGraph('f', [], [], $source));
+        self::assertTrue((new Frame($body, 'source:f'))->discoversCallers());
+        self::assertFalse((new Frame($body, 'entry:f'))->discoversCallers());
+        self::assertFalse((new Frame($body, 'call:f', invocation: true))->discoversCallers());
+    }
 }

@@ -28,8 +28,15 @@ final class Projection
     /**
      * Converts candidate values using PHP boolean conversion.
      */
-    public function value(Term $value): Term
+    public function value(Term $value, bool $origins = false): Term
     {
+        if ($origins) {
+            return (new Choices($this->provenance))->map($value, function (Term $leaf): Term {
+                $truth = (new Operations())->truth($leaf);
+                $result = $truth === null ? new Term(TermKind::Operation, 'truth', [$leaf]) : Term::constant($truth);
+                return $this->provenance->operation($result, [$leaf], 'truth');
+            });
+        }
         return $this->collect([static fn (): Term => $value]);
     }
 
@@ -56,6 +63,7 @@ final class Projection
                     $known[(int) $truth] ??= [$this->provenance->operation(Term::constant($truth), [$value], 'truth'), []];
                 }
                 if (($found & $wanted) === $wanted) {
+                    $this->provenance->witnessCompletions++;
                     return $choices->make(array_values($known));
                 }
             }

@@ -45,7 +45,11 @@ final class ProviderExpansion
     public function __construct(Sources $input, array $environment, \Deriver\Deriver\Contributions $contributions = new \Deriver\Deriver\Contributions())
     {
         $files = iterator_to_array($input, false);
+        if (array_intersect_key($environment, $contributions->environment) !== []) {
+            throw new InvalidInputException('EVALUATOR_CONFLICT: repeated explicit environment key.');
+        }
         $environment = [...$environment, ...$contributions->environment];
+        $this->manifest = $contributions->configuration === '' ? [] : ['configuration' => hash('sha256', $contributions->configuration)];
         $domains = $contributions->domains;
         $providers = [];
         foreach ($contributions->providers as $provider) {
@@ -55,6 +59,9 @@ final class ProviderExpansion
             }
             $providers[$id] = $provider;
             $this->manifest['provider:' . $id] = $version;
+            if ($provider instanceof \Deriver\Deriver\Evaluator\Call\Provider\MethodBinding) {
+                $this->manifest['binding:' . $id] = hash('sha256', serialize($provider));
+            }
         }
         ksort($providers);
         ksort($this->manifest);
@@ -77,8 +84,11 @@ final class ProviderExpansion
                 array_push($domains, ...$provider->domains());
             }
         }
+        if ($this->entries !== []) {
+            $this->manifest['entries'] = hash('sha256', serialize($this->entries));
+        }
         $this->input = new Sources($files);
         $this->environment = $environment;
-        $this->contributions = new \Deriver\Deriver\Contributions($contributions->evaluators, array_values($providers), $domains, $contributions->intrinsics, $contributions->stateSlots, $environment);
+        $this->contributions = new \Deriver\Deriver\Contributions($contributions->evaluators, array_values($providers), $domains, $contributions->intrinsics, $contributions->stateSlots, $environment, $contributions->configuration);
     }
 }

@@ -7,7 +7,7 @@ namespace Deriver\Deriver\Evaluator\Call;
 /**
  * Requests only the inputs needed to select a candidate evaluator's plan.
  * Plan parameter expressions request their own dependencies lazily.
- * @visibility root
+ * @visibility public
  * @example Checking a evaluator selection contract
  *     $evaluator = new class implements \Deriver\Deriver\Evaluator\Call\ArgumentDemand {
  *         public function descriptor(): \Deriver\Deriver\Evaluator\Call\CallDescriptor {

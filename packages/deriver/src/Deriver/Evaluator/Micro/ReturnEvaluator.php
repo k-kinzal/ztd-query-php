@@ -6,6 +6,7 @@ namespace Deriver\Deriver\Evaluator\Micro;
 
 use Deriver\Deriver\Evaluator\Call\BoundInstruction;
 use Deriver\Deriver\Evaluator\Evaluator;
+use Deriver\Deriver\Evaluator\Expression\FieldSelection;
 use Deriver\Deriver\Evaluator\Expression\Origins;
 use Deriver\Deriver\Evaluator\Scope\Frame;
 use Deriver\Deriver\Evaluator\Term;
@@ -20,6 +21,13 @@ use Override;
 final class ReturnEvaluator implements MicroEvaluator
 {
     /**
+     * @param list<int|string> $path Field requested on this observation only
+     */
+    public function __construct(private readonly array $path = [])
+    {
+    }
+
+    /**
      * Selects a replacement before opening any return or parameter dependency.
      */
     public function select(Evaluator $engine, Frame $frame, int $depth): Term
@@ -29,9 +37,14 @@ final class ReturnEvaluator implements MicroEvaluator
             strtolower(ltrim($frame->graph->body->symbol, '\\')),
             $frame->graph->body->source,
             fn (int|string $key): Term => $this->input($engine, $frame, $key, $depth),
-            fn (int|string $key): Term => (new \Deriver\Deriver\Evaluator\Predicate\Projection($engine->context->provenance))->value($this->input($engine, $frame, $key, $depth, true))
+            fn (int|string $key): Term => (new \Deriver\Deriver\Evaluator\Predicate\Projection($engine->context->provenance))->value($this->input($engine, $frame, $key, $depth, $engine->context->controller->policy->witnesses()), !$engine->context->controller->policy->witnesses())
         );
-        return (new Dispatch())->evaluate(new Request($engine, $frame, null, $depth, site: $site), $this);
+        $request = new Request($engine, $frame, null, $depth, site: $site);
+        if ($this->path !== [] && isset($engine->context->configuration->byOperation['function'][$site->name])) {
+            $value = (new Dispatch())->evaluate($request, new self());
+            return (new FieldSelection($engine))->project($value, $this->path);
+        }
+        return (new Dispatch())->evaluate($request, $this);
     }
 
     /**
@@ -43,14 +56,14 @@ final class ReturnEvaluator implements MicroEvaluator
         $engine = $request->engine;
         $frame = $request->frame;
         $depth = $request->depth;
-        $branches = [fn (): Term => $engine->returns($frame, $depth)];
+        $branches = [fn (): Term => $engine->returns($frame, $depth, $this->path)];
         foreach ($engine->context->index->program->variants($frame->graph->body->symbol) as $variant) {
             $graph = $engine->context->index->graph($variant);
             if ($graph !== null) {
-                $branches[] = fn (): Term => $engine->returns(new Frame($graph, 'source:' . $variant, $frame->bindings, $frame->properties, $frame->calls, $frame->invocation, calledClass: $frame->calledClass), $depth);
+                $branches[] = fn (): Term => $engine->returns(new Frame($graph, 'source:' . $variant, $frame->bindings, $frame->properties, $frame->calls, $frame->invocation, calledClass: $frame->calledClass), $depth, $this->path);
             }
         }
-        return (new \Deriver\Deriver\Evaluator\Enumeration\Choices($engine->context->provenance))->make(array_map(static fn (Term $value): array => [$value, []], $engine->context->search->all($branches)));
+        return count($branches) === 1 ? $engine->context->search->all($branches)[0] : $engine->context->controller->choose($engine->context, $frame, 'declaration', $branches);
     }
 
     /**

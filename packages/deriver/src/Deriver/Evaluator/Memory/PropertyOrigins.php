@@ -81,7 +81,7 @@ final class PropertyOrigins
         $values = [];
         foreach ($sites as [$caller, $call]) {
             foreach ($this->engine->context->entryFrames[strtolower($caller->body->symbol)] ?? [new Frame($caller, 'source:' . $caller->body->symbol)] as $inputs) {
-                $value = (new Dispatch($this->engine))->apply($inputs, $call, $depth, fn (string $target, ?Term $receiver): Term => (new Choices($this->engine->context->provenance))->make($this->selectedWrites($request, $inputs, $call, $target, $property, $depth, $receiver)));
+                $value = (new Dispatch($this->engine))->apply($inputs, $call, $depth, fn (string $target, ?Term $receiver): Term => strcasecmp($target, $source->body->symbol) === 0 ? (new Choices($this->engine->context->provenance))->make($this->selectedWrites($request, $inputs, $call, $target, $property, $depth, $receiver)) : new Term(\Deriver\Deriver\Evaluator\TermKind::Choice), $source->body->symbol);
                 $values[] = [$value, []];
             }
         }
@@ -93,7 +93,7 @@ final class PropertyOrigins
      */
     public function selectedWrites(Frame $request, Frame $inputs, Instruction $call, string $target, PropertyDeclaration $property, int $depth, ?Term $receiver = null): array
     {
-        $body = (new Bodies($this->engine))->select($inputs, $call, $target, $depth);
+        $body = (new Bodies($this->engine))->select($inputs, $call, $target, $depth, $receiver);
         $graph = $body->implementation;
         if ($graph instanceof Term) {
             return [[$graph, []]];

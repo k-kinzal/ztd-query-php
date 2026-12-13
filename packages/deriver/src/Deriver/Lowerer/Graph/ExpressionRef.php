@@ -7,7 +7,7 @@ namespace Deriver\Deriver\Lowerer\Graph;
 /**
  * A stable ExpressionRef within a analysis snapshot.
  *
- * @visibility root
+ * @visibility public
  * @example Creating a reference
  *     $ref = new \Deriver\Deriver\Lowerer\Graph\ExpressionRef(new \Deriver\Deriver\Sources\SourceRef('s', 'a.php', 0, 1), 'run', 'r1');
  *     $ref->callable // => 'run'

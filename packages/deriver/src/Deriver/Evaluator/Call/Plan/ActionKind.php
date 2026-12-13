@@ -6,7 +6,9 @@ namespace Deriver\Deriver\Evaluator\Call\Plan;
 
 /**
  * Ordered effects and completions supported by a semantic plan.
- * @visibility root
+ * @visibility public
+ * @example Reading a contract option
+ *     \Deriver\Deriver\Evaluator\Call\Plan\ActionKind::Return->value // => 'return'
  */
 enum ActionKind: string
 {

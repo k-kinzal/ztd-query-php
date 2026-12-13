@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Deriver\Deriver\Identity;
 
+use Deriver\Deriver\Evaluator\Request\CalleesQuery;
 use Deriver\Deriver\Evaluator\Request\Query;
 use Deriver\Deriver\Evaluator\Request\ReturnQuery;
 use Deriver\Deriver\Evaluator\Request\StateQuery;
@@ -21,7 +22,6 @@ use Deriver\Exception\InvalidInputException;
  * @visibility Deriver\Deriver\Publication
  * @visibility Deriver\Deriver\Execution
  * @visibility Deriver\Deriver
- * @visibility Deriver\Deriver
  */
 final class QueryEncoding
 {
@@ -36,8 +36,9 @@ final class QueryEncoding
     {
         $record = match (true) {
             $query instanceof \Deriver\Deriver\Evaluator\Request\ParameterQuery => ['kind' => 'parameter', 'symbol' => $query->symbol, 'parameter' => $query->parameter],
-            $query instanceof ReturnQuery => ['kind' => 'return', 'symbol' => $query->symbol],
+            $query instanceof ReturnQuery => ['kind' => 'return', 'symbol' => $query->symbol, ...($query->projection->path === [] ? [] : ['projection' => $query->projection])],
             $query instanceof ValueQuery => ['kind' => 'value', 'expression' => $query->expression, 'projection' => $query->projection],
+            $query instanceof CalleesQuery => ['kind' => 'callees', 'point' => $query->point],
             $query instanceof StateQuery => ['kind' => 'state', 'point' => $query->point, 'variable' => $query->variable, 'projection' => $query->projection],
             $query instanceof TupleQuery => ['kind' => 'tuple', 'point' => $query->point, 'values' => (object) $query->values],
             default => throw new InvalidInputException('Unsupported query implementation.'),

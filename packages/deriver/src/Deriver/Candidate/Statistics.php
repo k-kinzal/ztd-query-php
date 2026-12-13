@@ -34,6 +34,9 @@ final class Statistics
         public readonly int $constructedNodes = 0,
         public readonly array $expandedBodies = [],
         public readonly array $expandedReferences = [],
+        public readonly int $workUnits = 0,
+        public readonly int $evaluatorAttempts = 0,
+        public readonly int $publishedAlternatives = 0,
     ) {
     }
 }

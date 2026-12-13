@@ -6,7 +6,7 @@ namespace Deriver\Deriver\Sources;
 
 /**
  * Captured source contents and their path, with no file access or parsing.
- * @visibility root
+ * @visibility public
  * @example Describing source contents in memory
  *     (new \Deriver\Deriver\Sources\Source('app.php', '<?php'))->path // => 'app.php'
  */
