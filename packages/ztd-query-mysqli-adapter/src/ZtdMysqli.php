@@ -198,7 +198,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function multi_query(string $query): bool
     {
-        $this->execution->takeResultColumns();
+        $this->execution->reads()->takeResultColumns();
 
         return $this->multiQuery->multiQuery($query);
     }
@@ -561,7 +561,7 @@ class ZtdMysqli extends mysqli
     public function store_result(int $mode = 0): mysqli_result|false
     {
         unset($mode);
-        return $this->execution->result(MYSQLI_STORE_RESULT);
+        return $this->execution->reads()->result(MYSQLI_STORE_RESULT);
     }
 
     /**
@@ -579,7 +579,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function use_result(): mysqli_result|false
     {
-        return $this->execution->result(MYSQLI_USE_RESULT);
+        return $this->execution->reads()->result(MYSQLI_USE_RESULT);
     }
 
     /**
