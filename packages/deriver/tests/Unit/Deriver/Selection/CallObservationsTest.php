@@ -348,7 +348,7 @@ final class CallObservationsTest extends TestCase
         $body = $context->program->callable('B::target');
         self::assertNotNull($body);
         $observations = new CallObservations($context->program);
-        self::assertSame(['B', 'A', 'static', 'A'], array_map(static fn (Observation $call): string => $call->target, $observations->within($body, '*')));
+        self::assertSame(['B', 'A', 'static', 'A', ''], array_map(static fn (Observation $call): string => $call->target, $observations->within($body, '*')));
         self::assertSame(['A', 'A'], array_map(static fn (Observation $call): string => $call->target, $observations->within($body, 'a::__construct')));
         self::assertSame([], $observations->within($body, 'A'));
     }

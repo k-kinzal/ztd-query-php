@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Deriver\Deriver\Evaluator\Memory;
 
+use Deriver\Deriver\Evaluator\Call\State\ClonePolicy;
+use Deriver\Deriver\Evaluator\Call\State\InvalidationPolicy;
 use Deriver\Deriver\Evaluator\Calls;
 use Deriver\Deriver\Evaluator\Enumeration\Choices;
 use Deriver\Deriver\Evaluator\Evaluator;
@@ -14,6 +16,7 @@ use Deriver\Deriver\Evaluator\Invocation\Dispatch;
 use Deriver\Deriver\Evaluator\Scalar\Identity;
 use Deriver\Deriver\Evaluator\Scope\Frame;
 use Deriver\Deriver\Evaluator\Term;
+use Deriver\Deriver\Evaluator\TermKind;
 use Deriver\Deriver\Lowerer\Graph\Instruction;
 
 /**
@@ -48,21 +51,32 @@ final class Slots
      */
     public function before(Frame $frame, Term $receiver, string $slot, int $block, int $offset, int $depth, array $seen = []): Term
     {
-        if (isset($seen[$block]) || $this->engine->context->boundary($depth) !== null) {
-            return new Term(\Deriver\Deriver\Evaluator\TermKind::StateRead, $slot, [$receiver], ['reason' => 'DEFERRED_STATE', 'type' => $this->engine->context->evaluators->state->slots[$slot]->type ?? 'mixed']);
+        $context = $this->engine->context;
+        if ($receiver->kind === TermKind::Choice) {
+            return (new Choices($context->provenance))->map($receiver, fn (Term $item): Term => $this->before($frame, $item, $slot, $block, $offset, $depth, $seen));
+        }
+        $reason = $context->boundary($depth);
+        if (isset($seen[$block]) || $reason !== null) {
+            return new Term(TermKind::StateRead, $slot, [$receiver], ['reason' => $reason ?? 'DEFERRED_STATE', 'type' => $context->evaluators->state->slots[$slot]->type ?? 'mixed']);
         }
         $seen[$block] = true;
         $instructions = $frame->graph->body->blocks[$block]->instructions;
         for ($i = $offset - 1; $i >= 0; $i--) {
             $call = $instructions[$i];
+            if (($reason = $context->work()) !== null) {
+                return $context->reference($frame, 'state:' . $slot, $call->source, reason: $reason);
+            }
+            if ($call->operation === 'clone' && ($receiver->attributes['copy_at'] ?? '') === $call->result && ($receiver->attributes['copy_context'] ?? '') === $frame->identity) {
+                return $this->copied($frame, $receiver, $slot, $block, $i, $depth);
+            }
             if ($call->operation !== 'invoke-method') {
                 continue;
             }
             $actual = $this->engine->value($frame, $call->operands[0], $depth);
-            if ((new Identity())->key($actual) !== (new Identity())->key($receiver)) {
+            if ($actual->kind !== TermKind::Choice && (new Identity())->key($actual) !== (new Identity())->key($receiver)) {
                 continue;
             }
-            $value = $this->effect($frame, $call, $slot, $depth);
+            $value = $this->effect($frame, $call, $slot, $depth, $receiver);
             if ($value !== null) {
                 return (new Guards($this->engine))->at($frame, $block, $value, $depth);
             }
@@ -80,20 +94,37 @@ final class Slots
     }
 
     /**
+     * Copies the slot as it was immediately before cloning, or starts a fresh slot.
+     */
+    public function copied(Frame $frame, Term $receiver, string $slot, int $block, int $offset, int $depth): Term
+    {
+        $contract = $this->engine->context->evaluators->state->slots[$slot] ?? null;
+        if ($contract?->clone === ClonePolicy::Copy && isset($receiver->operands[0])) {
+            return $this->before($frame, $receiver->operands[0], $slot, $block, $offset, $depth - 1);
+        }
+        return $this->initial($frame, $receiver, $slot);
+    }
+
+    /**
      * Demands a selected evaluator's final write to one slot.
      */
-    public function effect(Frame $frame, Instruction $call, string $slot, int $depth): ?Term
+    public function effect(Frame $frame, Instruction $call, string $slot, int $depth, ?Term $requested = null): ?Term
     {
         $changed = false;
-        $result = (new Dispatch($this->engine))->apply($frame, $call, $depth, function (string $target, ?Term $receiver) use ($frame, $call, $slot, $depth, &$changed): Term {
-            $body = (new Bodies($this->engine))->select($frame, $call, $target, $depth);
-            $graph = $body->implementation;
-            if ($graph instanceof Term) {
-                $changed = true;
-                return $graph;
+        $result = (new Dispatch($this->engine))->apply($frame, $call, $depth, function (string $target, ?Term $receiver) use ($frame, $call, $slot, $depth, $requested, &$changed): Term {
+            if ($requested !== null && $receiver !== null && (new Identity())->key($requested) !== (new Identity())->key($receiver)) {
+                return new Term(TermKind::UnchangedState, operands: [$requested]);
             }
-            if ($graph === null) {
-                return new Term(\Deriver\Deriver\Evaluator\TermKind::UnchangedState, operands: $receiver === null ? [] : [$receiver]);
+            $body = (new Bodies($this->engine))->select($frame, $call, $target, $depth, $receiver);
+            $graph = $body->implementation;
+            if (!$graph instanceof BodyIndex || !$body->replacement) {
+                $contract = $this->engine->context->evaluators->state->slots[$slot] ?? null;
+                if ($contract?->invalidation === InvalidationPolicy::Havoc && $receiver !== null) {
+                    $changed = true;
+                    $gap = $this->engine->context->reference($frame, $target, $call->source, $contract->type, 'UNKNOWN_EFFECT');
+                    return new Term(TermKind::StateRead, $slot, [$receiver, $gap], ['reason' => 'UNKNOWN_EFFECT', 'type' => $contract->type]);
+                }
+                return new Term(TermKind::UnchangedState, operands: $receiver === null ? [] : [$receiver]);
             }
             foreach ($graph->definitions as $write) {
                 $address = $graph->definitions[$write->operands[0] ?? ''] ?? null;
@@ -104,14 +135,14 @@ final class Slots
                     return (new Calls($this->engine))->finalStorage($bound, $address->result, $depth - 1);
                 }
             }
-            return new Term(\Deriver\Deriver\Evaluator\TermKind::UnchangedState, operands: $receiver === null ? [] : [$receiver]);
+            return new Term(TermKind::UnchangedState, operands: $receiver === null ? [] : [$receiver]);
         });
-        if (!$changed) {
+        if (!$changed && $this->engine->context->evaluators->dispatch === [] && $this->engine->context->controller->policy->before === null) {
             return null;
         }
         return (new Choices($this->engine->context->provenance))->apply('state-effect', [$result], function (array $values) use ($frame, $call, $slot, $depth): Term {
             $value = $values[0];
-            if ($value->kind !== \Deriver\Deriver\Evaluator\TermKind::UnchangedState) {
+            if ($value->kind !== TermKind::UnchangedState) {
                 return $value;
             }
             [$block, $offset] = $frame->graph->positions[$call->result];
@@ -125,10 +156,10 @@ final class Slots
     public function initial(Frame $frame, Term $receiver, string $slot): Term
     {
         $declaration = $this->engine->context->evaluators->state->slots[$slot] ?? null;
-        if ($receiver->kind === \Deriver\Deriver\Evaluator\TermKind::Object && $declaration?->initial !== null) {
+        if ($receiver->kind === TermKind::Object && $declaration?->initial !== null) {
             return $declaration->initial;
         }
         $reference = $this->engine->context->reference($frame, 'state:' . $slot, $frame->graph->body->source, $declaration->type ?? 'mixed', 'EXTERNAL_STATE');
-        return new Term(\Deriver\Deriver\Evaluator\TermKind::StateRead, $slot, [$receiver, $reference], ['type' => $declaration->type ?? 'mixed']);
+        return new Term(TermKind::StateRead, $slot, [$receiver, $reference], ['type' => $declaration->type ?? 'mixed']);
     }
 }

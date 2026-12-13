@@ -43,7 +43,7 @@ final class Globals
      */
     public function written(Evaluator $engine, Frame $caller, Instruction $call, string $target, ?Term $receiver, string $name, string $address, int $depth): ?Term
     {
-        $body = (new Bodies($engine))->select($caller, $call, $target, $depth);
+        $body = (new Bodies($engine))->select($caller, $call, $target, $depth, $receiver);
         $graph = $body->implementation;
         if ($graph === null || $graph instanceof Term) {
             return null;

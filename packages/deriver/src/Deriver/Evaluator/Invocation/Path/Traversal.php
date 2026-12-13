@@ -47,10 +47,12 @@ final class Traversal
      */
     public function walk(BodyIndex $graph, int $position, Closure $next, int $depth, array $seen = []): Term
     {
-        if ($position < 0) {
-            return $this->join(array_map(fn (Frame $frame): Closure => fn (): Term => $next($frame), (new Demand($this->engine))->frames($graph, $this->engine->context->entries)));
-        }
         $context = $this->engine->context;
+        if ($position < 0) {
+            $frames = (new Demand($this->engine))->frames($graph, $context->entries);
+            $branches = array_map(fn (Frame $frame): Closure => fn (): Term => $next($frame), $frames);
+            return count($frames) > 1 ? $context->controller->choose($context, $frames[0], 'entry', $branches, frames: $frames) : $this->join($branches);
+        }
         $key = $graph->body->symbol . ':' . $position;
         if (isset($seen[$key]) && !(new Reachability($this->callers, $this->path, $context))->allows($graph, $position)) {
             return new Term(\Deriver\Deriver\Evaluator\TermKind::Choice);
@@ -66,6 +68,10 @@ final class Traversal
             foreach ($this->path->advance($caller->body->symbol, $position) as $remaining) {
                 $branches[] = fn (): Term => $this->walk($caller, $remaining, fn (Frame $parent): Term => (new Edge($this->engine))->follow($parent, $call, $graph, $depth, $next), $depth - 1, $seen);
             }
+        }
+        if (count($branches) > 1 && ($context->controller->policy->after !== null || $context->controller->policy->before !== null)) {
+            $frame = new Frame($graph, 'path:' . $graph->body->symbol);
+            return $context->controller->choose($context, $frame, 'path', $branches);
         }
         return $this->join($branches);
     }

@@ -8,7 +8,7 @@ use Deriver\Deriver\Evaluator\Term;
 
 /**
  * A namespaced abstract object slot with explicit initialization, clone, and invalidation contracts.
- * @visibility root
+ * @visibility public
  * @example Resetting cached state on clone
  *     (new \Deriver\Deriver\Evaluator\Call\State\StateSlot('example.cache', 'array', \Deriver\Deriver\Evaluator\Term::array([]), \Deriver\Deriver\Evaluator\Call\State\ClonePolicy::Reset))->clone === \Deriver\Deriver\Evaluator\Call\State\ClonePolicy::Reset // => true
  */

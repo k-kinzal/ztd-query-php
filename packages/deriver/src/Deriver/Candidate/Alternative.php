@@ -21,8 +21,9 @@ final class Alternative
 {
     /**
      * Owns a derivation root, context root and immutable snapshot manifest.
+     * @param array<string, bool|string> $guard Compatible selections supporting this row
      */
-    public function __construct(public readonly Node $root, public readonly Node $contextRoot, public readonly Snapshot $snapshot)
+    public function __construct(public readonly Node $root, public readonly Node $contextRoot, public readonly Snapshot $snapshot, public readonly array $guard = [])
     {
     }
 

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Deriver\Deriver\Selection;
 
-use Deriver\Deriver\Evaluator\Builtin\Library;
 use Deriver\Deriver\Evaluator\Call\Evaluators;
+use Deriver\Deriver\Evaluator\Index\FunctionNames;
 use Deriver\Deriver\Evaluator\Request\Observation\Observation;
 use Deriver\Deriver\Lowerer\Declaration\CallableIdentity;
 use Deriver\Deriver\Lowerer\Graph\CallableGraph;
@@ -18,28 +18,34 @@ use Deriver\Deriver\Sources\SourceRef;
 /**
  * Projects source call instructions into stable public observation references.
  * @visibility parent
- * @visibility Deriver\Deriver
- * @visibility Deriver\Deriver
+ * @visibility Deriver
  */
 final class CallObservations
 {
+    private readonly FunctionNames $functions;
+
     /**
      * @param Program $program Captured callable graphs
      * @param Evaluators|null $evaluators Captured evaluator selection for namespace fallback
      */
-    public function __construct(public readonly Program $program, public readonly ?Evaluators $evaluators = null)
+    public function __construct(public readonly Program $program, public readonly ?Evaluators $evaluators = null, ?FunctionNames $functions = null)
     {
+        $this->functions = $functions ?? new FunctionNames($program, $evaluators);
     }
 
     /**
      * Finds statically named invocations and object creations in the captured world.
      * @param string $symbol Function or method selector, `Class::__construct`, or `*`
+     * @param (callable(string): bool)|null $include Optional lexical owner filter applied before lowering
      * @return list<Observation> Matching call sites
      */
-    public function find(string $symbol): array
+    public function find(string $symbol, ?callable $include = null): array
     {
         $result = [];
         foreach ($this->program->callOwners($symbol) as $owner) {
+            if ($include !== null && !$include($owner)) {
+                continue;
+            }
             $callable = $this->program->callable($owner);
             if ($callable === null) {
                 continue;
@@ -77,7 +83,7 @@ final class CallObservations
             $index = in_array($instruction->operation, ['invoke', 'new'], true) ? 0 : 1;
             $name = $constants[$instruction->operands[$index] ?? '']->literal ?? null;
             if (!is_string($name)) {
-                if ($selector === '*' && $instruction->operation !== 'new') {
+                if ($selector === '*') {
                     $result[] = $this->observation($callable->symbol, $instruction, '', $sources);
                 }
                 continue;
@@ -103,12 +109,7 @@ final class CallObservations
      */
     public function name(string $symbol, Instruction $instruction): string
     {
-        $fallback = $instruction->attributes['fallback'] ?? '';
-        if ($this->declared($symbol) || !is_string($fallback) || $fallback === '') {
-            return $symbol;
-        }
-        $standard = ($this->evaluators->standardEvaluators ?? true) ? (new Library())->evaluator($fallback) : null;
-        return $this->declared($fallback) || $standard !== null ? $fallback : $symbol;
+        return $this->functions->resolve($symbol, $instruction);
     }
 
     /**
@@ -116,7 +117,7 @@ final class CallObservations
      */
     public function declared(string $symbol): bool
     {
-        return $this->program->callable($symbol) !== null || isset($this->evaluators?->evaluators[(new CallableIdentity())->key($symbol)]);
+        return $this->functions->declared($symbol);
     }
 
     /**
@@ -146,7 +147,11 @@ final class CallObservations
     public function observation(string $owner, Instruction $instruction, string $name, array $sources): Observation
     {
         $arguments = [];
+        $unpacked = [];
         foreach ($instruction->arguments as $position => $argument) {
+            if ($argument->unpack) {
+                $unpacked[] = $position;
+            }
             $reference = new ExpressionRef($sources[$argument->register] ?? $instruction->source, $owner, $argument->register);
             $arguments[$position] = $reference;
             if ($argument->name !== null) {
@@ -154,7 +159,7 @@ final class CallObservations
             }
         }
         $receiver = in_array($instruction->operation, ['invoke', 'new'], true) ? null : new ExpressionRef($sources[$instruction->operands[0]] ?? $instruction->source, $owner, $instruction->operands[0]);
-        return new Observation($instruction->source, $owner, $instruction->id, $name, $arguments, new ExpressionRef($instruction->source, $owner, $instruction->result), $receiver, $instruction->operation);
+        return new Observation($instruction->source, $owner, $instruction->id, $name, $arguments, new ExpressionRef($instruction->source, $owner, $instruction->result), $receiver, $instruction->operation, $unpacked);
     }
 
 }

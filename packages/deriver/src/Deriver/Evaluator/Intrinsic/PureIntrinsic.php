@@ -10,7 +10,7 @@ use Deriver\Deriver\Evaluator\Term;
 /**
  * A trusted pure transformation of abstract values, including partial inputs.
  *
- * @visibility root
+ * @visibility public
  * @example Describing an operation dependency
  *     (new \Deriver\Deriver\Evaluator\Intrinsic\IntrinsicDescriptor('identity', '1', 'identity', 1, [0]))->dependencies // => [0]
  */

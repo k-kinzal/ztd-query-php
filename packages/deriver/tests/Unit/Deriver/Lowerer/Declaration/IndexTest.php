@@ -570,4 +570,12 @@ final class IndexTest extends TestCase
         self::assertSame(0, $index->graphCount());
     }
 
+    public function testOwnersAtLooksUpALocationWithoutLoweringTheFile(): void
+    {
+        $input = new Source('a.php', "<?php\nfunction f(){sink();}\nfunction g(){sink();}");
+        $index = new Index('s', [(new Resolver())->resolve((new Parser(new ParserConfig('8.3')))->parse($input))]);
+        self::assertSame(['g'], $index->ownersAt('a.php', 3, 14));
+        self::assertSame([], $index->ownersAt('a.php', 3, 15));
+        self::assertSame(0, $index->graphCount());
+    }
 }

@@ -22,9 +22,22 @@ final class Evaluation
     /**
      * @param Closure(int|string): Term $input Evaluates only the requested dependency
      * @param (Closure(int|string): Term)|null $truth Optional boolean demand
+     * @param string $owner Lexical callable containing this operation
+     * @param Term|null $receiver Selected receiver for a method call
+     * @param list<int|string> $arguments Supplied names or positions in source order
+     * @param list<int> $unpacked Positions unpacked at this invocation
      */
-    public function __construct(public readonly EvaluationOperation $operation, public readonly string $name, public readonly SourceRef $source, private readonly Closure $input, private readonly ?Closure $truth = null)
-    {
+    public function __construct(
+        public readonly EvaluationOperation $operation,
+        public readonly string $name,
+        public readonly SourceRef $source,
+        private readonly Closure $input,
+        private readonly ?Closure $truth = null,
+        public readonly string $owner = '',
+        public readonly ?Term $receiver = null,
+        public readonly array $arguments = [],
+        public readonly array $unpacked = [],
+    ) {
     }
 
     /**

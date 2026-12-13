@@ -7,9 +7,9 @@ namespace Deriver\Deriver\Evaluator\Request;
 use Deriver\Exception\InvalidInputException;
 
 /**
- * Separates arbitrary valid callable inputs from declared application entries.
+ * Distinguishes discovery of captured callers from explicit application entries.
  *
- * @visibility root
+ * @visibility public
  * @example Selecting symbolic inputs
  *     \Deriver\Deriver\Evaluator\Request\QueryScope::symbolic()->mode === \Deriver\Deriver\Evaluator\Request\ScopeMode::Symbolic // => true
  */
@@ -25,7 +25,7 @@ final class QueryScope
     }
 
     /**
-     * Analyzes all valid inputs to the selected callable.
+     * Searches captured callers and retains unresolved inputs symbolically.
      * @return self The symbolic scope
      */
     public static function symbolic(): self

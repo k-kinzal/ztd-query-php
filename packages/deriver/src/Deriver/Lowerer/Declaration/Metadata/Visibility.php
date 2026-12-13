@@ -8,7 +8,7 @@ namespace Deriver\Deriver\Lowerer\Declaration\Metadata;
  * PHP access levels for methods, properties, and class constants.
  * @example Reading a classification identifier
  *     \Deriver\Deriver\Lowerer\Declaration\Metadata\Visibility::Public->value // => 'public'
- * @visibility root
+ * @visibility public
  */
 enum Visibility: string
 {

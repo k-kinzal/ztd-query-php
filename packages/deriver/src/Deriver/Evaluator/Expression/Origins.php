@@ -45,7 +45,7 @@ final class Origins
                 return $captured;
             }
         }
-        if (!$frame->invocation && $parameter !== null) {
+        if ($parameter !== null && $frame->discoversCallers()) {
             $key = ($this->truth ? 'truth:' . $this->wanted . ':' . ($this->finite->identity ?? '') . ':' : '') . $frame->identity . ':origin:$' . $local->name;
             return $this->engine->context->search->resolve(
                 $key,
@@ -126,13 +126,13 @@ final class Origins
                             return new Term(\Deriver\Deriver\Evaluator\TermKind::ControlledValue, operands: [$value, $dispatch], attributes: ['reason' => 'UNRESOLVED_DISPATCH']);
                         }
                         return $value;
-                    });
+                    }, $frame->graph->body->symbol);
                 };
             }
         }
         $result = $this->truth
             ? (new \Deriver\Deriver\Evaluator\Predicate\Projection($this->engine->context->provenance, $this->finite))->collect($branches, $this->wanted)
-            : (new \Deriver\Deriver\Evaluator\Enumeration\Choices($this->engine->context->provenance))->make(array_map(static fn (Term $value, array $guard): array => [$value, $guard], $this->engine->context->search->all($branches), $guards));
+            : $this->engine->context->controller->choose($this->engine->context, $frame, 'caller', $branches, $guards);
         return $matched || (new \Deriver\Deriver\Evaluator\Enumeration\Enumerator($result))->next() !== null ? $result : null;
     }
 

@@ -9,7 +9,7 @@ use Deriver\Exception\InvalidInputException;
 /**
  * Logical limits that preserve residual behavior when exhausted.
  *
- * @visibility root
+ * @visibility public
  * @example Setting a reproducible small budget
  *     (new \Deriver\Deriver\Evaluator\Request\Budget(transfers: 100))->transfers // => 100
  */
@@ -24,6 +24,7 @@ final class Budget
      * @param int $symbolicRecursion Maximum active specializations of a recursive callable entered with symbolic inputs;
      *     each level of such recursion multiplies the paths to explore, unlike recursion over concrete values
      * @param int $maxDepth Maximum reference-to-origin expansions on each dependency branch; zero retains the observed reference
+     * @param int $maxCandidates Maximum distinct published answers, including any retained remainder
      * @throws InvalidInputException If a work budget is not positive or maxDepth is negative
      */
     public function __construct(

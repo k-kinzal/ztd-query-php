@@ -11,7 +11,7 @@ use Deriver\Deriver\Sources\SourceRef;
 /**
  * Normalized metadata for selecting a declarative call evaluator.
  *
- * @visibility root
+ * @visibility public
  * @example Inspecting the contract
  *     $call = new \Deriver\Deriver\Evaluator\Call\CallDescription('key', new \Deriver\Deriver\Evaluator\Declaration\Signature(), new \Deriver\Deriver\Evaluator\TargetProfile());
  *     $call->symbol // => 'key'

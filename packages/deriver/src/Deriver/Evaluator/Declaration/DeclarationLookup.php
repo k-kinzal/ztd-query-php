@@ -6,7 +6,9 @@ namespace Deriver\Deriver\Evaluator\Declaration;
 
 /**
  * Read-only declaration facts captured from sources and explicit stubs.
- * @visibility root
+ * @example Looking up declarations in an empty file selection
+ *     \Deriver\Deriver::prepare([])->declarations()->symbols() // => []
+ * @visibility public
  */
 interface DeclarationLookup
 {

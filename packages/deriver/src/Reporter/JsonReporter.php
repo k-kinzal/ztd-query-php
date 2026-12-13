@@ -30,17 +30,41 @@ final class JsonReporter implements Reporter
         $rows = [];
         foreach ($candidates as $candidate) {
             $evidence = [];
+            $guards = [];
             foreach ($candidate->evidence as $alternative) {
                 $nodes = [];
                 foreach ($alternative->nodes() as $node) {
                     $nodes[] = ['id' => $node->id, 'kind' => $node->kind->value, 'inputs' => array_map(static fn (Node $input): string => $input->id, $node->inputs), 'source' => $node->source, 'attributes' => $node->attributes];
                 }
                 $evidence[] = $nodes;
+                $guards[] = $alternative->guard;
             }
-            $rows[] = ['type' => $candidate->type->value, 'type_name' => $candidate->type_name, 'result' => $candidate->result instanceof Term ? (new TermGraph())->encode($candidate->result) : $candidate->result, 'evidence' => $evidence];
+            $rows[] = [
+                'type' => $candidate->type->value,
+                'type_name' => $candidate->type_name,
+                'result' => $candidate->result instanceof Term ? (new TermGraph())->encode($candidate->result) : $candidate->result,
+                'evidence' => $evidence,
+                'guards' => $guards,
+            ];
         }
         try {
-            return json_encode(['interrupted' => $candidates->interrupted, 'candidates' => $rows], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION) . "\n";
+            $report = ['interrupted' => $candidates->interrupted, 'candidates' => $rows];
+            $search = $candidates->exploration;
+            if ($search->scope !== null) {
+                $report['exploration'] = [
+                    'coverage' => $search->coverage->value,
+                    'scope' => $search->scope->mode->value,
+                    'budget' => $search->budget,
+                    'policy' => $search->policy,
+                    'version' => $search->version,
+                    'interruption' => $search->interruption,
+                    'reasons' => $search->reasons,
+                    'boundaries' => $search->boundaries,
+                    'witness_completions' => $search->witnessCompletions,
+                    'resolutions' => $search->resolutions,
+                ];
+            }
+            return json_encode($report, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION) . "\n";
         } catch (JsonException $error) {
             throw new ReportingException('Cannot encode report as JSON: ' . $error->getMessage(), previous: $error);
         }
