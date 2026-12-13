@@ -13,11 +13,15 @@ use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Testcontainers\Testcontainers;
+use Tests\Fake\MysqliServer;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution;
+use ZtdQuery\Adapter\Mysqli\Session\DescribedReads;
+use ZtdQuery\Adapter\Mysqli\Session\MysqliDescribedResult;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
+use ZtdQuery\Adapter\Mysqli\Session\ResultColumns;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -31,6 +35,9 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(MysqliResultColumnExtractor::class)]
 #[UsesClass(MysqliResultProcessor::class)]
 #[UsesClass(ZtdMysqliException::class)]
+#[UsesClass(MysqliDescribedResult::class)]
+#[UsesClass(DescribedReads::class)]
+#[UsesClass(ResultColumns::class)]
 final class ConnectionExecutionTest extends TestCase
 {
     public function testNativeReturnsTheProvidedConnection(): void
@@ -689,6 +696,18 @@ final class ConnectionExecutionTest extends TestCase
         } finally {
             $native->query('DROP TABLE items');
             $later->close();
+            $native->close();
+        }
+    }
+
+    public function testReadsAnswersTheSameDescribedReadsEachTime(): void
+    {
+        $native = MysqliServer::connect();
+        try {
+            $execution = new ConnectionExecution($native);
+
+            self::assertSame($execution->reads(), $execution->reads());
+        } finally {
             $native->close();
         }
     }
