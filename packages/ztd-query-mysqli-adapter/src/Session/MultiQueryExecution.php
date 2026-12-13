@@ -48,11 +48,11 @@ final class MultiQueryExecution
     {
         $this->pending = null;
         if (!$this->connection->executor()->session()->isEnabled()) {
-            return $this->connection->native()->multi_query($query);
+            return mysqli_multi_query($this->connection->native(), $query);
         }
         $statements = $this->connection->executor()->splitStatements($query);
         if ($statements === []) {
-            return $this->connection->native()->multi_query($query);
+            return mysqli_multi_query($this->connection->native(), $query);
         }
         $this->pending = $statements;
 
@@ -65,7 +65,7 @@ final class MultiQueryExecution
     public function moreResults(): bool
     {
         if ($this->pending === null) {
-            return $this->connection->native()->more_results();
+            return mysqli_more_results($this->connection->native());
         }
 
         return $this->pending !== [];
@@ -82,7 +82,7 @@ final class MultiQueryExecution
     public function nextResult(): bool
     {
         if ($this->pending === null) {
-            return $this->connection->native()->next_result();
+            return mysqli_next_result($this->connection->native());
         }
         $statement = array_shift($this->pending);
         if ($statement === null) {
@@ -90,7 +90,7 @@ final class MultiQueryExecution
         }
         $remaining = $this->pending;
         $this->pending = [];
-        $unread = $this->connection->native()->field_count > 0 ? $this->connection->native()->store_result() : false;
+        $unread = $this->connection->native()->field_count > 0 ? mysqli_store_result($this->connection->native()) : false;
         if ($unread instanceof mysqli_result) {
             $unread->free();
         }
