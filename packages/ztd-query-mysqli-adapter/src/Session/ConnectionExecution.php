@@ -32,6 +32,8 @@ final class ConnectionExecution
 
     private ?RewritePlan $asyncPlan = null;
 
+    private ?DescribedReads $reads = null;
+
     private readonly MysqliLink $link;
 
     /**
@@ -100,6 +102,7 @@ final class ConnectionExecution
     {
         $this->ztdAffectedRowCount = null;
         $this->asyncPlan = null;
+        $this->reads()->takeResultColumns();
         $plan = $this->plan($query);
         if (!$plan instanceof RewritePlan) {
             return $this->passthrough($plan, mysqli_query($this->native(), $query, $resultMode));
@@ -108,7 +111,7 @@ final class ConnectionExecution
             return false;
         }
         if (!$this->executor()->needsPostProcessing($plan)) {
-            return mysqli_query($this->native(), $plan->sql(), $resultMode);
+            return $this->reads()->read($plan, $resultMode);
         }
         if (($resultMode & MYSQLI_ASYNC) !== 0) {
             $submitted = mysqli_query($this->native(), $plan->sql(), MYSQLI_ASYNC);
@@ -133,6 +136,7 @@ final class ConnectionExecution
     {
         $this->ztdAffectedRowCount = null;
         $this->asyncPlan = null;
+        $this->reads()->takeResultColumns();
         $plan = $this->plan($query);
         if (!$plan instanceof RewritePlan) {
             return $this->passthrough($plan, mysqli_real_query($this->native(), $query)) !== false;
@@ -141,10 +145,18 @@ final class ConnectionExecution
             return false;
         }
         if (!$this->executor()->needsPostProcessing($plan)) {
-            return mysqli_real_query($this->native(), $plan->sql());
+            return $this->reads()->send($plan, $this->reads()->describedColumns($plan));
         }
 
         return $this->simulate($plan, mysqli_query($this->native(), $plan->sql()));
+    }
+
+    /**
+     * The reads whose result columns ZTD describes, and the description of the result the connection holds unread.
+     */
+    public function reads(): DescribedReads
+    {
+        return $this->reads ??= new DescribedReads($this);
     }
 
     /**

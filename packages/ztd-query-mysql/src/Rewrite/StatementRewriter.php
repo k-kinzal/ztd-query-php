@@ -15,6 +15,7 @@ use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\RemovedTables;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\ResultColumnOrigins;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
@@ -112,7 +113,7 @@ final class StatementRewriter
             if ($catalog->knowsRelations()) {
                 $validator->assertKnownTables($statement, $originalSql);
             }
-            return new RewritePlan($this->bound($this->read($statement), $statement), QueryKind::READ);
+            return new RewritePlan($this->bound($this->read($statement), $statement), QueryKind::READ, resultColumns: (new ResultColumnOrigins($this->registry, $this->analyzer->database()))->of($statement));
         }
         if ($kind === QueryKind::DDL_SIMULATED) {
             (new VisibleColumnRule($this->analyzer->semantics()->profile()->grammar))->assertVisibleColumn($statement, $validator->errors($statement), $this->registry, $originalSql);

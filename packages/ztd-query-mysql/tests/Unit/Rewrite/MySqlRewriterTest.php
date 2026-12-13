@@ -21,6 +21,7 @@ use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Rewrite\QueryKind;
+use ZtdQuery\Schema\ResultColumnOrigin;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
@@ -57,6 +58,8 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(MySqlViewDefinitionParser::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector::class)]
 #[CoversClass(\ZtdQuery\Platform\MySql\Rewrite\StatementRewriter::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Analysis\ResultColumnOrigins::class)]
+#[UsesClass(ResultColumnOrigin::class)]
 #[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
 #[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 #[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
@@ -272,6 +275,19 @@ final class MySqlRewriterTest extends TestCase
         $plan = $rewriter->rewrite('SELECT * FROM t');
 
         self::assertSame(QueryKind::READ, $plan->kind());
+    }
+
+    public function testRewriteReadTellsTheSessionTableColumnEachResultColumnReads(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite('SELECT v AS value, id + 1 FROM t');
+
+        self::assertEquals([new ResultColumnOrigin(null, 't', 'v'), null], $plan->resultColumns());
     }
 
     public function testRewriteRefusesAnAssignmentOfAColumnTheWrittenTableDoesNotHave(): void
