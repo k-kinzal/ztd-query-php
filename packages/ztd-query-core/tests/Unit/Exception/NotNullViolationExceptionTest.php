@@ -44,4 +44,24 @@ final class NotNullViolationExceptionTest extends TestCase
         self::assertSame('name', $exception->getColumnName());
     }
 
+    public function testGetRowReturnsTheRowThatHoldsTheNull(): void
+    {
+        $exception = new NotNullViolationException('INSERT INTO t VALUES (1, NULL)', 't', 'name', ['id' => 1, 'name' => null]);
+
+        self::assertSame(['id' => 1, 'name' => null], $exception->getRow());
+    }
+
+    public function testIsAlteredIsFalseForARowThatHoldsANull(): void
+    {
+        $exception = new NotNullViolationException('INSERT INTO t VALUES (1, NULL)', 't', 'name');
+
+        self::assertFalse($exception->isAltered());
+    }
+
+    public function testIsAlteredIsTrueForAColumnMadeNotNullOverNulls(): void
+    {
+        $exception = new NotNullViolationException('ALTER TABLE t ALTER name SET NOT NULL', 't', 'name', [], true);
+
+        self::assertTrue($exception->isAltered());
+    }
 }

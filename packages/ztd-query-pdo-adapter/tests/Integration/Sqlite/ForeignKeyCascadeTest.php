@@ -42,7 +42,8 @@ final class ForeignKeyCascadeTest extends TestCase
             $ztdPdo->exec('INSERT INTO employees VALUES (11, 999)');
             self::fail('Expected foreign-key validation to reject the orphan row.');
         } catch (ZtdPdoException $exception) {
-            self::assertStringContainsString("Foreign key constraint 'fk_department' violated", $exception->getMessage());
+            self::assertSame('SQLSTATE[23000]: Integrity constraint violation: 19 FOREIGN KEY constraint failed', $exception->getMessage());
+            self::assertSame(['23000', 19, 'FOREIGN KEY constraint failed'], $exception->errorInfo);
         }
         $employees = $ztdPdo->query('SELECT id, department_id FROM employees ORDER BY id');
         self::assertNotFalse($employees);

@@ -11,6 +11,7 @@ use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\SchemaEffect;
 use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
@@ -59,7 +60,8 @@ final class TableMutationResolver
      * source is reported first, whether or not the statement says IF NOT EXISTS. The table is a temporary table only
      * when the statement says TEMPORARY, also when it copies a temporary table.
      *
-     * @throws UnsupportedSqlException When the table exists and the statement does not say IF NOT EXISTS.
+     * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS.
+     * @throws UnsupportedSqlException When CREATE TABLE ... AS SELECT also defines columns.
      * @throws UnknownSchemaException When the table LIKE copies does not exist.
      * @throws InvalidStatementException When two CHECK constraints share a name.
      */
@@ -77,7 +79,7 @@ final class TableMutationResolver
             throw new UnknownSchemaException($sql, $sourceName, 'table');
         }
         if (!$effect->conditional && $this->registry->has($tableName)) {
-            throw new UnsupportedSqlException($sql, 'Table already exists');
+            throw new TableAlreadyExistsException($sql, $tableName);
         }
         if ($sourceName !== null) {
             return new CreateTableLikeMutation(

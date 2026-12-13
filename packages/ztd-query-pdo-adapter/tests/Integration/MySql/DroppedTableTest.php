@@ -64,8 +64,8 @@ final class DroppedTableTest extends TestCase
             $raw->exec(sprintf('DROP DATABASE IF EXISTS `%s`', $database));
         }
 
-        self::assertSame(sprintf("Table '%s.users' doesn't exist", $database), $refusal);
-        self::assertStringContainsString($refusal, $native);
+        self::assertSame(sprintf("SQLSTATE[42S02]: Base table or view not found: 1146 Table '%s.users' doesn't exist", $database), $refusal);
+        self::assertSame($native, $refusal);
     }
 
     public function testATableCreatedAgainAfterItWasDroppedStartsEmpty(): void
