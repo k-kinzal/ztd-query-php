@@ -108,4 +108,24 @@ final class MutationImpact
             || $this->mutation instanceof SynchronizeMutation
             || $this->mutation instanceof UpsertMutation;
     }
+
+    /**
+     * Counts the rows the statement wrote with a value of the column that no row of the table had before.
+     *
+     * An upsert that updates a row writes it with the value it already had, so only the rows it inserted count.
+     *
+     * @param string $column Column whose values tell the rows apart, such as the one a database numbers
+     *
+     * @return int The number of rows
+     */
+    public function newRowCount(string $column): int
+    {
+        $value = static fn (array $row): ?string => is_int($row[$column] ?? null) || is_string($row[$column] ?? null) ? (string) $row[$column] : null;
+        $before = array_map($value, $this->before->rows);
+
+        return count(array_filter(
+            $this->returningRows(),
+            static fn (array $row): bool => $value($row) !== null && !in_array($value($row), $before, true),
+        ));
+    }
 }

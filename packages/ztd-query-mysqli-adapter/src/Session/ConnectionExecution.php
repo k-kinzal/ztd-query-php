@@ -228,7 +228,7 @@ final class ConnectionExecution
         }
         $native = $result instanceof mysqli_result ? $result : false;
         $processed = (new MysqliResultProcessor())->process($this->executor(), $plan, $native, $this->native()->affected_rows);
-        LastInsertId::remember($this->native(), $plan, $processed->rowCount());
+        LastInsertId::remember($this->native(), $plan, $this->executor()->session()->lastInsertId());
         if ($native !== false) {
             $native->free();
         }

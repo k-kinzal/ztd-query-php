@@ -45,14 +45,18 @@ final class LastInsertId
     private static ?WeakMap $pending = null;
 
     /**
-     * Remember the key a simulated statement on the connection generated, when it inserted rows with one.
+     * Remember the key a simulated statement on the connection generated, when it inserted a row with one.
      *
-     * @param int $insertedRows The rows the statement came to
+     * MySQL reports the first generated key as the statement's insert id only when it inserted a row with it; an
+     * INSERT IGNORE that skipped every row, or an upsert that only updated, reports another and leaves
+     * LAST_INSERT_ID() as it was.
+     *
+     * @param string|false $reported The insert id the session reports after the statement
      */
-    public static function remember(mysqli $connection, RewritePlan $plan, int $insertedRows): void
+    public static function remember(mysqli $connection, RewritePlan $plan, string|false $reported): void
     {
         $key = $plan->generatedKey();
-        if ($key === null || $insertedRows === 0) {
+        if ($key === null || $reported !== (string) $key) {
             return;
         }
         self::$generated ??= new WeakMap();

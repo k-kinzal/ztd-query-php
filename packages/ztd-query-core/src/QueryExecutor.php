@@ -108,15 +108,16 @@ final class QueryExecutor
      * @param ShadowMutation $mutation Mutation to write
      * @param ResultSet $resultSet What the rewritten statement read back
      * @param string $sql Statement being simulated, for the refusal
+     * @param int|null $generatedKey The first key the statement generated, as its rewrite plan tells it
      *
      * @return MutationImpact What the statement came to
      *
      * @throws DatabaseException When the shadow refuses the statement
      */
-    public function applyShadow(ShadowMutation $mutation, ResultSet $resultSet, string $sql): MutationImpact
+    public function applyShadow(ShadowMutation $mutation, ResultSet $resultSet, string $sql, ?int $generatedKey = null): MutationImpact
     {
         $impact = $this->shadowApplication->apply($mutation, $resultSet, $sql);
-        $this->session->rememberInsertId($this->shadowApplication->lastInsertIdOf($mutation, $impact));
+        $this->session->rememberInsertId($this->shadowApplication->lastInsertIdOf($mutation, $impact, $generatedKey));
 
         return $impact;
     }
@@ -336,7 +337,7 @@ final class QueryExecutor
         $rows = $resultSet->rows;
 
         $mutation = $plan->requireMutation();
-        $impact = $this->applyShadow($mutation, $resultSet, $plan->sql());
+        $impact = $this->applyShadow($mutation, $resultSet, $plan->sql(), $plan->generatedKey());
         $returningProjection = $plan->returningProjection();
         $resultRows = $returningProjection !== null
             ? $returningProjection->project($impact->returningRows())
@@ -372,7 +373,7 @@ final class QueryExecutor
             $executor,
             $this->platform->resultColumnTypeResolver(),
         );
-        $this->applyShadow($mutation, $resultSet, $plan->sql());
+        $this->applyShadow($mutation, $resultSet, $plan->sql(), $plan->generatedKey());
 
         return $resultSet->rows;
     }
@@ -407,7 +408,7 @@ final class QueryExecutor
             return false;
         }
         $resultSet = $this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver());
-        $impact = $this->applyShadow($mutation, $resultSet, $sql);
+        $impact = $this->applyShadow($mutation, $resultSet, $sql, $plan->generatedKey());
 
         return $impact->affectedRowCount($plan->affectedRowsMode());
     }
