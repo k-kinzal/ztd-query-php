@@ -23,6 +23,7 @@ use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Contract\SemanticException;
 use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\QualifiedName;
@@ -717,6 +718,49 @@ final class SemanticsTest extends TestCase
         $this->expectException(AnalysisException::class);
         $this->expectExceptionMessage('is not a table option');
         (new Semantics())->inspect($sql);
+    }
+
+    /**
+     * @return array<string, array{string, bool, bool}>
+     */
+    public static function providerPrimaryKeyColumns(): array
+    {
+        return [
+            'column INTEGER PRIMARY KEY' => ['CREATE TABLE t (x INTEGER PRIMARY KEY, y TEXT)', true, false],
+            'column INTEGER PRIMARY KEY ASC' => ['CREATE TABLE t (x INTEGER PRIMARY KEY ASC, y TEXT)', true, false],
+            'column INTEGER PRIMARY KEY DESC' => ['CREATE TABLE t (x INTEGER PRIMARY KEY DESC, y TEXT)', false, true],
+            'table PRIMARY KEY' => ['CREATE TABLE t (x INTEGER, y TEXT, PRIMARY KEY (x))', true, false],
+            'table PRIMARY KEY DESC' => ['CREATE TABLE t (x INTEGER, y TEXT, PRIMARY KEY (x DESC))', true, false],
+            'lower-case integer' => ['CREATE TABLE t (x integer primary key, y TEXT)', true, false],
+            'quoted INTEGER' => ['CREATE TABLE t (x "INTEGER" PRIMARY KEY, y TEXT)', true, false],
+            'INT is not INTEGER' => ['CREATE TABLE t (x INT PRIMARY KEY, y TEXT)', false, true],
+            'composite key' => ['CREATE TABLE t (x INTEGER, y TEXT, PRIMARY KEY (x, y))', false, true],
+            'WITHOUT ROWID integer key' => ['CREATE TABLE t (x INTEGER PRIMARY KEY, y TEXT) WITHOUT ROWID', false, false],
+            'WITHOUT ROWID text key' => ['CREATE TABLE t (x TEXT, y TEXT, PRIMARY KEY (x)) WITHOUT ROWID', false, false],
+        ];
+    }
+
+    #[DataProvider('providerPrimaryKeyColumns')]
+    public function testAnalyzeDeclaresPrimaryKeyColumnsAsSqliteFillsThem(string $ddl, bool $aliasesRowid, bool $acceptsNull): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec($ddl);
+        try {
+            $pdo->exec("INSERT INTO t (y) VALUES ('v')");
+            $rows = $pdo->query('SELECT x FROM t');
+            self::assertNotFalse($rows);
+            $x = $rows->fetchColumn();
+            self::assertSame([$aliasesRowid, $acceptsNull], [$x === 1, $x === null], 'SQLite fills x differently');
+        } catch (PDOException) {
+            self::assertSame([false, false], [$aliasesRowid, $acceptsNull], 'SQLite refuses to leave x out');
+        }
+
+        $x = (new Semantics())->analyze($ddl)->declarations()[0]->columns[0];
+
+        self::assertSame($aliasesRowid, $x->autoIncrement);
+        self::assertSame($aliasesRowid, $x->hasDefault);
+        self::assertSame($acceptsNull, $x->nullability === Nullability::Nullable);
     }
 
     public function testInspectAcceptsTheTableOptionsSqliteKnows(): void

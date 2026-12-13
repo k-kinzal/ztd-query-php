@@ -51,8 +51,9 @@ final class TableDefinitionBinder
         foreach ($tableConstraints['primaryKey'] as $pk) {
             $tablePkCols[] = NameCodec::normalize($pk);
         }
+        $withoutRowid = self::hasWithoutRowid(NameCodec::childNode($args, 'table_option_set'));
         $colList = NameCodec::childNode($args, 'columnlist');
-        $columns = $colList !== null ? self::extractColumns($colList, $tablePkCols, $sql) : [];
+        $columns = $colList !== null ? self::extractColumns($colList, $tablePkCols, $sql, $withoutRowid) : [];
         $names = [];
         foreach ($columns as $column) {
             $names[] = $column->name;
@@ -66,7 +67,6 @@ final class TableDefinitionBinder
         self::assertKnownTableOptions(NameCodec::childNode($args, 'table_option_set'));
         TableBodyChecker::assertOnePrimaryKey($qname, $args);
         TableBodyChecker::reportUnknownColumns($columns, $tableConstraints['primaryKey'], $tableConstraints['unique'], $tableConstraints['foreignKeys'], $builder, $span ?? NameCodec::spanOf($args));
-        $withoutRowid = self::hasWithoutRowid(NameCodec::childNode($args, 'table_option_set'));
         $decl = new TableDeclaration(
             $qname,
             $kind,
@@ -134,13 +134,14 @@ final class TableDefinitionBinder
      * Extracts column declarations in order from a left-recursive `columnlist` node.
      *
      * @param list<string> $tablePkCols Normalized lowercase primary key column names
+     * @param bool $withoutRowid Whether the table is a WITHOUT ROWID table
      * @return list<ColumnDeclaration>
      */
-    public static function extractColumns(Node $colList, array $tablePkCols, string $sql = ''): array
+    public static function extractColumns(Node $colList, array $tablePkCols, string $sql = '', bool $withoutRowid = false): array
     {
         $cols = [];
         foreach (self::collectColumnNodes($colList) as [$colName, $cargList]) {
-            $cols[] = self::extractSingleColumn($colName, $cargList, $tablePkCols, $sql);
+            $cols[] = self::extractSingleColumn($colName, $cargList, $tablePkCols, $sql, $withoutRowid);
         }
 
         return $cols;
@@ -167,19 +168,29 @@ final class TableDefinitionBinder
     /**
      * Builds one `ColumnDeclaration` from a `(columnname, carglist)` pair.
      *
+     * A column that aliases the rowid is filled with the rowid when a row leaves it out, so it has a default, is
+     * auto-incremented and is never NULL. Every column of the primary key of a WITHOUT ROWID table is never NULL;
+     * the primary key of a rowid table, other than a rowid alias, accepts NULL.
+     *
      * @param list<string> $tablePkCols
+     * @param bool $withoutRowid Whether the table is a WITHOUT ROWID table
+     * @see https://www.sqlite.org/lang_createtable.html#rowid
+     * @see https://www.sqlite.org/withoutrowid.html#differences_from_ordinary_rowid_tables
      */
-    public static function extractSingleColumn(Node $colName, ?Node $cargList, array $tablePkCols, string $sql = ''): ColumnDeclaration
+    public static function extractSingleColumn(Node $colName, ?Node $cargList, array $tablePkCols, string $sql = '', bool $withoutRowid = false): ColumnDeclaration
     {
         $nm = NameCodec::childNode($colName, 'nm');
         $name = $nm !== null ? NameCodec::requiredName($nm) : '';
         $rawType = TypeMapper::extractRawType(NameCodec::childNode($colName, 'typetoken'), $sql);
         $flags = self::scanColumnConstraints($cargList, $sql);
-        $primaryKey = $flags['primaryKey'] || in_array(NameCodec::normalize($name), $tablePkCols, true);
+        $tablePrimaryKey = in_array(NameCodec::normalize($name), $tablePkCols, true);
+        $primaryKey = $flags['primaryKey'] || $tablePrimaryKey;
         $rawType = $rawType === null ? null : TypeMapper::declaredTypeText($rawType);
         $type = TypeMapper::fromDeclaredType($rawType);
-        $isIntegerPk = $primaryKey && $rawType !== null && strtoupper($rawType) === 'INTEGER';
-        $nullability = ($flags['notNull'] || $isIntegerPk) ? Nullability::NonNull : Nullability::Nullable;
+        $isIntegerPk = !$withoutRowid
+            && $rawType !== null && strtoupper($rawType) === 'INTEGER'
+            && (($flags['primaryKey'] && !$flags['descending']) || ($tablePrimaryKey && count($tablePkCols) === 1));
+        $nullability = ($flags['notNull'] || $isIntegerPk || ($withoutRowid && $primaryKey)) ? Nullability::NonNull : Nullability::Nullable;
 
         return new ColumnDeclaration(
             $name,
@@ -212,6 +223,7 @@ final class TableDefinitionBinder
      *     generatedSpan: ?Span,
      *     generatedStorage: ?GeneratedStorage,
      *     primaryKey: bool,
+     *     descending: bool,
      *     autoIncrement: bool,
      *     unique: bool
      * }
@@ -221,7 +233,7 @@ final class TableDefinitionBinder
         $flags = [
             'notNull' => false, 'hasDefault' => false, 'defaultExpr' => null, 'defaultSpan' => null,
             'generated' => false, 'generatedExpr' => null, 'generatedSpan' => null, 'generatedStorage' => null,
-            'primaryKey' => false, 'autoIncrement' => false, 'unique' => false,
+            'primaryKey' => false, 'descending' => false, 'autoIncrement' => false, 'unique' => false,
         ];
         if ($cargList === null) {
             return $flags;
@@ -236,6 +248,8 @@ final class TableDefinitionBinder
             }
             if (NameCodec::hasToken($ccons, 'PRIMARY')) {
                 $flags['primaryKey'] = true;
+                $sortOrder = NameCodec::childNode($ccons, 'sortorder');
+                $flags['descending'] = $sortOrder !== null && NameCodec::hasToken($sortOrder, 'DESC');
                 $autoInc = NameCodec::childNode($ccons, 'autoinc');
                 $flags['autoIncrement'] = $flags['autoIncrement'] || ($autoInc !== null && NameCodec::hasToken($autoInc, 'AUTOINCR'));
             }
