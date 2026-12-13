@@ -13,11 +13,11 @@ use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 final class InsertIdTables
 {
     /**
-     * Create the tables: numbered, whose id is AUTO_INCREMENT, and keyed, whose id is a plain primary key.
+     * Create the tables: numbered, whose id is AUTO_INCREMENT and whose code is unique, and keyed, whose id is a plain primary key.
      */
     public static function create(mysqli $connection): void
     {
-        $connection->query('CREATE TABLE numbered (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10))');
+        $connection->query('CREATE TABLE numbered (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10), code INT UNIQUE)');
         $connection->query('CREATE TABLE keyed (id INT PRIMARY KEY, name VARCHAR(10))');
     }
 

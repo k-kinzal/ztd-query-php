@@ -11,6 +11,7 @@ use Tests\Fake\EvaluatingCheckDialect;
 use Tests\Fake\FakeCheckDialect;
 use Tests\Fake\FakeConnection;
 use Tests\Fake\FakeSqlRewriter;
+use Tests\Fake\InsertIdRewriter;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
@@ -357,5 +358,30 @@ final class ShadowApplicationTest extends TestCase
         $impact = $application->apply($mutation, new ResultSet([['a' => 1, 'b' => 2]], []), 'INSERT');
 
         self::assertNull($application->lastInsertIdOf($mutation, $impact));
+    }
+
+    public function testLastInsertIdOfAsksTheDialectOfTheRewriterWithTheKeyTheStatementGenerated(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(
+            ['id'],
+            [],
+            ['id'],
+            [],
+            [],
+            identityStrategies: ['id' => IdentityGenerationStrategy::MaxValue],
+        ));
+        $application = new ShadowApplication(
+            $store,
+            new ReferentialIntegrityEnforcer($registry),
+            $registry,
+            new InsertIdRewriter(new FakeSqlRewriter($store, $registry)),
+        );
+        $mutation = new InsertMutation('users');
+        $impact = $application->apply($mutation, new ResultSet([['id' => 2], ['id' => 3]], []), 'INSERT');
+
+        self::assertSame('2:2:id', $application->lastInsertIdOf($mutation, $impact, 2));
     }
 }
