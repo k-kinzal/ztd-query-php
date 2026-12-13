@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
@@ -275,6 +276,39 @@ final class MySqlRewriterTest extends TestCase
         $this->expectException(UnsupportedSqlException::class);
 
         $rewriter->rewrite('UPDATE t JOIN nosuch ON 1 SET v = 2, w = 3');
+    }
+
+    #[TestWith(['CREATE TABLE users LIKE users', 'duplicate_alias', "Not unique table/alias: 'users'."])]
+    #[TestWith(['CREATE TEMPORARY TABLE users LIKE users', 'duplicate_alias', "Not unique table/alias: 'users'."])]
+    #[TestWith(['CREATE TABLE IF NOT EXISTS users LIKE users', 'duplicate_alias', "Not unique table/alias: 'users'."])]
+    #[TestWith(['CREATE TABLE missing LIKE missing', 'duplicate_alias', "Not unique table/alias: 'missing'."])]
+    #[TestWith(['WITH RECURSIVE users AS (TABLE users) DELETE FROM users', 'invalid_recursion', "Recursive Common Table Expression 'users' should contain a UNION."])]
+    #[TestWith(['WITH RECURSIVE _x AS (TABLE _x) DELETE FROM _x', 'invalid_recursion', "Recursive Common Table Expression '_x' should contain a UNION."])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT id FROM r) UPDATE users JOIN r ON 1 SET users.id = 2', 'invalid_recursion', "Recursive Common Table Expression 'r' should contain a UNION."])]
+    public function testRewriteRefusesAStatementForTheReasonMySqlGivesFirst(string $sql, string $reason, string $detail): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $this->expectExceptionObject(new InvalidStatementException($sql, $reason, $detail));
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testRewriteRefusesACreateTableLikeOfAMissingTableBeforeATargetThatExists(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $this->expectExceptionObject(new UnknownSchemaException('CREATE TABLE users LIKE missing', 'missing', 'table'));
+
+        $rewriter->rewrite('CREATE TABLE users LIKE missing');
     }
 
     public function testRewriteSimulatesAJoinedUpdateWhoseAssignmentsNameColumnsOfTheWrittenTable(): void
@@ -1393,7 +1427,7 @@ SQL);
 
         $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+        self::expectException(InvalidStatementException::class);
 
         $rewriter->rewrite('REPLACE INTO users (id, name) VALUES (1)');
     }
@@ -2822,23 +2856,12 @@ SQL);
         self::assertSame(3819, $refusal->getDriverErrorCode());
     }
 
-    public function testCheckViolationRefusesIgnoreAsUnsupportedButNotAnAlteredTable(): void
-    {
-        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
-        $check = new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0');
-
-        self::assertInstanceOf(UnsupportedSqlException::class, $rewriter->checkViolation('INSERT IGNORE INTO t VALUES (-1)', 't', $check, false));
-        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $rewriter->checkViolation('ALTER IGNORE TABLE t ADD CHECK (qty > 0)', 't', $check, true));
-    }
-
-    #[TestWith(['INSERT IGNORE INTO t VALUES (1)', true])]
-    #[TestWith(['UPDATE IGNORE t SET a = 1', true])]
-    #[TestWith(['INSERT INTO t VALUES (1)', false])]
-    #[TestWith(['NOT SQL', false])]
-    public function testIgnoresRowsAnswersWhetherTheWriteSaysIgnore(string $sql, bool $expected): void
+    public function testCheckViolationNamesTheConstraintAnIgnoringStatementBreaks(): void
     {
         $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
 
-        self::assertSame($expected, $rewriter->ignoresRows($sql));
+        $refusal = $rewriter->checkViolation('INSERT IGNORE INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0'), false);
+
+        self::assertSame("Check constraint 't_chk_1' is violated.", $refusal->getMessage());
     }
 }
