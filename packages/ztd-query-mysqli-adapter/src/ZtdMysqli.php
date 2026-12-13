@@ -15,6 +15,7 @@ use ReturnTypeWillChange;
 use SensitiveParameter;
 use ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution;
 use ZtdQuery\Adapter\Mysqli\Session\MultiQueryExecution;
+use ZtdQuery\Adapter\Mysqli\Session\MysqliRefusal;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Platform;
 
@@ -145,7 +146,9 @@ class ZtdMysqli extends mysqli
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
@@ -162,27 +165,38 @@ class ZtdMysqli extends mysqli
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function query(string $query, int $resultMode = MYSQLI_STORE_RESULT): mysqli_result|bool
     {
         $this->multiQuery->stop();
-
-        return $this->execution->query($query, $resultMode);
+        try {
+            return $this->execution->query($query, $resultMode);
+        } catch (ZtdMysqliException $refusal) {
+            return (new MysqliRefusal($this->execution->native()))->fail($refusal, 'query');
+        }
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function real_query(string $query): bool
     {
-        return $this->execution->realQuery($query);
+        try {
+            return $this->execution->realQuery($query);
+        } catch (ZtdMysqliException $refusal) {
+            return (new MysqliRefusal($this->execution->native()))->fail($refusal, 'real_query');
+        }
     }
 
     /**

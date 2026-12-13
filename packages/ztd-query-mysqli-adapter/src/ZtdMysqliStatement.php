@@ -8,6 +8,7 @@ use mysqli;
 use mysqli_result;
 use Override;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliStatementBindingBridge;
+use ZtdQuery\Adapter\Mysqli\Session\MysqliRefusal;
 use ZtdQuery\Adapter\Mysqli\Session\StatementExecution;
 use ZtdQuery\QueryExecutor;
 
@@ -38,6 +39,8 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
 {
     private StatementExecution $execution;
 
+    private MysqliRefusal $refusal;
+
     /**
      * Initialize a statement on the connection, as mysqli::stmt_init() does, that runs against the session.
      *
@@ -47,6 +50,7 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
     {
         parent::__construct($mysql);
         $this->execution = new StatementExecution($this, $executor);
+        $this->refusal = new MysqliRefusal($mysql);
     }
 
     /**
@@ -66,12 +70,18 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
      * Execute the statement, applying ZTD simulation as needed.
      *
      * @param array<mixed, mixed>|null $params Optional parameters to bind (PHP 8.1+).
-     * @throws ZtdMysqliException When the session cannot process the native result.
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      */
     #[Override]
     public function execute(?array $params = null): bool
     {
-        return $this->execution->execute($params);
+        try {
+            return $this->execution->execute($params);
+        } catch (ZtdMysqliException $refusal) {
+            return $this->refusal->fail($refusal, 'real_query');
+        }
     }
 
     /**
@@ -106,11 +116,17 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
      *
      * The statement is prepared with the SQL ZTD rewrites it to.
      *
-     * @throws ZtdMysqliException When ZTD cannot rewrite the statement.
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      */
     #[Override]
     public function prepare(string $query): bool
     {
-        return $this->execution->prepare($query);
+        try {
+            return $this->execution->prepare($query);
+        } catch (ZtdMysqliException $refusal) {
+            return $this->refusal->fail($refusal, 'real_query');
+        }
     }
 }
