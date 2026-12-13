@@ -38,9 +38,11 @@ final class InsertProjection
 
     private ColumnStorage $storage;
 
+    private AutoIncrementKeys $keys;
+
     /**
-     * Binds the shadowed relations, the allocator of AUTO_INCREMENT values, the renderer of casts and what stores a
-     * value the statement gives a column.
+     * Binds the shadowed relations, the allocator of AUTO_INCREMENT values, the renderer of casts, what stores a
+     * value the statement gives a column, and whether a 0 given to an AUTO_INCREMENT column generates a key.
      */
     public function __construct(
         private ShadowRelations $relations,
@@ -48,9 +50,11 @@ final class InsertProjection
         CastRenderer $castRenderer,
         private StatementTokens $tokens,
         ?ColumnStorage $storage = null,
+        bool $zeroGenerates = true,
     ) {
         $this->quoter = new MySqlIdentifierQuoter();
         $this->storage = $storage ?? new ColumnStorage($castRenderer);
+        $this->keys = new AutoIncrementKeys($identities, $zeroGenerates);
     }
 
     /**
@@ -70,13 +74,50 @@ final class InsertProjection
         $sourceColumns = $listed !== [] ? $listed : $tableColumns;
         return match ($insert->sourceKind) {
             InsertSourceKind::Query => $this->fromQuery($insert, $source, $table, $tableColumns, $sourceColumns, $sql),
-            InsertSourceKind::Values => new WriteSelect(implode(' UNION ALL ', array_map(
-                fn ($row): string => $this->row($this->provided($row->valueSpans, $sourceColumns, $source, $table, $sql), $table, $tableColumns),
+            InsertSourceKind::Values => $this->rows(array_map(
+                fn ($row): array => $this->provided($row->valueSpans, $sourceColumns, $source, $table, $sql),
                 $insert->valueRows,
-            ))),
-            InsertSourceKind::Assignments => new WriteSelect($this->row($this->assigned($insert, $source, $tableColumns), $table, $tableColumns)),
+            ), $table, $tableColumns),
+            InsertSourceKind::Assignments => $this->rows([$this->assigned($insert, $source, $tableColumns)], $table, $tableColumns),
             InsertSourceKind::DefaultValues => new WriteSelect($this->row([], $table, $tableColumns)),
         };
+    }
+
+    /**
+     * Returns the SELECT of rows the statement gives values, each row's AUTO_INCREMENT key as MySQL would give it.
+     *
+     * @param list<array<string, string>> $rows The expressions each row gives its columns
+     * @param list<string> $tableColumns
+     */
+    public function rows(array $rows, string $table, array $tableColumns): WriteSelect
+    {
+        $relation = $this->relations->get($table);
+        $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
+        $computed = $this->keys->computed($strategies, $rows);
+        $before = $this->keys->before($this->relations, $table, $computed);
+        $position = $computed === [] ? '' : ', %d AS ' . $this->quoter->quote(AutoIncrementKeys::POSITION);
+        $selects = [];
+        foreach ($rows as $index => $row) {
+            $selects[] = $this->row($this->keys->settle($table, $strategies, $row, $computed), $table, $tableColumns) . sprintf($position, $index);
+        }
+        return $this->keys->sequence(new WriteSelect(implode(' UNION ALL ', $selects)), $tableColumns, $before, $this->casts($table, $computed));
+    }
+
+    /**
+     * Returns, for each column, the cast of a key to the column's type, with `%s` for the key.
+     *
+     * @param list<string> $columns
+     * @return array<string, string>
+     */
+    public function casts(string $table, array $columns): array
+    {
+        $relation = $this->relations->get($table);
+        $types = $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'];
+        $casts = [];
+        foreach ($columns as $column) {
+            $casts[$column] = str_replace('__ztd_key__', '%s', $this->stored('__ztd_key__', $column, $types[$column] ?? null, false));
+        }
+        return $casts;
     }
 
     /**
@@ -195,13 +236,18 @@ final class InsertProjection
             $type = $types[$projection->targetColumn()] ?? null;
             $selects[] = $this->stored($expression, $projection->targetColumn(), $type, $index !== null) . ' AS ' . $this->quoter->quote($projection->targetColumn());
         }
+        $computed = array_values(array_intersect(array_keys($strategies), $sourceColumns));
+        if ($computed !== []) {
+            $selects[] = 'ROW_NUMBER() OVER () AS ' . $this->quoter->quote(AutoIncrementKeys::POSITION);
+        }
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
         $query = $source->slice($insert->querySpan);
         $rollup = array_filter($this->tokens->within($insert->querySpan), static fn (Token $token): bool => in_array($token->name, ['ROLLUP_SYM', 'WITH_ROLLUP_SYM'], true)) !== [];
-        return new WriteSelect(
+        $select = new WriteSelect(
             'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceName,
             [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . ($rollup ? 'SELECT * FROM (' . $query . ') AS `__ztd_insert_query`' : $query) . ')'],
         );
+        return $this->keys->sequence($select, $tableColumns, $this->keys->before($this->relations, $table, $computed), $this->casts($table, $computed));
     }
 
     /**

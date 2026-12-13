@@ -1,0 +1,183 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ZtdQuery\Platform\MySql\Rewrite\Projection;
+
+use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
+
+/**
+ * Gives the rows of an INSERT the AUTO_INCREMENT keys MySQL would give them when the statement lists the column.
+ *
+ * MySQL generates a key for a row that gives an AUTO_INCREMENT column NULL, or 0 unless `sql_mode` has
+ * `NO_AUTO_VALUE_ON_ZERO`, as it does for a row that leaves the column out. It inserts the rows one at a time: a
+ * generated key is the counter, and a row that gives itself a key at or past the counter moves the counter past it
+ * (https://dev.mysql.com/doc/refman/8.4/en/example-auto-increment.html).
+ *
+ * Where every row gives the column a literal, the keys are known before the statement runs: a NULL or a 0 that
+ * generates is left out, so the row is given the next value, and a literal key moves the counter. Where a row gives
+ * it a parameter or an expression, the keys are computed as the statement runs. The rows carry their position as
+ * `__ztd_row`, and a generated key is `n + max(before, max(k - m))`, where n rows have been given no key so far, and
+ * the maximum is taken over each earlier row given key k after m rows given none.
+ *
+ * @visibility ZtdQuery\Platform\MySql
+ */
+final class AutoIncrementKeys
+{
+    /**
+     * The result column that carries each row's position among the rows of the statement.
+     */
+    public const POSITION = '__ztd_row';
+
+    private const SOURCE = '__ztd_keys';
+
+    private MySqlIdentifierQuoter $quoter;
+
+    /**
+     * Binds the allocator of AUTO_INCREMENT values, and whether a 0 generates a key as a NULL does.
+     */
+    public function __construct(private ShadowIdentityAllocator $identities, private bool $zeroGenerates = true)
+    {
+        $this->quoter = new MySqlIdentifierQuoter();
+    }
+
+    /**
+     * Returns the AUTO_INCREMENT columns some row gives a value only known when the statement runs.
+     *
+     * @param array<string, IdentityGenerationStrategy> $strategies
+     * @param list<array<string, string>> $rows The expressions each row gives its columns
+     * @return list<string>
+     */
+    public function computed(array $strategies, array $rows): array
+    {
+        $computed = [];
+        foreach (array_keys($strategies) as $column) {
+            foreach ($rows as $row) {
+                if (isset($row[$column]) && !$this->generates($row[$column]) && $this->literal($row[$column]) === null) {
+                    $computed[] = $column;
+                    break;
+                }
+            }
+        }
+        return $computed;
+    }
+
+    /**
+     * Returns the expressions of a row with its keys settled: a NULL or 0 that generates a key is left out where the
+     * key is known before the statement runs, and given as NULL where it is computed, as is a key the row leaves out.
+     * A literal key moves the counter.
+     *
+     * @param array<string, IdentityGenerationStrategy> $strategies
+     * @param array<string, string> $provided
+     * @param list<string> $computed
+     * @return array<string, string>
+     */
+    public function settle(string $table, array $strategies, array $provided, array $computed): array
+    {
+        foreach (array_keys($strategies) as $column) {
+            if (in_array($column, $computed, true)) {
+                $provided[$column] ??= 'NULL';
+                continue;
+            }
+            if (!isset($provided[$column])) {
+                continue;
+            }
+            if ($this->generates($provided[$column])) {
+                unset($provided[$column]);
+                continue;
+            }
+            $literal = $this->literal($provided[$column]);
+            if ($literal !== null) {
+                $this->identities->observe($table, $column, $literal);
+            }
+        }
+        return $provided;
+    }
+
+    /**
+     * Returns the largest key of each computed column before the statement, the one its first generated key follows.
+     *
+     * @param list<string> $computed
+     * @return array<string, int>
+     */
+    public function before(ShadowRelations $relations, string $table, array $computed): array
+    {
+        $relation = $relations->get($table);
+        $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
+        $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
+        $before = [];
+        foreach ($computed as $column) {
+            if (isset($strategies[$column])) {
+                $before[$column] = $this->identities->nextValue($table, $column, $strategies[$column], $existing) - 1;
+            }
+        }
+        return $before;
+    }
+
+    /**
+     * Reads the rows of a SELECT that carry their position, with each computed key that generates replaced by the
+     * key MySQL would generate.
+     *
+     * @param list<string> $columns The columns of the rows, in order, without the position
+     * @param array<string, int> $before Each computed column => the largest key before the statement
+     * @param array<string, string> $casts Each computed column => the cast of its key to the column's type, with `%s`
+     *     for the key
+     */
+    public function sequence(WriteSelect $select, array $columns, array $before, array $casts): WriteSelect
+    {
+        if ($before === []) {
+            return $select;
+        }
+        $position = $this->quoter->quote(self::POSITION);
+        $order = 'ORDER BY ' . $position;
+        $inner = [];
+        $selects = [];
+        foreach ($columns as $column) {
+            $quoted = $this->quoter->quote($column);
+            if (!array_key_exists($column, $before)) {
+                $selects[] = $quoted . ' AS ' . $quoted;
+                continue;
+            }
+            $given = $this->quoter->quote(self::SOURCE . '_given_' . $column);
+            $none = $this->quoter->quote(self::SOURCE . '_none_' . $column);
+            $inner[] = ($this->zeroGenerates ? 'NULLIF(' . $quoted . ', 0)' : $quoted) . ' AS ' . $given;
+            $inner[] = 'SUM(' . ($this->zeroGenerates ? 'NULLIF(' . $quoted . ', 0)' : $quoted) . ' IS NULL) OVER (' . $order . ') AS ' . $none;
+            $start = (string) $before[$column];
+            $largest = 'COALESCE(MAX(' . $given . ' - ' . $none . ') OVER (' . $order . ' ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), ' . $start . ')';
+            $key = 'COALESCE(' . $given . ', ' . $none . ' + GREATEST(' . $start . ', ' . $largest . '))';
+            $selects[] = sprintf($casts[$column] ?? '%s', $key) . ' AS ' . $quoted;
+        }
+        $rows = $this->quoter->quote(self::SOURCE . '_rows');
+        $numbered = $this->quoter->quote(self::SOURCE);
+
+        return new WriteSelect(
+            'SELECT ' . implode(', ', $selects) . ' FROM (SELECT ' . $rows . '.*, ' . implode(', ', $inner) . ' FROM (' . $select->select . ') AS ' . $rows . ') AS ' . $numbered . ' ' . $order,
+            $select->ctes,
+        );
+    }
+
+    /**
+     * Answers whether a value generates a key: a literal NULL, or a literal 0 unless `NO_AUTO_VALUE_ON_ZERO` is set.
+     */
+    public function generates(string $expression): bool
+    {
+        $trimmed = trim($expression);
+        return strcasecmp($trimmed, 'NULL') === 0 || ($this->zeroGenerates && $this->literal($trimmed) === 0);
+    }
+
+    /**
+     * Returns the integer a literal stands for, or null when the value is not an integer literal.
+     */
+    public function literal(string $expression): ?int
+    {
+        $trimmed = trim($expression);
+        if (preg_match('/^[+-]?\d+$/', $trimmed) !== 1) {
+            return null;
+        }
+        $value = filter_var($trimmed, FILTER_VALIDATE_INT);
+        return is_int($value) ? $value : null;
+    }
+}

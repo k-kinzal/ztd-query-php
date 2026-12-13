@@ -324,4 +324,16 @@ final class ShadowIdentityAllocatorTest extends TestCase
         );
     }
 
+
+    public function testObserveMovesTheNextValuePastAValueTheStatementGivesAndNeverBack(): void
+    {
+        $allocator = new ShadowIdentityAllocator();
+        $allocator->beginProjection();
+        $allocator->observe('t', 'id', 10);
+        $after = $allocator->allocateMissing('t', ['id' => IdentityGenerationStrategy::MaxValue], [], []);
+        $allocator->observe('t', 'id', 3);
+        $next = $allocator->allocateMissing('t', ['id' => IdentityGenerationStrategy::MaxValue], [], []);
+
+        self::assertSame([['id' => 11], ['id' => 12]], [$after, $next]);
+    }
 }
