@@ -340,4 +340,26 @@ final class StatementRewriterTest extends TestCase
             $rewriter->storage()->assign("'1.6'", 'n', $type),
         );
     }
+
+    #[TestWith(['', true])]
+    #[TestWith(['STRICT_TRANS_TABLES,NO_AUTO_VALUE_ON_ZERO', false])]
+    #[TestWith(['strict_trans_tables, no_auto_value_on_zero', false])]
+    public function testZeroGeneratesUnlessTheSessionSetsNoAutoValueOnZero(string $sqlMode, bool $expected): void
+    {
+        $analyzer = new MySqlStatementAnalyzer(sqlMode: $sqlMode);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+
+        self::assertSame($expected, $rewriter->zeroGenerates());
+    }
 }

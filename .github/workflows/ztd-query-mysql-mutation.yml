@@ -37,7 +37,7 @@ jobs:
         with:
           php-version: '8.5'
           coverage: pcov
-          tools: infection:0.35.4
+          tools: infection:0.35.16
           ini-values: memory_limit=1G
       - name: Validate the Composer manifest and lock file
         run: composer validate --strict --no-check-publish
