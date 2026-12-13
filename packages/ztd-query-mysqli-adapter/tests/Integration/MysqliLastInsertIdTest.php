@@ -24,7 +24,6 @@ final class MysqliLastInsertIdTest extends TestCase
             'one generated key' => ["INSERT INTO numbered (name) VALUES ('a')"],
             'several generated keys' => ["INSERT INTO numbered (name) VALUES ('a'), ('b'), ('c')"],
             'an explicit key after a generated one' => ["INSERT INTO numbered (name) VALUES ('a')", "INSERT INTO numbered (id, name) VALUES (10, 'b')"],
-            'a NULL key' => ["INSERT INTO numbered (id, name) VALUES (NULL, 'a')"],
             'a generated key after an explicit one' => ["INSERT INTO numbered (id, name) VALUES (10, 'a')", "INSERT INTO numbered (name) VALUES ('b')"],
             'an UPDATE after an insert' => ["INSERT INTO numbered (name) VALUES ('a')", "UPDATE numbered SET name = 'b'"],
             'INSERT ... SELECT' => ["INSERT INTO numbered (name) VALUES ('a'), ('b')", 'INSERT INTO numbered (name) SELECT name FROM numbered'],

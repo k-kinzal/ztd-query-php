@@ -6,14 +6,15 @@ namespace ZtdQuery\Adapter\Mysqli\Session;
 
 use mysqli;
 use WeakMap;
-use ZtdQuery\QueryExecutor;
+use ZtdQuery\Rewrite\RewritePlan;
 
 /**
  * What LAST_INSERT_ID() answers on a connection whose inserts ZTD simulates.
  *
- * A simulated insert writes no row, so the server's LAST_INSERT_ID() does not move. Before ZTD sends the next
- * statement on the connection, it runs DO LAST_INSERT_ID() with the key the session's last insert generated, which
- * sets it as the insert would have. The result properties of the insert itself (insert_id, affected_rows, info)
+ * A simulated insert writes no row, so the server's LAST_INSERT_ID() does not move. The key it answers is the first
+ * AUTO_INCREMENT value the last insert that generated one was given; a key the statement gives itself does not count.
+ * Before ZTD sends the next statement on the connection, it runs DO LAST_INSERT_ID() with that key, which sets it as
+ * the insert would have. The result properties of the insert itself (insert_id, affected_rows, info)
  * stay those of the SELECT that read its rows back.
  *
  * @example Answer the key of the last simulated insert
@@ -23,45 +24,61 @@ use ZtdQuery\QueryExecutor;
  *     $execution = new \ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution($native);
  *     $execution->query('CREATE TABLE notes (id INT AUTO_INCREMENT PRIMARY KEY, body VARCHAR(10))', MYSQLI_STORE_RESULT);
  *     $execution->query("INSERT INTO notes (body) VALUES ('a')", MYSQLI_STORE_RESULT);
- *     \ZtdQuery\Adapter\Mysqli\Session\LastInsertId::of($execution->executor()) // => 1
+ *     \ZtdQuery\Adapter\Mysqli\Session\LastInsertId::of($native) // => 1
  *     $execution->query('SELECT LAST_INSERT_ID() AS id', MYSQLI_STORE_RESULT)->fetch_all(MYSQLI_ASSOC) // => [['id' => '1']]
  *     $native->close();
  */
 final class LastInsertId
 {
     /**
-     * The key each connection's LAST_INSERT_ID() was last set to.
+     * The first key the last simulated insert that generated keys on each connection generated.
      *
-     * @var WeakMap<mysqli, string>|null
+     * @var WeakMap<mysqli, int>|null
      */
-    private static ?WeakMap $set = null;
+    private static ?WeakMap $generated = null;
 
     /**
-     * The key the session's last simulated insert generated, as LAST_INSERT_ID() answers it, or 0 when none has.
+     * The key each connection's LAST_INSERT_ID() is still to be set to.
+     *
+     * @var WeakMap<mysqli, int>|null
      */
-    public static function of(QueryExecutor $executor): int|string
-    {
-        $key = $executor->session()->lastInsertId();
-        if ($key === false) {
-            return 0;
-        }
-        $number = filter_var($key, FILTER_VALIDATE_INT);
+    private static ?WeakMap $pending = null;
 
-        return $number === false ? $key : $number;
+    /**
+     * Remember the key a simulated statement on the connection generated, when it inserted rows with one.
+     *
+     * @param int $insertedRows The rows the statement came to
+     */
+    public static function remember(mysqli $connection, RewritePlan $plan, int $insertedRows): void
+    {
+        $key = $plan->generatedKey();
+        if ($key === null || $insertedRows === 0) {
+            return;
+        }
+        self::$generated ??= new WeakMap();
+        self::$pending ??= new WeakMap();
+        self::$generated[$connection] = $key;
+        self::$pending[$connection] = $key;
     }
 
     /**
-     * Set the connection's LAST_INSERT_ID() to the key the session's last simulated insert generated, unless it is
-     * already set to it.
+     * The key LAST_INSERT_ID() answers after the simulated inserts on the connection, or 0 when none generated one.
      */
-    public static function apply(mysqli $connection, QueryExecutor $executor): void
+    public static function of(mysqli $connection): int
     {
-        $key = $executor->session()->lastInsertId();
-        self::$set ??= new WeakMap();
-        if ($key === false || !ctype_digit($key) || (self::$set[$connection] ?? null) === $key) {
+        return self::$generated[$connection] ?? 0;
+    }
+
+    /**
+     * Set the connection's LAST_INSERT_ID() to the key the last simulated insert generated, once per insert.
+     */
+    public static function apply(mysqli $connection): void
+    {
+        $key = self::$pending[$connection] ?? null;
+        if ($key === null || self::$pending === null) {
             return;
         }
-        self::$set[$connection] = $key;
-        mysqli_real_query($connection, sprintf('DO LAST_INSERT_ID(%s)', $key));
+        unset(self::$pending[$connection]);
+        mysqli_real_query($connection, sprintf('DO LAST_INSERT_ID(%d)', $key));
     }
 }

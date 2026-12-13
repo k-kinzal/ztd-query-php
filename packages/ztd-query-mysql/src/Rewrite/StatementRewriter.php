@@ -162,6 +162,7 @@ final class StatementRewriter
             $this->bound($shadowed->select($ctes, $select->ctes, $this->lenient($select->select, $statement)), $statement),
             QueryKind::WRITE_SIMULATED,
             $mutation,
+            generatedKey: $clause instanceof InsertClause ? $this->identities->firstGenerated() : null,
         );
     }
 

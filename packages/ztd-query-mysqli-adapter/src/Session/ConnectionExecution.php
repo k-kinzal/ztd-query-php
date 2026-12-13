@@ -189,7 +189,7 @@ final class ConnectionExecution
         if (!$this->executor()->session()->isEnabled()) {
             return null;
         }
-        LastInsertId::apply($this->native(), $this->executor());
+        LastInsertId::apply($this->native());
         $transactionStatement = $this->executor()->transactionStatement($query);
         if ($transactionStatement !== null) {
             return $transactionStatement;
@@ -228,6 +228,7 @@ final class ConnectionExecution
         }
         $native = $result instanceof mysqli_result ? $result : false;
         $processed = (new MysqliResultProcessor())->process($this->executor(), $plan, $native, $this->native()->affected_rows);
+        LastInsertId::remember($this->native(), $plan, $processed->rowCount());
         if ($native !== false) {
             $native->free();
         }

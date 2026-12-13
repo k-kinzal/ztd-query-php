@@ -147,13 +147,14 @@ class ZtdMysqli extends mysqli
     /**
      * Get the key the last simulated insert generated, as LAST_INSERT_ID() answers it.
      *
-     * The first AUTO_INCREMENT value the last simulated insert that generated one was given, or 0 when none has.
+     * The first AUTO_INCREMENT value the last simulated insert that generated one was given, or 0 when none has; a
+     * key the statement gave itself does not count.
      * The insert_id property is the one the server reported for the SQL ZTD ran, which for a simulated write is
      * the statement that read its rows back.
      */
-    public function lastInsertId(): int|string
+    public function lastInsertId(): int
     {
-        return LastInsertId::of($this->execution->executor());
+        return LastInsertId::of($this->execution->native());
     }
 
     /**

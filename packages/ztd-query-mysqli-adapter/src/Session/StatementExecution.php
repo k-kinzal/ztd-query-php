@@ -69,7 +69,7 @@ final class StatementExecution
             return false;
         }
         if ($this->plan !== null && $this->connection !== null) {
-            LastInsertId::apply($this->connection, $this->executor);
+            LastInsertId::apply($this->connection);
         }
         if ($this->plan === null || !$this->executor->needsPostProcessing($this->plan)) {
             return mysqli_stmt_execute($this->statement, $params);
@@ -79,6 +79,9 @@ final class StatementExecution
         }
         $native = mysqli_stmt_get_result($this->statement);
         $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $native, mysqli_stmt_affected_rows($this->statement));
+        if ($this->connection !== null) {
+            LastInsertId::remember($this->connection, $this->plan, $this->result->rowCount());
+        }
         if ($native instanceof mysqli_result) {
             $native->free();
         }

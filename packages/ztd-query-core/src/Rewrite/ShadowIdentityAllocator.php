@@ -30,6 +30,8 @@ final class ShadowIdentityAllocator
     /** @var array<string, array<string, int>> */
     private array $projectionNextValues = [];
 
+    private ?int $firstGenerated = null;
+
     /**
      * Begin projection.
      *
@@ -37,6 +39,17 @@ final class ShadowIdentityAllocator
     public function beginProjection(): void
     {
         $this->projectionNextValues = $this->committedNextValues;
+        $this->firstGenerated = null;
+    }
+
+    /**
+     * Answers the first value the projection begun last handed out, or null when it handed out none.
+     *
+     * It is the key a database reports for a statement that generated keys, as MySQL's LAST_INSERT_ID() does.
+     */
+    public function firstGenerated(): ?int
+    {
+        return $this->firstGenerated;
     }
 
     /**
@@ -69,6 +82,7 @@ final class ShadowIdentityAllocator
             $next = $this->nextValue($table, $column, $strategy, $existingRows);
             $allocated[$column] = $next;
             $this->projectionNextValues[$table][$column] = $next + 1;
+            $this->firstGenerated ??= $next;
         }
 
         return $allocated;
@@ -94,6 +108,7 @@ final class ShadowIdentityAllocator
             $next = $this->nextValue($table, $column, $strategy, $existingRows);
             $this->projectionNextValues[$table][$column] = $next;
             $starts[$column] = $next;
+            $this->firstGenerated ??= $next;
         }
 
         return $starts;

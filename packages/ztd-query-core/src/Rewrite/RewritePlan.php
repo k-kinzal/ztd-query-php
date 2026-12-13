@@ -43,6 +43,8 @@ final class RewritePlan
      */
     private array $resultColumns;
 
+    private ?int $generatedKey;
+
     /**
      * @param string $sql Rewritten SQL.
      * @param QueryKind $kind Classified kind of the statement.
@@ -50,6 +52,7 @@ final class RewritePlan
      * @param ReturningProjection|null $returningProjection Optional client-visible write projection.
      * @param AffectedRowsMode $affectedRowsMode Observable affected-row convention.
      * @param list<ResultColumnOrigin|null> $resultColumns The session table column each result column reads as it is, null for the others.
+     * @param int|null $generatedKey The first key the statement generates for the rows it inserts, or null when it generates none.
      */
     public function __construct(
         string $sql,
@@ -58,6 +61,7 @@ final class RewritePlan
         ?ReturningProjection $returningProjection = null,
         AffectedRowsMode $affectedRowsMode = AffectedRowsMode::Changed,
         array $resultColumns = [],
+        ?int $generatedKey = null,
     ) {
         $this->sql = $sql;
         $this->kind = $kind;
@@ -65,6 +69,7 @@ final class RewritePlan
         $this->returningProjection = $returningProjection;
         $this->affectedRowsMode = $affectedRowsMode;
         $this->resultColumns = $resultColumns;
+        $this->generatedKey = $generatedKey;
     }
 
     /**
@@ -142,5 +147,15 @@ final class RewritePlan
     public function resultColumns(): array
     {
         return $this->resultColumns;
+    }
+
+    /**
+     * Answers the first key the statement generates for the rows it inserts, or null when it generates none.
+     *
+     * It is what MySQL's LAST_INSERT_ID() answers after the statement, when the statement inserts a row.
+     */
+    public function generatedKey(): ?int
+    {
+        return $this->generatedKey;
     }
 }

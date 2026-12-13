@@ -14,6 +14,8 @@ use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution;
 use ZtdQuery\Adapter\Mysqli\Session\LastInsertId;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
+use ZtdQuery\Rewrite\QueryKind;
+use ZtdQuery\Rewrite\RewritePlan;
 
 #[CoversClass(LastInsertId::class)]
 #[Large]
@@ -27,11 +29,11 @@ final class LastInsertIdTest extends TestCase
         $native = MysqliServer::connect();
         try {
             $execution = new ConnectionExecution($native);
-            $none = LastInsertId::of($execution->executor());
+            $none = LastInsertId::of($native);
             $execution->query('CREATE TABLE numbered (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(5))', MYSQLI_STORE_RESULT);
             $execution->query("INSERT INTO numbered (name) VALUES ('a')", MYSQLI_STORE_RESULT);
 
-            self::assertSame([0, 1], [$none, LastInsertId::of($execution->executor())]);
+            self::assertSame([0, 1], [$none, LastInsertId::of($native)]);
         } finally {
             $native->close();
         }
@@ -46,10 +48,25 @@ final class LastInsertIdTest extends TestCase
             $execution->query("INSERT INTO numbered (name) VALUES ('a')", MYSQLI_STORE_RESULT);
             $before = MysqliRows::of($native, 'SELECT LAST_INSERT_ID() AS id');
 
-            LastInsertId::apply($native, $execution->executor());
+            LastInsertId::apply($native);
 
             self::assertSame([['id' => '0']], $before);
             self::assertSame([['id' => '1']], MysqliRows::of($native, 'SELECT LAST_INSERT_ID() AS id'));
+        } finally {
+            $native->close();
+        }
+    }
+
+    public function testRememberKeepsTheKeyOfAnInsertThatInsertedRowsOnly(): void
+    {
+        $native = MysqliServer::connect();
+        try {
+            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 4), 0);
+            $none = LastInsertId::of($native);
+            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 4), 2);
+            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED), 1);
+
+            self::assertSame([0, 4], [$none, LastInsertId::of($native)]);
         } finally {
             $native->close();
         }
