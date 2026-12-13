@@ -151,8 +151,31 @@
 <span class="src-line" id="L113"><a class="ln" href="#L113">113</a>        <span class="tok-var">$reflector</span> = <span class="tok-kw">new</span> <span class="tok-id">MySqlSchemaReflector</span>(<span class="tok-var">$connection</span>);</span>
 <span class="src-line" id="L114"><a class="ln" href="#L114">114</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([], <span class="tok-var">$reflector</span>-&gt;<span class="tok-id">reflectAll</span>());</span>
 <span class="src-line" id="L115"><a class="ln" href="#L115">115</a>    }</span>
-<span class="src-line" id="L116"><a class="ln" href="#L116">116</a>}</span>
-<span class="src-line" id="L117"><a class="ln" href="#L117">117</a></span>
+<span class="src-line" id="L116"><a class="ln" href="#L116">116</a></span>
+<span class="src-line" id="L117"><a class="ln" href="#L117">117</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testCurrentDatabaseReadsTheSessionsCurrentDatabase</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L118"><a class="ln" href="#L118">118</a>    {</span>
+<span class="src-line" id="L119"><a class="ln" href="#L119">119</a>        <span class="tok-var">$statement</span> = <span class="tok-id">self</span>::<span class="tok-id">createStub</span>(<span class="tok-id">StatementInterface</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L120"><a class="ln" href="#L120">120</a>        <span class="tok-var">$statement</span>-&gt;<span class="tok-id">method</span>(<span class="tok-str">&#039;fetchAll&#039;</span>)-&gt;<span class="tok-id">willReturn</span>([[<span class="tok-str">&#039;ztd_database&#039;</span> =&gt; <span class="tok-str">&#039;tenant_b&#039;</span>]]);</span>
+<span class="src-line" id="L121"><a class="ln" href="#L121">121</a>        <span class="tok-var">$connection</span> = <span class="tok-id">self</span>::<span class="tok-id">createMock</span>(<span class="tok-id">ConnectionInterface</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L122"><a class="ln" href="#L122">122</a>        <span class="tok-var">$connection</span>-&gt;<span class="tok-id">expects</span>(<span class="tok-id">self</span>::<span class="tok-id">once</span>())-&gt;<span class="tok-id">method</span>(<span class="tok-str">&#039;query&#039;</span>)-&gt;<span class="tok-id">with</span>(<span class="tok-str">&#039;SELECT DATABASE() AS ztd_database&#039;</span>)-&gt;<span class="tok-id">willReturn</span>(<span class="tok-var">$statement</span>);</span>
+<span class="src-line" id="L123"><a class="ln" href="#L123">123</a></span>
+<span class="src-line" id="L124"><a class="ln" href="#L124">124</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&#039;tenant_b&#039;</span>, (<span class="tok-kw">new</span> <span class="tok-id">MySqlSchemaReflector</span>(<span class="tok-var">$connection</span>))-&gt;<span class="tok-id">currentDatabase</span>());</span>
+<span class="src-line" id="L125"><a class="ln" href="#L125">125</a>    }</span>
+<span class="src-line" id="L126"><a class="ln" href="#L126">126</a></span>
+<span class="src-line" id="L127"><a class="ln" href="#L127">127</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testCurrentDatabaseIsNullWithoutOneOrWhenItCannotBeRead</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L128"><a class="ln" href="#L128">128</a>    {</span>
+<span class="src-line" id="L129"><a class="ln" href="#L129">129</a>        <span class="tok-var">$none</span> = <span class="tok-id">self</span>::<span class="tok-id">createStub</span>(<span class="tok-id">StatementInterface</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L130"><a class="ln" href="#L130">130</a>        <span class="tok-var">$none</span>-&gt;<span class="tok-id">method</span>(<span class="tok-str">&#039;fetchAll&#039;</span>)-&gt;<span class="tok-id">willReturn</span>([[<span class="tok-str">&#039;ztd_database&#039;</span> =&gt; <span class="tok-id">null</span>]]);</span>
+<span class="src-line" id="L131"><a class="ln" href="#L131">131</a>        <span class="tok-var">$connection</span> = <span class="tok-id">self</span>::<span class="tok-id">createStub</span>(<span class="tok-id">ConnectionInterface</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L132"><a class="ln" href="#L132">132</a>        <span class="tok-var">$connection</span>-&gt;<span class="tok-id">method</span>(<span class="tok-str">&#039;query&#039;</span>)-&gt;<span class="tok-id">willReturn</span>(<span class="tok-var">$none</span>);</span>
+<span class="src-line" id="L133"><a class="ln" href="#L133">133</a>        <span class="tok-id">self</span>::<span class="tok-id">assertNull</span>((<span class="tok-kw">new</span> <span class="tok-id">MySqlSchemaReflector</span>(<span class="tok-var">$connection</span>))-&gt;<span class="tok-id">currentDatabase</span>());</span>
+<span class="src-line" id="L134"><a class="ln" href="#L134">134</a></span>
+<span class="src-line" id="L135"><a class="ln" href="#L135">135</a>        <span class="tok-var">$failing</span> = <span class="tok-id">self</span>::<span class="tok-id">createStub</span>(<span class="tok-id">ConnectionInterface</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L136"><a class="ln" href="#L136">136</a>        <span class="tok-var">$failing</span>-&gt;<span class="tok-id">method</span>(<span class="tok-str">&#039;query&#039;</span>)-&gt;<span class="tok-id">willReturn</span>(<span class="tok-id">false</span>);</span>
+<span class="src-line" id="L137"><a class="ln" href="#L137">137</a>        <span class="tok-id">self</span>::<span class="tok-id">assertNull</span>((<span class="tok-kw">new</span> <span class="tok-id">MySqlSchemaReflector</span>(<span class="tok-var">$failing</span>))-&gt;<span class="tok-id">currentDatabase</span>());</span>
+<span class="src-line" id="L138"><a class="ln" href="#L138">138</a>    }</span>
+<span class="src-line" id="L139"><a class="ln" href="#L139">139</a>}</span>
+<span class="src-line" id="L140"><a class="ln" href="#L140">140</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

@@ -152,7 +152,8 @@ SELECT * FROM __ztd_users WHERE id = 1</code></pre>
 <h4>Session Management</h4>
 <div class="table-wrap"><table><thead><tr><th>Mode</th><th>Behavior</th></tr></thead><tbody><tr><td>Unsupported</td><td>Follows Unsupported SQL behavior (ignore/notice/exception/passthrough)</td></tr></tbody></table></div>
 <p><strong>Unsupported Statements:</strong></p>
-<ul><li><code>USE ...</code> - Database switch</li><li><code>SET NAMES/CHARACTER SET ...</code> - Charset setting</li><li><code>SET [GLOBAL/SESSION] ...</code> - Variable setting</li></ul>
+<ul><li><code>SET NAMES/CHARACTER SET ...</code> - Charset setting</li><li><code>SET [GLOBAL/SESSION] ...</code> - Variable setting</li></ul>
+<p><code>USE ...</code> runs on the server as written. The session keeps the tables of each database apart and, from the next statement, reads and writes those of the database the server switched to.</p>
 <h4>Maintenance / Locking / Cache / Server Admin</h4>
 <div class="table-wrap"><table><thead><tr><th>Mode</th><th>Behavior</th></tr></thead><tbody><tr><td>Unsupported</td><td>Follows Unsupported SQL behavior (ignore/notice/exception)</td></tr></tbody></table></div>
 <p><strong>Unsupported Categories:</strong></p>
