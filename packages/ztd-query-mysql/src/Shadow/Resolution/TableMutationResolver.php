@@ -53,7 +53,9 @@ final class TableMutationResolver
     /**
      * Resolves CREATE TABLE, CREATE TABLE ... LIKE and CREATE TABLE ... AS SELECT.
      *
-     * A table needs a column; MySQL refuses one whose every column is invisible or that has none.
+     * A table needs a column; MySQL refuses one whose every column is invisible or that has none. MySQL opens the
+     * table LIKE copies before it checks that the table it creates does not exist, so a missing source is reported
+     * first, whether or not the statement says IF NOT EXISTS.
      *
      * @throws UnsupportedSqlException When the table exists and the statement does not say IF NOT EXISTS.
      * @throws UnknownSchemaException When the table LIKE copies does not exist.
@@ -63,18 +65,18 @@ final class TableMutationResolver
     {
         $lookup = new MutationTableLookup($this->registry);
         $tableName = $lookup->tableName($effect->target->name);
-        if (!$effect->conditional && $this->registry->has($tableName)) {
-            throw new UnsupportedSqlException($sql, 'Table already exists');
-        }
         $create = $statement->tree()->find('create_table_stmt')[0] ?? null;
         $source = $create !== null && in_array('LIKE', array_map(static fn ($part): string => $part->name, $create->children), true)
             ? $statement->tableReferences()[0] ?? null
             : null;
-        if ($source !== null) {
-            $sourceName = $lookup->tableName($source->name->name);
-            if (!$this->registry->has($sourceName)) {
-                throw new UnknownSchemaException($sql, $sourceName, 'table');
-            }
+        $sourceName = $source === null ? null : $lookup->tableName($source->name->name);
+        if ($sourceName !== null && !$this->registry->has($sourceName)) {
+            throw new UnknownSchemaException($sql, $sourceName, 'table');
+        }
+        if (!$effect->conditional && $this->registry->has($tableName)) {
+            throw new UnsupportedSqlException($sql, 'Table already exists');
+        }
+        if ($sourceName !== null) {
             return new CreateTableLikeMutation(
                 $tableName,
                 $sourceName,
