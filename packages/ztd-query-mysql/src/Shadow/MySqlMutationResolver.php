@@ -46,7 +46,7 @@ final class MySqlMutationResolver
      *
      * @throws UnknownSchemaException When the statement targets a table the session does not know.
      * @throws UnsupportedSqlException When the statement cannot be simulated.
-     * @throws InvalidStatementException When the statement would leave a table without a column.
+     * @throws InvalidStatementException When two CHECK constraints would share a name, or a CHECK constraint would name a column the statement drops or renames.
      */
     public function resolveStatement(Statement $statement, string $sql, ?AnalysisContext $context = null): ?ShadowMutation
     {

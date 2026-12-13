@@ -16,6 +16,7 @@ use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
+use ZtdQuery\Shadow\Mutation\RowConstraints;
 use ZtdQuery\Shadow\Mutation\Upsert\UpsertOperator;
 use ZtdQuery\Shadow\Mutation\UpsertColumnSource;
 use ZtdQuery\Shadow\Mutation\UpsertExpression;
@@ -45,7 +46,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Upsert\UpsertLiteral::class)]
 #[UsesClass(DuplicateKeyException::class)]
 #[UsesClass(NotNullViolationException::class)]
-#[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
+#[UsesClass(RowConstraints::class)]
 #[UsesClass(RowAffectedTwiceException::class)]
 #[UsesClass(CheckViolationException::class)]
 final class UpsertMutationTest extends TestCase
@@ -710,11 +711,68 @@ final class UpsertMutationTest extends TestCase
         self::assertSame([['id' => 1, 'visits' => 1], ['id' => 1, 'visits' => -7]], $checks->asked);
     }
 
-    public function testAssertKeepsChecksKeepsARowWhenNothingAsks(): void
+    public function testKeepsChecksKeepsARowWhenNothingAsks(): void
     {
-        (new UpsertMutation('users', ['id']))->assertKeepsChecks(['id' => 1]);
+        self::assertTrue((new UpsertMutation('users', ['id']))->keepsChecks(['id' => 1], false));
+    }
 
-        $this->expectNotToPerformAssertions();
+    public function testKeepsChecksLeavesOutOrRefusesARowThatBreaksOne(): void
+    {
+        $mutation = new UpsertMutation('users', ['id']);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1]]));
+
+        self::assertFalse($mutation->keepsChecks(['id' => 1], true));
+        $this->expectExceptionMessage('broken c');
+        $mutation->keepsChecks(['id' => 1], false);
+    }
+
+    public function testAdmitsProposalLeavesOutAProposedRowThatBreaksAConstraintUnderOrIgnore(): void
+    {
+        $definition = new TableDefinition(['id', 'u', 'a'], [], ['id'], ['a'], ['u_UNIQUE' => ['u']]);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(7)], CandidateKeySet::fromSchema(['id']), tableDefinition: $definition, leavesOutBrokenProposals: true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'u' => 1, 'a' => -1]]));
+        $constraints = new RowConstraints($definition, 't', 'SQL');
+        $existing = [['id' => 1, 'u' => 1, 'a' => 1]];
+
+        self::assertFalse($mutation->admitsProposal(['id' => 2, 'u' => 2, 'a' => null], $existing, $constraints));
+        self::assertFalse($mutation->admitsProposal(['id' => 1, 'u' => 1, 'a' => -1], $existing, $constraints));
+        self::assertFalse($mutation->admitsProposal(['id' => 2, 'u' => 1, 'a' => 1], $existing, $constraints));
+        self::assertTrue($mutation->admitsProposal(['id' => 1, 'u' => 1, 'a' => 1], $existing, $constraints));
+        self::assertTrue($mutation->admitsProposal(['id' => 2, 'u' => 2, 'a' => 1], $existing, $constraints));
+    }
+
+    public function testAdmitsProposalRefusesAProposedNullUnlessTheStatementLeavesItOut(): void
+    {
+        $definition = new TableDefinition(['id', 'a'], [], ['id'], ['a'], []);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(7)], tableDefinition: $definition);
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->admitsProposal(['id' => 2, 'a' => null], [], new RowConstraints($definition, 't', 'SQL'));
+    }
+
+    public function testApplyUnderMySqlIgnoreLeavesOutABrokenProposalAndLeavesARowAsItWasWhenItsUpdateBreaksACheck(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1], ['id' => 2, 'a' => 1]]);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(-9)], ignore: true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => -1], ['id' => 2, 'a' => -9]]));
+
+        $mutation->apply($store, [['id' => 1, 'a' => -1], ['id' => 2, 'a' => 1], ['id' => 3, 'a' => 3]]);
+
+        self::assertSame([['id' => 1, 'a' => 1], ['id' => 2, 'a' => 1], ['id' => 3, 'a' => 3]], $store->get('t'));
+    }
+
+    public function testApplyUnderOrIgnoreStillRefusesAnUpdateThatBreaksACheck(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1]]);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(-9)], leavesOutBrokenProposals: true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => -9]]));
+
+        $this->expectExceptionMessage('broken c');
+
+        $mutation->apply($store, [['id' => 1, 'a' => 1]]);
     }
 
     public function testPrepareChecksAsksAboutTheRowsTheStatementProposes(): void

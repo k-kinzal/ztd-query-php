@@ -28,6 +28,12 @@ final class CheckConstraintParityTest extends TestCase
     public static function providerStatements(): iterable
     {
         $rows = ['CREATE TABLE t (id INT PRIMARY KEY, a INT NOT NULL, b INT, c INT, CONSTRAINT cb CHECK (b > 0), CONSTRAINT cc CHECK (c > 0))', 'INSERT INTO t VALUES (1, 1, 1, 1), (2, 1, 1, 1), (5, 1, 1, 1)'];
+        yield 'left out: INSERT IGNORE INTO t VALUES (3, 1, -1, 1), (1, 1, 1, 1), (6, 1, 6, 6)' => [[], $rows, 'INSERT IGNORE INTO t VALUES (3, 1, -1, 1), (1, 1, 1, 1), (6, 1, 6, 6)', ''];
+        yield 'left out: INSERT IGNORE INTO t SELECT id + 10, a, b - 1, c FROM t' => [[], $rows, 'INSERT IGNORE INTO t SELECT id + 10, a, b - 1, c FROM t', ''];
+        yield 'left out: UPDATE IGNORE t SET b = CASE id WHEN 2 THEN -1 ELSE 9 END' => [[], $rows, 'UPDATE IGNORE t SET b = CASE id WHEN 2 THEN -1 ELSE 9 END', ''];
+        yield 'left out: UPDATE IGNORE t SET c = CASE id WHEN 5 THEN -1 ELSE c END, id = CASE id WHEN 1 THEN 2 ELSE id + 10 END' => [[], $rows, 'UPDATE IGNORE t SET c = CASE id WHEN 5 THEN -1 ELSE c END, id = CASE id WHEN 1 THEN 2 ELSE id + 10 END', ''];
+        yield 'left out: INSERT IGNORE INTO t VALUES (1, 1, -1, 1), (3, 1, 3, 3) ON DUPLICATE KEY UPDATE b = 7' => [[], $rows, 'INSERT IGNORE INTO t VALUES (1, 1, -1, 1), (3, 1, 3, 3) ON DUPLICATE KEY UPDATE b = 7', ''];
+        yield 'left out: INSERT IGNORE INTO t VALUES (1, 1, 1, 1), (3, 1, 3, 3) ON DUPLICATE KEY UPDATE c = -7' => [[], $rows, 'INSERT IGNORE INTO t VALUES (1, 1, 1, 1), (3, 1, 3, 3) ON DUPLICATE KEY UPDATE c = -7', ''];
         yield 'the first row refused: INSERT INTO t VALUES (3, 1, 1, -1), (4, 1, -1, 1)' => [[], $rows, 'INSERT INTO t VALUES (3, 1, 1, -1), (4, 1, -1, 1)', 'Check constraint \'cc\' is violated.'];
         yield 'the first row refused: INSERT INTO t VALUES (3, 1, -1, 1), (1, 1, 1, 1)' => [[], $rows, 'INSERT INTO t VALUES (3, 1, -1, 1), (1, 1, 1, 1)', 'Check constraint \'cb\' is violated.'];
         yield 'the first row refused: INSERT INTO t VALUES (3, 1, -1, 1), (4, NULL, 1, 1)' => [[], $rows, 'INSERT INTO t VALUES (3, 1, -1, 1), (4, NULL, 1, 1)', 'Check constraint \'cb\' is violated.'];

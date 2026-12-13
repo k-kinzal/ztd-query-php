@@ -8,7 +8,6 @@ use Container\Endpoint;
 use Container\MySqlRelease;
 use mysqli;
 use mysqli_result;
-use mysqli_stmt;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
@@ -26,9 +25,9 @@ final class MysqliStatementBindingBridgeTest extends TestCase
         $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
             $connection->set_charset('utf8mb4');
-            $statement = $connection->prepare('SELECT ? AS value');
-            self::assertInstanceOf(mysqli_stmt::class, $statement);
-            $bridge = new class ($statement) extends MysqliStatementBindingBridge {};
+            $bridge = new class ($connection) extends MysqliStatementBindingBridge {};
+            self::assertTrue($bridge->prepare('SELECT ? AS value'));
+            $statement = $bridge;
             $value = 7;
             self::assertTrue($bridge->bind_param('i', $value));
             $value = 42;
@@ -49,9 +48,9 @@ final class MysqliStatementBindingBridgeTest extends TestCase
         $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
             $connection->set_charset('utf8mb4');
-            $statement = $connection->prepare("SELECT 7 AS id, 'Alice' AS name");
-            self::assertInstanceOf(mysqli_stmt::class, $statement);
-            $bridge = new class ($statement) extends MysqliStatementBindingBridge {};
+            $bridge = new class ($connection) extends MysqliStatementBindingBridge {};
+            self::assertTrue($bridge->prepare("SELECT 7 AS id, 'Alice' AS name"));
+            $statement = $bridge;
             $id = null;
             $name = null;
             self::assertTrue($statement->execute());

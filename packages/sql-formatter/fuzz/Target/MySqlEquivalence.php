@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Fuzz\Target;
 
+use Closure;
 use Error;
 use PDO;
 use PDOException;
@@ -21,8 +22,10 @@ use SqlParser\Lexer\SourceException;
  * sessions or SET GLOBAL, and the database is dropped and created again before every
  * statement, so both texts meet the same empty schema. A statement that ends the
  * connection, or changes the fuzz user's own password, is followed by a fresh user and
- * connection. A mismatch is confirmed by running the original once more, so a statement
- * that reads the clock is not reported.
+ * connection. The connection is checked right after every statement, so losing it is
+ * part of the answer of the statement that caused it, such as `COMMIT RELEASE` or `KILL
+ * CONNECTION_ID()`, and never of the statement that runs next. A mismatch is confirmed by
+ * running the original once more, so a statement that reads the clock is not reported.
  */
 final class MySqlEquivalence
 {
@@ -42,20 +45,18 @@ final class MySqlEquivalence
     private PDO $pdo;
 
     /**
-     * @param string $dsn PDO data source name of the MySQL server under test, without a database
-     * @param string $rootPassword Password of the root account that creates the fuzz user
+     * @param Closure(): PDO $connect Opens a connection as the fuzz user with errors as exceptions, such as MySqlFuzzUser::connect(); called again whenever the connection is lost
      * @param Formatter $formatter The formatter under test
      * @param Style $style The layout preset in use, for findings
      * @param string $grammarVersion Grammar version that produced the statement, e.g. "mysql-8.4.7"
      */
     public function __construct(
-        private readonly string $dsn,
-        private readonly string $rootPassword,
+        private readonly Closure $connect,
         private readonly Formatter $formatter,
         private readonly Style $style,
         private readonly string $grammarVersion,
     ) {
-        $this->pdo = $this->connect();
+        $this->pdo = ($this->connect)();
     }
 
     /**
@@ -95,12 +96,19 @@ final class MySqlEquivalence
      * Executes one statement on a recreated database and answers its rows, its affected row count, or its error.
      *
      * A parse error quotes the remaining text and names its line; both are the statement's
-     * own layout, so they are dropped before the message is compared.
+     * own layout, so they are dropped before the message is compared. When the connection
+     * no longer answers right after the statement, the answer is "lost" with the error that
+     * showed it and the statement's own answer, and the connection is replaced. A connection
+     * found lost before the database is recreated is replaced without a trace, because no
+     * statement of this execution lost it.
      *
-     * @return array{string, mixed}|array{string, int, string} ["ok", rows or count], ["error", code, message] or ["lost", code]
+     * @phpstan-impure
+     *
+     * @return array{string, mixed}|array{string, int, string}|array{string, int, array{string, mixed}|array{string, int, string}} ["ok", rows or count], ["error", code, message], ["lost", code] when the statement lost the connection, or ["lost", code, answer] when the connection was gone after it answered
      */
     public function execute(string $sql): array
     {
+        $this->restore();
         try {
             $this->pdo->exec('DROP DATABASE IF EXISTS ' . self::USER);
             $this->pdo->exec('CREATE DATABASE ' . self::USER);
@@ -110,43 +118,47 @@ final class MySqlEquivalence
                 fwrite(STDERR, "PDO::query returned false without throwing.\n");
                 exit(2);
             }
-            $answer = $statement->columnCount() > 0 ? $statement->fetchAll(PDO::FETCH_NUM) : $statement->rowCount();
+            $rows = $statement->columnCount() > 0 ? $statement->fetchAll(PDO::FETCH_NUM) : $statement->rowCount();
             $statement->closeCursor();
-            return ['ok', $answer];
+            $answer = ['ok', $rows];
         } catch (PDOException $rejection) {
             $code = $rejection->errorInfo[1] ?? 0;
             $code = is_int($code) ? $code : 0;
             if (in_array($code, self::CONNECTION_ERRORS, true)) {
-                $this->pdo = $this->connect();
+                $this->pdo = ($this->connect)();
                 return ['lost', $code];
             }
             $message = $rejection->errorInfo[2] ?? null;
             $message = is_string($message) ? $message : $rejection->getMessage();
             $message = preg_replace("/ near '.*' at line \\d+$/s", '', $message) ?? $message;
-            return ['error', $code, $message];
+            $answer = ['error', $code, $message];
         }
+        $lost = $this->restore();
+        return $lost === null ? $answer : ['lost', $lost, $answer];
     }
 
     /**
-     * Recreates the fuzz user with rights on its own database and opens a connection as that user.
+     * Replaces the connection when it no longer answers, and answers the error that showed it.
      *
-     * The run ends when the root account cannot do so, because the server is then gone.
+     * A trivial statement is sent; only the errors in CONNECTION_ERRORS count as a lost
+     * connection, any other error means the server still answers.
+     *
+     * @phpstan-impure
+     *
+     * @return int|null The client or server error code, or null when the connection still answers
      */
-    public function connect(): PDO
+    public function restore(): ?int
     {
-        $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false];
-        $user = self::USER;
         try {
-            $root = new PDO($this->dsn, 'root', $this->rootPassword, $options);
-            $root->exec("DROP USER IF EXISTS '{$user}'@'%'");
-            $root->exec("CREATE USER '{$user}'@'%' IDENTIFIED BY '{$user}'");
-            $root->exec("GRANT ALL ON `{$user}`.* TO '{$user}'@'%'");
-            $pdo = new PDO($this->dsn, $user, $user, $options);
-            $pdo->exec('SET SESSION max_execution_time = 2000');
-            return $pdo;
+            $this->pdo->exec('DO 0');
+            return null;
         } catch (PDOException $failure) {
-            fwrite(STDERR, "MySQL connection failed: {$failure->getMessage()}\n");
-            exit(2);
+            $code = $failure->errorInfo[1] ?? 0;
+            if (!is_int($code) || !in_array($code, self::CONNECTION_ERRORS, true)) {
+                return null;
+            }
+            $this->pdo = ($this->connect)();
+            return $code;
         }
     }
 }

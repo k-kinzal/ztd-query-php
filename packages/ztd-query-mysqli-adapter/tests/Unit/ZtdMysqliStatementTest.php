@@ -16,32 +16,29 @@ use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Testcontainers\Testcontainers;
+use Tests\Fake\MysqliProperties;
+use Tests\Fake\QueryExecutorBuilder;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor;
 use ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliStatementBindingBridge;
-use ZtdQuery\Adapter\Mysqli\Native\MysqliStatementPropertyReader;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
+use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliStatement;
-use ZtdQuery\Config\ZtdConfig;
-use ZtdQuery\Connection\ConnectionInterface;
-use ZtdQuery\Platform\MySql\MySqlResultColumnTypeResolver;
-use ZtdQuery\ResultSelectRunner;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
-use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Shadow\Mutation\InsertMutation;
 use ZtdQuery\Shadow\ShadowStore;
 
 #[CoversClass(ZtdMysqliStatement::class)]
 #[CoversClass(\ZtdQuery\Adapter\Mysqli\Session\StatementExecution::class)]
 #[Large]
-#[UsesClass(MysqliStatementBindingBridge::class)]
-#[UsesClass(MysqliStatementPropertyReader::class)]
 #[UsesClass(MysqliResultProcessor::class)]
+#[UsesClass(MysqliStatementBindingBridge::class)]
 #[UsesClass(MysqliResultStatement::class)]
 #[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 #[UsesClass(MysqliResultColumnExtractor::class)]
+#[UsesClass(ZtdMysqli::class)]
 #[UsesClass(ZtdMysqliException::class)]
 #[UsesClass(\ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution::class)]
 #[UsesClass(\ZtdQuery\Adapter\Mysqli\Session\MultiQueryExecution::class)]
@@ -57,12 +54,9 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
             $sql = $withParams ? 'SELECT ? AS value' : 'SELECT 7 AS value';
-            $native = $connection->prepare($sql);
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $plan = $kind === null ? null : new RewritePlan($sql, $kind);
-            $statement = new ZtdMysqliStatement($native, $executor, $plan);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning($kind === null ? null : new RewritePlan($sql, $kind), $store));
+            self::assertTrue($statement->prepare($sql));
             self::assertTrue($statement->execute($withParams ? [42] : null));
             $result = $statement->get_result();
             self::assertInstanceOf(mysqli_result::class, $result);
@@ -88,11 +82,9 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
             $connection->query('CREATE TEMPORARY TABLE skipped_rows (id INT)');
-            $native = $connection->prepare('INSERT INTO skipped_rows VALUES (1)');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, new RewritePlan('skipped', QueryKind::SKIPPED));
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(new RewritePlan('INSERT INTO skipped_rows VALUES (1)', QueryKind::SKIPPED), $store));
+            self::assertTrue($statement->prepare('INSERT INTO skipped_rows VALUES (1)'));
             self::assertFalse($statement->execute());
             $rows = $connection->query('SELECT * FROM skipped_rows');
             self::assertInstanceOf(mysqli_result::class, $rows);
@@ -110,15 +102,13 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT ? AS id');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
             $plan = new RewritePlan('SELECT ? AS id', QueryKind::WRITE_SIMULATED, new InsertMutation('items'));
-            $statement = new ZtdMysqliStatement($native, $executor, $plan);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning($plan, $store));
+            self::assertTrue($statement->prepare('SELECT ? AS id'));
             self::assertTrue($statement->execute([42]));
             self::assertSame([['id' => '42']], $store->get('items'));
             self::assertSame(1, $statement->ztdAffectedRows());
-            self::assertSame(1, $statement->num_rows());
+            self::assertSame(0, $statement->num_rows());
             self::assertNull($statement->fetch());
         } finally {
             $connection->close();
@@ -133,10 +123,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 7 AS id');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, new RewritePlan('SELECT 7 AS id', QueryKind::WRITE_SIMULATED, new InsertMutation('items')));
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(new RewritePlan('SELECT 7 AS id', QueryKind::WRITE_SIMULATED, new InsertMutation('items')), $store));
+            self::assertTrue($statement->prepare('SELECT 7 AS id'));
             self::assertTrue($statement->execute());
             self::assertFalse($statement->get_result());
             self::assertSame([['id' => 7]], $store->get('items'));
@@ -153,10 +141,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('DO 1');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, new RewritePlan('DO 1', QueryKind::WRITE_SIMULATED, new InsertMutation('items')));
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(new RewritePlan('DO 1', QueryKind::WRITE_SIMULATED, new InsertMutation('items')), $store));
+            self::assertTrue($statement->prepare('DO 1'));
             self::assertTrue($statement->execute());
             self::assertSame(0, $statement->ztdAffectedRows());
             self::assertSame(0, $statement->num_rows());
@@ -176,14 +162,11 @@ final class ZtdMysqliStatementTest extends TestCase
         $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         $connection->set_charset('utf8mb4');
         $store = new ShadowStore();
-        $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
         $connection->query('CREATE TEMPORARY TABLE duplicate_keys (id INT PRIMARY KEY)');
         $connection->query('INSERT INTO duplicate_keys VALUES (1)');
         $sql = $withParams ? 'INSERT INTO duplicate_keys VALUES (?)' : 'INSERT INTO duplicate_keys VALUES (1)';
-        $native = $connection->prepare($sql);
-        self::assertInstanceOf(mysqli_stmt::class, $native);
-        $plan = $kind === null ? null : new RewritePlan($sql, $kind, new InsertMutation('items'));
-        $statement = new ZtdMysqliStatement($native, $executor, $plan);
+        $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning($kind === null ? null : new RewritePlan($sql, $kind, new InsertMutation('items')), $store));
+        self::assertTrue($statement->prepare($sql));
         mysqli_report(MYSQLI_REPORT_OFF);
         try {
             self::assertFalse($statement->execute($withParams ? [1] : null));
@@ -210,10 +193,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 7 AS id');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 7 AS id'));
             $id = null;
             self::assertTrue($statement->bind_result($id));
             self::assertTrue($statement->execute());
@@ -233,10 +214,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1 UNION ALL SELECT 2');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1 UNION ALL SELECT 2'));
             self::assertTrue($statement->execute());
             self::assertTrue($statement->store_result());
             self::assertSame(2, $statement->num_rows());
@@ -253,10 +232,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1 AS id UNION ALL SELECT 2');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1 AS id UNION ALL SELECT 2'));
             self::assertTrue($statement->execute());
             self::assertTrue($statement->store_result());
             $id = null;
@@ -277,15 +254,13 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1 UNION ALL SELECT 2');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1 UNION ALL SELECT 2'));
             $statement->execute();
             $statement->store_result();
             self::assertSame(2, $statement->num_rows());
             $statement->free_result();
-            self::assertSame(0, $native->num_rows());
+            self::assertSame(0, $statement->num_rows());
         } finally {
             $connection->close();
         }
@@ -299,12 +274,10 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1 UNION ALL SELECT 2');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
-            $native->execute();
-            $native->store_result();
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1 UNION ALL SELECT 2'));
+            mysqli_stmt_execute($statement);
+            mysqli_stmt_store_result($statement);
             self::assertSame(2, $statement->num_rows());
         } finally {
             $connection->close();
@@ -319,10 +292,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('DO 1');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('DO 1'));
             $statement->execute();
             self::assertSame(0, $statement->ztdAffectedRows());
         } finally {
@@ -338,10 +309,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare("SELECT 7 AS id, 'Alice' AS name");
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare("SELECT 7 AS id, 'Alice' AS name"));
             $result = $statement->result_metadata();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame(['id', 'name'], array_column($result->fetch_fields(), 'name'));
@@ -358,12 +327,10 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1'));
             self::assertTrue($statement->attr_set(MYSQLI_STMT_ATTR_CURSOR_TYPE, MYSQLI_CURSOR_TYPE_READ_ONLY));
-            self::assertSame(MYSQLI_CURSOR_TYPE_READ_ONLY, $native->attr_get(MYSQLI_STMT_ATTR_CURSOR_TYPE));
+            self::assertSame(MYSQLI_CURSOR_TYPE_READ_ONLY, mysqli_stmt_attr_get($statement, MYSQLI_STMT_ATTR_CURSOR_TYPE));
         } finally {
             $connection->close();
         }
@@ -377,11 +344,9 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
-            $native->attr_set(MYSQLI_STMT_ATTR_CURSOR_TYPE, MYSQLI_CURSOR_TYPE_READ_ONLY);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1'));
+            mysqli_stmt_attr_set($statement, MYSQLI_STMT_ATTR_CURSOR_TYPE, MYSQLI_CURSOR_TYPE_READ_ONLY);
             self::assertSame(MYSQLI_CURSOR_TYPE_READ_ONLY, $statement->attr_get(MYSQLI_STMT_ATTR_CURSOR_TYPE));
         } finally {
             $connection->close();
@@ -396,11 +361,9 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
             $connection->query('CREATE TEMPORARY TABLE warning_values (value TINYINT)');
-            $native = $connection->prepare('INSERT IGNORE INTO warning_values VALUES (1000)');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('INSERT IGNORE INTO warning_values VALUES (1000)'));
             $statement->execute();
             $warning = $statement->get_warnings();
             self::assertInstanceOf(mysqli_warning::class, $warning);
@@ -418,10 +381,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1'));
             $statement->execute();
             self::assertFalse($statement->more_results());
         } finally {
@@ -437,10 +398,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1'));
             $statement->execute();
             $statement->store_result();
             self::assertFalse($statement->next_result());
@@ -449,7 +408,7 @@ final class ZtdMysqliStatementTest extends TestCase
         }
     }
 
-    public function testPrepareReplacesTheDelegatedStatement(): void
+    public function testPrepareRunsTheStatementTheSessionRewritesItTo(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
@@ -457,13 +416,11 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $rewriter = self::createStub(SqlRewriter::class);
-            $rewriter->method('rewrite')->willReturn(new RewritePlan('SELECT 42 AS value', QueryKind::READ));
-            $executor = \Tests\Fake\QueryExecutorBuilder::create($rewriter, $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
-            self::assertTrue($statement->prepare('SELECT 42 AS value'));
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(new RewritePlan('SELECT 42 AS value', QueryKind::READ), $store));
+            self::assertTrue($statement->prepare('SELECT 1'));
+            self::assertSame(0, $statement->param_count);
+            self::assertTrue($statement->prepare('SELECT ?'));
+            self::assertSame(0, $statement->param_count);
             self::assertTrue($statement->execute());
             $result = $statement->get_result();
             self::assertInstanceOf(mysqli_result::class, $result);
@@ -481,10 +438,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT ? AS value');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT ? AS value'));
             $value = null;
             $statement->bind_param('b', $value);
             self::assertTrue($statement->send_long_data(0, 'first'));
@@ -507,22 +462,20 @@ final class ZtdMysqliStatementTest extends TestCase
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $store->set('items', [['id' => 7]]);
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 7 AS id');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
             $plan = new RewritePlan('SELECT 7 AS id', QueryKind::WRITE_SIMULATED, new InsertMutation('items', ['id'], true));
-            $statement = new ZtdMysqliStatement($native, $executor, $plan);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning($plan, $store));
+            self::assertTrue($statement->prepare('SELECT 7 AS id'));
             self::assertTrue($statement->execute());
             self::assertSame(0, $statement->ztdAffectedRows());
             self::assertTrue($statement->reset());
-            self::assertSame((int) $native->affected_rows, $statement->ztdAffectedRows());
+            self::assertSame((int) $statement->affected_rows, $statement->ztdAffectedRows());
             self::assertNotSame(0, $statement->ztdAffectedRows());
         } finally {
             $connection->close();
         }
     }
 
-    public function testCloseClosesTheDelegatedStatement(): void
+    public function testCloseClosesTheStatement(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
@@ -530,10 +483,8 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
-            $native = $connection->prepare('SELECT 1');
-            self::assertInstanceOf(mysqli_stmt::class, $native);
-            $statement = new ZtdMysqliStatement($native, $executor, null);
+            $statement = new ZtdMysqliStatement($connection, QueryExecutorBuilder::planning(null, $store));
+            self::assertTrue($statement->prepare('SELECT 1'));
             self::assertTrue($statement->close());
             $closed = $connection->query("SHOW SESSION STATUS LIKE 'Com_stmt_close'");
             self::assertInstanceOf(mysqli_result::class, $closed);
@@ -552,7 +503,7 @@ final class ZtdMysqliStatementTest extends TestCase
         $connection->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
             $executor = (new \ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution($connection))->executor();
-            $statement = new ZtdMysqliStatement($connection->stmt_init(), $executor, null);
+            $statement = new ZtdMysqliStatement($connection, $executor);
             self::assertTrue($statement->prepare('INSERT INTO items VALUES (7)'));
             self::assertTrue($statement->execute());
             self::assertSame(1, $statement->ztdAffectedRows());
@@ -564,6 +515,38 @@ final class ZtdMysqliStatementTest extends TestCase
         } finally {
             $connection->query('DROP TABLE items');
             $connection->close();
+        }
+    }
+
+    public function testStatementPropertiesAreThoseOfThePreparedStatement(): void
+    {
+        $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
+        $table = 'items_' . bin2hex(random_bytes(4));
+        $ddl = "CREATE TABLE $table (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL)";
+        $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $ztd->query($ddl);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->query($ddl);
+        try {
+            $select = static function (mysqli $connection) use ($table): array {
+                $connection->query("INSERT INTO $table (name) VALUES ('a'), ('b')");
+                $statement = $connection->prepare("SELECT id, name FROM $table WHERE id >= ? ORDER BY id");
+                self::assertInstanceOf(mysqli_stmt::class, $statement);
+                $prepared = MysqliProperties::statement($statement);
+                $id = 1;
+                $statement->bind_param('i', $id);
+                $statement->execute();
+                $statement->store_result();
+                $stored = MysqliProperties::statement($statement);
+                $statement->close();
+
+                return [$prepared, $stored];
+            };
+            self::assertSame($select($native), $select($ztd));
+        } finally {
+            $native->query("DROP TABLE $table");
+            $native->close();
+            $ztd->close();
         }
     }
 }
