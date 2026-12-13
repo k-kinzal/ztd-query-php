@@ -228,24 +228,34 @@
 <span class="src-line" id="L190"><a class="ln" href="#L190">190</a>    }</span>
 <span class="src-line" id="L191"><a class="ln" href="#L191">191</a></span>
 <span class="src-line" id="L192"><a class="ln" href="#L192">192</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L193"><a class="ln" href="#L193">193</a><span class="tok-com">     * Refuses a statement as SQLite refuses a row breaking a CHECK constraint.</span></span>
+<span class="src-line" id="L193"><a class="ln" href="#L193">193</a><span class="tok-com">     * SQLite does not describe the row it refuses, so there is nothing to ask.</span></span>
 <span class="src-line" id="L194"><a class="ln" href="#L194">194</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L195"><a class="ln" href="#L195">195</a><span class="tok-com">     * A write is refused with SQLITE_CONSTRAINT and the name of the constraint, or the text of its condition; an</span></span>
-<span class="src-line" id="L196"><a class="ln" href="#L196">196</a><span class="tok-com">     * ALTER TABLE adding a column whose constraint an existing row breaks is refused with SQLITE_ERROR and no name.</span></span>
-<span class="src-line" id="L197"><a class="ln" href="#L197">197</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L198"><a class="ln" href="#L198">198</a><span class="tok-com">     * {@inheritDoc}</span></span>
-<span class="src-line" id="L199"><a class="ln" href="#L199">199</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L200"><a class="ln" href="#L200">200</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">checkViolation</span>(<span class="tok-id">string</span> <span class="tok-var">$sql</span>, <span class="tok-id">string</span> <span class="tok-var">$tableName</span>, <span class="tok-id">CheckConstraint</span> <span class="tok-var">$check</span>, <span class="tok-id">bool</span> <span class="tok-var">$altered</span>): <span class="tok-id">SimulationException</span></span>
-<span class="src-line" id="L201"><a class="ln" href="#L201">201</a>    {</span>
-<span class="src-line" id="L202"><a class="ln" href="#L202">202</a>        <span class="tok-var">$label</span> = <span class="tok-id">CheckExpressions</span>::<span class="tok-id">label</span>(<span class="tok-var">$check</span>);</span>
-<span class="src-line" id="L203"><a class="ln" href="#L203">203</a>        <span class="tok-kw">if</span> (<span class="tok-var">$altered</span>) {</span>
-<span class="src-line" id="L204"><a class="ln" href="#L204">204</a>            <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">CheckViolationException</span>(<span class="tok-var">$sql</span>, <span class="tok-var">$tableName</span>, <span class="tok-var">$label</span>, <span class="tok-str">&#039;CHECK constraint failed&#039;</span>, <span class="tok-str">&#039;HY000&#039;</span>, <span class="tok-num">1</span>);</span>
-<span class="src-line" id="L205"><a class="ln" href="#L205">205</a>        }</span>
-<span class="src-line" id="L206"><a class="ln" href="#L206">206</a></span>
-<span class="src-line" id="L207"><a class="ln" href="#L207">207</a>        <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">CheckViolationException</span>(<span class="tok-var">$sql</span>, <span class="tok-var">$tableName</span>, <span class="tok-var">$label</span>, <span class="tok-str">&#039;CHECK constraint failed: &#039;</span> . <span class="tok-var">$label</span>, <span class="tok-str">&#039;23000&#039;</span>, <span class="tok-num">19</span>);</span>
-<span class="src-line" id="L208"><a class="ln" href="#L208">208</a>    }</span>
-<span class="src-line" id="L209"><a class="ln" href="#L209">209</a>}</span>
-<span class="src-line" id="L210"><a class="ln" href="#L210">210</a></span>
+<span class="src-line" id="L195"><a class="ln" href="#L195">195</a><span class="tok-com">     * {@inheritDoc}</span></span>
+<span class="src-line" id="L196"><a class="ln" href="#L196">196</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L197"><a class="ln" href="#L197">197</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">failingRowQuery</span>(<span class="tok-id">string</span> <span class="tok-var">$tableName</span>, <span class="tok-kw">array</span> <span class="tok-var">$columns</span>): ?<span class="tok-id">string</span></span>
+<span class="src-line" id="L198"><a class="ln" href="#L198">198</a>    {</span>
+<span class="src-line" id="L199"><a class="ln" href="#L199">199</a>        <span class="tok-kw">return</span> <span class="tok-id">null</span>;</span>
+<span class="src-line" id="L200"><a class="ln" href="#L200">200</a>    }</span>
+<span class="src-line" id="L201"><a class="ln" href="#L201">201</a></span>
+<span class="src-line" id="L202"><a class="ln" href="#L202">202</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L203"><a class="ln" href="#L203">203</a><span class="tok-com">     * Refuses a statement as SQLite refuses a row breaking a CHECK constraint.</span></span>
+<span class="src-line" id="L204"><a class="ln" href="#L204">204</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L205"><a class="ln" href="#L205">205</a><span class="tok-com">     * A write is refused with SQLITE_CONSTRAINT and the name of the constraint, or the text of its condition; an</span></span>
+<span class="src-line" id="L206"><a class="ln" href="#L206">206</a><span class="tok-com">     * ALTER TABLE adding a column whose constraint an existing row breaks is refused with SQLITE_ERROR and no name.</span></span>
+<span class="src-line" id="L207"><a class="ln" href="#L207">207</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L208"><a class="ln" href="#L208">208</a><span class="tok-com">     * {@inheritDoc}</span></span>
+<span class="src-line" id="L209"><a class="ln" href="#L209">209</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L210"><a class="ln" href="#L210">210</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">checkViolation</span>(<span class="tok-id">string</span> <span class="tok-var">$sql</span>, <span class="tok-id">string</span> <span class="tok-var">$tableName</span>, <span class="tok-id">CheckConstraint</span> <span class="tok-var">$check</span>, <span class="tok-id">bool</span> <span class="tok-var">$altered</span>, ?<span class="tok-kw">array</span> <span class="tok-var">$failingRow</span> = <span class="tok-id">null</span>): <span class="tok-id">SimulationException</span></span>
+<span class="src-line" id="L211"><a class="ln" href="#L211">211</a>    {</span>
+<span class="src-line" id="L212"><a class="ln" href="#L212">212</a>        <span class="tok-var">$label</span> = <span class="tok-id">CheckExpressions</span>::<span class="tok-id">label</span>(<span class="tok-var">$check</span>);</span>
+<span class="src-line" id="L213"><a class="ln" href="#L213">213</a>        <span class="tok-kw">if</span> (<span class="tok-var">$altered</span>) {</span>
+<span class="src-line" id="L214"><a class="ln" href="#L214">214</a>            <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">CheckViolationException</span>(<span class="tok-var">$sql</span>, <span class="tok-var">$tableName</span>, <span class="tok-var">$label</span>, <span class="tok-str">&#039;CHECK constraint failed&#039;</span>, <span class="tok-str">&#039;HY000&#039;</span>, <span class="tok-num">1</span>);</span>
+<span class="src-line" id="L215"><a class="ln" href="#L215">215</a>        }</span>
+<span class="src-line" id="L216"><a class="ln" href="#L216">216</a></span>
+<span class="src-line" id="L217"><a class="ln" href="#L217">217</a>        <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">CheckViolationException</span>(<span class="tok-var">$sql</span>, <span class="tok-var">$tableName</span>, <span class="tok-var">$label</span>, <span class="tok-str">&#039;CHECK constraint failed: &#039;</span> . <span class="tok-var">$label</span>, <span class="tok-str">&#039;23000&#039;</span>, <span class="tok-num">19</span>);</span>
+<span class="src-line" id="L218"><a class="ln" href="#L218">218</a>    }</span>
+<span class="src-line" id="L219"><a class="ln" href="#L219">219</a>}</span>
+<span class="src-line" id="L220"><a class="ln" href="#L220">220</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

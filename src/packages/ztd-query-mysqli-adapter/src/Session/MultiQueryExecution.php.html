@@ -86,11 +86,11 @@
 <span class="src-line" id="L48"><a class="ln" href="#L48">48</a>    {</span>
 <span class="src-line" id="L49"><a class="ln" href="#L49">49</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">pending</span> = <span class="tok-id">null</span>;</span>
 <span class="src-line" id="L50"><a class="ln" href="#L50">50</a>        <span class="tok-kw">if</span> (!<span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">executor</span>()-&gt;<span class="tok-id">session</span>()-&gt;<span class="tok-id">isEnabled</span>()) {</span>
-<span class="src-line" id="L51"><a class="ln" href="#L51">51</a>            <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">multi_query</span>(<span class="tok-var">$query</span>);</span>
+<span class="src-line" id="L51"><a class="ln" href="#L51">51</a>            <span class="tok-kw">return</span> <span class="tok-id">mysqli_multi_query</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>(), <span class="tok-var">$query</span>);</span>
 <span class="src-line" id="L52"><a class="ln" href="#L52">52</a>        }</span>
 <span class="src-line" id="L53"><a class="ln" href="#L53">53</a>        <span class="tok-var">$statements</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">executor</span>()-&gt;<span class="tok-id">splitStatements</span>(<span class="tok-var">$query</span>);</span>
 <span class="src-line" id="L54"><a class="ln" href="#L54">54</a>        <span class="tok-kw">if</span> (<span class="tok-var">$statements</span> === []) {</span>
-<span class="src-line" id="L55"><a class="ln" href="#L55">55</a>            <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">multi_query</span>(<span class="tok-var">$query</span>);</span>
+<span class="src-line" id="L55"><a class="ln" href="#L55">55</a>            <span class="tok-kw">return</span> <span class="tok-id">mysqli_multi_query</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>(), <span class="tok-var">$query</span>);</span>
 <span class="src-line" id="L56"><a class="ln" href="#L56">56</a>        }</span>
 <span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">pending</span> = <span class="tok-var">$statements</span>;</span>
 <span class="src-line" id="L58"><a class="ln" href="#L58">58</a></span>
@@ -103,7 +103,7 @@
 <span class="src-line" id="L65"><a class="ln" href="#L65">65</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">moreResults</span>(): <span class="tok-id">bool</span></span>
 <span class="src-line" id="L66"><a class="ln" href="#L66">66</a>    {</span>
 <span class="src-line" id="L67"><a class="ln" href="#L67">67</a>        <span class="tok-kw">if</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">pending</span> === <span class="tok-id">null</span>) {</span>
-<span class="src-line" id="L68"><a class="ln" href="#L68">68</a>            <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">more_results</span>();</span>
+<span class="src-line" id="L68"><a class="ln" href="#L68">68</a>            <span class="tok-kw">return</span> <span class="tok-id">mysqli_more_results</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>());</span>
 <span class="src-line" id="L69"><a class="ln" href="#L69">69</a>        }</span>
 <span class="src-line" id="L70"><a class="ln" href="#L70">70</a></span>
 <span class="src-line" id="L71"><a class="ln" href="#L71">71</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">pending</span> !== [];</span>
@@ -120,7 +120,7 @@
 <span class="src-line" id="L82"><a class="ln" href="#L82">82</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">nextResult</span>(): <span class="tok-id">bool</span></span>
 <span class="src-line" id="L83"><a class="ln" href="#L83">83</a>    {</span>
 <span class="src-line" id="L84"><a class="ln" href="#L84">84</a>        <span class="tok-kw">if</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">pending</span> === <span class="tok-id">null</span>) {</span>
-<span class="src-line" id="L85"><a class="ln" href="#L85">85</a>            <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">next_result</span>();</span>
+<span class="src-line" id="L85"><a class="ln" href="#L85">85</a>            <span class="tok-kw">return</span> <span class="tok-id">mysqli_next_result</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>());</span>
 <span class="src-line" id="L86"><a class="ln" href="#L86">86</a>        }</span>
 <span class="src-line" id="L87"><a class="ln" href="#L87">87</a>        <span class="tok-var">$statement</span> = <span class="tok-id">array_shift</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">pending</span>);</span>
 <span class="src-line" id="L88"><a class="ln" href="#L88">88</a>        <span class="tok-kw">if</span> (<span class="tok-var">$statement</span> === <span class="tok-id">null</span>) {</span>
@@ -128,7 +128,7 @@
 <span class="src-line" id="L90"><a class="ln" href="#L90">90</a>        }</span>
 <span class="src-line" id="L91"><a class="ln" href="#L91">91</a>        <span class="tok-var">$remaining</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">pending</span>;</span>
 <span class="src-line" id="L92"><a class="ln" href="#L92">92</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">pending</span> = [];</span>
-<span class="src-line" id="L93"><a class="ln" href="#L93">93</a>        <span class="tok-var">$unread</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">field_count</span> &gt; <span class="tok-num">0</span> ? <span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">store_result</span>() : <span class="tok-id">false</span>;</span>
+<span class="src-line" id="L93"><a class="ln" href="#L93">93</a>        <span class="tok-var">$unread</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">field_count</span> &gt; <span class="tok-num">0</span> ? <span class="tok-id">mysqli_store_result</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">connection</span>-&gt;<span class="tok-id">native</span>()) : <span class="tok-id">false</span>;</span>
 <span class="src-line" id="L94"><a class="ln" href="#L94">94</a>        <span class="tok-kw">if</span> (<span class="tok-var">$unread</span> <span class="tok-kw">instanceof</span> <span class="tok-id">mysqli_result</span>) {</span>
 <span class="src-line" id="L95"><a class="ln" href="#L95">95</a>            <span class="tok-var">$unread</span>-&gt;<span class="tok-id">free</span>();</span>
 <span class="src-line" id="L96"><a class="ln" href="#L96">96</a>        }</span>

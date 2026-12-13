@@ -104,21 +104,21 @@
 <span class="src-line" id="L66"><a class="ln" href="#L66">66</a>    }</span>
 <span class="src-line" id="L67"><a class="ln" href="#L67">67</a></span>
 <span class="src-line" id="L68"><a class="ln" href="#L68">68</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L69"><a class="ln" href="#L69">69</a><span class="tok-com">     * Reports whether a statement would end the open transaction, keeping what it did.</span></span>
+<span class="src-line" id="L69"><a class="ln" href="#L69">69</a><span class="tok-com">     * Answers what a statement would do to the open transaction, without carrying it out.</span></span>
 <span class="src-line" id="L70"><a class="ln" href="#L70">70</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L71"><a class="ln" href="#L71">71</a><span class="tok-com">     * A COMMIT does, and so does releasing the savepoint the transaction was</span></span>
-<span class="src-line" id="L72"><a class="ln" href="#L72">72</a><span class="tok-com">     * begun by, which leaves nothing open.</span></span>
+<span class="src-line" id="L71"><a class="ln" href="#L71">71</a><span class="tok-com">     * A COMMIT commits, and so does releasing the savepoint the transaction</span></span>
+<span class="src-line" id="L72"><a class="ln" href="#L72">72</a><span class="tok-com">     * was begun by, which leaves nothing open.</span></span>
 <span class="src-line" id="L73"><a class="ln" href="#L73">73</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L74"><a class="ln" href="#L74">74</a><span class="tok-com">     * @param TransactionStatement $statement Statement to ask about</span></span>
 <span class="src-line" id="L75"><a class="ln" href="#L75">75</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L76"><a class="ln" href="#L76">76</a><span class="tok-com">     * @return bool True when it would commit the transaction</span></span>
+<span class="src-line" id="L76"><a class="ln" href="#L76">76</a><span class="tok-com">     * @return TransactionEnd What it would do</span></span>
 <span class="src-line" id="L77"><a class="ln" href="#L77">77</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L78"><a class="ln" href="#L78">78</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">committedBy</span>(<span class="tok-id">TransactionStatement</span> <span class="tok-var">$statement</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L78"><a class="ln" href="#L78">78</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">outcomeOf</span>(<span class="tok-id">TransactionStatement</span> <span class="tok-var">$statement</span>): <span class="tok-id">TransactionEnd</span></span>
 <span class="src-line" id="L79"><a class="ln" href="#L79">79</a>    {</span>
 <span class="src-line" id="L80"><a class="ln" href="#L80">80</a>        <span class="tok-var">$end</span> = <span class="tok-kw">new</span> <span class="tok-id">TransactionEnd</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">isOpen</span>(), <span class="tok-var">$this</span>-&gt;<span class="tok-id">positionOf</span>(...));</span>
 <span class="src-line" id="L81"><a class="ln" href="#L81">81</a>        <span class="tok-var">$statement</span>-&gt;<span class="tok-id">apply</span>(<span class="tok-var">$end</span>);</span>
 <span class="src-line" id="L82"><a class="ln" href="#L82">82</a></span>
-<span class="src-line" id="L83"><a class="ln" href="#L83">83</a>        <span class="tok-kw">return</span> <span class="tok-var">$end</span>-&gt;<span class="tok-id">commits</span>();</span>
+<span class="src-line" id="L83"><a class="ln" href="#L83">83</a>        <span class="tok-kw">return</span> <span class="tok-var">$end</span>;</span>
 <span class="src-line" id="L84"><a class="ln" href="#L84">84</a>    }</span>
 <span class="src-line" id="L85"><a class="ln" href="#L85">85</a></span>
 <span class="src-line" id="L86"><a class="ln" href="#L86">86</a>    <span class="tok-com">/**</span></span>
