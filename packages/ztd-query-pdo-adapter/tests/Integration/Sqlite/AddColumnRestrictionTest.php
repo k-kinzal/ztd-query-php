@@ -48,7 +48,9 @@ final class AddColumnRestrictionTest extends TestCase
         $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC];
         $native = new PDO('sqlite::memory:', null, null, $options);
         $native->exec('PRAGMA foreign_keys = ON');
-        $ztd = ZtdPdo::fromPdo(new PDO('sqlite::memory:', null, null, $options));
+        $raw = new PDO('sqlite::memory:', null, null, $options);
+        $raw->exec('PRAGMA foreign_keys = ON');
+        $ztd = ZtdPdo::fromPdo($raw);
         $native->exec('CREATE TABLE parents (id INTEGER PRIMARY KEY)');
         $ztd->exec('CREATE TABLE parents (id INTEGER PRIMARY KEY)');
         $native->exec('CREATE TABLE customers (id INTEGER PRIMARY KEY)');

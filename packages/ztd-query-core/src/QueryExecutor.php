@@ -14,6 +14,7 @@ use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CopyTarget;
+use ZtdQuery\Platform\ForeignKeySetting;
 use ZtdQuery\Rewrite\CheckConstraintDialect;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -62,7 +63,10 @@ final class QueryExecutor
         $this->rewriter = $platform->createRewriter($this->session->store(), $this->session->registry(), $this->session->views());
         $this->shadowApplication = new ShadowApplication(
             $this->session->store(),
-            new ReferentialIntegrityEnforcer($this->session->registry()),
+            new ReferentialIntegrityEnforcer(
+                $this->session->registry(),
+                $platform instanceof ForeignKeySetting ? static fn (): bool => $platform->enforcesForeignKeys($connection) : null,
+            ),
             $this->session->registry(),
             $this->rewriter,
             $this->rewriter instanceof CheckConstraintDialect
