@@ -66,8 +66,6 @@ jobs:
       MYSQL_VERSION: ${{ inputs.mysql_version || '9.1.0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
           php-version: ${{ matrix.php }}
@@ -106,8 +104,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
           php-version: '8.3'
@@ -140,13 +136,23 @@ jobs:
         run: composer deptrac
 
   bench:
-    name: Benchmarks
+    name: Benchmarks (MySQLi, ${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # PHPBench measures peak memory in a fresh process for each iteration.
+    # Run the variants in parallel and include new variants in the last job.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: one-column
+            pattern: '^one-column$'
+          - name: sixteen-columns
+            pattern: '^sixteen-columns$'
+          - name: remaining
+            pattern: '^(?!one-column$|sixteen-columns$)'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
           php-version: '8.3'
@@ -164,13 +170,16 @@ jobs:
       - name: Check installed platform requirements
         run: composer check-platform-reqs
       - name: Run the benchmarks
+        env:
+          VARIANT: ${{ matrix.pattern }}
         run: |
           mkdir -p build/phpbench
-          composer run-script --timeout=1200 bench -- --dump-file=build/phpbench/results.xml | tee build/phpbench/report.txt
+          composer run-script --timeout=1200 bench -- --variant="$VARIANT" --dump-file=build/phpbench/results.xml | tee build/phpbench/report.txt
+          grep -q 'mem-peak=' build/phpbench/results.xml
       - name: Upload benchmark measurements
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ztd-query-mysqli-adapter-phpbench
+          name: ztd-query-mysqli-adapter-phpbench-${{ matrix.name }}
           path: packages/ztd-query-mysqli-adapter/build/phpbench/
           if-no-files-found: ignore

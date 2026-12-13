@@ -38,15 +38,14 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertSame($native, $execution->native());
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -54,10 +53,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertSame(1, $execution->executor()->execStatement('INSERT INTO items VALUES (7)'));
@@ -65,7 +64,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame(['0'], $result->fetch_row());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -73,15 +73,14 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertNull($execution->simulatedAffectedRows());
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -89,10 +88,9 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $wrapped = false;
@@ -103,8 +101,9 @@ final class ConnectionExecutionTest extends TestCase
             self::assertTrue($wrapped);
             self::assertInstanceOf(mysqli_stmt::class, $stmt);
             self::assertTrue($stmt->execute());
+            $stmt->close();
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -112,10 +111,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->query('INSERT INTO items VALUES (7), (8)', MYSQLI_STORE_RESULT));
@@ -124,7 +123,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame(['0'], $result->fetch_row());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -132,10 +132,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->query('INSERT INTO items VALUES (7)', MYSQLI_STORE_RESULT));
@@ -144,7 +144,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
             self::assertNull($execution->simulatedAffectedRows());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -152,10 +153,11 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $fixture = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $fixture->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->query('INSERT INTO items VALUES (7)', MYSQLI_STORE_RESULT));
@@ -164,7 +166,9 @@ final class ConnectionExecutionTest extends TestCase
             self::assertSame(0, $result->num_rows);
             self::assertSame([['7']], $result->fetch_all());
         } finally {
-            $container->stop();
+            $native->close();
+            $fixture->query('DROP TABLE items');
+            $fixture->close();
         }
     }
 
@@ -172,17 +176,16 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $result = $execution->query('SHOW WARNINGS', MYSQLI_STORE_RESULT);
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -190,10 +193,11 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $fixture = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $fixture->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->query('INSERT INTO items VALUES (7)', MYSQLI_ASYNC));
@@ -203,7 +207,9 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->close();
+            $fixture->query('DROP TABLE items');
+            $fixture->close();
         }
     }
 
@@ -211,10 +217,11 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $fixture = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $fixture->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->query('INSERT INTO items VALUES (7)', MYSQLI_STORE_RESULT));
@@ -223,7 +230,9 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->close();
+            $fixture->query('DROP TABLE items');
+            $fixture->close();
         }
     }
 
@@ -231,10 +240,11 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $fixture = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $fixture->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->query('INSERT INTO items VALUES (7)', MYSQLI_STORE_RESULT));
@@ -243,7 +253,9 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->close();
+            $fixture->query('DROP TABLE items');
+            $fixture->close();
         }
     }
 
@@ -251,10 +263,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->realQuery('INSERT INTO items VALUES (7)'));
@@ -264,7 +276,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame(['0'], $result->fetch_row());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -272,16 +285,17 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $execution->executor()->session()->disable();
             self::assertNull($execution->plan('SELECT id FROM items'));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -289,15 +303,14 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertInstanceOf(TransactionStatement::class, $execution->plan('BEGIN'));
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -305,17 +318,18 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $plan = $execution->plan('INSERT INTO items VALUES (7)');
             self::assertInstanceOf(RewritePlan::class, $plan);
             self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -323,16 +337,17 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $this->expectException(ZtdMysqliException::class);
             $execution->plan('INSERT INTO items VALUES (7, 8)');
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -340,10 +355,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $begin = $execution->plan('BEGIN');
@@ -357,7 +372,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -365,10 +381,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $rollback = $execution->plan('ROLLBACK');
@@ -379,7 +395,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -387,10 +404,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $plan = $execution->plan('INSERT INTO items VALUES (7)');
@@ -398,7 +415,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertFalse($execution->simulate($plan, false));
             self::assertNull($execution->simulatedAffectedRows());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -406,10 +424,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->realQuery('BEGIN'));
@@ -419,7 +437,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -427,10 +446,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->beginTransaction());
@@ -440,7 +459,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -448,10 +468,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->beginTransaction());
@@ -463,7 +483,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -471,10 +492,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->beginTransaction());
@@ -484,7 +505,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -492,10 +514,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->autocommit(false));
@@ -507,7 +529,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -515,10 +538,9 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->beginTransaction());
@@ -526,7 +548,7 @@ final class ConnectionExecutionTest extends TestCase
             self::assertTrue($execution->releaseSavepoint('one'));
             self::assertTrue($execution->rollBack());
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -534,10 +556,10 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             self::assertTrue($execution->beginTransaction());
@@ -549,7 +571,8 @@ final class ConnectionExecutionTest extends TestCase
             self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
             self::assertTrue($execution->rollBack());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -557,10 +580,9 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $result = $execution->executeQuery('SELECT ? AS id', [7], $native->prepare(...), static fn (): int => 7);
@@ -568,7 +590,7 @@ final class ConnectionExecutionTest extends TestCase
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
             self::assertSame(7, $execution->simulatedAffectedRows());
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -576,16 +598,17 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
             $native->query('INSERT INTO items VALUES (1), (2)');
             self::assertSame(2, $execution->affectedRows());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -593,26 +616,23 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $other = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->query('CREATE TABLE snapshot_rows (id INT PRIMARY KEY) ENGINE=InnoDB');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $other = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            try {
-                $native->query('CREATE TABLE snapshot_rows (id INT PRIMARY KEY) ENGINE=InnoDB');
-                $native->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-                $execution = new ConnectionExecution($native);
-                self::assertTrue($execution->beginTransaction());
-                $other->query('INSERT INTO snapshot_rows VALUES (1)');
-                $result = $native->query('SELECT id FROM snapshot_rows');
-                self::assertInstanceOf(mysqli_result::class, $result);
-                self::assertSame([['id' => '1']], $result->fetch_all(MYSQLI_ASSOC));
-            } finally {
-                $native->rollback();
-                $other->close();
-                $native->close();
-            }
+            $native->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $execution = new ConnectionExecution($native);
+            self::assertTrue($execution->beginTransaction());
+            $other->query('INSERT INTO snapshot_rows VALUES (1)');
+            $result = $native->query('SELECT id FROM snapshot_rows');
+            self::assertInstanceOf(mysqli_result::class, $result);
+            self::assertSame([['id' => '1']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->rollback();
+            $native->query('DROP TABLE snapshot_rows');
+            $other->close();
+            $native->close();
         }
     }
 
@@ -620,16 +640,15 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
             $execution = new ConnectionExecution($native);
             self::assertTrue($execution->beginTransaction());
             self::assertTrue($execution->commit());
             self::assertTrue($native->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED'));
-            $native->close();
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -637,16 +656,15 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
             $execution = new ConnectionExecution($native);
             self::assertTrue($execution->beginTransaction());
             self::assertTrue($execution->rollBack());
             self::assertTrue($native->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED'));
-            $native->close();
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -654,13 +672,13 @@ final class ConnectionExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
+        $later = new mysqli();
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
 
-            $later = new mysqli();
             $deferred = new ConnectionExecution($later);
             self::assertTrue($later->real_connect($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port));
             self::assertTrue($deferred->query('INSERT INTO items VALUES (7)', MYSQLI_STORE_RESULT));
@@ -668,7 +686,9 @@ final class ConnectionExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $later->close();
+            $native->close();
         }
     }
 }

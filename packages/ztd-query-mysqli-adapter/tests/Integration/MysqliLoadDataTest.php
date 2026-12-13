@@ -33,11 +33,11 @@ final class MysqliLoadDataTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
+        $table = 'load_' . bin2hex(random_bytes(8));
+        $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(100))', $table));
         try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
-            $table = 'load_' . bin2hex(random_bytes(8));
-            $rawMysqli->query(sprintf('CREATE TABLE `%s` (id INT PRIMARY KEY, name VARCHAR(100))', $table));
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli);
 
             $stream = tmpfile();
@@ -65,7 +65,8 @@ final class MysqliLoadDataTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['count' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $rawMysqli->query("DROP TABLE `{$table}`");
+            $rawMysqli->close();
         }
     }
 }

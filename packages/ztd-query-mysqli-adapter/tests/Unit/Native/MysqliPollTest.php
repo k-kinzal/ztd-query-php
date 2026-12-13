@@ -22,8 +22,8 @@ final class MysqliPollTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $link = new mysqli();
             $poll = new MysqliPoll(static fn (mysqli $candidate): mysqli => $candidate === $link ? $connection : $candidate);
             $connection->query('SELECT 7 AS id', MYSQLI_ASYNC);
@@ -37,9 +37,8 @@ final class MysqliPollTest extends TestCase
             $result = $connection->reap_async_query();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -47,8 +46,8 @@ final class MysqliPollTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $link = new mysqli();
             $poll = new MysqliPoll(static fn (mysqli $candidate): mysqli => $candidate === $link ? $connection : $candidate);
             $read = [$link];
@@ -58,9 +57,8 @@ final class MysqliPollTest extends TestCase
             self::assertSame([], $read);
             self::assertSame([], $error);
             self::assertSame([$link], $reject);
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 

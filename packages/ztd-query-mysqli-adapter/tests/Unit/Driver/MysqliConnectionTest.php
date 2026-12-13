@@ -25,15 +25,15 @@ final class MysqliConnectionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $mysqli->set_charset('utf8mb4');
             $result = (new MysqliConnection($mysqli))->query('SELECT 7 AS id');
             self::assertInstanceOf(MysqliResultStatement::class, $result);
             self::assertSame([['id' => '7']], $result->fetchAll());
             self::assertSame(1, $result->rowCount());
         } finally {
-            $container->stop();
+            $mysqli->close();
         }
     }
 
@@ -41,16 +41,17 @@ final class MysqliConnectionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $mysqli->set_charset('utf8mb4');
+        $mysqli->query('CREATE TABLE users (id INT)');
         try {
-            $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $mysqli->set_charset('utf8mb4');
-            $mysqli->query('CREATE TABLE users (id INT)');
             $result = (new MysqliConnection($mysqli))->query('INSERT INTO users VALUES (1), (2)');
             self::assertInstanceOf(MysqliResultStatement::class, $result);
             self::assertSame([], $result->fetchAll());
             self::assertSame(2, $result->rowCount());
         } finally {
-            $container->stop();
+            $mysqli->query('DROP TABLE users');
+            $mysqli->close();
         }
     }
 
@@ -58,8 +59,8 @@ final class MysqliConnectionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $mysqli->set_charset('utf8mb4');
             mysqli_report(MYSQLI_REPORT_OFF);
             try {
@@ -70,7 +71,7 @@ final class MysqliConnectionTest extends TestCase
                 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
             }
         } finally {
-            $container->stop();
+            $mysqli->close();
         }
     }
 }

@@ -38,10 +38,10 @@ final class MultiQueryExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
             $multi = new MultiQueryExecution($execution);
 
@@ -58,7 +58,8 @@ final class MultiQueryExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame(['0'], $physical->fetch_row());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -66,10 +67,11 @@ final class MultiQueryExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $fixture = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $fixture->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
             $multi = new MultiQueryExecution($execution);
 
@@ -83,7 +85,9 @@ final class MultiQueryExecutionTest extends TestCase
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
             self::assertFalse($multi->moreResults());
         } finally {
-            $container->stop();
+            $native->close();
+            $fixture->query('DROP TABLE items');
+            $fixture->close();
         }
     }
 
@@ -91,10 +95,9 @@ final class MultiQueryExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
             $multi = new MultiQueryExecution($execution);
 
@@ -102,7 +105,7 @@ final class MultiQueryExecutionTest extends TestCase
             $this->expectExceptionCode(1065);
             $multi->multiQuery(' ');
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -110,10 +113,9 @@ final class MultiQueryExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
             $multi = new MultiQueryExecution($execution);
 
@@ -128,7 +130,7 @@ final class MultiQueryExecutionTest extends TestCase
             self::assertSame([['2']], $second->fetch_all());
             self::assertFalse($multi->moreResults());
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -136,10 +138,9 @@ final class MultiQueryExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
             $multi = new MultiQueryExecution($execution);
 
@@ -149,7 +150,7 @@ final class MultiQueryExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['b' => '2']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->close();
         }
     }
 
@@ -157,10 +158,10 @@ final class MultiQueryExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
             $multi = new MultiQueryExecution($execution);
 
@@ -174,7 +175,8 @@ final class MultiQueryExecutionTest extends TestCase
             self::assertFalse($multi->moreResults());
             self::assertFalse($multi->nextResult());
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 
@@ -182,10 +184,10 @@ final class MultiQueryExecutionTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $native->set_charset('utf8mb4');
-            $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $execution = new ConnectionExecution($native);
             $multi = new MultiQueryExecution($execution);
 
@@ -198,7 +200,8 @@ final class MultiQueryExecutionTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $native->query('DROP TABLE items');
+            $native->close();
         }
     }
 }

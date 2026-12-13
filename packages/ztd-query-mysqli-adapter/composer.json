@@ -143,7 +143,7 @@
         ],
         "loc-guard": "loc-guard --config=loc.yaml",
         "phpstan": "phpstan analyse --memory-limit=1G",
-        "test": "paratest --processes=auto",
+        "test": "paratest --processes=2",
         "test:coverage": "@php -d memory_limit=1G vendor/bin/paratest --processes=auto --testsuite unit --coverage-xml build/coverage-xml --log-junit build/junit.xml",
         "test:integration": "phpunit --testsuite integration",
         "test:unit": "phpunit --testsuite unit",

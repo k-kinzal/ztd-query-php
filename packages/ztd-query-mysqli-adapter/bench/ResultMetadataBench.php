@@ -58,7 +58,6 @@ final class ResultMetadataBench
     {
         $this->result->free();
         $this->connection->close();
-        Testcontainers::stop();
     }
 
     /**

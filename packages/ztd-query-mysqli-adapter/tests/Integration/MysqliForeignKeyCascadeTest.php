@@ -34,11 +34,11 @@ final class MysqliForeignKeyCascadeTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
-        try {
-            $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $mysqli->set_charset('utf8mb4');
+        $mysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $mysqli->set_charset('utf8mb4');
 
-            $mysqli->query('CREATE TABLE departments (id INT PRIMARY KEY, name VARCHAR(50)) ENGINE=InnoDB');
+        $mysqli->query('CREATE TABLE departments (id INT PRIMARY KEY, name VARCHAR(50)) ENGINE=InnoDB');
+        try {
             $mysqli->query('CREATE TABLE employees (id INT PRIMARY KEY, department_id INT, '
                 . 'CONSTRAINT fk_department FOREIGN KEY (department_id) REFERENCES departments (id) '
                 . 'ON DELETE CASCADE ON UPDATE CASCADE) ENGINE=InnoDB');
@@ -82,7 +82,10 @@ final class MysqliForeignKeyCascadeTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['row_count' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $mysqli->query('DROP TABLE IF EXISTS tasks');
+            $mysqli->query('DROP TABLE IF EXISTS employees');
+            $mysqli->query('DROP TABLE departments');
+            $mysqli->close();
         }
     }
 }

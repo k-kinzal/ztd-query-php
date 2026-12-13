@@ -40,7 +40,7 @@ use ZtdQuery\Rewrite\RewritePlan;
  *     $ztd->query('SELECT name FROM contacts')->fetch_all(MYSQLI_ASSOC) // => [['name' => 'Alice']]
  *     $native->query('SELECT name FROM contacts')->fetch_all(MYSQLI_ASSOC) // => []
  *     $native->query('DROP TABLE contacts');
- *     $container->stop();
+ *     $native->close();
  */
 final class ZtdMysqliStatement extends MysqliStatementBindingBridge
 {

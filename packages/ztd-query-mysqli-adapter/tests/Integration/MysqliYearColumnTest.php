@@ -36,12 +36,9 @@ final class MysqliYearColumnTest extends TestCase
     {
         $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
         $raw = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-        $database = 'ztd_' . bin2hex(random_bytes(8));
-        $raw->query(sprintf('CREATE DATABASE `%s`', $database));
-        $raw->select_db($database);
         $rows = 'INSERT INTO years (id, y) VALUES (1, 1990), (2, 1907), (3, 2026)';
+        $raw->query('CREATE TABLE years (id INT PRIMARY KEY, y YEAR)');
         try {
-            $raw->query('CREATE TABLE years (id INT PRIMARY KEY, y YEAR)');
             $raw->query($rows);
             $raw->query($write);
             $native = $raw->query($query);
@@ -57,7 +54,8 @@ final class MysqliYearColumnTest extends TestCase
 
             self::assertSame($expected, $actual->fetch_all(MYSQLI_NUM));
         } finally {
-            $raw->query(sprintf('DROP DATABASE IF EXISTS `%s`', $database));
+            $raw->query('DROP TABLE years');
+            $raw->close();
         }
     }
 }

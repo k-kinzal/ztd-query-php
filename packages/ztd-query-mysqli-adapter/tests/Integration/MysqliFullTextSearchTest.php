@@ -33,14 +33,14 @@ final class MysqliFullTextSearchTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
-        try {
-            $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $rawMysqli->set_charset('utf8mb4');
+        $rawMysqli = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $rawMysqli->set_charset('utf8mb4');
 
-            $rawMysqli->query(
-                'CREATE TABLE articles (id INT PRIMARY KEY, title VARCHAR(255), body TEXT, '
-                . 'FULLTEXT KEY article_search (title, body)) ENGINE=InnoDB',
-            );
+        $rawMysqli->query(
+            'CREATE TABLE articles (id INT PRIMARY KEY, title VARCHAR(255), body TEXT, '
+            . 'FULLTEXT KEY article_search (title, body)) ENGINE=InnoDB',
+        );
+        try {
             $ztdMysqli = ZtdMysqli::fromMysqli($rawMysqli);
             self::assertNotFalse($ztdMysqli->query(
                 "INSERT INTO articles VALUES (1, 'Search guide', 'exact search terms'), "
@@ -57,7 +57,8 @@ final class MysqliFullTextSearchTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['aggregate' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $rawMysqli->query('DROP TABLE articles');
+            $rawMysqli->close();
         }
     }
 }

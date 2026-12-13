@@ -23,8 +23,8 @@ final class MysqliStatementBindingBridgeTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $statement = $connection->prepare('SELECT ? AS value');
             self::assertInstanceOf(mysqli_stmt::class, $statement);
@@ -38,7 +38,7 @@ final class MysqliStatementBindingBridgeTest extends TestCase
             self::assertSame([['value' => 42]], $result->fetch_all(MYSQLI_ASSOC));
             $statement->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -46,8 +46,8 @@ final class MysqliStatementBindingBridgeTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $statement = $connection->prepare("SELECT 7 AS id, 'Alice' AS name");
             self::assertInstanceOf(mysqli_stmt::class, $statement);
@@ -62,7 +62,7 @@ final class MysqliStatementBindingBridgeTest extends TestCase
             self::assertNull($statement->fetch());
             $statement->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 }

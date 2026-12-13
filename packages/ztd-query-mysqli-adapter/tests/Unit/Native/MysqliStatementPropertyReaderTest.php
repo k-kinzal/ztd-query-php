@@ -22,8 +22,8 @@ final class MysqliStatementPropertyReaderTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $statement = $connection->prepare('SELECT ? AS value UNION ALL SELECT ?');
             self::assertInstanceOf(mysqli_stmt::class, $statement);
@@ -41,9 +41,8 @@ final class MysqliStatementPropertyReaderTest extends TestCase
             self::assertSame('00000', $reader->read($statement, 'sqlstate'));
             self::assertNull($reader->read($statement, 'unsupported'));
             $statement->close();
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -51,10 +50,10 @@ final class MysqliStatementPropertyReaderTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE generated_rows (id INT AUTO_INCREMENT PRIMARY KEY, value INT)');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE generated_rows (id INT AUTO_INCREMENT PRIMARY KEY, value INT)');
             $statement = $connection->prepare('INSERT INTO generated_rows (value) VALUES (?), (?)');
             self::assertInstanceOf(mysqli_stmt::class, $statement);
             self::assertTrue($statement->execute([7, 8]));
@@ -64,9 +63,9 @@ final class MysqliStatementPropertyReaderTest extends TestCase
             self::assertSame(0, $reader->read($statement, 'field_count'));
             self::assertSame(0, $reader->read($statement, 'num_rows'));
             $statement->close();
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->query('DROP TABLE generated_rows');
+            $connection->close();
         }
     }
 
@@ -74,10 +73,10 @@ final class MysqliStatementPropertyReaderTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE unique_rows (id INT PRIMARY KEY)');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE unique_rows (id INT PRIMARY KEY)');
             $statement = $connection->prepare('INSERT INTO unique_rows VALUES (?)');
             self::assertInstanceOf(mysqli_stmt::class, $statement);
             self::assertTrue($statement->execute([1]));
@@ -93,10 +92,10 @@ final class MysqliStatementPropertyReaderTest extends TestCase
             } finally {
                 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
                 $statement->close();
-                $connection->close();
             }
         } finally {
-            $container->stop();
+            $connection->query('DROP TABLE unique_rows');
+            $connection->close();
         }
     }
 }

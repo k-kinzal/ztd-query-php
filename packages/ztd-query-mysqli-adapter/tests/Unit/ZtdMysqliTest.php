@@ -59,52 +59,44 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
-        try {
-            $config = new ZtdConfig();
-            $platform = self::createMock(Platform::class);
-            $dialect = new MySqlPlatform();
-            $platform->expects(self::once())->method('reflectSchema')
-                ->with(self::isInstanceOf(MysqliConnection::class))
-                ->willReturnCallback($dialect->reflectSchema(...));
-            $platform->method('reflectViews')->willReturnCallback($dialect->reflectViews(...));
-            $platform->expects(self::once())->method('createRewriter')->willReturnCallback($dialect->createRewriter(...));
-            $platform->method('resultColumnTypeResolver')->willReturn($dialect->resultColumnTypeResolver());
-            $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port, null, $config, $platform);
-            self::assertSame(mysqli_get_client_info(), $ztd->client_info);
-            $result = $ztd->query('SELECT 42 AS id');
-            self::assertInstanceOf(mysqli_result::class, $result);
-            self::assertSame([['id' => '42']], $result->fetch_all(MYSQLI_ASSOC));
-            $ztd->close();
-        } finally {
-            $container->stop();
-        }
+        $config = new ZtdConfig();
+        $platform = self::createMock(Platform::class);
+        $dialect = new MySqlPlatform();
+        $platform->expects(self::once())->method('reflectSchema')
+            ->with(self::isInstanceOf(MysqliConnection::class))
+            ->willReturnCallback($dialect->reflectSchema(...));
+        $platform->method('reflectViews')->willReturnCallback($dialect->reflectViews(...));
+        $platform->expects(self::once())->method('createRewriter')->willReturnCallback($dialect->createRewriter(...));
+        $platform->method('resultColumnTypeResolver')->willReturn($dialect->resultColumnTypeResolver());
+        $ztd = new ZtdMysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port, null, $config, $platform);
+        self::assertSame(mysqli_get_client_info(), $ztd->client_info);
+        $result = $ztd->query('SELECT 42 AS id');
+        self::assertInstanceOf(mysqli_result::class, $result);
+        self::assertSame([['id' => '42']], $result->fetch_all(MYSQLI_ASSOC));
+        $ztd->close();
     }
 
     public function testBegin_transactionDefersTheDefaultSnapshotUntilTheFirstRead(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $other = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->query('CREATE TABLE snapshot_rows (id INT PRIMARY KEY) ENGINE=InnoDB');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $database = 'test';
-            $other = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $database, $endpoint->port);
-            try {
-                $connection->query('CREATE TABLE snapshot_rows (id INT PRIMARY KEY) ENGINE=InnoDB');
-                $connection->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-                $ztd = ZtdMysqli::fromMysqli($connection);
-                self::assertTrue($ztd->begin_transaction());
-                $other->query('INSERT INTO snapshot_rows VALUES (1)');
-                $result = $connection->query('SELECT id FROM snapshot_rows');
-                self::assertInstanceOf(mysqli_result::class, $result);
-                self::assertSame([['id' => '1']], $result->fetch_all(MYSQLI_ASSOC));
-            } finally {
-                $connection->rollback();
-                $other->close();
-                $connection->close();
-            }
+            $connection->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            self::assertTrue($ztd->begin_transaction());
+            $other->query('INSERT INTO snapshot_rows VALUES (1)');
+            $result = $connection->query('SELECT id FROM snapshot_rows');
+            self::assertInstanceOf(mysqli_result::class, $result);
+            self::assertSame([['id' => '1']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $container->stop();
+            $connection->rollback();
+            $connection->query('DROP TABLE snapshot_rows');
+            $other->close();
+            $connection->close();
         }
     }
 
@@ -112,17 +104,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $config = ZtdConfig::default();
             $rewriter = self::createStub(SqlRewriter::class);
             $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter);
             $ztd = ZtdMysqli::fromMysqli($connection, $config, $platform);
             self::assertTrue($ztd->isZtdEnabled());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -130,17 +121,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $ztd->disableZtd();
             self::assertFalse($ztd->isZtdEnabled());
             $ztd->enableZtd();
             self::assertTrue($ztd->isZtdEnabled());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -148,16 +138,15 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->isZtdEnabled());
             $ztd->disableZtd();
             self::assertFalse($ztd->isZtdEnabled());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -165,14 +154,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->isZtdEnabled());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -180,8 +168,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $ztd->disableZtd();
@@ -192,9 +180,8 @@ final class ZtdMysqliTest extends TestCase
             $result = $statement->get_result();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => 7]], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -202,8 +189,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $statement = $ztd->prepare('SELECT 7 AS id');
@@ -212,9 +199,8 @@ final class ZtdMysqliTest extends TestCase
             $result = $statement->get_result();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => 7]], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -222,27 +208,23 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $store = new ShadowStore();
+        $rewriter = self::createStub(SqlRewriter::class);
+        $rewriter->method('transactionStatement')->willReturnCallback((new MySqlTransactionStatementParser())->parse(...));
+        $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter, $store);
+        $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
+        $rewriter->method('rewrite')->willThrowException(new UnsupportedSqlException('DROP DATABASE forbidden', 'Unsupported'));
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $store = new ShadowStore();
-            $rewriter = self::createStub(SqlRewriter::class);
-            $rewriter->method('transactionStatement')->willReturnCallback((new MySqlTransactionStatementParser())->parse(...));
-            $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter, $store);
-            $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
-            $rewriter->method('rewrite')->willThrowException(new UnsupportedSqlException('DROP DATABASE forbidden', 'Unsupported'));
-            try {
-                $ztd->prepare('DROP DATABASE forbidden');
-                self::fail('Expected write protection.');
-            } catch (ZtdMysqliException $exception) {
-                self::assertStringContainsString('ZTD Write Protection', $exception->getMessage());
-                self::assertSame(0, $exception->getCode());
-                self::assertNotNull($exception->getPrevious());
-            } finally {
-                $connection->close();
-            }
+            $ztd->prepare('DROP DATABASE forbidden');
+            self::fail('Expected write protection.');
+        } catch (ZtdMysqliException $exception) {
+            self::assertStringContainsString('ZTD Write Protection', $exception->getMessage());
+            self::assertSame(0, $exception->getCode());
+            self::assertNotNull($exception->getPrevious());
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -250,27 +232,23 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $store = new ShadowStore();
+        $rewriter = self::createStub(SqlRewriter::class);
+        $rewriter->method('transactionStatement')->willReturnCallback((new MySqlTransactionStatementParser())->parse(...));
+        $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter, $store);
+        $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
+        $rewriter->method('rewrite')->willReturn(new RewritePlan('SELECT missing_column', QueryKind::READ));
+        mysqli_report(MYSQLI_REPORT_OFF);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $store = new ShadowStore();
-            $rewriter = self::createStub(SqlRewriter::class);
-            $rewriter->method('transactionStatement')->willReturnCallback((new MySqlTransactionStatementParser())->parse(...));
-            $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter, $store);
-            $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
-            $rewriter->method('rewrite')->willReturn(new RewritePlan('SELECT missing_column', QueryKind::READ));
-            mysqli_report(MYSQLI_REPORT_OFF);
-            try {
-                self::assertFalse($ztd->prepare('SELECT missing_column'));
-                self::assertFalse($ztd->query('SELECT missing_column'));
-                self::assertFalse($ztd->real_query('SELECT missing_column'));
-                self::assertFalse($ztd->execute_query('SELECT missing_column'));
-            } finally {
-                mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-                $connection->close();
-            }
+            self::assertFalse($ztd->prepare('SELECT missing_column'));
+            self::assertFalse($ztd->query('SELECT missing_column'));
+            self::assertFalse($ztd->real_query('SELECT missing_column'));
+            self::assertFalse($ztd->execute_query('SELECT missing_column'));
         } finally {
-            $container->stop();
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+            $connection->close();
         }
     }
 
@@ -278,17 +256,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $ztd->disableZtd();
             $result = $ztd->query('SELECT 7 AS id', MYSQLI_USE_RESULT);
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -296,27 +273,23 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $store = new ShadowStore();
+        $rewriter = self::createStub(SqlRewriter::class);
+        $rewriter->method('transactionStatement')->willReturnCallback((new MySqlTransactionStatementParser())->parse(...));
+        $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter, $store);
+        $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
+        $connection->query('CREATE TEMPORARY TABLE duplicate_keys (id INT PRIMARY KEY)');
+        $connection->query('INSERT INTO duplicate_keys VALUES (1)');
+        $rewriter->method('rewrite')->willReturn(new RewritePlan('INSERT INTO duplicate_keys VALUES (1)', QueryKind::READ));
+        mysqli_report(MYSQLI_REPORT_OFF);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $store = new ShadowStore();
-            $rewriter = self::createStub(SqlRewriter::class);
-            $rewriter->method('transactionStatement')->willReturnCallback((new MySqlTransactionStatementParser())->parse(...));
-            $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter, $store);
-            $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
-            $connection->query('CREATE TEMPORARY TABLE duplicate_keys (id INT PRIMARY KEY)');
-            $connection->query('INSERT INTO duplicate_keys VALUES (1)');
-            $rewriter->method('rewrite')->willReturn(new RewritePlan('INSERT INTO duplicate_keys VALUES (1)', QueryKind::READ));
-            mysqli_report(MYSQLI_REPORT_OFF);
-            try {
-                self::assertFalse($ztd->query('INSERT INTO duplicate_keys VALUES (1)'));
-                self::assertFalse($ztd->execute_query('INSERT INTO duplicate_keys VALUES (1)'));
-            } finally {
-                mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-                $connection->close();
-            }
+            self::assertFalse($ztd->query('INSERT INTO duplicate_keys VALUES (1)'));
+            self::assertFalse($ztd->execute_query('INSERT INTO duplicate_keys VALUES (1)'));
         } finally {
-            $container->stop();
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+            $connection->close();
         }
     }
 
@@ -324,8 +297,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $rewriter = self::createStub(SqlRewriter::class);
@@ -334,9 +307,8 @@ final class ZtdMysqliTest extends TestCase
             $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
             $rewriter->method('rewrite')->willReturn(new RewritePlan('DO 1', QueryKind::READ));
             self::assertTrue($ztd->query('DO 1'));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -344,10 +316,10 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $native = [
                 $connection->query('INSERT INTO items VALUES (1, 1.50, 0.1)'),
@@ -367,9 +339,9 @@ final class ZtdMysqliTest extends TestCase
             self::assertSame([['id' => '1', 'price' => '2.50', 'ratio' => '0.1']], $nativeRead->fetch_all(MYSQLI_ASSOC));
             self::assertSame([['id' => '1', 'price' => '2.50', 'ratio' => '0.1']], $simulatedRead->fetch_all(MYSQLI_ASSOC));
             self::assertSame($native, $simulated);
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->query('DROP TABLE items');
+            $connection->close();
         }
     }
 
@@ -377,19 +349,17 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $native = $connection->query('SHOW WARNINGS');
             $simulated = $ztd->query('SHOW WARNINGS');
             self::assertInstanceOf(mysqli_result::class, $native);
             self::assertInstanceOf(mysqli_result::class, $simulated);
             self::assertSame($native->fetch_all(MYSQLI_ASSOC), $simulated->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -397,10 +367,11 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $fixture = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $fixture->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->query('INSERT INTO items (id) VALUES (1), (2)'));
             self::assertTrue($ztd->real_query('SELECT id FROM items ORDER BY id'));
@@ -411,9 +382,10 @@ final class ZtdMysqliTest extends TestCase
             $used = $ztd->use_result();
             self::assertInstanceOf(mysqli_result::class, $used);
             self::assertSame([['id' => '1'], ['id' => '2']], $used->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
+            $fixture->query('DROP TABLE items');
+            $fixture->close();
         }
     }
 
@@ -421,10 +393,10 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($connection->real_query('INSERT INTO items (id) VALUES (1)'));
             $native = $connection->store_result();
@@ -432,9 +404,9 @@ final class ZtdMysqliTest extends TestCase
             self::assertSame($native, $ztd->store_result());
             self::assertFalse($native);
             self::assertSame(1, $ztd->lastAffectedRows());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->query('DROP TABLE items');
+            $connection->close();
         }
     }
 
@@ -442,10 +414,11 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $fixture = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $fixture->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->query('INSERT INTO items (id) VALUES (1)'));
             self::assertTrue($ztd->query('SELECT id FROM items', MYSQLI_ASYNC));
@@ -459,9 +432,10 @@ final class ZtdMysqliTest extends TestCase
             $result = $ztd->reap_async_query();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '1']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
+            $fixture->query('DROP TABLE items');
+            $fixture->close();
         }
     }
 
@@ -469,10 +443,11 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $fixture = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $fixture->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, price DECIMAL(5, 2), ratio FLOAT)');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->query('INSERT INTO items (id) VALUES (1), (2)', MYSQLI_ASYNC));
             $read = [$ztd];
@@ -487,9 +462,10 @@ final class ZtdMysqliTest extends TestCase
             $physical = $connection->query('SELECT COUNT(*) AS c FROM items');
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['c' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
+            $fixture->query('DROP TABLE items');
+            $fixture->close();
         }
     }
 
@@ -497,10 +473,10 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE items (id INT PRIMARY KEY)');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY)');
             $connection->query('CREATE TABLE native_items (id INT PRIMARY KEY)');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $statement = $connection->prepare('INSERT INTO native_items VALUES (?)');
@@ -509,9 +485,10 @@ final class ZtdMysqliTest extends TestCase
             self::assertFalse($statement->get_result());
             self::assertTrue($ztd->execute_query('INSERT INTO items VALUES (?)', [1]));
             self::assertSame(1, $ztd->lastAffectedRows());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->query('DROP TABLE IF EXISTS native_items');
+            $connection->query('DROP TABLE items');
+            $connection->close();
         }
     }
 
@@ -519,10 +496,10 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(10))');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(10))');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->query("INSERT INTO items VALUES (1, 'original'), (2, 'other')"));
             self::assertTrue($ztd->execute_query("REPLACE INTO items VALUES (1, 'replaced')"));
@@ -531,9 +508,9 @@ final class ZtdMysqliTest extends TestCase
             $result = $ztd->query('SELECT id, name FROM items ORDER BY id');
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '1', 'name' => 'replaced']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->query('DROP TABLE items');
+            $connection->close();
         }
     }
 
@@ -541,8 +518,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $result = $ztd->execute_query('SELECT ? AS value', ['enabled']);
@@ -552,9 +529,8 @@ final class ZtdMysqliTest extends TestCase
             $result = $ztd->execute_query('SELECT ? AS value', ['disabled']);
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['value' => 'disabled']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -562,17 +538,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $ztd->disableZtd();
             $ztd->query('CREATE TEMPORARY TABLE counts (id INT)');
             self::assertTrue($ztd->query('INSERT INTO counts VALUES (1), (2)'));
             self::assertSame(2, $ztd->lastAffectedRows());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -580,8 +555,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $rewriter = self::createStub(SqlRewriter::class);
@@ -593,9 +568,8 @@ final class ZtdMysqliTest extends TestCase
             $store->insert('items', [['id' => 2]]);
             self::assertTrue($ztd->rollback());
             self::assertSame([['id' => 1]], $store->get('items'));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -603,8 +577,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->begin_transaction());
@@ -613,9 +587,8 @@ final class ZtdMysqliTest extends TestCase
             self::assertTrue($ztd->begin_transaction());
             self::assertTrue($ztd->rollback());
             self::assertTrue($connection->query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -623,8 +596,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $rewriter = self::createStub(SqlRewriter::class);
@@ -637,9 +610,8 @@ final class ZtdMysqliTest extends TestCase
             self::assertTrue($ztd->commit(0, 'commit_scope'));
             $ztd->rollback();
             self::assertSame([['id' => 1], ['id' => 2]], $store->get('items'));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -647,8 +619,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $rewriter = self::createStub(SqlRewriter::class);
@@ -660,9 +632,8 @@ final class ZtdMysqliTest extends TestCase
             $store->insert('items', [['id' => 2]]);
             self::assertTrue($ztd->rollback(0, 'rollback_scope'));
             self::assertSame([['id' => 1]], $store->get('items'));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -670,8 +641,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $rewriter = self::createStub(SqlRewriter::class);
@@ -688,9 +659,8 @@ final class ZtdMysqliTest extends TestCase
             self::assertTrue($ztd->autocommit(true));
             $ztd->rollback();
             self::assertSame([['id' => 1], ['id' => 3]], $store->get('items'));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -698,8 +668,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $rewriter = self::createStub(SqlRewriter::class);
@@ -711,9 +681,8 @@ final class ZtdMysqliTest extends TestCase
             $store->insert('items', [['id' => 2]]);
             self::assertTrue($ztd->real_query('ROLLBACK'));
             self::assertSame([['id' => 1]], $store->get('items'));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -721,8 +690,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
             $rewriter = self::createStub(SqlRewriter::class);
@@ -735,9 +704,8 @@ final class ZtdMysqliTest extends TestCase
             $store->insert('items', [['id' => 2]]);
             self::assertTrue($ztd->query('ROLLBACK TO SAVEPOINT scope'));
             self::assertSame([['id' => 1]], $store->get('items'));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -745,30 +713,26 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $store = new ShadowStore();
+        $rewriter = self::createStub(SqlRewriter::class);
+        $rewriter->method('transactionStatement')->willReturnCallback((new MySqlTransactionStatementParser())->parse(...));
+        $executor = \Tests\Fake\QueryExecutorBuilder::create($rewriter, $store, new ResultSelectRunner(), new ZtdConfig(), new MysqliConnection($connection));
+        $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter, $store);
+        $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
+        $store->set('items', [['id' => 1]]);
+        $ztd->begin_transaction();
+        $ztd->savepoint('scope');
+        $store->insert('items', [['id' => 2]]);
+        self::assertTrue($ztd->release_savepoint('scope'));
+        $executor->session()->applyTransactionStatement(TransactionStatement::rollbackTo('scope'));
+        self::assertSame([['id' => 1], ['id' => 2]], $store->get('items'));
+        $this->expectException(mysqli_sql_exception::class);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $store = new ShadowStore();
-            $rewriter = self::createStub(SqlRewriter::class);
-            $rewriter->method('transactionStatement')->willReturnCallback((new MySqlTransactionStatementParser())->parse(...));
-            $executor = \Tests\Fake\QueryExecutorBuilder::create($rewriter, $store, new ResultSelectRunner(), new ZtdConfig(), new MysqliConnection($connection));
-            $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter, $store);
-            $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
-            $store->set('items', [['id' => 1]]);
-            $ztd->begin_transaction();
-            $ztd->savepoint('scope');
-            $store->insert('items', [['id' => 2]]);
-            self::assertTrue($ztd->release_savepoint('scope'));
-            $executor->session()->applyTransactionStatement(TransactionStatement::rollbackTo('scope'));
-            self::assertSame([['id' => 1], ['id' => 2]], $store->get('items'));
-            $this->expectException(mysqli_sql_exception::class);
-            try {
-                $ztd->query('ROLLBACK TO SAVEPOINT scope');
-            } finally {
-                $connection->close();
-            }
+            $ztd->query('ROLLBACK TO SAVEPOINT scope');
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -776,8 +740,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $ztd->disableZtd();
@@ -785,9 +749,8 @@ final class ZtdMysqliTest extends TestCase
             $result = $connection->store_result();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -795,8 +758,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->multi_query('SELECT 1 AS id; SELECT 2 AS id'));
@@ -808,9 +771,8 @@ final class ZtdMysqliTest extends TestCase
             $second = $ztd->store_result();
             self::assertInstanceOf(mysqli_result::class, $second);
             self::assertSame([['id' => '2']], $second->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -818,8 +780,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->multi_query('SELECT 1; SELECT 2');
@@ -832,9 +794,8 @@ final class ZtdMysqliTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $second);
             $second->free();
             self::assertFalse($ztd->more_results());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -842,8 +803,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->multi_query('SELECT 1; SELECT 2');
@@ -855,9 +816,8 @@ final class ZtdMysqliTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $second);
             $second->free();
             self::assertFalse($ztd->next_result());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -865,17 +825,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->select_db('information_schema'));
             $result = $connection->query('SELECT DATABASE() AS name');
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['name' => 'information_schema']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -883,15 +842,14 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->set_charset('latin1'));
             self::assertSame('latin1', $connection->character_set_name());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -899,15 +857,14 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->set_charset('latin1');
             self::assertSame('latin1', $ztd->character_set_name());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -915,14 +872,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertSame("O\\'Reilly", $ztd->real_escape_string("O'Reilly"));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -930,14 +886,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertSame("O\\'Reilly", $ztd->escape_string("O'Reilly"));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -945,17 +900,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->change_user('root', 'root', 'information_schema'));
             $result = $connection->query('SELECT DATABASE() AS name');
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['name' => 'information_schema']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -963,17 +917,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->set_charset('latin1');
             $charset = $ztd->get_charset();
             self::assertNotNull($charset);
             self::assertSame('latin1', get_object_vars($charset)['charset']);
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -981,14 +934,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertSame($connection->server_info, $ztd->get_server_info());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -996,16 +948,15 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $stats = $ztd->get_connection_stats();
             self::assertArrayHasKey('bytes_sent', $stats);
             self::assertGreaterThan(0, $stats['bytes_sent']);
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1013,17 +964,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->query("SELECT CAST('invalid' AS UNSIGNED)");
             $warning = $ztd->get_warnings();
             self::assertInstanceOf(mysqli_warning::class, $warning);
             self::assertSame(1292, $warning->errno);
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1031,14 +981,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->dump_debug_info());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1046,14 +995,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->debug(''));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1061,14 +1009,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->options(MYSQLI_OPT_CONNECT_TIMEOUT, 5));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1076,14 +1023,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->set_opt(MYSQLI_OPT_CONNECT_TIMEOUT, 5));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1091,16 +1037,15 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $status = $ztd->stat();
             self::assertIsString($status);
             self::assertStringContainsString('Uptime:', $status);
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1108,10 +1053,10 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(10))');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(10))');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertTrue($ztd->query("INSERT INTO items VALUES (1, 'a')"));
             $statement = $ztd->stmt_init();
@@ -1123,9 +1068,9 @@ final class ZtdMysqliTest extends TestCase
             $result = $statement->get_result();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['name' => 'a']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->query('DROP TABLE items');
+            $connection->close();
         }
     }
 
@@ -1133,10 +1078,10 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(10))');
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->query('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(10))');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $sets = [];
             self::assertTrue($ztd->multi_query("INSERT INTO items VALUES (1, 'a'); UPDATE items SET name = 'b' WHERE id = 1; SELECT id, name FROM items"));
@@ -1155,9 +1100,9 @@ final class ZtdMysqliTest extends TestCase
             $physical = $connection->query('SELECT COUNT(*) AS c FROM items');
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([['c' => '0']], $physical->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->query('DROP TABLE items');
+            $connection->close();
         }
     }
 
@@ -1165,19 +1110,18 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli();
+        $ztd = new ZtdMysqli();
+        self::assertSame($native->options(MYSQLI_OPT_INT_AND_FLOAT_NATIVE, 1), $ztd->options(MYSQLI_OPT_INT_AND_FLOAT_NATIVE, 1));
+        self::assertTrue($ztd->real_connect($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port));
         try {
-            $native = new mysqli();
-            $ztd = new ZtdMysqli();
-            self::assertSame($native->options(MYSQLI_OPT_INT_AND_FLOAT_NATIVE, 1), $ztd->options(MYSQLI_OPT_INT_AND_FLOAT_NATIVE, 1));
-            self::assertTrue($ztd->real_connect($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port));
             self::assertTrue($ztd->query('CREATE TABLE items (id INT PRIMARY KEY)'));
             self::assertTrue($ztd->query('INSERT INTO items VALUES (7)'));
             $result = $ztd->query('SELECT id FROM items');
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => 7]], $result->fetch_all(MYSQLI_ASSOC));
-            $ztd->close();
         } finally {
-            $container->stop();
+            $ztd->close();
         }
     }
 
@@ -1185,8 +1129,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $statement = $ztd->stmt_init();
@@ -1195,9 +1139,8 @@ final class ZtdMysqliTest extends TestCase
             $result = $statement->get_result();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => 7]], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1205,17 +1148,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->real_query('SELECT 7 AS id');
             $result = $ztd->store_result();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1223,17 +1165,16 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->real_query('SELECT 7 AS id');
             $result = $ztd->use_result();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1241,14 +1182,13 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             self::assertSame($connection->thread_safe(), $ztd->thread_safe());
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1256,8 +1196,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->query('SELECT 7 AS id', MYSQLI_ASYNC);
@@ -1271,9 +1211,8 @@ final class ZtdMysqliTest extends TestCase
             $result = $connection->reap_async_query();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1281,8 +1220,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
             $connection->set_charset('utf8mb4');
             $ztd = ZtdMysqli::fromMysqli($connection);
             $connection->query('SELECT 7 AS id', MYSQLI_ASYNC);
@@ -1293,9 +1232,8 @@ final class ZtdMysqliTest extends TestCase
             $result = $ztd->reap_async_query();
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['id' => '7']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1303,62 +1241,50 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
-        try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $ztd = ZtdMysqli::fromMysqli($connection);
-            $thread = $connection->thread_id;
-            self::assertTrue($ztd->close());
-            $observer = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $result = $observer->query('SELECT ID FROM information_schema.PROCESSLIST WHERE ID = ' . $thread);
-            self::assertInstanceOf(mysqli_result::class, $result);
-            self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
-            $observer->close();
-        } finally {
-            $container->stop();
-        }
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $ztd = ZtdMysqli::fromMysqli($connection);
+        $thread = $connection->thread_id;
+        self::assertTrue($ztd->close());
+        $observer = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $result = $observer->query('SELECT ID FROM information_schema.PROCESSLIST WHERE ID = ' . $thread);
+        self::assertInstanceOf(mysqli_result::class, $result);
+        self::assertSame([], $result->fetch_all(MYSQLI_ASSOC));
+        $observer->close();
     }
 
     public function testReal_connectConnectsAnInitializedNativeHandle(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
-        try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $connection->close();
-            $connection = new mysqli();
-            $rewriter = self::createStub(SqlRewriter::class);
-            $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter);
-            $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
-            self::assertTrue($ztd->real_connect($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port));
-            $ztd->disableZtd();
-            $result = $ztd->query('SELECT DATABASE() AS name');
-            self::assertInstanceOf(mysqli_result::class, $result);
-            self::assertSame([['name' => 'test']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
-        } finally {
-            $container->stop();
-        }
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->close();
+        $connection = new mysqli();
+        $rewriter = self::createStub(SqlRewriter::class);
+        $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter);
+        $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
+        self::assertTrue($ztd->real_connect($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port));
+        $ztd->disableZtd();
+        $result = $ztd->query('SELECT DATABASE() AS name');
+        self::assertInstanceOf(mysqli_result::class, $result);
+        self::assertSame([['name' => 'test']], $result->fetch_all(MYSQLI_ASSOC));
+        $connection->close();
     }
 
     public function testPingChecksTheNativeConnection(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $ztd = ZtdMysqli::fromMysqli($connection);
+        set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::ping'));
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $ztd = ZtdMysqli::fromMysqli($connection);
-            set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::ping'));
-            try {
-                self::assertTrue($ztd->ping());
-            } finally {
-                restore_error_handler();
-                $connection->close();
-            }
+            self::assertTrue($ztd->ping());
         } finally {
-            $container->stop();
+            restore_error_handler();
+            $connection->close();
         }
     }
 
@@ -1366,19 +1292,15 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $ztd = ZtdMysqli::fromMysqli($connection);
+        set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::get_client_info'));
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $ztd = ZtdMysqli::fromMysqli($connection);
-            set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::get_client_info'));
-            try {
-                self::assertSame(mysqli_get_client_info(), $ztd->get_client_info());
-            } finally {
-                restore_error_handler();
-                $connection->close();
-            }
+            self::assertSame(mysqli_get_client_info(), $ztd->get_client_info());
         } finally {
-            $container->stop();
+            restore_error_handler();
+            $connection->close();
         }
     }
 
@@ -1386,19 +1308,15 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $ztd = ZtdMysqli::fromMysqli($connection);
+        set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::init'));
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $ztd = ZtdMysqli::fromMysqli($connection);
-            set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::init'));
-            try {
-                self::assertTrue($ztd->init());
-            } finally {
-                restore_error_handler();
-                $connection->close();
-            }
+            self::assertTrue($ztd->init());
         } finally {
-            $container->stop();
+            restore_error_handler();
+            $connection->close();
         }
     }
 
@@ -1406,19 +1324,15 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $ztd = ZtdMysqli::fromMysqli($connection);
+        set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::refresh'));
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $ztd = ZtdMysqli::fromMysqli($connection);
-            set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::refresh'));
-            try {
-                self::assertSame($connection->refresh(MYSQLI_REFRESH_STATUS), $ztd->refresh(MYSQLI_REFRESH_STATUS));
-            } finally {
-                restore_error_handler();
-                $connection->close();
-            }
+            self::assertSame($connection->refresh(MYSQLI_REFRESH_STATUS), $ztd->refresh(MYSQLI_REFRESH_STATUS));
         } finally {
-            $container->stop();
+            restore_error_handler();
+            $connection->close();
         }
     }
 
@@ -1426,19 +1340,15 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $ztd = ZtdMysqli::fromMysqli($connection);
+        set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::ssl_set'));
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $ztd = ZtdMysqli::fromMysqli($connection);
-            set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::ssl_set'));
-            try {
-                self::assertTrue($ztd->ssl_set(null, null, null, null, null));
-            } finally {
-                restore_error_handler();
-                $connection->close();
-            }
+            self::assertTrue($ztd->ssl_set(null, null, null, null, null));
         } finally {
-            $container->stop();
+            restore_error_handler();
+            $connection->close();
         }
     }
 
@@ -1446,8 +1356,8 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli();
         try {
-            $connection = new mysqli();
             $rewriter = self::createStub(SqlRewriter::class);
             $platform = \Tests\Fake\QueryExecutorBuilder::platform($rewriter);
             $ztd = ZtdMysqli::fromMysqli($connection, null, $platform);
@@ -1455,9 +1365,8 @@ final class ZtdMysqliTest extends TestCase
             $result = $connection->query('SELECT DATABASE() AS name');
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['name' => 'test']], $result->fetch_all(MYSQLI_ASSOC));
-            $connection->close();
         } finally {
-            $container->stop();
+            $connection->close();
         }
     }
 
@@ -1465,29 +1374,25 @@ final class ZtdMysqliTest extends TestCase
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $ztd = ZtdMysqli::fromMysqli($connection);
+        $nativeTarget = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $adapterTarget = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        mysqli_report(MYSQLI_REPORT_OFF);
+        set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::kill'));
         try {
-            $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $connection->set_charset('utf8mb4');
-            $ztd = ZtdMysqli::fromMysqli($connection);
-            $nativeTarget = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            $adapterTarget = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-            mysqli_report(MYSQLI_REPORT_OFF);
-            set_error_handler(static fn (int $severity, string $message): bool => $severity === E_DEPRECATED && str_contains($message, 'mysqli::kill'));
-            try {
-                $expected = $connection->kill($nativeTarget->thread_id);
-                $expectedError = $connection->errno;
-                self::assertSame($expected, $ztd->kill($adapterTarget->thread_id));
-                self::assertSame($expectedError, $connection->errno);
-                self::assertSame($nativeTarget->query('SELECT 1') === false, $adapterTarget->query('SELECT 1') === false);
-            } finally {
-                restore_error_handler();
-                mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-                $nativeTarget->close();
-                $adapterTarget->close();
-                $connection->close();
-            }
+            $expected = $connection->kill($nativeTarget->thread_id);
+            $expectedError = $connection->errno;
+            self::assertSame($expected, $ztd->kill($adapterTarget->thread_id));
+            self::assertSame($expectedError, $connection->errno);
+            self::assertSame($nativeTarget->query('SELECT 1') === false, $adapterTarget->query('SELECT 1') === false);
         } finally {
-            $container->stop();
+            restore_error_handler();
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+            $nativeTarget->close();
+            $adapterTarget->close();
+            $connection->close();
         }
     }
 }

@@ -48,7 +48,7 @@ use ZtdQuery\Rewrite\RewritePlan;
  *     $ztd->query('SELECT id FROM accounts')->fetch_all(MYSQLI_ASSOC) // => [['id' => '2']]
  *     $native->query('SELECT id FROM accounts')->fetch_all(MYSQLI_ASSOC) // => [['id' => '1']]
  *     $native->query('DROP TABLE accounts');
- *     $container->stop();
+ *     $native->close();
  */
 class ZtdMysqli extends mysqli
 {
