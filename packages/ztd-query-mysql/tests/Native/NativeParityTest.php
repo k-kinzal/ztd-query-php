@@ -30,7 +30,7 @@ final class NativeParityTest extends TestCase
      * fuzz findings #499 #517 #531 #541 #554 #575 #582 #592 #602 #613 #622 #633 #647 #667 #680 #692 #707 #723 #738
      * #756 #772 #788 #798 #808 #820 #831 #853 #866 #879 #891 #905 #912 #923 #932 #942 #954 #966 #978 #991 #1004
      * #1014 #1025 #1037 #1049 #1061 #1073 #1085 #1098 #1122 #1146 #1173 #1187 #1205 #1215 #1229 #1240 #1253 #1283
-     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484 #1542.
+     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484 #1539 #1542.
      *
      * @return iterable<string, array{string}>
      */
@@ -41,7 +41,14 @@ final class NativeParityTest extends TestCase
         yield 'TABLE statement in a derived table' => ['SELECT * FROM (TABLE items) AS t WHERE t.id > 1'];
         yield 'TABLE statement in a set operation' => ['TABLE items UNION TABLE items'];
         yield 'VALUES statement' => ['VALUES ROW(1, 2), ROW(3, 4)'];
-        yield '#1160 CREATE TABLE of only a FOREIGN KEY' => ['CREATE TABLE _sqlfaker_identifier ( FOREIGN KEY ( _sqlfaker_identifier ) REFERENCES _sqlfaker_identifier ON DELETE RESTRICT )'];
+        yield '#1160 #1539 CREATE TABLE of only a FOREIGN KEY' => ['CREATE TABLE _sqlfaker_identifier ( FOREIGN KEY ( _sqlfaker_identifier ) REFERENCES _sqlfaker_identifier ON DELETE RESTRICT )'];
+        yield 'CREATE TABLE of only a key naming an unknown column' => ['CREATE TABLE t5 (PRIMARY KEY (x))'];
+        yield 'CREATE TABLE of only a functional index naming an unknown column' => ['CREATE TABLE t5 (INDEX ((x + 1)))'];
+        yield 'CREATE TABLE of only an invisible column' => ['CREATE TABLE t5 (a INT INVISIBLE)'];
+        yield 'CREATE TABLE of an invisible column and a key naming an unknown column' => ['CREATE TABLE t5 (a INT INVISIBLE, UNIQUE (x))'];
+        yield 'CREATE TABLE of an invisible column declared twice' => ['CREATE TABLE t5 (a INT INVISIBLE, a INT INVISIBLE)'];
+        yield 'CREATE TABLE of invisible columns and a generated one naming an unknown column' => ['CREATE TABLE t5 (a INT INVISIBLE, b INT AS (x) INVISIBLE)'];
+        yield 'CREATE TABLE IF NOT EXISTS without a visible column of a table that exists' => ['CREATE TABLE IF NOT EXISTS items (a INT INVISIBLE)'];
         yield 'CREATE TABLE with a duplicate column' => ['CREATE TABLE t5 (a INT, a INT)'];
         yield 'INSERT with VALUES ROW' => ["INSERT INTO items VALUES ROW(6, 1, 'r')"];
         yield 'INSERT of an unknown column' => ['INSERT INTO items (nosuch) VALUES (1)'];
