@@ -137,8 +137,10 @@ WITH "users" AS MATERIALIZED (
     (CAST(1 AS INTEGER), CAST('Alice' AS TEXT))
   ) AS t("id", "name")
 )
-SELECT 'Bob' AS "name", "users"."id" FROM "users" WHERE id = 1
+SELECT CAST('Bob' AS TEXT) AS "name", "users"."id" FROM "users" WHERE id = 1
 ```
+
+Each assigned value is converted to the type of its column in the result select, as for INSERT (see [Data Type Errors](#data-type-errors)), so a value the column cannot hold fails the UPDATE itself.
 
 **Supported Syntax:**
 - `UPDATE ... SET ... WHERE ...` - Single table update
@@ -711,20 +713,26 @@ SELECT "col""name" FROM "users"
 
 | ColumnTypeFamily | PostgreSQL CAST Type |
 |------------------|---------------------|
-| `INTEGER` | `INTEGER` |
+| `INTEGER` | `SMALLINT`, `INTEGER` or `BIGINT` |
 | `FLOAT` | `REAL` |
 | `DOUBLE` | `DOUBLE PRECISION` |
 | `DECIMAL` | `NUMERIC(p,s)` (preserves precision/scale) |
-| `STRING` | `VARCHAR(n)` or `TEXT` |
-| `TEXT` | `TEXT` |
+| `STRING` | `VARCHAR(n)`, `VARCHAR`, `CHAR(n)` (`CHAR(1)` for `CHAR` without a length), `BPCHAR` or `NAME` |
+| `TEXT` | `TEXT` or `CITEXT` |
 | `BOOLEAN` | `BOOLEAN` |
 | `DATE` | `DATE` |
-| `TIME` | `TIME` |
-| `DATETIME` | `TIMESTAMP` |
-| `TIMESTAMP` | `TIMESTAMP` |
+| `TIME` | `TIME(p)`, with `WITH TIME ZONE` for `TIMETZ` |
+| `DATETIME` | `TIMESTAMP(p)`, with `WITH TIME ZONE` for `TIMESTAMPTZ` |
+| `TIMESTAMP` | `TIMESTAMP(p)`, with `WITH TIME ZONE` for `TIMESTAMPTZ` |
 | `BINARY` | `BYTEA` |
-| `JSON` | `JSONB` |
-| `UNKNOWN` | Native type or `TEXT` fallback |
+| `JSON` | `JSON` or `JSONB` |
+| `UNKNOWN` | Native type (for example `BIT(8)`) or `TEXT` fallback |
+
+The precision `(p)` is written only when the column declares one. Arrays keep their native type.
+
+A table created by `CREATE TABLE ... AS SELECT` takes its column types from the result of the query, and keeps the
+lengths of `VARCHAR(n)`, `CHAR(n)`, `BIT(n)` and `BIT VARYING(n)`, the precision and scale of `NUMERIC(p,s)` and
+the precision of `TIME(p)` and `TIMESTAMP(p)`, with or without time zone.
 
 ### Native Type to ColumnTypeFamily Mapping
 
@@ -777,6 +785,12 @@ PostgreSQL errors are classified using SQLSTATE codes and error message patterns
 | DROP TABLE unknown_table | ZTD | `UnknownSchemaException` |
 | ALTER TABLE unknown_table | ZTD | `UnknownSchemaException` |
 
+An `INSERT` into a table the session does not know is reported as `UnknownSchemaException` and handled as configured by `unknownSchemaBehavior`, also in a session that knows no table yet: passed through, PostgreSQL refuses it itself (`42P01`). ZTD never simulates rows into a table nothing declared.
+
+#### Dropped Table
+
+A table dropped in the session is gone for the session, whatever the physical database still holds under its name. A statement that reads or writes it (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, also through a join or a subquery) is refused whatever `unknownSchemaBehavior` says, as PostgreSQL refuses a relation that does not exist: `relation "<name>" does not exist` (SQLSTATE `42P01`). The refusal is a `RemovedTableException`, which carries the SQLSTATE. A later `CREATE TABLE` of the name creates an empty table.
+
 #### Non-existent Column
 
 | Operation | Detection | Behavior |
@@ -789,25 +803,46 @@ PostgreSQL errors are classified using SQLSTATE codes and error message patterns
 
 | Operation | Detection | Behavior |
 |-----------|-----------|----------|
-| CREATE TABLE existing_table | ZTD | `UnsupportedSqlException` (Table already exists) |
+| CREATE TABLE existing_table | ZTD | `TableAlreadyExistsException` |
 | CREATE TABLE IF NOT EXISTS | ZTD | No action (table already exists) |
 
 ### Data Type Errors
 
-ZTD applies CAST to all values in INSERT/UPDATE based on SchemaRegistry metadata. Type conversion errors are detected by the database.
+ZTD converts every value an INSERT, UPDATE, `ON CONFLICT DO UPDATE` or MERGE writes to the type of its column in the result select, so a value the column cannot hold fails the statement that writes it, with the error PostgreSQL raises, and never reaches the shadow. PostgreSQL converts such a value with an assignment cast, which accepts fewer conversions than an explicit `CAST` and applies a length differently; ZTD converts it the same way:
+
+- A value written to a `BOOLEAN` column is the operand of `AND TRUE`, which PostgreSQL converts to boolean by the assignment rules: a string literal or a parameter is read as a boolean, and a value of a type with no assignment cast to boolean, such as the integer `0` or a `TEXT` column, fails with SQLSTATE `42804` (`argument of AND must be type boolean`).
+- A value written to a `VARCHAR(n)`, `CHAR(n)`, `BIT(n)` or `BIT VARYING(n)` column is cast to the type without its length, and the length is applied by PostgreSQL's own length function as an assignment applies it: a string that does not fit fails with SQLSTATE `22001` unless only spaces are cut off, and a bit string of another length than `BIT(n)` fails with SQLSTATE `22026`, where an explicit `CAST` would cut or pad it.
+- A value written as a number or as `TRUE` or `FALSE` to a column of another type ZTD knows, to which PostgreSQL has no assignment cast from that literal's type (for example `TRUE` to an `INTEGER` column, or `0` to a `DATE` column), is refused by ZTD with an `InvalidStatementException` (`datatype_mismatch`).
+- Any other value is cast to the column's type with `CAST`, so a value of a type PostgreSQL only converts with an explicit cast, such as a `TEXT` column written to an `INTEGER` column, is converted where PostgreSQL refuses it.
+
+A column of `INSERT ... SELECT` is read through the CTE the statement is rewritten over, where PostgreSQL has already read its string literals as text; a value written from it to a `BOOLEAN` column is therefore cast with `CAST`, and is not refused for its type.
 
 **Example:**
 ```sql
--- Schema: users (id INTEGER, name TEXT, created_at TIMESTAMP)
+-- Schema: users (id INTEGER, name VARCHAR(20), active BOOLEAN, created_at TIMESTAMP)
 -- Original
-INSERT INTO users (id, name, created_at) VALUES ('123', 'Alice', '2024-01-01')
+INSERT INTO users (id, name, active, created_at) VALUES ('123', 'Alice', 't', '2024-01-01')
 
--- Result Select (with CAST)
+-- Result Select
 SELECT
   CAST('123' AS INTEGER) AS "id",
-  CAST('Alice' AS TEXT) AS "name",
+  pg_catalog."varchar"(CAST('Alice' AS VARCHAR), 24, false) AS "name",
+  (('t') AND TRUE) AS "active",
   CAST('2024-01-01' AS TIMESTAMP) AS "created_at"
 ```
+
+### CHECK Constraints
+
+| Scenario | Detection | Behavior |
+|----------|-----------|----------|
+| INSERT, UPDATE, MERGE or ON CONFLICT writing a row that breaks a constraint | Database | Refused: `new row for relation "<table>" violates check constraint "<name>"` (SQLSTATE `23514`) |
+| ON CONFLICT DO NOTHING proposing a row that breaks a constraint | Database | Refused, as PostgreSQL refuses it |
+| A constraint whose condition is NULL for the row | Database | The row is kept, as PostgreSQL keeps it |
+| CREATE TABLE giving two constraints the same name | ZTD | Refused: `check constraint "<name>" already exists` |
+
+**Design Decision:** ZTD does not interpret the condition itself. ZTD asks the database about each row a statement writes, as PostgreSQL checks it: after the row's NOT NULL columns and before its keys, and for the row an upsert proposes even when it conflicts. The statement is refused for the first row, in the order ZTD writes the rows, that breaks a constraint. The rows of a statement are asked about together, with one query over the shadowed table when none of them breaks one. PostgreSQL evaluates the constraints in the byte order of their names and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
+
+An unnamed constraint gets the name PostgreSQL gives it: `<table>_<column>_check` when its condition names one column of the table, `<table>_check` otherwise, with a number after `check` when a constraint declared before it took the name, cut to 63 bytes as PostgreSQL cuts it. `CREATE TABLE ... (LIKE ...)` copies the constraints only with `INCLUDING CONSTRAINTS` or `INCLUDING ALL`, and a partition keeps the constraints of its parent. The constraints of a table the session did not create are read from the physical table. The refusal ends with the `DETAIL` line PostgreSQL adds, `Failing row contains (<values>).`, each value written as PostgreSQL writes it: NULL as `null`, a value longer than 64 bytes cut there with `...`.
 
 ### Schema Reflection
 
@@ -817,6 +852,24 @@ PostgreSQL schema is reflected via `information_schema` queries:
 - **Primary Keys:** `information_schema.table_constraints` + `information_schema.key_column_usage` (constraint_type = 'PRIMARY KEY')
 - **Unique Constraints:** `information_schema.table_constraints` + `information_schema.key_column_usage` (constraint_type = 'UNIQUE')
 - **Tables:** `information_schema.tables` (table_schema = 'public', table_type = 'BASE TABLE')
+
+---
+
+### Constraint Checks
+
+The database only runs the SELECT a write is turned into, so ZTD checks the rows that SELECT produces against the constraints the table declares before it keeps them.
+
+| Statement | Checks | Refusal |
+|-----------|--------|---------|
+| `INSERT` | NOT NULL, primary key and every UNIQUE constraint | `NotNullViolationException`, `DuplicateKeyException` |
+| `UPDATE` | NOT NULL, primary key and every UNIQUE constraint, row by row | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT DO NOTHING` | A row conflicting on the target is skipped; NOT NULL and every other key still apply | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT DO UPDATE` | A row that conflicts on nothing the target names is inserted and checked like an `INSERT`; the updated row must not repeat any key another row holds | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT DO UPDATE` of a row the statement already inserted or updated | Refused as PostgreSQL refuses it (SQLSTATE 21000) | `RowAffectedTwiceException` |
+
+A foreign key declared `INITIALLY DEFERRED` is checked when the transaction commits, and a `COMMIT` it refuses rolls the transaction back, as PostgreSQL does; `SET CONSTRAINTS` is not supported. Every other deferrable constraint is checked as if it were not deferrable.
+
+An `UPDATE` is checked row by row, in the order the rows are read back, as PostgreSQL checks a constraint that is not deferrable: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
 
 ---
 
@@ -856,7 +909,7 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 6. **Inheritance (ONLY)** - The `ONLY` keyword is accepted but inheritance semantics are not simulated.
 7. **Stored Procedures / Functions** - Not supported (opaque execution).
 8. **Array types** - Recognized in schema parsing but not fully handled in CAST rendering.
-9. **CHECK constraints** - Not evaluated by ZTD.
+9. **Domain constraints** - The CHECK constraints of a domain type are not evaluated.
 10. **Triggers / Rules** - Not simulated.
 11. **WHERE CURRENT OF** - Cursor-based UPDATE/DELETE is not supported.
 12. **COPY** - Bulk copy operations require file system access.

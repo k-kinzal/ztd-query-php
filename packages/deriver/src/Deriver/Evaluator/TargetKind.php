@@ -15,4 +15,5 @@ enum TargetKind: string
     case Value = 'value';
     case Tuple = 'tuple';
     case State = 'state';
+    case Callees = 'callees';
 }

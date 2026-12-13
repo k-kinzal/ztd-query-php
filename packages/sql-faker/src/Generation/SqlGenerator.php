@@ -44,7 +44,7 @@ final class SqlGenerator
 
     /**
      * Binds grammar, lexical definitions and structural rules before generation starts.
-     * @param (Closure(string|null): string)|null $startSymbol Resolves explicitly requested release aliases
+     * @param (Closure(GenerationPlan<bool>): GenerationPlan<bool>)|null $startSymbol Begins a plan whose start rule another release names at this release's rule
      */
     public function __construct(
         private readonly Grammar $grammar,
@@ -83,8 +83,9 @@ final class SqlGenerator
         $this->coverage?->beginGeneration($root, ['budget' => $plan->expansionBudget(), 'lexicalTarget' => $plan->lexicalTarget()]);
         $this->coverage?->beginAttempt(0);
         try {
-            $root = $requested !== null && $this->startSymbol !== null ? ($this->startSymbol)($requested) : $root;
-            $sql = $plan->lexicalTarget() !== null ? $this->lexicalGrammar->generate($plan) : $this->realize($root, $plan);
+            $rooted = $requested !== null && $this->startSymbol !== null ? ($this->startSymbol)($plan) : $plan;
+            $root = $rooted->startRule() ?? $root;
+            $sql = $plan->lexicalTarget() !== null ? $this->lexicalGrammar->generate($plan) : $this->realize($root, $rooted);
             if ($sql === '' && $plan->requiresNonEmpty()) {
                 throw GenerationException::planRequiresNonEmptyOutput($this->lexicalGrammar->version());
             }

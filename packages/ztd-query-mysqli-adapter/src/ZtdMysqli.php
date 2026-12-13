@@ -14,21 +14,20 @@ use ReflectionClass;
 use ReturnTypeWillChange;
 use SensitiveParameter;
 use ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution;
+use ZtdQuery\Adapter\Mysqli\Session\LastInsertId;
+use ZtdQuery\Adapter\Mysqli\Session\MultiQueryExecution;
+use ZtdQuery\Adapter\Mysqli\Session\MysqliRefusal;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Platform;
-use ZtdQuery\QueryExecutor;
-use ZtdQuery\Rewrite\RewritePlan;
 
 /**
- * mysqli proxy that enforces ZTD behavior for reads and writes.
+ * mysqli connection that enforces ZTD behavior for reads and writes.
  *
- * Uses delegation pattern: extends mysqli for type compatibility,
- * but delegates all operations to an inner mysqli instance when using fromMysqli().
- *
- * All public methods are explicitly overridden to prevent parent class
- * implementation from being called when constructed via fromMysqli().
- *
- * Properties are delegated via __get/__isset to the inner mysqli instance.
+ * Constructed with connection arguments, or connected with real_connect(), the object is
+ * itself the connection: its properties (errno, sqlstate, field_count, server_info, ...)
+ * are the native ones and mysqli_poll() polls it. fromMysqli() wraps a connection that
+ * already exists instead; that wrapper is not connected itself, so it runs every statement
+ * on the wrapped connection, whose properties are read on that connection.
  *
  * Supports optional Platform injection. If no platform is provided,
  * MySqlPlatform is used by default (mysqli is MySQL-only).
@@ -44,20 +43,27 @@ use ZtdQuery\Rewrite\RewritePlan;
  *     $ztd = \ZtdQuery\Adapter\Mysqli\ZtdMysqli::fromMysqli($native);
  *     $ztd->query('INSERT INTO accounts VALUES (2, 20)');
  *     $ztd->lastAffectedRows() // => 1
- *     $ztd->query('SELECT id FROM accounts')->fetch_all(MYSQLI_ASSOC) // => [['id' => 2]]
+ *     $ztd->query('SELECT id FROM accounts')->fetch_all(MYSQLI_ASSOC) // => [['id' => '2']]
  *     $native->query('SELECT id FROM accounts')->fetch_all(MYSQLI_ASSOC) // => [['id' => '1']]
  *     $native->query('DROP TABLE accounts');
- *     $container->stop();
+ *     $native->close();
  */
 class ZtdMysqli extends mysqli
 {
     private ConnectionExecution $execution;
+
+    private MultiQueryExecution $multiQuery;
 
     /**
      * Configure a new ZTD-enabled mysqli wrapper.
      *
      * If $platform is provided, its database semantics are used by the core executor.
      * If $platform is null, MySqlPlatform is used by default.
+     *
+     * The object is itself the connection. Without any connection argument it is only
+     * initialized, as new mysqli() and mysqli_init() leave it: set options() and connect
+     * it with real_connect(). The schema is then read the first time ZTD is used; with connection
+     * arguments it is read when the connection is made.
      */
     public function __construct(
         ?string $hostname = null,
@@ -69,11 +75,13 @@ class ZtdMysqli extends mysqli
         ?ZtdConfig $config = null,
         ?Platform $platform = null
     ) {
-        /**
-         * Parent is initialized without connection; innerMysqli handles the real connection
-         */
-        parent::__construct();
-        $this->execution = new ConnectionExecution(new mysqli($hostname, $username, $password, $database, $port ?? 3306, $socket), $config, $platform);
+        $initialized = [$hostname, $username, $password, $database, $port, $socket] === [null, null, null, null, null, null];
+        parent::__construct(...($initialized ? [] : [$hostname, $username, $password, $database, $port, $socket]));
+        $this->execution = new ConnectionExecution($this, $config, $platform, true);
+        $this->multiQuery = new MultiQueryExecution($this->execution);
+        if (!$initialized && $this->connect_errno === 0) {
+            $this->execution->executor();
+        }
     }
 
     /**
@@ -92,16 +100,21 @@ class ZtdMysqli extends mysqli
          */
         $instance = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
         $instance->execution = new ConnectionExecution($mysqli, $config, $platform);
+        $instance->multiQuery = new MultiQueryExecution($instance->execution);
+        $instance->execution->executor();
 
         return $instance;
     }
 
     /**
      * Enable ZTD mode for this connection.
+     *
+     * The session follows a current database the connection switched to while ZTD was disabled.
      */
     public function enableZtd(): void
     {
         $this->execution->executor()->session()->enable();
+        $this->execution->currentDatabaseChanged();
     }
 
     /**
@@ -123,9 +136,8 @@ class ZtdMysqli extends mysqli
     /**
      * Get the affected row count from the last ZTD or regular operation.
      *
-     * Note: Direct property access ($this->affected_rows) is not supported
-     * because PHP's C extension property handler for mysqli takes precedence
-     * over __get when the parent constructor was not called. Use this method instead.
+     * The affected_rows property is the one the server reported for the SQL ZTD ran,
+     * which for a simulated write is the statement that read its rows back.
      */
     public function lastAffectedRows(): int
     {
@@ -133,73 +145,90 @@ class ZtdMysqli extends mysqli
     }
 
     /**
-     * Delegate property access to the inner mysqli instance.
+     * Get the key the last simulated insert generated, as LAST_INSERT_ID() answers it.
      *
-     * Handles affected_rows specially when ZTD has tracked affected rows.
-     *
-     * @return mixed
+     * The first AUTO_INCREMENT value the last simulated insert that generated one was given, or 0 when none has; a
+     * key the statement gave itself does not count.
+     * The insert_id property is the one the server reported for the SQL ZTD ran, which for a simulated write is
+     * the statement that read its rows back.
      */
-    public function __get(string $name): mixed
+    public function lastInsertId(): int
     {
-        $affectedRows = $this->execution->simulatedAffectedRows();
-        if ($name === 'affected_rows' && $affectedRows !== null) {
-            return $affectedRows;
-        }
-
-        return (new Native\MysqliPropertyReader())->read($this->execution->native(), $name);
-    }
-
-    /**
-     * Delegate property isset check to the inner mysqli instance.
-     */
-    public function __isset(string $name): bool
-    {
-        return (new Native\MysqliPropertyReader())->read($this->execution->native(), $name) !== null;
+        return LastInsertId::of($this->execution->native());
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function prepare(string $query): mysqli_stmt|false
     {
-        return $this->execution->prepare($query, static fn (mysqli_stmt $statement, QueryExecutor $executor, RewritePlan $plan): ZtdMysqliStatement => new ZtdMysqliStatement($statement, $executor, $plan));
+        if (!$this->isZtdEnabled()) {
+            return mysqli_prepare($this->execution->native(), $query);
+        }
+        $statement = new ZtdMysqliStatement($this->execution->native(), $this->execution->executor());
+
+        return $statement->prepare($query) ? $statement : false;
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function query(string $query, int $resultMode = MYSQLI_STORE_RESULT): mysqli_result|bool
     {
-        return $this->execution->query($query, $resultMode, fn (string $sql): mysqli_result|bool => $this->execute_query($sql));
+        $this->multiQuery->stop();
+        try {
+            return $this->execution->query($query, $resultMode);
+        } catch (ZtdMysqliException $refusal) {
+            return (new MysqliRefusal($this->execution->native()))->fail($refusal, 'query');
+        }
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function real_query(string $query): bool
     {
-        return $this->execution->realQuery($query, fn (string $sql): mysqli_stmt|false => $this->prepare($sql));
+        try {
+            return $this->execution->realQuery($query);
+        } catch (ZtdMysqliException $refusal) {
+            return (new MysqliRefusal($this->execution->native()))->fail($refusal, 'real_query');
+        }
     }
 
     /**
      * {@inheritDoc}
+     *
+     * The statements run one at a time: the first now, and each of the rest when
+     * next_result() moves to it, so each is rewritten with the writes of the ones
+     * before it applied. Take a read's result with store_result() or use_result().
+     *
+     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function multi_query(string $query): bool
     {
-        return $this->execution->native()->multi_query($query);
+        $this->execution->reads()->takeResultColumns();
+
+        return $this->multiQuery->multiQuery($query);
     }
 
     /**
@@ -245,7 +274,7 @@ class ZtdMysqli extends mysqli
     #[ReturnTypeWillChange]
     public function close()
     {
-        $this->execution->native()->close();
+        mysqli_close($this->execution->native());
         return true;
     }
 
@@ -255,7 +284,10 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function select_db(string $database): bool
     {
-        return $this->execution->native()->select_db($database);
+        $selected = mysqli_select_db($this->execution->native(), $database);
+        $this->execution->currentDatabaseChanged();
+
+        return $selected;
     }
 
     /**
@@ -264,7 +296,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function set_charset(string $charset): bool
     {
-        return $this->execution->native()->set_charset($charset);
+        return mysqli_set_charset($this->execution->native(), $charset);
     }
 
     /**
@@ -273,7 +305,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function real_escape_string(string $string): string
     {
-        return $this->execution->native()->real_escape_string($string);
+        return mysqli_real_escape_string($this->execution->native(), $string);
     }
 
     /**
@@ -282,7 +314,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function escape_string(string $string): string
     {
-        return $this->execution->native()->escape_string($string);
+        return mysqli_escape_string($this->execution->native(), $string);
     }
 
     /**
@@ -291,7 +323,9 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function ping(): bool
     {
-        return $this->execution->native()->ping();
+        $link = $this->execution->native();
+
+        return $link === $this ? parent::ping() : $link->ping();
     }
 
     /**
@@ -300,7 +334,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function character_set_name(): string
     {
-        return $this->execution->native()->character_set_name();
+        return mysqli_character_set_name($this->execution->native());
     }
 
     /**
@@ -309,7 +343,10 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function change_user(string $username, #[SensitiveParameter] string $password, ?string $database): bool
     {
-        return $this->execution->native()->change_user($username, $password, $database);
+        $changed = mysqli_change_user($this->execution->native(), $username, $password, $database);
+        $this->execution->currentDatabaseChanged();
+
+        return $changed;
     }
 
     /**
@@ -324,10 +361,7 @@ class ZtdMysqli extends mysqli
         ?int $port = null,
         ?string $socket = null
     ): bool {
-        /**
-         * @var bool
-         */
-        return $this->execution->native()->connect($hostname, $username, $password, $database, $port, $socket);
+        return mysqli_real_connect($this->execution->native(), $hostname, $username, $password, $database, $port, $socket);
     }
 
     /**
@@ -337,7 +371,7 @@ class ZtdMysqli extends mysqli
     #[ReturnTypeWillChange]
     public function debug(string $options)
     {
-        $this->execution->native()->debug($options);
+        mysqli_debug($options);
         return true;
     }
 
@@ -347,7 +381,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function dump_debug_info(): bool
     {
-        return $this->execution->native()->dump_debug_info();
+        return mysqli_dump_debug_info($this->execution->native());
     }
 
     /**
@@ -356,7 +390,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function get_charset(): ?object
     {
-        return $this->execution->native()->get_charset();
+        return mysqli_get_charset($this->execution->native());
     }
 
     /**
@@ -367,7 +401,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function get_client_info(): string
     {
-        return $this->execution->native()->get_client_info();
+        return mysqli_get_client_info();
     }
 
     /**
@@ -378,7 +412,6 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function get_connection_stats(): array
     {
-
         return mysqli_get_connection_stats($this->execution->native());
     }
 
@@ -388,7 +421,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function get_server_info(): string
     {
-        return $this->execution->native()->get_server_info();
+        return mysqli_get_server_info($this->execution->native());
     }
 
     /**
@@ -397,7 +430,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function get_warnings(): mysqli_warning|false
     {
-        return $this->execution->native()->get_warnings();
+        return mysqli_get_warnings($this->execution->native());
     }
 
     /**
@@ -408,7 +441,12 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function init(): ?bool
     {
-        $this->execution->native()->init();
+        $link = $this->execution->native();
+        if ($link === $this) {
+            parent::init();
+        } else {
+            $link->init();
+        }
 
         return true;
     }
@@ -419,7 +457,9 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function kill(int $process_id): bool
     {
-        return $this->execution->native()->kill($process_id);
+        $link = $this->execution->native();
+
+        return $link === $this ? parent::kill($process_id) : $link->kill($process_id);
     }
 
     /**
@@ -428,16 +468,19 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function more_results(): bool
     {
-        return $this->execution->native()->more_results();
+        return $this->multiQuery->moreResults();
     }
 
     /**
      * {@inheritDoc}
+     *
+     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function next_result(): bool
     {
-        return $this->execution->native()->next_result();
+        return $this->multiQuery->nextResult();
     }
 
     /**
@@ -446,7 +489,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function options(int $option, mixed $value): bool
     {
-        return $this->execution->native()->options($option, $value);
+        return mysqli_options($this->execution->native(), $option, $value);
     }
 
     /**
@@ -462,7 +505,7 @@ class ZtdMysqli extends mysqli
         ?string $socket = null,
         int $flags = 0
     ): bool {
-        return $this->execution->native()->real_connect($hostname, $username, $password, $database, $port, $socket, $flags);
+        return mysqli_real_connect($this->execution->native(), $hostname, $username, $password, $database, $port, $socket, $flags);
     }
 
     /**
@@ -471,7 +514,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function reap_async_query(): mysqli_result|bool
     {
-        return $this->execution->native()->reap_async_query();
+        return $this->execution->reapAsyncQuery();
     }
 
     /**
@@ -480,7 +523,9 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function refresh(int $flags): bool
     {
-        return $this->execution->native()->refresh($flags);
+        $link = $this->execution->native();
+
+        return $link === $this ? parent::refresh($flags) : $link->refresh($flags);
     }
 
     /**
@@ -513,7 +558,7 @@ class ZtdMysqli extends mysqli
         ?string $ca_path,
         ?string $cipher_algos
     ) {
-        $this->execution->native()->ssl_set($key, $certificate, $ca_certificate, $ca_path, $cipher_algos);
+        mysqli_ssl_set($this->execution->native(), $key, $certificate, $ca_certificate, $ca_path, $cipher_algos);
         return true;
     }
 
@@ -523,16 +568,18 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function stat(): string|false
     {
-        return $this->execution->native()->stat();
+        return mysqli_stat($this->execution->native());
     }
 
     /**
      * {@inheritDoc}
+     *
+     * The statement applies ZTD to the SQL its prepare() is given.
      */
     #[Override]
     public function stmt_init(): mysqli_stmt
     {
-        return $this->execution->native()->stmt_init();
+        return new ZtdMysqliStatement($this->execution->native(), $this->execution->executor());
     }
 
     /**
@@ -542,7 +589,7 @@ class ZtdMysqli extends mysqli
     public function store_result(int $mode = 0): mysqli_result|false
     {
         unset($mode);
-        return $this->execution->native()->store_result();
+        return $this->execution->reads()->result(MYSQLI_STORE_RESULT);
     }
 
     /**
@@ -551,7 +598,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function thread_safe(): bool
     {
-        return $this->execution->native()->thread_safe();
+        return mysqli_thread_safe();
     }
 
     /**
@@ -560,7 +607,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function use_result(): mysqli_result|false
     {
-        return $this->execution->native()->use_result();
+        return $this->execution->reads()->result(MYSQLI_USE_RESULT);
     }
 
     /**
@@ -569,11 +616,15 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function set_opt(int $option, mixed $value): bool
     {
-        return $this->execution->native()->set_opt($option, $value);
+        return mysqli_options($this->execution->native(), $option, $value);
     }
 
     /**
      * {@inheritDoc}
+     *
+     * A ZtdMysqli in the arrays is polled through the native connection it wraps, and
+     * is answered in place of that connection. Only a call that reaches this method
+     * does so: mysqli_poll() and mysqli::poll() poll the proxies themselves.
      *
      * @param array<mixed, mixed>|null $read
      * @param array<mixed, mixed>|null $error
@@ -585,10 +636,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public static function poll(?array &$read, ?array &$error, array &$reject, int $seconds, int $microseconds = 0): int|false
     {
-        /**
-         * @var int|false
-         */
-        return mysqli::poll($read, $error, $reject, $seconds, $microseconds);
+        return (new Native\MysqliPoll(static fn (mysqli $link): mysqli => $link instanceof self ? $link->execution->native() : $link))->poll($read, $error, $reject, $seconds, $microseconds);
     }
 
     /**

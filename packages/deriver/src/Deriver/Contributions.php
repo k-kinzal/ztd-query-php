@@ -10,8 +10,11 @@ use Deriver\Deriver\Evaluator\Domain\AbstractDomain;
 use Deriver\Deriver\Evaluator\Intrinsic\PureIntrinsic;
 
 /**
- * Internal extension inputs assembled by Deriver, independently of configuration settings.
- * @visibility root
+ * Trusted contracts installed together in a Deriver configuration.
+ * @visibility public
+ * @example Registering symbolic environment values
+ *     $models = new \Deriver\Deriver\Contributions(environment: ['ID' => \Deriver\Deriver\Evaluator\Term::parameter('id')]);
+ *     count($models->environment) // => 1
  */
 final class Contributions
 {
@@ -22,6 +25,7 @@ final class Contributions
      * @param list<PureIntrinsic> $intrinsics Pure domain-specific operations
      * @param list<StateSlot> $stateSlots Abstract state initialization and lifecycle contracts
      * @param array<string, Evaluator\Term> $environment Symbolic input values
+     * @param string $configuration Digest of external binding facts and other model settings
      */
     public function __construct(
         public readonly array $evaluators = [],
@@ -30,6 +34,7 @@ final class Contributions
         public readonly array $intrinsics = [],
         public readonly array $stateSlots = [],
         public readonly array $environment = [],
+        public readonly string $configuration = '',
     ) {
     }
 }

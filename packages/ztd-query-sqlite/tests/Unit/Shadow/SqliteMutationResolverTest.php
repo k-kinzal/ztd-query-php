@@ -29,6 +29,7 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableMutation;
 use ZtdQuery\Shadow\Mutation\Table\DropTableMutation;
@@ -55,6 +56,7 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class SqliteMutationResolverTest extends TestCase
 {
     public function testResolveInsert(): void
@@ -179,7 +181,7 @@ final class SqliteMutationResolverTest extends TestCase
         ));
         $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
 
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $resolver->resolve('CREATE TABLE users (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
     }
 
@@ -759,7 +761,7 @@ final class SqliteMutationResolverTest extends TestCase
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
 
-    public function testResolveAlterTableAddColumnWithPrimaryKeyword(): void
+    public function testResolveAlterTableAddColumnRefusesAPrimaryKeyColumn(): void
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(
@@ -770,8 +772,11 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
-        $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN note PRIMARY KEY', QueryKind::DDL_SIMULATED);
-        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $this->expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+        $this->expectExceptionMessage('Cannot add a PRIMARY KEY column');
+
+        $resolver->resolve('ALTER TABLE t ADD COLUMN note PRIMARY KEY', QueryKind::DDL_SIMULATED);
     }
 
     public function testResolveAlterTableAddColumnVerifyNewColumns(): void
@@ -1382,7 +1387,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $resolver->resolve('CREATE TABLE t (id INTEGER)', QueryKind::DDL_SIMULATED);
     }
 
@@ -2056,7 +2061,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
-        $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name PRIMARY KEY', QueryKind::DDL_SIMULATED);
+        $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name NOT NULL DEFAULT 0', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
         $mutation->apply($store, []);
@@ -2456,7 +2461,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $resolver->resolve('CREATE TABLE t (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
     }
 
@@ -3109,5 +3114,39 @@ final class SqliteMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertMutation::class, $resolver->resolveStatement(AnalyzedSql::statement('INSERT INTO users VALUES (1)'), 'INSERT INTO users VALUES (1)'));
         self::assertInstanceOf(DeleteMutation::class, $resolver->resolveStatement(AnalyzedSql::statement('DELETE FROM users'), 'DELETE FROM users'));
         self::assertNull($resolver->resolveStatement(AnalyzedSql::statement('SELECT 1'), 'SELECT 1'));
+    }
+
+    /**
+     * @return iterable<string, array{string, UpdateConflictAction}>
+     */
+    public static function providerConflictActions(): iterable
+    {
+        yield 'no clause' => ['UPDATE users SET id = 1', UpdateConflictAction::Abort];
+        yield 'OR IGNORE' => ['UPDATE OR IGNORE users SET id = 1', UpdateConflictAction::Ignore];
+        yield 'OR REPLACE' => ['UPDATE OR REPLACE users SET id = 1', UpdateConflictAction::Replace];
+        yield 'OR ABORT' => ['UPDATE OR ABORT users SET id = 1', UpdateConflictAction::Abort];
+        yield 'OR FAIL' => ['UPDATE OR FAIL users SET id = 1', UpdateConflictAction::Abort];
+        yield 'OR ROLLBACK' => ['UPDATE OR ROLLBACK users SET id = 1', UpdateConflictAction::Abort];
+    }
+
+    #[DataProvider('providerConflictActions')]
+    public function testConflictActionReadsTheOrClauseOfAnUpdate(string $sql, UpdateConflictAction $expected): void
+    {
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+
+        self::assertSame($expected, $resolver->conflictAction(AnalyzedSql::statement($sql)));
+    }
+
+    public function testResolveUpdateChecksEachRowAsTheOrClauseAsks(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], ['id'], []);
+        $registry->register('users', $definition);
+        $sql = 'UPDATE OR IGNORE users SET id = 1';
+
+        $mutation = (new SqliteMutationResolver($store, $registry, new SqliteSchemaParser()))->resolve($sql, QueryKind::WRITE_SIMULATED);
+
+        self::assertEquals(new UpdateMutation('users', ['id'], $definition, $sql, true, UpdateConflictAction::Ignore), $mutation);
     }
 }

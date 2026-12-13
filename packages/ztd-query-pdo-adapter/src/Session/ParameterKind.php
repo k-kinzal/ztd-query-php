@@ -10,8 +10,12 @@ use PDO;
  * Says which of PDO's parameter kinds a value is to be bound as.
  *
  * PDO::bindValue() takes the kind separately from the value, and a caller who
- * passes parameters to execute() never names one. This reads the kind off the
- * value itself, the way PDO would have read it had the caller named none.
+ * passes parameters to execute() never names one. PDO binds every such value
+ * as a string, an integer and a boolean included, and NULL as NULL; this binds
+ * them so too, so that the database reads them as it reads them without ZTD:
+ * PostgreSQL reads the `false` PDO sends as the empty string as no boolean, and
+ * MySQL with emulated prepares reads `LIMIT ?` given 1 as `LIMIT '1'`. A
+ * stream is bound as a large object.
  *
  * @visibility ZtdQuery\Adapter\Pdo
  */
@@ -24,8 +28,6 @@ final class ParameterKind
     {
         return match ($type) {
             'NULL' => PDO::PARAM_NULL,
-            'boolean' => PDO::PARAM_BOOL,
-            'integer' => PDO::PARAM_INT,
             'resource' => PDO::PARAM_LOB,
             default => PDO::PARAM_STR,
         };

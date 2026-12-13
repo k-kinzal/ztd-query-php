@@ -6,7 +6,7 @@ namespace Deriver\Deriver\Evaluator\Call\Provider;
 
 /**
  * Separates additional candidates from an explicit exhaustive-world contract.
- * @visibility root
+ * @visibility public
  * @example Partial dispatch remains open
  *     (new \Deriver\Deriver\Evaluator\Call\Provider\DispatchDecision())->exhaustive // => false
  */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SqlSemantics\Platform\PostgreSql\Lowering\Binder;
 
 use SqlParser\Parser\Node;
+use SqlSemantics\Platform\PostgreSql\Lowering\ConstraintTiming;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\CheckConstraint;
@@ -101,14 +102,23 @@ final class TableConstraintBinder
             'foreignKeys' => [],
             'checks' => [],
         ];
+        $attributable = false;
         foreach ($colDef->find('ColConstraint') as $cc) {
             $elem = NameCodec::childNode($cc, 'ColConstraintElem');
             if ($elem === null) {
+                $attr = NameCodec::childNode($cc, 'ConstraintAttr');
+                $foreignKeys = $state['foreignKeys'];
+                $last = array_pop($foreignKeys);
+                if ($attr !== null && $attributable && $last !== null) {
+                    $state['foreignKeys'] = [...$foreignKeys, ConstraintTiming::deferred($last, [$attr])];
+                }
                 continue;
             }
             $nameNode = NameCodec::childNode($cc, 'name');
             $cName = $nameNode !== null ? NameCodec::extractName($nameNode) : null;
+            $foreignKeys = count($state['foreignKeys']);
             $state = self::applyColumnConstraint($state, $elem, $colName, $cName, NameCodec::spanOf($cc), $sql);
+            $attributable = count($state['foreignKeys']) > $foreignKeys;
         }
 
         return $state;
@@ -280,7 +290,10 @@ final class TableConstraintBinder
             }
         }
 
-        return new ForeignKeyConstraint($name, $columns, NameCodec::qualifiedName($refNameNode), $refCols, $onDelete, $onUpdate, $span);
+        $foreignKey = new ForeignKeyConstraint($name, $columns, NameCodec::qualifiedName($refNameNode), $refCols, $onDelete, $onUpdate, $span);
+        $attributes = NameCodec::childNode($elem, 'ConstraintAttributeSpec');
+
+        return $attributes !== null ? ConstraintTiming::deferred($foreignKey, $attributes->find('ConstraintAttributeElem')) : $foreignKey;
     }
 
     /**
@@ -347,14 +360,18 @@ final class TableConstraintBinder
 
     /**
      * Extracts an `IndexDeclaration` (including partial-index WHERE predicate) from a PostgreSQL `IndexStmt`.
+     * An index created without a name is left undeclared: PostgreSQL derives its name from the catalog.
      */
-    public static function extractIndex(Node $indexStmt, QualifiedName $table, string $sql): IndexDeclaration
+    public static function extractIndex(Node $indexStmt, QualifiedName $table, string $sql): ?IndexDeclaration
     {
         $optUnique = NameCodec::childNode($indexStmt, 'opt_unique');
         $unique = $optUnique !== null && NameCodec::containsToken($optUnique, 'UNIQUE');
         $optName = NameCodec::childNode($indexStmt, 'opt_single_name') ?? NameCodec::childNode($indexStmt, 'name');
         $nameColId = $optName !== null ? (NameCodec::childNode($optName, 'ColId') ?? $optName) : null;
         $indexName = $nameColId !== null && $nameColId->tokens() !== [] ? NameCodec::extractName($nameColId) : '';
+        if ($indexName === '') {
+            return null;
+        }
         $columns = [];
         $params = NameCodec::childNode($indexStmt, 'index_params');
         if ($params !== null) {

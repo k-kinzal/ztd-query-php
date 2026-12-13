@@ -31,6 +31,7 @@ final class DollarQuotedDomain implements ValueDomain
     }
     /**
      * Uses the opening tag as a bound delimiter; the first identical tag closes the scanner state.
+     * An empty body is refused: the server compares the empty text with its "unterminated" marker and aborts.
      * @return list<int>
      */
     #[Override]
@@ -45,7 +46,7 @@ final class DollarQuotedDomain implements ValueDomain
         }
         $delimiter = substr($value, $offset, $tagEnd - $offset + 1);
         $end = strpos($value, $delimiter, $tagEnd + 1);
-        if ($end === false || str_contains(substr($value, $tagEnd + 1, $end - $tagEnd - 1), "\0")) {
+        if ($end === false || $end === $tagEnd + 1 || str_contains(substr($value, $tagEnd + 1, $end - $tagEnd - 1), "\0")) {
             return [];
         }
         return [$end + strlen($delimiter)];

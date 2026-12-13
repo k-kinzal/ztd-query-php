@@ -36,7 +36,7 @@ final class GenerationContext
     public readonly TokenRewriter $rewriter;
 
     /**
-     * @var (Closure(string|null): string)|null
+     * @var (Closure(\SqlFaker\Generation\Plan\GenerationPlan<bool>): \SqlFaker\Generation\Plan\GenerationPlan<bool>)|null
      */
     public readonly ?Closure $startSymbol;
 

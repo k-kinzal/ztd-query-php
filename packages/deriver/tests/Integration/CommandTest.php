@@ -58,6 +58,17 @@ final class CommandTest extends TestCase
         $tester = new ApplicationTester($application);
         self::assertSame(0, $tester->run(['query' => 'environment#return', '--config' => '/project/deliver.yaml'], ['capture_stderr_separately' => true]));
         self::assertStringContainsString('"result": "test"', $tester->getDisplay());
+        self::assertStringContainsString('"coverage": "witnesses"', $tester->getDisplay());
+        self::assertSame('', $tester->getErrorOutput());
+    }
+
+    public function testCommandReportsSelectedCoverage(): void
+    {
+        $application = new Application();
+        $application->setAutoExit(false);
+        $tester = new ApplicationTester($application);
+        self::assertSame(0, $tester->run(['query' => 'answer#return', '--config' => '/project/deliver.yaml', '--coverage' => 'origins'], ['capture_stderr_separately' => true]));
+        self::assertStringContainsString('"coverage": "origins"', $tester->getDisplay());
         self::assertSame('', $tester->getErrorOutput());
     }
 

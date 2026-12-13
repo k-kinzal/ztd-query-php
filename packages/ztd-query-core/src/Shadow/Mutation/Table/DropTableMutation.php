@@ -12,6 +12,9 @@ use ZtdQuery\Shadow\ShadowStore;
 /**
  * Applies DROP TABLE operation to the virtual schema.
  * This mutation marks a table as removed from the virtual schema and clears its rows.
+ *
+ * A statement that drops only temporary tables (MySQL's DROP TEMPORARY TABLE) treats a table that is not temporary
+ * as one that does not exist.
  */
 final class DropTableMutation implements ShadowMutation
 {
@@ -19,6 +22,7 @@ final class DropTableMutation implements ShadowMutation
     private TableDefinitionRegistry $registry;
     private string $sourceSql;
     private bool $ifExists;
+    private bool $temporary;
 
     /**
      * Binds the instance to what it will work from.
@@ -27,17 +31,20 @@ final class DropTableMutation implements ShadowMutation
      * @param TableDefinitionRegistry $registry
      * @param string $sourceSql
      * @param bool $ifExists
+     * @param bool $temporary Whether the statement drops only a temporary table
      */
     public function __construct(
         string $tableName,
         TableDefinitionRegistry $registry,
         string $sourceSql,
-        bool $ifExists = false
+        bool $ifExists = false,
+        bool $temporary = false
     ) {
         $this->tableName = $tableName;
         $this->registry = $registry;
         $this->sourceSql = $sourceSql;
         $this->ifExists = $ifExists;
+        $this->temporary = $temporary;
     }
 
     /**
@@ -47,7 +54,7 @@ final class DropTableMutation implements ShadowMutation
      */
     public function apply(ShadowStore $store, array $rows): void
     {
-        if (!$this->registry->has($this->tableName)) {
+        if ($this->temporary ? !$this->registry->isTemporary($this->tableName) : !$this->registry->has($this->tableName)) {
             if ($this->ifExists) {
                 return;
             }

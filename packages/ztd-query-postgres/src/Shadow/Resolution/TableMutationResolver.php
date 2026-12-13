@@ -6,6 +6,9 @@ namespace ZtdQuery\Platform\Postgres\Shadow\Resolution;
 
 use SqlSemantics\Platform\PostgreSql\Statement;
 use SqlSemantics\Schema\SchemaEffect;
+use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Shadow\Mutation\Table\MultiDropTableMutation;
@@ -14,6 +17,7 @@ use ZtdQuery\Platform\Postgres\Sql\Partition\PartitionClauses;
 use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
+use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
@@ -41,6 +45,8 @@ final class TableMutationResolver
     /**
      * Resolves a `CREATE TABLE`.
      *
+     * @throws InvalidStatementException When two CHECK constraints share a name
+     * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS
      * @throws UnknownSchemaException
      * @throws UnsupportedSqlException
      */
@@ -48,7 +54,7 @@ final class TableMutationResolver
     {
         $tableName = $effect->target->name;
         if (!$effect->conditional && $this->registry->has($tableName)) {
-            throw new UnsupportedSqlException($sql, 'Table already exists');
+            throw new TableAlreadyExistsException($sql, $tableName);
         }
         $declaration = $effect->declaration;
         $parent = (new PartitionClauses())->parent($statement);
@@ -61,7 +67,15 @@ final class TableMutationResolver
                 throw new UnknownSchemaException($sql, $like, 'table');
             }
 
-            return new CreateTableLikeMutation($tableName, $like, $this->registry, $effect->conditional);
+            $copiesChecks = $this->copiesConstraints($statement);
+
+            return new CreateTableLikeMutation(
+                $tableName,
+                $like,
+                $this->registry,
+                $effect->conditional,
+                static fn (TableDefinition $source): TableDefinition => $copiesChecks ? $source : $source->withCheckConstraints([]),
+            );
         }
         if ($declaration?->querySpan !== null) {
             return new CreateTableAsSelectMutation(
@@ -75,6 +89,13 @@ final class TableMutationResolver
         $definition = $this->schemaParser->parse($sql);
         if ($definition === null) {
             throw new UnsupportedSqlException($sql, 'Cannot resolve table definition');
+        }
+        $names = array_map(static fn ($check): string => $check->name ?? '', $definition->checkConstraints);
+        $repeated = array_values(array_diff_key($names, array_unique($names)));
+        if ($repeated !== []) {
+            $refusal = sprintf('check constraint "%s" already exists', $repeated[0]);
+
+            throw new InvalidStatementException($sql, 'duplicate_check_constraint', $refusal, new DatabaseError('42710', null, $refusal));
         }
 
         return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $effect->conditional);
@@ -113,6 +134,26 @@ final class TableMutationResolver
         }
 
         throw new UnsupportedSqlException($sql, 'ALTER TABLE not yet supported for PostgreSQL');
+    }
+
+    /**
+     * Answers whether CREATE TABLE ... LIKE copies the CHECK constraints: only when the last option naming them, or
+     * ALL, says INCLUDING.
+     */
+    public function copiesConstraints(Statement $statement): bool
+    {
+        $like = (new StatementTokens($statement))->nodes('TableLikeClause')[0] ?? null;
+        $copies = false;
+        $direction = null;
+        foreach ($like === null ? [] : $like->tokens() as $token) {
+            if ($token->name === 'INCLUDING' || $token->name === 'EXCLUDING') {
+                $direction = $token->name;
+            } elseif ($direction !== null && ($token->name === 'ALL' || $token->name === 'CONSTRAINTS')) {
+                $copies = $direction === 'INCLUDING';
+            }
+        }
+
+        return $copies;
     }
 
     /**

@@ -127,7 +127,7 @@ final class Guards
             return $value;
         }
         $frame = (new \Deriver\Deriver\Evaluator\Recurrence\Observation($this->engine))->condition($frame, $parent, $expected, $depth);
-        $selector = $frame->identity . ':condition:' . $end->operand;
+        $selector = (new \Deriver\Deriver\Evaluator\Predicate\Selection($this->engine))->key($frame, $end->operand);
         $choices = new Choices($this->engine->context->provenance);
         if (!$this->engine->context->configuration->hasBranchEvaluators && !isset($this->engine->context->evaluationEvidence[$frame->graph->body]) && ($frame->graph->definitions[$end->operand]->operation ?? '') !== 'static-initialized') {
             $selected = $this->engine->context->provenance->wrap($value, \Deriver\Deriver\Evaluator\Evidence\EvidenceKind::Choice, $frame->graph->definitions[$end->operand]->source ?? $frame->graph->body->source, ['selector' => $selector, 'branch' => $expected]);

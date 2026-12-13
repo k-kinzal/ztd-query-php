@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Rewrite;
 
 use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Sql\TransactionStatement;
@@ -60,6 +61,7 @@ interface SqlRewriter
      * @throws UnsupportedSqlException When ZTD cannot simulate the statement
      * @throws UnknownSchemaException When the statement names a table nothing has described
      * @throws InvalidStatementException When the platform refuses the statement as invalid against the session schema
+     * @throws RemovedTableException When the statement reads or writes a table the session dropped
      */
     public function rewrite(string $sql): RewritePlan;
 
@@ -73,6 +75,7 @@ interface SqlRewriter
      * @throws UnsupportedSqlException When ZTD cannot simulate one of the statements
      * @throws UnknownSchemaException When one of them names a table nothing has described
      * @throws InvalidStatementException When the platform refuses one of them as invalid against the session schema
+     * @throws RemovedTableException When one of them reads or writes a table the session dropped
      */
     public function rewriteMultiple(string $sql): MultiRewritePlan;
 }

@@ -105,10 +105,11 @@ final class Evaluator
 
     /**
      * Collects return expressions and their value-selecting conditions.
+     * @param list<int|string> $path Selected field for this return observation
      */
-    public function returns(Scope\Frame $frame, int $depth): Term
+    public function returns(Scope\Frame $frame, int $depth, array $path = []): Term
     {
-        return (new Expression\ReturnEvaluator($this))->evaluate($frame, $depth);
+        return (new Expression\ReturnEvaluator($this, $path))->evaluate($frame, $depth);
     }
 
     /**

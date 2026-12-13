@@ -26,6 +26,7 @@ use ZtdQuery\Schema\Key\ReferentialAction;
 #[CoversClass(TableDeclarations::class)]
 #[UsesClass(MySqlStatementAnalyzer::class)]
 #[UsesClass(MySqlSchemaParser::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 final class TableDeclarationsTest extends TestCase
 {
     public function testFromDefinitionDeclaresTheColumnsOfTheDefinition(): void
@@ -174,5 +175,17 @@ final class TableDeclarationsTest extends TestCase
     public function testTypeOfNoDeclaredTypeIsUnknown(): void
     {
         self::assertSame(TypeCategory::Unknown, (new TableDeclarations())->type(null)->category);
+    }
+
+    public function testFromDefinitionKeepsTheCheckConstraintsAsTheyWereNamed(): void
+    {
+        $definition = new \ZtdQuery\Schema\TableDefinition(['qty'], ['qty' => 'INT'], [], [], [], checkConstraints: [new \ZtdQuery\Schema\CheckConstraint('t_chk_4', 'qty > 0', false)]);
+
+        $declaration = (new TableDeclarations())->fromDefinition('t', $definition);
+
+        self::assertSame('t_chk_4', $declaration->checkConstraints[0]->name ?? null);
+        self::assertSame('qty > 0', $declaration->checkConstraints[0]->expression ?? null);
+        self::assertFalse($declaration->checkConstraints[0]->enforced ?? true);
+        self::assertNull($declaration->checkConstraints[0]->span ?? null);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\MySql;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -12,6 +13,7 @@ use SqlFixture\Platform\MySql\MySqlSchemaParser;
 use SqlFixture\Schema\ColumnDefinition;
 use SqlFixture\Schema\SchemaParseException;
 use SqlFixture\Schema\TableSchema;
+use SqlSemantics\Platform\MySql\Contract\SemanticException;
 
 #[CoversClass(MySqlSchemaParser::class)]
 #[UsesClass(ColumnDefinition::class)]
@@ -19,12 +21,13 @@ use SqlFixture\Schema\TableSchema;
 #[UsesClass(SchemaParseException::class)]
 #[CoversClass(\SqlFixture\Platform\MySql\Schema\ColumnParser::class)]
 #[CoversClass(\SqlFixture\Platform\MySql\Schema\DefaultExpression::class)]
-#[CoversClass(\SqlFixture\Platform\MySql\Schema\DefinitionIntegrity::class)]
 #[CoversClass(\SqlFixture\Platform\MySql\Schema\TableDefinition::class)]
 #[CoversClass(\SqlFixture\Platform\MySql\Schema\TypeParameters::class)]
 #[UsesClass(\SqlFixture\Schema\SchemaParserInterface::class)]
 #[UsesClass(\SqlFixture\Schema\TypeShape::class)]
-#[UsesClass(\SqlFixture\Platform\MySql\Schema\TableDefinitionInput::class)]
+#[UsesClass(\SqlFixture\Version\ServerVersion::class)]
+#[UsesClass(\SqlFixture\Version\ReleaseNumber::class)]
+#[UsesClass(\SqlFixture\Version\Releases::class)]
 #[UsesClass(\SqlFixture\Schema\Exception\InvalidSqlException::class)]
 #[UsesClass(\SqlFixture\Schema\Exception\ExpectedCreateTableException::class)]
 #[UsesClass(\SqlFixture\Schema\Exception\MissingColumnDefinitionsException::class)]
@@ -71,15 +74,15 @@ final class MySqlSchemaParserTest extends TestCase
         self::assertSame('SMALLINT', $schema->columns['col_smallint']->type);
         self::assertSame('MEDIUMINT', $schema->columns['col_mediumint']->type);
         self::assertSame('INT', $schema->columns['col_int']->type);
-        self::assertSame('INTEGER', $schema->columns['col_integer']->type);
+        self::assertSame('INT', $schema->columns['col_integer']->type);
         self::assertSame('BIGINT', $schema->columns['col_bigint']->type);
         self::assertSame('FLOAT', $schema->columns['col_float']->type);
         self::assertSame('DOUBLE', $schema->columns['col_double']->type);
-        self::assertSame('REAL', $schema->columns['col_real']->type);
+        self::assertSame('DOUBLE', $schema->columns['col_real']->type);
         self::assertSame('DECIMAL', $schema->columns['col_decimal']->type);
         self::assertSame(10, $schema->columns['col_decimal']->precision);
         self::assertSame(2, $schema->columns['col_decimal']->scale);
-        self::assertSame('NUMERIC', $schema->columns['col_numeric']->type);
+        self::assertSame('DECIMAL', $schema->columns['col_numeric']->type);
         self::assertSame(8, $schema->columns['col_numeric']->precision);
         self::assertSame(3, $schema->columns['col_numeric']->scale);
         self::assertSame('BIT', $schema->columns['col_bit']->type);
@@ -356,15 +359,15 @@ final class MySqlSchemaParserTest extends TestCase
         self::assertSame(10, $schema->columns['col_decimal']->precision);
         self::assertSame(2, $schema->columns['col_decimal']->scale);
 
-        self::assertSame('NUMERIC', $schema->columns['col_numeric']->type);
+        self::assertSame('DECIMAL', $schema->columns['col_numeric']->type);
         self::assertSame(8, $schema->columns['col_numeric']->precision);
         self::assertSame(3, $schema->columns['col_numeric']->scale);
 
-        self::assertSame('DEC', $schema->columns['col_dec']->type);
+        self::assertSame('DECIMAL', $schema->columns['col_dec']->type);
         self::assertSame(5, $schema->columns['col_dec']->precision);
         self::assertSame(1, $schema->columns['col_dec']->scale);
 
-        self::assertSame('FIXED', $schema->columns['col_fixed']->type);
+        self::assertSame('DECIMAL', $schema->columns['col_fixed']->type);
         self::assertSame(6, $schema->columns['col_fixed']->precision);
         self::assertSame(2, $schema->columns['col_fixed']->scale);
     }
@@ -461,7 +464,7 @@ final class MySqlSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (val NUMERIC(7))';
         $schema = (new MySqlSchemaParser())->parse($sql);
 
-        self::assertSame('NUMERIC', $schema->columns['val']->type);
+        self::assertSame('DECIMAL', $schema->columns['val']->type);
         self::assertSame(7, $schema->columns['val']->precision);
         self::assertSame(0, $schema->columns['val']->scale);
     }
@@ -472,7 +475,7 @@ final class MySqlSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (val FIXED(4))';
         $schema = (new MySqlSchemaParser())->parse($sql);
 
-        self::assertSame('FIXED', $schema->columns['val']->type);
+        self::assertSame('DECIMAL', $schema->columns['val']->type);
         self::assertSame(4, $schema->columns['val']->precision);
         self::assertSame(0, $schema->columns['val']->scale);
     }
@@ -483,7 +486,7 @@ final class MySqlSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (val DEC(3))';
         $schema = (new MySqlSchemaParser())->parse($sql);
 
-        self::assertSame('DEC', $schema->columns['val']->type);
+        self::assertSame('DECIMAL', $schema->columns['val']->type);
         self::assertSame(3, $schema->columns['val']->precision);
         self::assertSame(0, $schema->columns['val']->scale);
     }
@@ -608,7 +611,7 @@ final class MySqlSchemaParserTest extends TestCase
     public function testDdlTheParserCannotFinishReadingIsRejected(): void
     {
         $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
-        $this->expectExceptionMessage('A comma or a closing bracket was expected.');
+        $this->expectExceptionMessage("Unexpected 'AUTOINCREMENT' at line 1, column 43");
 
         (new MySqlSchemaParser())->parse(
             'CREATE TABLE test (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)'
@@ -619,7 +622,7 @@ final class MySqlSchemaParserTest extends TestCase
     public function testAnUnknownKeywordDoesNotSilentlyDropLaterColumns(): void
     {
         $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
-        $this->expectExceptionMessage('A comma or a closing bracket was expected.');
+        $this->expectExceptionMessage("Unexpected 'WOMBAT' at line 1, column 27");
 
         (new MySqlSchemaParser())->parse('CREATE TABLE test (id INT WOMBAT, name TEXT NOT NULL)');
     }
@@ -665,7 +668,7 @@ final class MySqlSchemaParserTest extends TestCase
     public function testTruncationIsFoundEvenAfterAColumnWithItsOwnBrackets(): void
     {
         $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
-        $this->expectExceptionMessage('A comma or a closing bracket was expected.');
+        $this->expectExceptionMessage("Unexpected 'WOMBAT' at line 1, column 33");
 
         (new MySqlSchemaParser())->parse('CREATE TABLE test (a VARCHAR(9) WOMBAT, b INT)');
     }
@@ -693,5 +696,76 @@ final class MySqlSchemaParserTest extends TestCase
         self::assertSame(['value'], array_keys($schema->columns));
         self::assertSame('VARBINARY', $schema->columns['value']->type);
         self::assertSame(1, $schema->columns['value']->length);
+    }
+
+    /**
+     * @param array<string, string> $types
+     */
+    #[Test]
+    #[DataProvider('providerStatementsMySqlAcceptsThatTheFuzzerReported')]
+    public function testParseReadsStatementsTheFuzzerReported(string $release, string $sql, string $table, array $types): void
+    {
+        $schema = (new MySqlSchemaParser($release))->parse($sql);
+
+        self::assertSame($table, $schema->tableName);
+        self::assertSame($types, array_map(static fn (ColumnDefinition $column): string => $column->type, $schema->columns));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, array<string, string>}>
+     */
+    public static function providerStatementsMySqlAcceptsThatTheFuzzerReported(): iterable
+    {
+        yield '#521 a keyword as the table name' => ['mysql-8.0.44', 'CREATE TABLE EVENT ( _sf11Oaaaaaaa BIT )', 'EVENT', ['_sf11Oaaaaaaa' => 'BIT']];
+        yield '#1180 a keyword as the database and the table name' => ['mysql-8.1.0', 'CREATE TABLE NO_WAIT .EVENT ( CONSTRAINT CHECK ( ( ( ( ( SYSTEM_USER( ) ) ) ) ) ) , _sqlfaker_identifier BIT )', 'EVENT', ['_sqlfaker_identifier' => 'BIT']];
+        yield '#783 LONG VARCHARACTER BYTE' => ['mysql-8.2.0', 'CREATE TABLE PROXY ( _sfZv3EEJ LONG VARCHARACTER BYTE , _sf88$J3 BIT )', 'PROXY', ['_sfZv3EEJ' => 'MEDIUMBLOB', '_sf88$J3' => 'BIT']];
+        yield '#938 LONGTEXT UNICODE' => ['mysql-8.0.44', 'CREATE TABLE `name` ( _sfedd LONGTEXT UNICODE , _sqlfaker_identifier BIT )', 'name', ['_sfedd' => 'LONGTEXT', '_sqlfaker_identifier' => 'BIT']];
+        yield '#1031 CHAR ASCII' => ['mysql-8.0.44', 'CREATE TABLE _sqlfaker_identifier.LOCAL ( `name` CHAR ASCII , _sqlfaker_identifier BIT )', 'LOCAL', ['name' => 'CHAR', '_sqlfaker_identifier' => 'BIT']];
+        yield '#1411 CHAR BYTE' => ['mysql-8.1.0', 'CREATE TEMPORARY TABLE SIGNED ( _sqlfaker_identifier CHAR BYTE NULL , _sfyy BIT )', 'SIGNED', ['_sqlfaker_identifier' => 'BINARY', '_sfyy' => 'BIT']];
+        yield '#1116 REFERENCES without columns on a column' => ['mysql-8.3.0', 'CREATE TABLE RESOURCE ( _sfRR DATETIME REFERENCES _sqlfaker_identifier , _sqlfaker_identifier BIT )', 'RESOURCE', ['_sfRR' => 'DATETIME', '_sqlfaker_identifier' => 'BIT']];
+        yield '#860 REFERENCES without columns in a foreign key' => ['mysql-8.3.0', 'CREATE TABLE IF NOT EXISTS _sqlfaker_identifier.`name` ( CONSTRAINT FOREIGN KEY ( _sf4 ) REFERENCES _sqlfaker_identifier , _sf4 BIT )', 'name', ['_sf4' => 'BIT']];
+        yield '#561 a table CHECK constraint' => ['mysql-9.0.1', 'CREATE TABLE _sqlfaker_identifier ( CHECK ( ( ( ( ( ( USER ( ) ) ) ) ) ) OR ( ( ( ( ( USER ( ) ) ) ) ) ) ) , _sfJTSSS1a1haaaaaaa BIT )', '_sqlfaker_identifier', ['_sfJTSSS1a1haaaaaaa' => 'BIT']];
+        yield '#1043 a table CHECK constraint with a subquery' => ['mysql-8.1.0', 'CREATE TABLE `name` ( CHECK ( ( ( ( ( ( ( USER ( ) ) ) IN ( TABLE _sqlfaker_identifier ) ) ) IS NULL ) IS NULL ) IS UNKNOWN ) , _sfUm BIT )', 'name', ['_sfUm' => 'BIT']];
+    }
+
+    #[Test]
+    #[DataProvider('providerStatementsMySqlRefusesWithError1060Or1072')]
+    public function testParseRejectsWhatMySqlRefusesAndKeepsTheDiagnostic(string $sql, string $reason): void
+    {
+        try {
+            (new MySqlSchemaParser('mysql-8.2.0'))->parse($sql);
+            self::fail('The statement was read.');
+        } catch (\SqlFixture\Schema\Exception\InvalidSqlException $e) {
+            self::assertSame($reason, $e->reason);
+            self::assertInstanceOf(SemanticException::class, $e->getPrevious());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function providerStatementsMySqlRefusesWithError1060Or1072(): iterable
+    {
+        yield '#640 a column defined twice' => ['CREATE TEMPORARY TABLE IF NOT EXISTS EVENT ( _sqlfaker_identifier BIT , _sqlfaker_identifier BIT , _sfZ7 BIT )', "Duplicate column name '_sqlfaker_identifier'"];
+        yield 'a key column the table lacks' => ['CREATE TABLE t ( a BIT , PRIMARY KEY ( b ) )', "Key column 'b' doesn't exist in table"];
+    }
+
+    #[Test]
+    public function testParseReadsWithTheGrammarOfTheRelease(): void
+    {
+        $sql = 'CREATE TABLE t (a INT DEFAULT (1 + 2))';
+
+        self::assertSame(['a'], (new MySqlSchemaParser('mysql-8.0.44'))->parse($sql)->getColumnNames());
+
+        $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
+        (new MySqlSchemaParser('mysql-5.7.44'))->parse($sql);
+    }
+
+    #[Test]
+    public function testParseRequiresAReleaseWithAGrammar(): void
+    {
+        $this->expectException(\SqlFixture\Version\UnsupportedVersionException::class);
+
+        new MySqlSchemaParser('mysql-5.5.62');
     }
 }

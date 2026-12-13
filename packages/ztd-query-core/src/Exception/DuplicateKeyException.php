@@ -44,8 +44,10 @@ final class DuplicateKeyException extends SimulationException
      * @param string $tableName The name of the table.
      * @param string $keyName The name of the key constraint.
      * @param KeyValues $keyValues The duplicate key values.
+     * @param bool $altered Whether the statement changed what the table declares, so that rows it already held
+     *     repeat the key, rather than writing a row that repeats it
      */
-    public function __construct(string $sql, string $tableName, string $keyName, array $keyValues = [])
+    public function __construct(string $sql, string $tableName, string $keyName, array $keyValues = [], private readonly bool $altered = false)
     {
         $renderedValues = [];
         foreach ($keyValues as $value) {
@@ -112,4 +114,15 @@ final class DuplicateKeyException extends SimulationException
         return get_debug_type($value);
     }
 
+    /**
+     * Answers whether the statement changed what the table declares, rather than writing a row.
+     *
+     * A database words the two differently: a key added over rows that repeat it is not a row written twice.
+     *
+     * @return bool True when rows the table already held repeat the key the statement declared
+     */
+    public function isAltered(): bool
+    {
+        return $this->altered;
+    }
 }

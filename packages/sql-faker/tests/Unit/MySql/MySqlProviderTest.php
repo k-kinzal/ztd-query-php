@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\Medium;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlFaker\Generation\Derivation\TerminationAnalyzer;
+use SqlFaker\Generation\Exception\GenerationException;
 use SqlFaker\Generation\Plan\GenerationPlan;
 use SqlFaker\Generation\Plan\LexemeConstraint;
 use SqlFaker\Generation\Plan\ProductionPattern;
@@ -52,7 +53,7 @@ use SqlFaker\MySql\MySqlProvider;
 #[UsesClass(\SqlFaker\Generation\Derivation\Derivation::class)]
 #[UsesClass(\SqlFaker\Generation\Derivation\DerivationTrace::class)]
 #[UsesClass(\SqlFaker\Generation\Derivation\TerminationCost::class)]
-#[UsesClass(\SqlFaker\Generation\Exception\GenerationException::class)]
+#[UsesClass(GenerationException::class)]
 #[UsesClass(\SqlFaker\Generation\Candidate\ChoiceLexemeGenerator::class)]
 #[UsesClass(\SqlFaker\Generation\Candidate\FixedLexemeGenerator::class)]
 #[UsesClass(\SqlFaker\Generation\Candidate\IntegerLexemeGenerator::class)]
@@ -138,6 +139,7 @@ use SqlFaker\MySql\MySqlProvider;
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\TableOptionRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\WindowFrameRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\WithoutRowidRule::class)]
+#[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\IndexedColumnRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\GrammarAdaptation::class)]
 #[UsesClass(\SqlFaker\Sqlite\Grammar\SqliteGrammar::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\LexicalGrammar::class)]
@@ -151,6 +153,15 @@ use SqlFaker\MySql\MySqlProvider;
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\IntoClauseRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\GeneratedColumnRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\TransactionCompletionRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Transaction\XidRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\View\IfNotExistsRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Replication\CredentialRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Partition\LocalNameRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Name\AccountHostRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Name\ResourceGroupNameRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\SpatialReference\AttributeRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Routine\LoadRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Partition\SubpartitionNameRule::class)]
 #[UsesClass(\SqlFaker\PostgreSql\Generation\Rewrite\GeneratedColumnRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Lexeme\WindowNameLexemeGenerator::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Alter\OrderByRule::class)]
@@ -565,6 +576,57 @@ final class MySqlProviderTest extends TestCase
         )));
     }
 
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function providerInputsTheServerRefusedWhileParsing(): iterable
+    {
+        yield '#1192 partition named LOCAL' => ['mysql-9.1.0', 'db9292597892924d4d4de4e47edb4d1818181a18ff15151508db4d1818181a18ff151515', '/ REBUILD PARTITION `[^`]+`$/'];
+        yield '#1441 system variable named GLOBAL' => ['mysql-9.1.0', 'a0e2e3e232a0ba2985ba092b2b2b604928490905a49fa224b1f1f1f131', '/ CONDITION @@`/'];
+        yield '#1217 spatial reference system name' => ['mysql-9.1.0', '0b59191948591974741010ff7410', '/ NAME \'[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?\'$/'];
+        yield '#543 spatial reference system name' => ['mysql-9.1.0', '46468b464619191946824646f646', '/ NAME \'[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?\'$/'];
+        yield '#329 spatial reference system name' => ['mysql-8.4.7', '2fb4b4a70a4da12fb47d292929', '/ NAME \'[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?\'$/'];
+        yield '#822 resource group name' => ['mysql-9.1.0', '7e2300310031257e7ebe003125', '/^DROP RESOURCE GROUP `[\x20-\x7e]{1,64}`$/'];
+        yield '#1162 account host' => ['mysql-9.1.0', '4104042f042f5e5d4d3f045e5d4d3f043131f72e050e31315e5d4d3f045e5d4d3f043131f72e050e3131f72e050e', '/^SHOW CREATE USER \S+ @\'[^@]*\'$/'];
+    }
+
+    #[DataProvider('providerInputsTheServerRefusedWhileParsing')]
+    public function testGeneratedStatementsPassTheChecksTheParserMakes(string $version, string $input, string $pattern): void
+    {
+        $provider = new MySqlProvider(Factory::create(), $version);
+        $plan = (new \SqlFaker\Generation\Choice\BytePlanCompiler())->compile((string) hex2bin($input), $provider->planner(), GenerationPlan::fromRule('simple_statement_or_begin')->requiringNonEmpty());
+
+        self::assertMatchesRegularExpression($pattern, $provider->generate($plan));
+    }
+
+    /**
+     * @return list<array{string, string}>
+     */
+    public static function providerTransactionIdentifierInputs(): array
+    {
+        return [
+            ['mysql-8.4.7', '4b29d6ae4e4b878c5b8c5b298c874e'],
+            ['mysql-9.1.0', '302f8026d48387872c878787c3'],
+            ['mysql-9.1.0', 'ff28ff536085858585852410999999999999999999999999999999999932'],
+            ['mysql-9.1.0', '41d500250c0c7f7f7f7f7f7f007f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f600b61'],
+        ];
+    }
+
+    #[DataProvider('providerTransactionIdentifierInputs')]
+    public function testTransactionIdentifierPartsHoldAtMost64Bytes(string $version, string $input): void
+    {
+        $provider = new MySqlProvider(Factory::create(), $version);
+        $plan = (new \SqlFaker\Generation\Choice\BytePlanCompiler())->compile((string) hex2bin($input), $provider->planner(), GenerationPlan::fromRule('simple_statement_or_begin')->requiringNonEmpty());
+
+        $sql = $provider->generate($plan);
+
+        self::assertStringStartsWith('XA ', $sql);
+        preg_match_all("/'((?:[^'\\\\]|''|\\\\.)*)'/s", $sql, $parts);
+        $lengths = array_map(static fn (string $part): int => strlen(stripcslashes(str_replace("''", "'", $part))), $parts[1]);
+        self::assertNotSame([], $lengths, $sql);
+        self::assertLessThanOrEqual(64, max([0, ...$lengths]), $sql);
+    }
+
     public function testCreateTableStatement(): void
     {
         $faker = Factory::create();
@@ -575,6 +637,68 @@ final class MySqlProviderTest extends TestCase
 
         self::assertMatchesRegularExpression('/\bCREATE\b/i', $result);
         self::assertMatchesRegularExpression('/\bTABLE\b/i', $result);
+    }
+
+    /**
+     * @return list<array{string, int}>
+     */
+    public static function providerLegacyReleaseSeeds(): array
+    {
+        $cases = [];
+        foreach (['mysql-5.6.51', 'mysql-5.7.44'] as $version) {
+            foreach (range(0, 11) as $seed) {
+                $cases[] = [$version, $seed];
+            }
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('providerLegacyReleaseSeeds')]
+    public function testCreateTableStatementOfALegacyReleaseCreatesATable(string $version, int $seed): void
+    {
+        $faker = Factory::create();
+        $faker->seed($seed);
+
+        $result = (new MySqlProvider($faker, $version))->createTableStatement(maxDepth: 4);
+
+        self::assertMatchesRegularExpression('/^CREATE\s+(TEMPORARY\s+)*TABLE\b/i', $result);
+    }
+
+    #[DataProvider('providerLegacyReleaseSeeds')]
+    public function testAlterTableStatementOfALegacyReleaseAltersATable(string $version, int $seed): void
+    {
+        $faker = Factory::create();
+        $faker->seed($seed);
+
+        $result = (new MySqlProvider($faker, $version))->alterTableStatement(maxDepth: 4);
+
+        self::assertMatchesRegularExpression('/^ALTER\s+(IGNORE\s+)?TABLE\b/i', $result);
+    }
+
+    #[DataProvider('providerLegacyReleaseSeeds')]
+    public function testDropTableStatementOfALegacyReleaseDropsATable(string $version, int $seed): void
+    {
+        $faker = Factory::create();
+        $faker->seed($seed);
+
+        $result = (new MySqlProvider($faker, $version))->dropTableStatement(maxDepth: 4);
+
+        self::assertMatchesRegularExpression('/^DROP\s+(TEMPORARY\s+)?TABLES?\b/i', $result);
+    }
+
+    public function testPatternsOnARenamedStartRuleDirectTheRuleTheReleaseDeclares(): void
+    {
+        $faker = Factory::create();
+        $faker->seed(1);
+        $provider = new MySqlProvider($faker, 'mysql-5.7.44');
+        $plan = GenerationPlan::constrained('create_table_stmt', [
+            'create_table_stmt' => [ProductionPattern::containing('DATABASE')],
+        ])->requiringNonEmpty();
+
+        $this->expectException(GenerationException::class);
+
+        $provider->generate($plan);
     }
 
     public function testAlterTableStatement(): void

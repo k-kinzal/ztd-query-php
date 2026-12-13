@@ -4,27 +4,20 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Adapter\Mysqli;
 
+use mysqli;
 use mysqli_result;
-use mysqli_stmt;
-use mysqli_warning;
 use Override;
-use ReturnTypeWillChange;
 use ZtdQuery\Adapter\Mysqli\Native\MysqliStatementBindingBridge;
-use ZtdQuery\Adapter\Mysqli\Native\MysqliStatementPropertyReader;
+use ZtdQuery\Adapter\Mysqli\Session\MysqliRefusal;
 use ZtdQuery\Adapter\Mysqli\Session\StatementExecution;
 use ZtdQuery\QueryExecutor;
-use ZtdQuery\Rewrite\RewritePlan;
 
 /**
- * mysqli_stmt wrapper that applies ZTD rewrite/simulation on execute().
+ * mysqli_stmt that applies ZTD rewrite/simulation on prepare() and execute().
  *
- * Uses delegation pattern: extends mysqli_stmt for type compatibility,
- * but delegates all operations to an inner mysqli_stmt instance.
- *
- * All public methods are explicitly overridden to prevent parent class
- * implementation from being called.
- *
- * Properties are delegated via __get/__isset to the delegate instance.
+ * The object is itself the prepared statement: it is prepared with the SQL ZTD
+ * rewrites the statement to, so its properties (param_count, field_count, num_rows,
+ * errno, ...) and every method it does not override are those of that statement.
  *
  * @visibility public
  * @example Execute a parameterized simulated insert
@@ -40,65 +33,33 @@ use ZtdQuery\Rewrite\RewritePlan;
  *     $ztd->query('SELECT name FROM contacts')->fetch_all(MYSQLI_ASSOC) // => [['name' => 'Alice']]
  *     $native->query('SELECT name FROM contacts')->fetch_all(MYSQLI_ASSOC) // => []
  *     $native->query('DROP TABLE contacts');
- *     $container->stop();
+ *     $native->close();
  */
 final class ZtdMysqliStatement extends MysqliStatementBindingBridge
 {
     private StatementExecution $execution;
 
-    /**
-     * Wrap the prepared statement with its session and optional rewrite plan.
-     */
-    public function __construct(mysqli_stmt $delegate, QueryExecutor $executor, ?RewritePlan $plan)
-    {
-        parent::__construct($delegate);
-        $this->execution = new StatementExecution($delegate, $executor, $plan);
-    }
+    private MysqliRefusal $refusal;
 
     /**
-     * Delegate property access to the delegate instance.
+     * Initialize a statement on the connection, as mysqli::stmt_init() does, that runs against the session.
      *
-     * Handles affected_rows and num_rows specially when ZTD result is available.
-     *
-     * @return mixed
+     * Prepare it with prepare(), which prepares the SQL ZTD rewrites the statement to.
      */
-    public function __get(string $name): mixed
+    public function __construct(mysqli $mysql, QueryExecutor $executor)
     {
-        $result = $this->execution->result();
-        if ($result !== null && !$result->isPassthrough() && in_array($name, ['affected_rows', 'num_rows'], true)) {
-            return $result->rowCount();
-        }
-        return (new MysqliStatementPropertyReader())->read($this->execution->native(), $name);
-    }
-
-    /**
-     * Delegate property isset check to the delegate instance.
-     */
-    public function __isset(string $name): bool
-    {
-        return in_array($name, [
-            'affected_rows',
-            'insert_id',
-            'num_rows',
-            'param_count',
-            'field_count',
-            'errno',
-            'error',
-            'error_list',
-            'sqlstate',
-            'id',
-        ], true);
+        parent::__construct($mysql);
+        $this->execution = new StatementExecution($this, $executor, null, $mysql);
+        $this->refusal = new MysqliRefusal($mysql);
     }
 
     /**
      * Get affected rows for ZTD results.
      *
-     * This method exists because mysqli_stmt's C extension property handler
-     * takes precedence over __get, making $stmt->affected_rows inaccessible
-     * when the parent constructor was not called. This provides a safe
-     * alternative for ZtdMysqli to query affected rows after execution.
+     * The affected_rows property is the one the server reported for the SQL ZTD ran,
+     * which for a simulated write is the statement that read its rows back.
      *
-     * @return int The number of affected rows from ZTD processing, or from the delegate.
+     * @return int The number of affected rows from ZTD processing, or from the statement.
      */
     public function ztdAffectedRows(): int
     {
@@ -109,12 +70,18 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
      * Execute the statement, applying ZTD simulation as needed.
      *
      * @param array<mixed, mixed>|null $params Optional parameters to bind (PHP 8.1+).
-     * @throws ZtdMysqliException When the session cannot process the native result.
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      */
     #[Override]
     public function execute(?array $params = null): bool
     {
-        return $this->execution->execute($params);
+        try {
+            return $this->execution->execute($params);
+        } catch (ZtdMysqliException $refusal) {
+            return $this->refusal->fail($refusal, 'real_query');
+        }
     }
 
     /**
@@ -139,26 +106,6 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
      * {@inheritDoc}
      */
     #[Override]
-    #[ReturnTypeWillChange]
-    public function close()
-    {
-        $this->execution->native()->close();
-        return true;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function free_result(): void
-    {
-        $this->execution->native()->free_result();
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
     public function reset(): bool
     {
         return $this->execution->reset();
@@ -166,111 +113,20 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
 
     /**
      * {@inheritDoc}
-     */
-    #[Override]
-    public function store_result(): bool
-    {
-        return $this->execution->native()->store_result();
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function data_seek(int $offset): void
-    {
-        $this->execution->native()->data_seek($offset);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function result_metadata(): mysqli_result|false
-    {
-        return $this->execution->native()->result_metadata();
-    }
-
-    /**
-     * {@inheritDoc}
-     * @throws ZtdMysqliException When the native attribute cannot be read.
-     */
-    #[Override]
-    public function attr_get(int $attribute): int
-    {
-        $value = $this->execution->native()->attr_get($attribute);
-        if ($value === false) {
-            throw new ZtdMysqliException('Unable to read the mysqli statement attribute.');
-        }
-
-        return $value;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function attr_set(int $attribute, int $value): bool
-    {
-        return $this->execution->native()->attr_set($attribute, $value);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function get_warnings(): mysqli_warning|false
-    {
-        return $this->execution->native()->get_warnings();
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function more_results(): bool
-    {
-        return $this->execution->native()->more_results();
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function next_result(): bool
-    {
-        return $this->execution->native()->next_result();
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function num_rows(): int|string
-    {
-        $result = $this->execution->result();
-        if ($result !== null && !$result->isPassthrough()) {
-            return $result->rowCount();
-        }
-
-        return $this->execution->native()->num_rows();
-    }
-
-    /**
-     * {@inheritDoc}
+     *
+     * The statement is prepared with the SQL ZTD rewrites it to.
+     *
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      */
     #[Override]
     public function prepare(string $query): bool
     {
-        return $this->execution->native()->prepare($query);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    #[Override]
-    public function send_long_data(int $param_num, string $data): bool
-    {
-        return $this->execution->native()->send_long_data($param_num, $data);
+        try {
+            return $this->execution->prepare($query);
+        } catch (ZtdMysqliException $refusal) {
+            return $this->refusal->fail($refusal, 'real_query');
+        }
     }
 }

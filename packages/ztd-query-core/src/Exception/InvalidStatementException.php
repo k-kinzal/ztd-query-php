@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Exception;
 
+use Override;
+use ZtdQuery\Exception\Database\DatabaseError;
+
 /**
  * Refuses a statement ZTD simulates and will not let through.
  *
@@ -17,7 +20,8 @@ namespace ZtdQuery\Exception;
  *
  * The reason is a stable code naming the rule the statement breaks, such as
  * `unknown_column` or `duplicate_alias`, so that callers can tell rejections
- * apart without reading the message.
+ * apart without reading the message. Where the platform knows what the
+ * database reports for the same statement, the refusal carries that too.
  */
 final class InvalidStatementException extends SimulationException
 {
@@ -31,8 +35,9 @@ final class InvalidStatementException extends SimulationException
      * @param string $sql The statement being rejected, as written
      * @param string $reason The code of the rule the statement breaks
      * @param string $detail What in the statement breaks the rule
+     * @param DatabaseError|null $databaseError What the database reports for the statement, or null when the platform does not know
      */
-    public function __construct(string $sql, string $reason, string $detail)
+    public function __construct(string $sql, string $reason, string $detail, private readonly ?DatabaseError $databaseError = null)
     {
         parent::__construct(sprintf('ZTD Invalid Statement: %s', $detail));
         $this->sql = $sql;
@@ -57,5 +62,14 @@ final class InvalidStatementException extends SimulationException
     public function getReason(): string
     {
         return $this->reason;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    #[Override]
+    public function databaseError(): ?DatabaseError
+    {
+        return $this->databaseError;
     }
 }

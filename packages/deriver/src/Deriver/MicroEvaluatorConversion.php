@@ -27,11 +27,22 @@ final class MicroEvaluatorConversion
             $evaluator->version,
             $operation,
             $evaluator->name,
-            static fn (Request $request): ?Term => $evaluator->evaluate(new Evaluation($evaluator->operation, $request->name(), $request->source(), $request->input(...), $request->truth(...))),
+            static function (Request $request) use ($evaluator): ?Term {
+                $arguments = [];
+                $unpacked = [];
+                foreach ($request->instruction->arguments ?? [] as $position => $argument) {
+                    $arguments[] = $argument->name ?? $position;
+                    if ($argument->unpack) {
+                        $unpacked[] = $position;
+                    }
+                }
+                return $evaluator->evaluate(new Evaluation($evaluator->operation, $request->name(), $request->source(), $request->input(...), $request->truth(...), $request->frame->graph->body->symbol, $request->receiver, $arguments, $unpacked));
+            },
             $evaluator->priority,
             $evaluator->path,
             $evaluator->start,
             $evaluator->end,
+            $evaluator->configuration,
         );
     }
 }

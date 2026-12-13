@@ -22,11 +22,8 @@ final class MysqliParameterOrderTest extends TestCase
     {
         $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
         $raw = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-        $database = 'ztd_' . bin2hex(random_bytes(8));
-        $raw->query(sprintf('CREATE DATABASE `%s`', $database));
-        $raw->select_db($database);
+        $raw->query('CREATE TABLE accounts (id INT PRIMARY KEY, name VARCHAR(20), score INT)');
         try {
-            $raw->query('CREATE TABLE accounts (id INT PRIMARY KEY, name VARCHAR(20), score INT)');
             $ztd = ZtdMysqli::fromMysqli($raw);
 
             $statement = $ztd->prepare('INSERT INTO accounts (name, score, id) VALUES (?, ?, ?)');
@@ -41,7 +38,8 @@ final class MysqliParameterOrderTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([['row_value' => '3:carol:30']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
-            $raw->query(sprintf('DROP DATABASE IF EXISTS `%s`', $database));
+            $raw->query('DROP TABLE accounts');
+            $raw->close();
         }
     }
 }

@@ -9,6 +9,7 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTransactions;
+use ZtdQuery\Sql\TransactionEnd;
 use ZtdQuery\Sql\TransactionStatement;
 use ZtdQuery\Sql\TransactionTarget;
 
@@ -27,6 +28,7 @@ use ZtdQuery\Sql\TransactionTarget;
 final class Session
 {
     private bool $enabled = true;
+    private bool $aborted = false;
     private ?string $lastInsertId = null;
     private readonly ShadowTransactions $transactions;
 
@@ -110,14 +112,23 @@ final class Session
      */
     public function beginTransaction(): void
     {
+        $this->aborted = $this->isTransactionAborted();
         $this->transactions->begin();
     }
 
     /**
      * Keeps the current shadow state and discards transactional snapshots.
+     *
+     * A transaction a failed statement has aborted is rolled back instead, as
+     * PostgreSQL rolls back an aborted transaction it is asked to commit.
      */
     public function commitTransaction(): void
     {
+        if ($this->isTransactionAborted()) {
+            $this->rollBackTransaction();
+
+            return;
+        }
         $this->transactions->commit();
     }
 
@@ -126,7 +137,53 @@ final class Session
      */
     public function rollBackTransaction(): void
     {
+        $this->aborted = false;
         $this->transactions->rollBack();
+    }
+
+    /**
+     * Marks the open transaction aborted, as a database that aborts a transaction once a statement in it fails does.
+     *
+     * Nothing is marked when no transaction is open: a failed statement outside
+     * one has nothing to abort.
+     */
+    public function abortTransaction(): void
+    {
+        $this->aborted = $this->transactions->isOpen();
+    }
+
+    /**
+     * Reports whether the open transaction was aborted by a failed statement and not yet recovered.
+     */
+    public function isTransactionAborted(): bool
+    {
+        return $this->aborted && $this->transactions->isOpen();
+    }
+
+    /**
+     * Reports whether a transaction is open over the shadow state.
+     */
+    public function inTransaction(): bool
+    {
+        return $this->transactions->isOpen();
+    }
+
+    /**
+     * Answers the rows as they were when the open transaction began.
+     *
+     * @return ShadowStore|null The rows, or null when no transaction is open
+     */
+    public function transactionStart(): ?ShadowStore
+    {
+        return $this->transactions->start();
+    }
+
+    /**
+     * Answers what a transaction statement would do to the open transaction, without carrying it out.
+     */
+    public function transactionOutcome(TransactionStatement $statement): TransactionEnd
+    {
+        return $this->transactions->outcomeOf($statement);
     }
 
     /**
@@ -134,7 +191,16 @@ final class Session
      */
     public function applyTransactionStatement(TransactionStatement $statement): void
     {
+        $outcome = $this->transactions->outcomeOf($statement);
+        if ($this->isTransactionAborted() && $outcome->commits()) {
+            $this->rollBackTransaction();
+
+            return;
+        }
         $statement->apply($this->transactions);
+        if ($outcome->recovers() || !$this->transactions->isOpen()) {
+            $this->aborted = false;
+        }
     }
 
     /**

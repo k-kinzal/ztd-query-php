@@ -36,6 +36,22 @@ final class Evaluators
      * Registered abstract object slots.
      */
     public readonly StateRegistry $state;
+    /**
+     * @var list<Provider\DispatchProvider> Dispatch rules in stable provider order
+     */
+    public readonly array $dispatch;
+    /**
+     * @var array<string, array<int, Provider\DispatchProvider>> Declarative bindings by method and registration position
+     */
+    private array $bindings = [];
+    /**
+     * @var array<int, Provider\DispatchProvider> Providers that need the full request
+     */
+    private array $dynamic = [];
+    /**
+     * @var list<Provider\RefinementEvaluator> Explicit condition refinements
+     */
+    public readonly array $refinements;
 
     /**
      * @param TargetProfile $target Value interpretation settings
@@ -45,6 +61,15 @@ final class Evaluators
     public function __construct(public readonly TargetProfile $target = new TargetProfile(), public readonly Registrations $contributions = new Registrations(), public readonly bool $standardEvaluators = true)
     {
         $this->extensions = new Extensions($contributions);
+        $this->dispatch = array_values(array_filter($contributions->providers, static fn ($provider): bool => $provider instanceof Provider\DispatchProvider));
+        foreach ($this->dispatch as $position => $provider) {
+            if ($provider instanceof Provider\MethodBinding) {
+                $this->bindings[strtolower($provider->method)][$position] = $provider;
+            } else {
+                $this->dynamic[$position] = $provider;
+            }
+        }
+        $this->refinements = array_values(array_filter($contributions->providers, static fn ($provider): bool => $provider instanceof Provider\RefinementEvaluator));
         $this->state = new StateRegistry($contributions->stateSlots);
         $candidates = [];
         foreach ($contributions->evaluators as $evaluator) {
@@ -60,6 +85,20 @@ final class Evaluators
         }
         ksort($this->manifest);
         ksort($this->evaluators);
+    }
+
+    /**
+     * @return array<int, Provider\DispatchProvider> Applicable contracts in stable provider order
+     */
+    public function providersFor(string $method): array
+    {
+        $matching = $this->bindings[strtolower($method)] ?? [];
+        if ($matching === [] || $this->dynamic === []) {
+            return $matching + $this->dynamic;
+        }
+        $providers = $matching + $this->dynamic;
+        ksort($providers, SORT_NUMERIC);
+        return $providers;
     }
 
     /**

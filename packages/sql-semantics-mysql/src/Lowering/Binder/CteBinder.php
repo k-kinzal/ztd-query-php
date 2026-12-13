@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
+use function array_slice;
 use function count;
 use function sprintf;
 
@@ -17,6 +18,7 @@ use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Span;
 use SqlSemantics\StatementKind;
 use SqlSemantics\TypeHint;
 
@@ -97,7 +99,13 @@ final class CteBinder
             $seedShape = new RowShape($seedFields, $colAliases !== []);
             $bodyScope = $scope->withCte(new CteDefinition($span, $bodySpan, $name, true, $colAliases, $seedShape, StatementKind::Select, $cteScopeId));
         }
+        $firstTable = count($this->builder->tables);
+        $firstDiagnostic = count($this->builder->diagnostics);
         $shape = $subquery !== null ? ($this->selectBinder->bindQuery($subquery, $bodyScope->child($cteScopeId)) ?? new RowShape([], false)) : new RowShape([], false);
+        $recursion = $recursive && $bodyNode !== null ? $this->recursionError($name, $span, $bodyNode, $cteScopeId, $firstTable) : null;
+        if ($recursion !== null) {
+            $this->builder->insertError($firstDiagnostic, DiagnosticCode::InvalidRecursion, $recursion, $span);
+        }
         if ($colAliases !== [] && $shape->complete && count($colAliases) !== count($shape->fields)) {
             $this->builder->addError(
                 DiagnosticCode::ColumnCountMismatch,
@@ -111,6 +119,66 @@ final class CteBinder
         $this->builder->addCte($cte);
 
         return $scope->withCte($cte);
+    }
+
+    /**
+     * Answers the error MySQL raises for a recursive CTE whose query cannot be evaluated recursively, or null.
+     *
+     * MySQL checks the form of a recursive CTE when it resolves a reference to it, before it resolves the CTE's query
+     * (`TABLE_LIST::resolve_derived()`): a query that reads the CTE must be a set operation (error 3573), whose first
+     * query block does not read it (error 3574). A CTE that does not read itself is not recursive, and a reference to
+     * itself inside a subquery or derived table, or a second one in a query block, is rejected while the statement is
+     * parsed (error 3577); neither is reported here. The error is recorded before the diagnostics of the CTE's query,
+     * and like them it is a warning when the statement never reads the CTE.
+     *
+     * @param int $firstTable Index of the first table reference recorded while binding the CTE's query
+     */
+    public function recursionError(string $name, Span $span, Node $body, int $cteScopeId, int $firstTable): ?string
+    {
+        $blocks = [];
+        foreach (array_slice($this->builder->tables, $firstTable) as $table) {
+            if ($table->cte === null || $table->cte->span->start !== $span->start) {
+                continue;
+            }
+            $block = $table->scopeId === null ? null : $this->queryBlockOf($table->scopeId, $cteScopeId);
+            if ($block === null || isset($blocks[$block])) {
+                return null;
+            }
+            $blocks[$block] = $table->span;
+        }
+        if ($blocks === []) {
+            return null;
+        }
+        if (isset($blocks[$cteScopeId])) {
+            return sprintf("Recursive Common Table Expression '%s' should contain a UNION.", $name);
+        }
+        $first = $body->find('query_primary')[0] ?? null;
+        foreach ($blocks as $reference) {
+            if ($first !== null && NameCodec::spanOf($first)->contains($reference)) {
+                return sprintf("Recursive Common Table Expression '%s' should have one or more non-recursive query blocks followed by one or more recursive ones.", $name);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Answers the scope of the query block of a CTE's query that a reference is in, or null when the reference is
+     * inside a subquery or derived table of that block.
+     *
+     * The query blocks of a CTE's query are its own scope, when the query is a single block, or the branches of its
+     * set operation.
+     */
+    public function queryBlockOf(int $scopeId, int $cteScopeId): ?int
+    {
+        for ($id = $scopeId; $id !== $cteScopeId; $id = $scope->parentId) {
+            $scope = $this->builder->scopes[$id - 1] ?? null;
+            if ($scope === null || $scope->kind !== QueryScopeKind::SetOperationBranch || $scope->parentId === null) {
+                return null;
+            }
+        }
+
+        return $scopeId;
     }
 
     /**
@@ -151,7 +219,7 @@ final class CteBinder
             $orig = $shape->fields[$index] ?? null;
             $fields[] = new Field(
                 $alias,
-                $orig !== null ? $orig->span : new \SqlSemantics\Span(0, 0),
+                $orig !== null ? $orig->span : new Span(0, 0),
                 $orig !== null ? $orig->type : TypeHint::unknown(),
                 $orig !== null ? $orig->nullability : Nullability::Unknown,
                 $orig?->sourceTable,
@@ -168,7 +236,7 @@ final class CteBinder
      * MySQL rejects such a relation with error 1060 ("Duplicate column name"); names compare ignoring case, and only
      * the first repeated name is reported, as the server does.
      */
-    public function checkDuplicateColumns(RowShape $shape, \SqlSemantics\Span $span): void
+    public function checkDuplicateColumns(RowShape $shape, Span $span): void
     {
         $names = [];
         foreach ($shape->fields as $field) {

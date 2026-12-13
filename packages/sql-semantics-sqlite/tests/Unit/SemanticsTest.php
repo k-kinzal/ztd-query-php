@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use Fuzz\Target\RoundTripTarget;
+use Fuzz\Target\SchemaTarget;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -21,6 +23,7 @@ use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
+use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Contract\SemanticException;
 use SqlSemantics\Platform\Sqlite\Semantics;
 use SqlSemantics\QualifiedName;
@@ -717,6 +720,79 @@ final class SemanticsTest extends TestCase
         (new Semantics())->inspect($sql);
     }
 
+    /**
+     * @return array<string, array{string, bool, bool}>
+     */
+    public static function providerPrimaryKeyColumns(): array
+    {
+        return [
+            'column INTEGER PRIMARY KEY' => ['CREATE TABLE t (x INTEGER PRIMARY KEY, y TEXT)', true, false],
+            'column INTEGER PRIMARY KEY ASC' => ['CREATE TABLE t (x INTEGER PRIMARY KEY ASC, y TEXT)', true, false],
+            'column INTEGER PRIMARY KEY DESC' => ['CREATE TABLE t (x INTEGER PRIMARY KEY DESC, y TEXT)', false, true],
+            'table PRIMARY KEY' => ['CREATE TABLE t (x INTEGER, y TEXT, PRIMARY KEY (x))', true, false],
+            'table PRIMARY KEY DESC' => ['CREATE TABLE t (x INTEGER, y TEXT, PRIMARY KEY (x DESC))', true, false],
+            'lower-case integer' => ['CREATE TABLE t (x integer primary key, y TEXT)', true, false],
+            'quoted INTEGER' => ['CREATE TABLE t (x "INTEGER" PRIMARY KEY, y TEXT)', true, false],
+            'INT is not INTEGER' => ['CREATE TABLE t (x INT PRIMARY KEY, y TEXT)', false, true],
+            'composite key' => ['CREATE TABLE t (x INTEGER, y TEXT, PRIMARY KEY (x, y))', false, true],
+            'WITHOUT ROWID integer key' => ['CREATE TABLE t (x INTEGER PRIMARY KEY, y TEXT) WITHOUT ROWID', false, false],
+            'WITHOUT ROWID text key' => ['CREATE TABLE t (x TEXT, y TEXT, PRIMARY KEY (x)) WITHOUT ROWID', false, false],
+        ];
+    }
+
+    #[DataProvider('providerPrimaryKeyColumns')]
+    public function testAnalyzeDeclaresPrimaryKeyColumnsAsSqliteFillsThem(string $ddl, bool $aliasesRowid, bool $acceptsNull): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec($ddl);
+        try {
+            $pdo->exec("INSERT INTO t (y) VALUES ('v')");
+            $rows = $pdo->query('SELECT x FROM t');
+            self::assertNotFalse($rows);
+            $x = $rows->fetchColumn();
+            self::assertSame([$aliasesRowid, $acceptsNull], [$x === 1, $x === null], 'SQLite fills x differently');
+        } catch (PDOException) {
+            self::assertSame([false, false], [$aliasesRowid, $acceptsNull], 'SQLite refuses to leave x out');
+        }
+
+        $x = (new Semantics())->analyze($ddl)->declarations()[0]->columns[0];
+
+        self::assertSame($aliasesRowid, $x->autoIncrement);
+        self::assertSame($aliasesRowid, $x->hasDefault);
+        self::assertSame($acceptsNull, $x->nullability === Nullability::Nullable);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerDeclaredTypes(): array
+    {
+        return [
+            'plain' => ['VARCHAR(30)'],
+            'several words' => ['unsigned big int'],
+            'quoted' => ['"my type"'],
+            'quoted with numbers' => ["'text' (5)"],
+            'two quoted words' => ['"x" "real"'],
+            'doubled quote' => ["'a''b' x"],
+            'bracketed with numbers' => ['[x y] (3)'],
+            'before GENERATED ALWAYS' => ['INTEGER GENERATED ALWAYS AS (1)'],
+        ];
+    }
+
+    #[DataProvider('providerDeclaredTypes')]
+    public function testAnalyzeRecordsTheDeclaredTypeSqliteRecords(string $type): void
+    {
+        $ddl = "CREATE TABLE t (c {$type}, d INT)";
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec($ddl);
+        $rows = $pdo->query("SELECT type FROM pragma_table_xinfo('t')");
+        self::assertNotFalse($rows);
+
+        self::assertSame($rows->fetchColumn(), (new Semantics())->analyze($ddl)->declarations()[0]->columns[0]->type->declaredType);
+    }
+
     public function testInspectAcceptsTheTableOptionsSqliteKnows(): void
     {
         self::assertSame(StatementKind::CreateTable, (new Semantics())->inspect('CREATE TABLE t (id INTEGER PRIMARY KEY) without ROWID, Strict')->kind());
@@ -743,5 +819,72 @@ final class SemanticsTest extends TestCase
         $columns = (new Semantics())->inspect('CREATE TABLE t (x, id GENERATED ALWAYS AS (1), y INTEGER GENERATED AS (2))')->declarations()[0]->columns;
 
         self::assertSame([null, null, 'INTEGER GENERATED'], array_map(static fn ($column): ?string => $column->type->declaredType, $columns));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerRoundTrips(): array
+    {
+        return [
+            '#645' => ['ATTACH DATABASE "a" AS $value'],
+            '#659' => ['ATTACH ( ( name ( * ) ) ) AS "Z"'],
+            '#690 #930 #1466' => ['ATTACH "a" AS ?1'],
+            '#703' => ['DETACH """aaZ猫aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'],
+            '#720' => ['ATTACH DATABASE NULL IS NULL AS """"""""""""""""" aaa0aaaaaaaaaaaaaaaaaaaaa" KEY [Za] ( * )'],
+            '#753' => ['ATTACH "Z" AS - ( ( name ) ) KEY NULL'],
+            '#815' => ["ATTACH DATABASE \"a\" AS X'00'"],
+            '#850' => ['ATTACH DATABASE NULL AS "a" KEY 1.5'],
+            '#864' => ['ATTACH "a" AS 1.5'],
+            '#875' => ["ATTACH DATABASE \"\"\"\\\" AS X'' * NULL"],
+            '#901' => ["ATTACH DATABASE \"a\" AS 'a''b'"],
+            '#909' => ['ATTACH "\\\\\\\\\\aaaaaaaaaaa" AS 1'],
+            '#920' => ['ATTACH DATABASE NULL AS ( ?1 ) KEY """"'],
+            '#952' => ['ATTACH "a" AS ?'],
+            '#974' => ['ATTACH "猫" AS "a" ( DISTINCT ) FILTER ( WHERE NULL || NULL ) OVER ( )'],
+            '#1035' => ['ATTACH " " AS NULL KEY ( CAST ( ( NULL LIKE ( RIGHT ( * ) ) ESCAPE NULL ) AS ) ) LIKE ?1 ESCAPE ?'],
+            '#1083' => ['ATTACH "a" AS INDEXED'],
+            '#1094' => ['ATTACH DATABASE ( "aaaaaaaaaaa" ) AS CAST ( :value AS )'],
+            '#1131 #1156 #1201' => ['DETACH DATABASE "a"'],
+            '#1169' => ['ATTACH ( ( ( ( ( "a" ) ) ) ) ) AS ?'],
+            '#1226' => ['ATTACH "aaaaaaaa""""""""""""""""""""""""aaaaaaa" AS ?1'],
+            '#1237' => ['ATTACH NULL AS "a"'],
+            '#1267' => ['ATTACH DATABASE ( "a" ) AS ?1'],
+            '#1355' => ['ATTACH INDEXED ( ORDER BY NULL ASC ) AS "\\\\\\  aaaaa\\\\\\\\\\a""\\\\ aaaaaaaa"'],
+            '#1433' => ['DETACH DATABASE ( "a" )'],
+            '#1480' => ["ATTACH DATABASE X'00' AS \"a\" KEY ( ( ( ( ( ( CAST ( NULL AS ) ) + ?1 ) + ? ) + ? ) + \$value ) + ?1 ) + ?1"],
+            '#1499' => ['DETACH DATABASE "猫                   猫猫猫猫猫aaaaaaaaaaaaaaaa"'],
+        ];
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerSchemas(): array
+    {
+        return [
+            '#552' => ["CREATE TABLE '''c>>iK''\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01' ( 'a''b' REFERENCES 'a''b' )"],
+            '#566' => ["CREATE TABLE IF NOT EXISTS 'text' ( `Zéa猫\"aéaZaaaa` REFERENCES 'a''b' )"],
+        ];
+    }
+
+    #[DataProvider('providerRoundTrips')]
+    public function testRoundTripHoldsForStatementsTheFuzzerReported(string $sql): void
+    {
+        $semantics = new Semantics('sqlite-3.47.2');
+
+        (new RoundTripTarget($semantics, 'sqlite-3.47.2'))->verify($sql, '');
+
+        self::assertSame($sql, $semantics->inspect($sql)->toString());
+    }
+
+    #[DataProvider('providerSchemas')]
+    public function testSchemaHoldsForTablesTheFuzzerReported(string $sql): void
+    {
+        $semantics = new Semantics('sqlite-3.47.2');
+
+        (new SchemaTarget($semantics, 'sqlite-3.47.2'))->verify($sql, '');
+
+        self::assertSame($sql, $semantics->inspect($sql)->toString());
     }
 }

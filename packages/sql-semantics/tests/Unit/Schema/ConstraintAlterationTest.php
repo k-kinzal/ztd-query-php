@@ -78,6 +78,14 @@ final class ConstraintAlterationTest extends TestCase
         self::assertSame(['c', null], array_map(static fn (CheckConstraint $c): ?string => $c->column, ConstraintAlteration::alterCheckConstraints($checks, $alter, true)));
     }
 
+    public function testAlterCheckConstraintsKeepsWhetherACheckIsEnforced(): void
+    {
+        $checks = [new CheckConstraint('c1', 'b > 0', new Span(0, 5), null, 'b', false)];
+        $alter = new SchemaEffect(new Span(0, 10), SchemaEffectKind::AlterTable, new QualifiedName(null, 't'), renamedColumns: ['b' => 'c']);
+
+        self::assertFalse(ConstraintAlteration::alterCheckConstraints($checks, $alter, true)[0]->enforced);
+    }
+
     public function testRenamedColumnsRenamesEachColumnOfAList(): void
     {
         self::assertSame(['uid', 'name'], ConstraintAlteration::renamedColumns(['ID', 'name'], ['id' => 'uid'], true));

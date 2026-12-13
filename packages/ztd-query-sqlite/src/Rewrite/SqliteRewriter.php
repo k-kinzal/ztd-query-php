@@ -4,18 +4,28 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Sqlite\Rewrite;
 
+use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\SchemaParser;
+use ZtdQuery\Platform\Sqlite\Rewrite\Error\SqliteErrors;
 use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
+use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Platform\Sqlite\Sql\Value\SqliteCastRenderer;
+use ZtdQuery\Rewrite\CheckConstraintDialect;
+use ZtdQuery\Rewrite\FirstBrokenCheckSelect;
 use ZtdQuery\Rewrite\MultiRewritePlan;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Rewrite\SqlRewriter;
+use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\ShadowStore;
@@ -31,7 +41,7 @@ use ZtdQuery\Sql\TransactionStatement;
  *     $rewriter = new \ZtdQuery\Platform\Sqlite\Rewrite\SqliteRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
-final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter
+final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect, ErrorDialect
 {
     /**
      * Returns transaction statement.
@@ -169,5 +179,63 @@ final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter
     public function emptyResultSelect(): string
     {
         return 'SELECT 1 WHERE 0';
+    }
+    /**
+     * Asks SQLite which CHECK constraint of a table the session's rows break first.
+     *
+     * SQLite evaluates the constraints in the order the table declares them.
+     *
+     * {@inheritDoc}
+     */
+    public function checkQuery(string $tableName, array $checks): string
+    {
+        return $this->rewrite((new FirstBrokenCheckSelect())->select((new SqliteIdentifierQuoter())->quote($tableName), $checks))->sql();
+    }
+
+    /**
+     * SQLite does not describe the row it refuses, so there is nothing to ask.
+     *
+     * {@inheritDoc}
+     */
+    public function failingRowQuery(string $tableName, array $columns): ?string
+    {
+        return null;
+    }
+
+    /**
+     * Refuses a statement as SQLite refuses a row breaking a CHECK constraint.
+     *
+     * A write is refused with SQLITE_CONSTRAINT and the name of the constraint, or the text of its condition; an
+     * ALTER TABLE adding a column whose constraint an existing row breaks is refused with SQLITE_ERROR and no name.
+     *
+     * {@inheritDoc}
+     */
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException
+    {
+        $label = CheckExpressions::label($check);
+        if ($altered) {
+            return new CheckViolationException($sql, $tableName, $label, 'CHECK constraint failed', 'HY000', 1);
+        }
+
+        return new CheckViolationException($sql, $tableName, $label, 'CHECK constraint failed: ' . $label, '23000', 19);
+    }
+    /**
+     * Words a refusal the way SQLite words the same error.
+     *
+     * {@inheritDoc}
+     */
+    public function refusal(SimulationException $refusal): ?DatabaseError
+    {
+        return (new SqliteErrors())->refusal($refusal);
+    }
+
+    /**
+     * Tells a message ZTD made SQLite fail a rewritten statement with apart from SQLite's own.
+     *
+     * {@inheritDoc}
+     */
+    public function raisedRefusal(string $message): ?DatabaseError
+    {
+        return (new SqliteErrors())->raisedRefusal($message);
     }
 }

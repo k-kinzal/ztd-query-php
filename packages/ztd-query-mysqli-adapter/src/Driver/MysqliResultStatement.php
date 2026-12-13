@@ -20,11 +20,17 @@ final class MysqliResultStatement implements StatementInterface
 
     private int $affectedRows;
 
+    private bool $binaryValues;
+
     /**
      * Wrap an executed result and normalize its affected row count.
+     *
+     * With $binaryValues the rows are typed as the prepared-statement protocol types them,
+     * whichever protocol carried them.
      */
-    public function __construct(?mysqli_result $result, int|string $affectedRows)
+    public function __construct(?mysqli_result $result, int|string $affectedRows, bool $binaryValues = false)
     {
+        $this->binaryValues = $binaryValues;
         $this->result = $result;
         $normalizedAffectedRows = filter_var($affectedRows, FILTER_VALIDATE_INT);
         $this->affectedRows = $normalizedAffectedRows === false ? PHP_INT_MAX : $normalizedAffectedRows;
@@ -50,8 +56,20 @@ final class MysqliResultStatement implements StatementInterface
         }
 
         $rows = mysqli_fetch_all($this->result, MYSQLI_ASSOC);
+        if (!$this->binaryValues) {
+            return $rows;
+        }
+        $fields = [];
+        foreach ($this->result->fetch_fields() as $field) {
+            $fields[$field->name] = ['type' => $field->type, 'flags' => $field->flags];
+        }
+        $coercion = new MysqliBinaryProtocolCoercion();
+        $typed = [];
+        foreach ($rows as $row) {
+            $typed[] = $coercion->row($row, $fields);
+        }
 
-        return $rows;
+        return $typed;
     }
 
     /**

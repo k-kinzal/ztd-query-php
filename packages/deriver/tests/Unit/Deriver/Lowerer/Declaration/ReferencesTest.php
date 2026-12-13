@@ -101,4 +101,20 @@ final class ReferencesTest extends TestCase
         self::assertSame(['C::change'], $index->propertyOwners('y'));
         self::assertSame(['C::change'], $index->propertyOwners('z'));
     }
+
+    public function testAtKeepsTheNestedLexicalOwnerOfEachPosition(): void
+    {
+        $source = new Source('f.php', "<?php\nfunction outer(){return fn()=>sink();}");
+        $index = new Index('s', [(new Resolver())->resolve((new Parser(new ParserConfig('8.3')))->parse($source))]);
+        self::assertSame($index->callOwners('sink'), $index->references->at('f.php', 2, 31));
+        self::assertSame([], $index->references->at('f.php', 3, 31));
+    }
+
+    public function testLocateDoesNotDuplicateOwnersOfChainedCalls(): void
+    {
+        $source = new Source('f.php', '<?php function f($x){$x->a()->b();}');
+        $index = new Index('s', [(new Resolver())->resolve((new Parser(new ParserConfig('8.3')))->parse($source))]);
+        $index->references->locate($index->declarations['f'], 21);
+        self::assertSame(['f'], $index->references->at('f.php', 1, 22));
+    }
 }

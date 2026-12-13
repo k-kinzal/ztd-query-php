@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard;
@@ -52,6 +54,12 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\BinaryStream::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\LiteralText::class)]
+#[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Error\PgSqlErrors::class)]
+#[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void
@@ -75,6 +83,33 @@ final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
         self::assertNotNull($plan->mutation());
         self::assertInstanceOf(InsertMutation::class, $plan->mutation());
+    }
+
+    #[TestWith(['SELECT * FROM users'])]
+    #[TestWith(["INSERT INTO users (id, name, email) VALUES (3, 'stray', 'x')"])]
+    #[TestWith(["UPDATE users SET name = 'b'"])]
+    #[TestWith(['DELETE FROM users'])]
+    public function testATableTheSessionDroppedIsRefusedAsAnUndefinedRelation(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id', 'name', 'email'], ['id' => 'INTEGER', 'name' => 'VARCHAR(255)', 'email' => 'TEXT'], ['id'], ['id'], []));
+        $registry->markRemoved('users');
+        $rewriter = new PgSqlRewriter(new ShadowStore(), $registry, new PgSqlSchemaParser());
+
+        $this->expectException(RemovedTableException::class);
+        $this->expectExceptionMessage('relation "users" does not exist');
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testAnInsertInASessionThatKnowsNoRelationIsAnUnknownTable(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: nosuch');
+
+        $rewriter->rewrite("INSERT INTO nosuch (id, name) VALUES (1, 'Alice')");
     }
 
     public function testUpdateReturnsWriteSimulatedWithMutation(): void
@@ -1460,5 +1495,72 @@ final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
         $rewriter->commitRewriteState();
         $second = $rewriter->rewrite("INSERT INTO users (name) VALUES ('Bob')");
         self::assertStringContainsString('CAST(2 AS INTEGER) AS "id"', $second->sql());
+    }
+
+    public function testCheckQueryAsksAboutTheConstraintsInTheByteOrderOfTheirNames(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['qty'], ['qty' => 'INTEGER'], [], [], []));
+        $store = new ShadowStore();
+        $store->set('t', [['qty' => 20]]);
+        $rewriter = new PgSqlRewriter($store, $registry, new PgSqlSchemaParser());
+
+        $query = $rewriter->checkQuery('t', [3 => new \ZtdQuery\Schema\CheckConstraint('b', 'qty > 0'), 7 => new \ZtdQuery\Schema\CheckConstraint('B', 'qty < 9')]);
+
+        self::assertStringContainsString('CASE MIN(CASE WHEN NOT (qty < 9) THEN 0 WHEN NOT (qty > 0) THEN 1 END) WHEN 0 THEN 7 WHEN 1 THEN 3 END', $query);
+    }
+
+    public function testCheckViolationRefusesTheRowWithSqlState23514(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $refusal = $rewriter->checkViolation('INSERT INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('t_qty_check', 'qty > 0'), false);
+
+        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $refusal);
+        self::assertSame('new row for relation "t" violates check constraint "t_qty_check"', $refusal->getMessage());
+        self::assertSame('23514', $refusal->getSqlState());
+        self::assertNull($refusal->getDriverErrorCode());
+    }
+
+    public function testRefusalWordsARefusalAsPostgreSqlWordsTheSameError(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $error = $rewriter->refusal(new \ZtdQuery\Exception\TableAlreadyExistsException('CREATE TABLE t (id INT)', 't'));
+
+        self::assertEquals(new \ZtdQuery\Exception\Database\DatabaseError('42P07', null, 'relation "t" already exists'), $error);
+    }
+
+    public function testRaisedRefusalIsNullForEveryMessage(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        self::assertNull($rewriter->raisedRefusal('column "x" does not exist'));
+    }
+
+    public function testCheckViolationDescribesTheRowAsPostgreSqlDoes(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $refusal = $rewriter->checkViolation('INSERT', 't', new \ZtdQuery\Schema\CheckConstraint('c', 'qty > 0'), false, ['2', null, 't', str_repeat('a', 64), str_repeat('é', 33)]);
+
+        self::assertSame(
+            "new row for relation \"t\" violates check constraint \"c\"\nDETAIL:  Failing row contains (2, null, t, " . str_repeat('a', 64) . ', ' . str_repeat('é', 32) . '...).',
+            $refusal->getMessage(),
+        );
+    }
+
+    public function testFailingRowQueryWritesEachColumnWithItsOutputFunctionAgainstTheSessionRow(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['id', 'qty'], ['id' => 'INTEGER', 'qty' => 'INTEGER'], [], [], []));
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 2, 'qty' => -1]]);
+        $rewriter = new PgSqlRewriter($store, $registry, new PgSqlSchemaParser());
+
+        $query = $rewriter->failingRowQuery('t', ['id', 'qty']);
+
+        self::assertStringContainsString("SELECT CASE WHEN num_nulls(\"id\") = 1 THEN NULL ELSE format('%s', \"id\") END AS v0, CASE WHEN num_nulls(\"qty\") = 1 THEN NULL ELSE format('%s', \"qty\") END AS v1 FROM \"t\"", $query);
+        self::assertStringContainsString('CAST(-1 AS INTEGER) AS "qty"', $query);
     }
 }

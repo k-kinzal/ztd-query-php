@@ -73,5 +73,17 @@ final class TypeMapperTest extends TestCase
         self::assertSame('INTEGER', TypeMapper::declaredTypeText('INTEGER GENERATED ALWAYS'));
         self::assertSame('INTEGER GENERATED', TypeMapper::declaredTypeText('INTEGER GENERATED'));
         self::assertSame('my type', TypeMapper::declaredTypeText('"my type"'));
+        self::assertSame('text', TypeMapper::declaredTypeText("'text' (5)"));
+        self::assertSame('x', TypeMapper::declaredTypeText('"x" "real"'));
+        self::assertNull(TypeMapper::declaredTypeText('""'));
+    }
+
+    public function testLeadingQuotedStringKeepsOnlyTheQuotedStringATypeStartsWith(): void
+    {
+        self::assertSame("a'b", TypeMapper::leadingQuotedString("'a''b' x"));
+        self::assertSame('"', TypeMapper::leadingQuotedString('""""'));
+        self::assertSame('a]b', TypeMapper::leadingQuotedString('[a]]b] (3)'));
+        self::assertSame('', TypeMapper::leadingQuotedString('""'));
+        self::assertSame('INTEGER', TypeMapper::leadingQuotedString('INTEGER'));
     }
 }

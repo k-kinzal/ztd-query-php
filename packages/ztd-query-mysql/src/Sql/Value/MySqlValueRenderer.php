@@ -8,10 +8,12 @@ use Stringable;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\ValueRenderer;
 use ZtdQuery\Schema\ColumnDeclaration;
-use ZtdQuery\Schema\ColumnTypeFamily;
 
 /**
  * Encodes shadow values without relying on MySQL string escape modes.
+ *
+ * A YEAR value held as digits, such as `2026` or `0000` as a YEAR column reads back, is written as an integer: cast to
+ * YEAR, the integer 0 is the year 0000, where the string '0000' would be the year 2000.
  */
 final class MySqlValueRenderer implements ValueRenderer
 {
@@ -44,12 +46,11 @@ final class MySqlValueRenderer implements ValueRenderer
         }
 
         $resolvedType = $type ?? (new ScalarExpression())->inferType($value);
-        if ($resolvedType->family === ColumnTypeFamily::INTEGER && in_array(strtoupper($resolvedType->nativeType), ['YEAR', 'YEAR(4)'], true)) {
-            $resolvedType = new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT');
+        if ((new YearColumn())->matches($resolvedType) && (is_int($value) || (is_string($value) && preg_match('/^-?\d+$/', $value) === 1))) {
+            return $this->castRenderer->renderCast((string) (int) $value, $resolvedType);
         }
         $expression = (new ScalarExpression())->renderExpression($value, $resolvedType, $type !== null);
 
         return $this->castRenderer->renderCast($expression, $resolvedType);
     }
-
 }

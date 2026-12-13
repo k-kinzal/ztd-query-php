@@ -29,7 +29,7 @@ final class TableQueries
         $escapedTableName = str_replace("'", "''", $tableName);
         return $this->connection->query(
             'SELECT column_name, data_type, character_maximum_length, '
-            . 'numeric_precision, numeric_scale, is_nullable, column_default, '
+            . 'numeric_precision, numeric_scale, datetime_precision, is_nullable, column_default, '
             . 'udt_name, domain_schema, domain_name, is_identity, identity_generation, '
             . 'is_generated, generation_expression '
             . 'FROM information_schema.columns '
@@ -84,6 +84,25 @@ final class TableQueries
     }
 
     /**
+     * Reads the CHECK constraints of a table: each name with its definition, as PostgreSQL prints it.
+     */
+    public function checks(string $tableName): StatementInterface|false
+    {
+        $escapedTableName = str_replace("'", "''", $tableName);
+        return $this->connection->query(
+            'SELECT constraint_record.conname AS constraint_name, '
+            . 'pg_get_constraintdef(constraint_record.oid) AS definition '
+            . 'FROM pg_catalog.pg_constraint constraint_record '
+            . 'JOIN pg_catalog.pg_class table_relation ON table_relation.oid = constraint_record.conrelid '
+            . 'JOIN pg_catalog.pg_namespace namespace ON namespace.oid = table_relation.relnamespace '
+            . 'WHERE namespace.nspname = current_schema() '
+            . "  AND table_relation.relname = '" . $escapedTableName . "' "
+            . "  AND constraint_record.contype = 'c' "
+            . 'ORDER BY constraint_record.conname'
+        );
+    }
+
+    /**
      * Fetches foreign keys metadata in its catalog order.
      */
     public function foreignKeys(string $tableName): StatementInterface|false
@@ -92,8 +111,12 @@ final class TableQueries
         return $this->connection->query(
             'SELECT fk.constraint_name, fk.column_name, '
             . 'pk.table_name AS foreign_table_name, pk.column_name AS foreign_column_name, '
-            . 'rc.update_rule, rc.delete_rule '
+            . 'rc.update_rule, rc.delete_rule, tc.initially_deferred '
             . 'FROM information_schema.referential_constraints rc '
+            . 'JOIN information_schema.table_constraints tc '
+            . '  ON tc.constraint_catalog = rc.constraint_catalog '
+            . '  AND tc.constraint_schema = rc.constraint_schema '
+            . '  AND tc.constraint_name = rc.constraint_name '
             . 'JOIN information_schema.key_column_usage fk '
             . '  ON fk.constraint_catalog = rc.constraint_catalog '
             . '  AND fk.constraint_schema = rc.constraint_schema '

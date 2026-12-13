@@ -7,6 +7,8 @@ namespace Deriver\Deriver\Evaluator\Scope;
 use Deriver\Deriver\Evaluator\Call\Evaluators;
 use Deriver\Deriver\Evaluator\Index\DefinitionIndex;
 use Deriver\Deriver\Evaluator\Request\Budget;
+use Deriver\Deriver\Evaluator\Search\Controller;
+use Deriver\Deriver\Evaluator\Search\Exploration;
 use Deriver\Deriver\Evaluator\Term;
 use Deriver\Deriver\Lowerer\Graph\Instruction;
 use Deriver\Deriver\Sources\SourceRef;
@@ -47,6 +49,10 @@ final class Context
      * Query-local dependency expansion accounting.
      */
     public int $evaluatorApplications = 0;
+    /**
+     * Number of configured rules checked after operation and name lookup.
+     */
+    public int $evaluatorAttempts = 0;
     /**
      * Query-local dependency expansion accounting.
      */
@@ -100,6 +106,14 @@ final class Context
      */
     public array $implementations = [];
     /**
+     * Memoizes receiver identities only when a matching call model can inspect them.
+     */
+    public ?\Deriver\Deriver\Evaluator\Scalar\Identity $receiverKeys = null;
+    /**
+     * @var list<\Deriver\Deriver\Evaluator\Call\Provider\Resolution> Scoped provider decisions
+     */
+    public array $resolutions = [];
+    /**
      * @var array<string, list<Frame>> Explicit input bindings by declaration
      */
     public array $entryFrames = [];
@@ -111,6 +125,10 @@ final class Context
      * Coordinates live dependencies and distributes work across branches.
      */
     public readonly \Deriver\Deriver\Evaluator\Search\Search $search;
+    /**
+     * Consumer policy and its query-local decisions.
+     */
+    public readonly Controller $controller;
     /**
      * Definition and traversal steps charged to the query work limit.
      */
@@ -133,8 +151,9 @@ final class Context
     /**
      * Captures the dependencies used by this component.
      */
-    public function __construct(public readonly DefinitionIndex $index, public readonly \Deriver\Deriver\Evaluator\EvaluatorConfig $configuration, public readonly Evaluators $evaluators, public readonly Budget $budget)
+    public function __construct(public readonly DefinitionIndex $index, public readonly \Deriver\Deriver\Evaluator\EvaluatorConfig $configuration, public readonly Evaluators $evaluators, public readonly Budget $budget, Exploration $exploration = new Exploration())
     {
+        $this->controller = new Controller($exploration);
         $this->search = new \Deriver\Deriver\Evaluator\Search\Search();
         $this->provenance = new \Deriver\Deriver\Evaluator\Evidence\Provenance();
         $this->evaluationEvidence = new WeakMap();

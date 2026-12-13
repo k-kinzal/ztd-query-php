@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tests\Unit\Exception;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
 
 #[CoversClass(InvalidStatementException::class)]
+#[UsesClass(DatabaseError::class)]
 final class InvalidStatementExceptionTest extends TestCase
 {
     public function testGetMessageNamesWhatBreaksTheRule(): void
@@ -30,5 +33,20 @@ final class InvalidStatementExceptionTest extends TestCase
         $exception = new InvalidStatementException('sql', 'duplicate_alias', 'detail');
 
         self::assertSame('duplicate_alias', $exception->getReason());
+    }
+
+    public function testDatabaseErrorIsNullWhenTheRefusalCarriesNone(): void
+    {
+        $exception = new InvalidStatementException('SELECT nope FROM t', 'unknown_column', 'Unknown column nope.');
+
+        self::assertNull($exception->databaseError());
+    }
+
+    public function testDatabaseErrorIsWhatTheRefusalCarries(): void
+    {
+        $error = new DatabaseError('42S22', 1054, "Unknown column 'nope' in 'field list'");
+        $exception = new InvalidStatementException('SELECT nope FROM t', 'unknown_column', 'Unknown column nope.', $error);
+
+        self::assertSame($error, $exception->databaseError());
     }
 }

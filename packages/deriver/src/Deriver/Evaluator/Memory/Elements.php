@@ -41,7 +41,7 @@ final class Elements
     public function mutate(Term $array, array $path, \Deriver\Deriver\Lowerer\Graph\Instruction $write, Term $right): Term
     {
         $key = array_shift($path);
-        $before = $this->engine->element($array, $key);
+        $before = $this->engine->operation('array-read', '', [$array, $key]);
         if ($path !== []) {
             return $this->engine->operation('array-set', '', [$array, $key, $this->mutate($before, $path, $write, $right)]);
         }

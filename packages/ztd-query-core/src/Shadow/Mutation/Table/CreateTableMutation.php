@@ -9,10 +9,15 @@ use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\ShadowTableState;
 
 /**
  * Applies CREATE TABLE operation to the virtual schema.
  * This mutation registers a new table in the TableDefinitionRegistry.
+ *
+ * A created table starts empty. Rows the shadow holds under the name from
+ * writes to a table nothing declared are not the new table's rows, so they are
+ * cleared; rows a caller set up as the table's fixture are kept.
  */
 final class CreateTableMutation implements ShadowMutation
 {
@@ -21,6 +26,7 @@ final class CreateTableMutation implements ShadowMutation
     private TableDefinitionRegistry $registry;
     private string $sourceSql;
     private bool $ifNotExists;
+    private bool $temporary;
 
     /**
      * @param string $tableName The name of the table to create.
@@ -28,19 +34,22 @@ final class CreateTableMutation implements ShadowMutation
      * @param TableDefinitionRegistry $registry The registry to register the table.
      * @param string $sourceSql The source statement supplied by the database package.
      * @param bool $ifNotExists Whether to skip if table exists.
+     * @param bool $temporary Whether the statement creates a temporary table.
      */
     public function __construct(
         string $tableName,
         ?TableDefinition $definition,
         TableDefinitionRegistry $registry,
         string $sourceSql,
-        bool $ifNotExists = false
+        bool $ifNotExists = false,
+        bool $temporary = false
     ) {
         $this->tableName = $tableName;
         $this->definition = $definition;
         $this->registry = $registry;
         $this->sourceSql = $sourceSql;
         $this->ifNotExists = $ifNotExists;
+        $this->temporary = $temporary;
     }
 
     /**
@@ -58,9 +67,12 @@ final class CreateTableMutation implements ShadowMutation
         }
 
         if ($this->definition !== null) {
-            $this->registry->register($this->tableName, $this->definition);
+            $this->registry->register($this->tableName, $this->definition, $this->temporary);
         }
 
+        if ($store->state($this->tableName) === ShadowTableState::Materialized) {
+            $store->set($this->tableName, []);
+        }
         $store->ensure($this->tableName);
     }
 

@@ -8,7 +8,7 @@ use Deriver\Deriver\Evaluator\Call\Plan\Location\LocationRef;
 
 /**
  * An ordered evaluator-call argument with its name, unpack mode, and optional storage reference.
- * @visibility root
+ * @visibility public
  * @example Passing a named reference-capable argument
  *     (new \Deriver\Deriver\Evaluator\Call\Plan\CallArgument(\Deriver\Deriver\Evaluator\Call\Plan\Location\LocationRef::parameter('value'), 'item'))->name // => 'item'
  */

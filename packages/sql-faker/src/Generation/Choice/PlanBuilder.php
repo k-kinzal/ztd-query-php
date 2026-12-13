@@ -25,7 +25,7 @@ final class PlanBuilder
     private readonly TokenGenerator $tokens;
 
     /**
-     * @param (Closure(string|null): string)|null $startSymbol Resolves explicit release aliases
+     * @param (Closure(GenerationPlan<bool>): GenerationPlan<bool>)|null $startSymbol Begins a plan whose start rule another release names at this release's rule
      */
     public function __construct(
         private readonly Grammar $grammar,
@@ -42,7 +42,9 @@ final class PlanBuilder
      */
     public function minimumExpansions(GenerationPlan $plan): int
     {
-        return $this->tokens->minimumExpansions($this->root($plan), $plan);
+        $rooted = $this->rooted($plan);
+
+        return $this->tokens->minimumExpansions($this->root($rooted), $rooted);
     }
 
     /**
@@ -51,9 +53,17 @@ final class PlanBuilder
      */
     public function root(GenerationPlan $plan): string
     {
-        $requested = $plan->startRule();
-        return $requested === null ? $this->grammar->startSymbol
-            : ($this->startSymbol !== null ? ($this->startSymbol)($requested) : $requested);
+        return $this->rooted($plan)->startRule() ?? $this->grammar->startSymbol;
+    }
+
+    /**
+     * Begins a plan whose start rule another release names at the rule this release writes it with.
+     * @param GenerationPlan<bool> $plan Plan as the caller wrote it
+     * @return GenerationPlan<bool> Plan beginning at a rule this grammar declares
+     */
+    public function rooted(GenerationPlan $plan): GenerationPlan
+    {
+        return $plan->startRule() !== null && $this->startSymbol !== null ? ($this->startSymbol)($plan) : $plan;
     }
 
     /**
@@ -68,13 +78,14 @@ final class PlanBuilder
      */
     public function build(GenerationPlan $constraints, int $budget, Closure $productionChoice, Closure $lexicalChoice): GenerationPlan
     {
-        $sequence = $this->tokens->generate($this->root($constraints), $constraints->withExpansionBudget($budget)->withStepBudget(), $productionChoice);
+        $rooted = $this->rooted($constraints);
+        $sequence = $this->tokens->generate($this->root($rooted), $rooted->withExpansionBudget($budget)->withStepBudget(), $productionChoice);
         $patterns = [];
         foreach ($sequence->productions as $production) {
             $patterns[$production->rule][] = ProductionPattern::at($production->ordinal);
         }
         $sequence = $this->rewriter?->rewrite($sequence) ?? $sequence;
-        $lexicalPlan = $this->tokens->lastScope?->lexicalPlan($sequence, $constraints, static fn (int $count): int => $lexicalChoice($count) ?? 0) ?? $constraints;
+        $lexicalPlan = $this->tokens->lastScope?->lexicalPlan($sequence, $rooted, static fn (int $count): int => $lexicalChoice($count) ?? 0) ?? $rooted;
         $output = $this->lexical->resolveSequence($sequence, $lexicalPlan, static fn (int $count): int => $lexicalChoice($count) ?? 0, $lexicalChoice);
         $lexemes = [];
         $keys = [];

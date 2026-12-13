@@ -32,4 +32,29 @@ final class DispatchRequestTest extends TestCase
         self::assertSame($source, $request->source);
         self::assertFalse($request->static);
     }
+
+    public function testInputRequestsOnlyTheSelectedArgument(): void
+    {
+        $request = new DispatchRequest(Term::parameter('s'), 'get', false, new SourceRef('s', 'a', 0, 1), new TargetProfile(), input: static fn (int|string $key): Term => Term::constant($key));
+        self::assertSame('name', $request->input('name')->literal);
+        self::assertSame(2, $request->input(2)->literal);
+    }
+
+    public function testInputRejectsUnavailableBindings(): void
+    {
+        $this->expectException(\Deriver\Exception\EvaluationContractException::class);
+        (new DispatchRequest(Term::parameter('s'), 'get', false, new SourceRef('s', 'a', 0, 1), new TargetProfile()))->input(0);
+    }
+
+    public function testInputsRetainsOnlyArgumentsRequestedByThisAttempt(): void
+    {
+        $request = new DispatchRequest(Term::parameter('s'), 'get', false, new SourceRef('s', 'a', 0, 1), new TargetProfile(), input: static fn (int|string $key): Term => Term::constant($key));
+        $first = clone $request;
+        $second = clone $request;
+        $first->input('key');
+        $second->input(2);
+        self::assertSame(['key'], array_keys($first->inputs()));
+        self::assertSame([2], array_keys($second->inputs()));
+        self::assertSame([], $request->inputs());
+    }
 }

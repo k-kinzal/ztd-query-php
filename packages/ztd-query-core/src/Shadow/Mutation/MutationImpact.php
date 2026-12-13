@@ -61,7 +61,7 @@ final class MutationImpact
             return count($this->mutation->resultRows());
         }
         if ($mode === AffectedRowsMode::Matched && $this->mutation instanceof UpdateMutation) {
-            return count($this->input->rows);
+            return count($this->mutation->writtenRows($this->input->rows));
         }
         if ($mode === AffectedRowsMode::Changed && $this->mutation instanceof SynchronizeMutation) {
             return $this->mutation->affectedRowCount($this->before->rows, $this->after->rows);
@@ -81,7 +81,10 @@ final class MutationImpact
         if ($this->mutation instanceof UpsertMutation) {
             return $this->identity->stripAll($this->mutation->resultRows());
         }
-        if ($this->mutation instanceof UpdateMutation || $this->mutation instanceof DeleteMutation) {
+        if ($this->mutation instanceof UpdateMutation) {
+            return $this->identity->stripAll($this->mutation->writtenRows($this->input->rows));
+        }
+        if ($this->mutation instanceof DeleteMutation) {
             return $this->identity->stripAll($this->input->rows);
         }
 

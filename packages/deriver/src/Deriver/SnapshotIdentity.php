@@ -64,9 +64,18 @@ final class SnapshotIdentity
         foreach ($evaluators->manifest as $descriptor) {
             $manifest['evaluator:' . $descriptor->id] = hash('sha256', serialize([$descriptor->version, $descriptor->symbol, $descriptor->priority, $descriptor->replaces, $descriptor->replaceSource, $descriptor->useSourceSignature, (new SignatureIdentity())->key($descriptor->signature)]));
         }
+        foreach ($evaluators->evaluators as $model) {
+            if ($model instanceof Evaluator\Call\Plan\PlannedCall) {
+                $manifest['plan:' . $model->descriptor()->id] = hash('sha256', serialize($model->plan));
+            }
+        }
         $manifest = [...$manifest, ...$evaluators->extensions->manifest, ...$evaluators->state->manifest, ...$providers];
+        $positions = [];
         foreach ($configuration->evaluators as $evaluator) {
-            $manifest['micro-evaluator:' . $evaluator->id] = hash('sha256', serialize([$evaluator->version, $evaluator->operation, $evaluator->name, $evaluator->priority, $evaluator->path, $evaluator->start, $evaluator->end]));
+            $group = serialize([$evaluator->operation, $evaluator->name, $evaluator->priority]);
+            $position = $positions[$group] ?? 0;
+            $positions[$group] = $position + 1;
+            $manifest['micro-evaluator:' . $evaluator->id] = hash('sha256', serialize([$evaluator->version, $group, $position, $evaluator->path, $evaluator->start, $evaluator->end, $evaluator->configuration]));
         }
         ksort($manifest);
         $environment = [];
@@ -75,7 +84,7 @@ final class SnapshotIdentity
         }
         ksort($environment);
         $this->environmentHash = hash('sha256', serialize($environment));
-        $identity = [$sourceModes, $sources, $manifest, $configuration->target->id(), $this->environmentHash, $configuration->standardEvaluators, 'deriver-semantics-3'];
+        $identity = [$sourceModes, $sources, $manifest, $configuration->target->id(), $this->environmentHash, $configuration->standardEvaluators, $configuration->correlatePredicates, 'deriver-semantics-4'];
         $this->id = hash('sha256', serialize($identity));
         $this->sources = $sources;
         $this->sourceModes = $sourceModes;

@@ -39,4 +39,15 @@ final class SpacingTest extends TestCase
         self::assertSame(' ', Spacing::between($name, new Token(2, 'LP', '(', 6, ' ')));
         self::assertSame('', Spacing::between(null, $name));
     }
+
+    public function testBetweenPreservesAdjacencyOnBothSidesOfAColon(): void
+    {
+        $user = new Token(1, 'CURRENT_USER', 'CURRENT_USER', 0);
+        $colon = new Token(2, ':', ':', 12);
+        $port = new Token(3, 'NUM', '1', 13);
+
+        self::assertSame('', Spacing::between($user, $colon));
+        self::assertSame('', Spacing::between($colon, $port));
+        self::assertSame(' ', Spacing::between($user, new Token(2, ':', ':', 13, ' ')));
+    }
 }

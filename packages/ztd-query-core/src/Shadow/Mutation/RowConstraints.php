@@ -47,15 +47,31 @@ final class RowConstraints
      */
     public function assertNoNullWhereNoneIsAllowed(array $row): void
     {
-        if ($this->definition === null) {
-            return;
+        $columnName = $this->nullColumn($row);
+        if ($columnName !== null) {
+            throw new NotNullViolationException($this->sql, $this->tableName, $columnName, $row);
         }
+    }
 
-        foreach ($this->definition->notNullColumns as $columnName) {
+    /**
+     * Answers the first column that cannot be null and that a row writes as null.
+     *
+     * Columns are taken in the order the table declares them as not null,
+     * which is the order a database reports the first of them in.
+     *
+     * @param Row $row Row that would be written
+     *
+     * @return string|null The column, or null when the row leaves none of them null
+     */
+    public function nullColumn(array $row): ?string
+    {
+        foreach ($this->definition->notNullColumns ?? [] as $columnName) {
             if (array_key_exists($columnName, $row) && $row[$columnName] === null) {
-                throw new NotNullViolationException($this->sql, $this->tableName, $columnName);
+                return $columnName;
             }
         }
+
+        return null;
     }
 
     /**

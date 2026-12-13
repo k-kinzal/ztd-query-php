@@ -6,7 +6,7 @@ namespace Deriver\Deriver\Evaluator\Call\Provider;
 
 /**
  * Adds justified library dispatch candidates without mutating application memory.
- * @visibility root
+ * @visibility public
  * @example Partial candidates never imply a closed world
  *     (new \Deriver\Deriver\Evaluator\Call\Provider\DispatchDecision())->targets // => []
  */

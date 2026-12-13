@@ -224,7 +224,9 @@ final class DemandTest extends TestCase
         $prepared6Snapshot = $prepared6Identity->snapshot(array_map(Frontier::fromDiagnostic(...), $prepared6Program->diagnostics()));
         $missing = (new CandidateQuery(new DefinitionIndex($prepared6Program), $prepared6Settings, $prepared6Evaluators, $prepared6Snapshot))->derive(new ReturnQuery('target'));
         self::assertSame(CandidateStatus::Partials, $missing[0]->type);
-    }    public function testPathObservationPrunesAnExcludedArgumentSite(): void
+    }
+
+    public function testPathObservationPrunesAnExcludedArgumentSite(): void
     {
         $source = 'function foo($x){return $x;}function bar(){if(false){foo(7);}}';
         $tree = (new Resolver())->resolve((new Parser(new ParserConfig('8.3')))->parse(new Source('fixture.php', '<?php ' . $source)));
@@ -239,5 +241,15 @@ final class DemandTest extends TestCase
         self::assertSame([], $value->operands);
     }
 
-
+    public function testCalleesRespectsAnUnopenedObservation(): void
+    {
+        $context = new \Deriver\Deriver\Evaluator\Scope\Context(new DefinitionIndex(new Index('s', [])), new EvaluatorConfig(), new Evaluators(), new Budget());
+        $engine = new \Deriver\Deriver\Evaluator\Evaluator($context);
+        $source = new SourceRef('s', 'a.php', 0, 1);
+        $frame = new \Deriver\Deriver\Evaluator\Scope\Frame(new \Deriver\Deriver\Evaluator\Index\BodyIndex(new \Deriver\Deriver\Lowerer\Graph\CallableGraph('f', [], [], $source)), 'f');
+        $call = new \Deriver\Deriver\Lowerer\Graph\Instruction('i', 'invoke', $source, 'r', ['callable']);
+        $value = (new \Deriver\Deriver\Evaluator\Demand($engine))->callees($frame, $call, 0);
+        self::assertSame('DEPTH_LIMIT', $value->attributes['reason']);
+        self::assertSame(0, $context->bodyExpansions);
+    }
 }

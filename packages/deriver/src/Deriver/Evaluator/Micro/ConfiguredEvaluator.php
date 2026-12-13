@@ -32,6 +32,7 @@ final class ConfiguredEvaluator implements MicroEvaluator
         public readonly ?string $path = null,
         public readonly ?int $start = null,
         public readonly ?int $end = null,
+        public readonly string $configuration = '',
     ) {
     }
 

@@ -74,8 +74,9 @@ final class Choices
      * Distributes small choices and retains large products as an expression DAG.
      * @param list<Term> $operands
      * @param callable(list<Term>): Term $evaluate
+     * @param (Closure(list<Closure(): Term>, list<array<string, bool|string>>): Term)|null $schedule Optional scheduler for mutually exclusive dependencies
      */
-    public function apply(string $operation, array $operands, callable $evaluate, int $limit): Term
+    public function apply(string $operation, array $operands, callable $evaluate, int $limit, ?Closure $schedule = null): Term
     {
         $rows = [[[], []]];
         foreach ($operands as $operand) {
@@ -94,6 +95,9 @@ final class Choices
             $rows = $next;
         }
         $branches = array_map(fn (array $row): Closure => fn (): Term => $this->provenance->operation($evaluate($row[0]), $row[0], $operation), $rows);
+        if ($schedule !== null && count($branches) > 1) {
+            return $schedule($branches, array_column($rows, 1));
+        }
         $values = $this->search?->all($branches) ?? array_map(static fn (Closure $branch): Term => $branch(), $branches);
         return $this->make(array_map(static fn (Term $value, array $row): array => [$value, $row[1]], $values, $rows));
     }

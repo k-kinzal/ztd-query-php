@@ -80,6 +80,7 @@ final class DeclaredTable
             $generated,
             $this->foreignKeys($declaration->foreignKeys),
             partitionKey: (new PartitionClauses())->key($statement),
+            checkConstraints: (new CheckConstraints())->of($declaration, $statement),
         );
     }
 
@@ -150,6 +151,7 @@ final class DeclaredTable
                 $constraint->referencedColumns,
                 self::action($constraint->onDelete),
                 self::action($constraint->onUpdate),
+                $constraint->deferrable && $constraint->initiallyDeferred,
             );
         }
 

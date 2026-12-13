@@ -22,7 +22,9 @@ final class SqliteSyntaxCheck
      * Prepare failures tolerated for any statement, as [message pattern, reason].
      *
      * Each of them is raised after the statement was parsed, while SQLite resolves names
-     * that a schema-less run cannot provide or applies a documented restriction.
+     * that a schema-less run cannot provide or applies a documented restriction. A generated
+     * name may hold any character, a line break included, so a name in a message is matched
+     * with `.` under the `s` modifier.
      *
      * @var list<array{string, string}>
      */
@@ -37,21 +39,22 @@ final class SqliteSyntaxCheck
         ['/General error: 1 no such collation sequence:/', 'collation names are generated identifiers.'],
         ['/General error: 1 unknown database/', 'database names are generated, none is attached.'],
         ['/General error: 1 no tables specified/', 'the resolver needs a table where the grammar allows none.'],
-        ['/General error: 1 unknown column "[^\r\n]*" in foreign key definition$/', 'foreign key columns are resolved after parsing.'],
+        ['/General error: 1 unknown column ".*" in foreign key definition$/s', 'foreign key columns are resolved after parsing.'],
         ['/General error: 1 duplicate column name:/', 'generated column lists may repeat a name.'],
-        ['/General error: 1 table "[^\r\n]*" has more than one primary key$/', 'generated constraints may repeat PRIMARY KEY.'],
+        ['/General error: 1 table ".*" has more than one primary key$/s', 'generated constraints may repeat PRIMARY KEY.'],
         ['/General error: 1 AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY$/', 'column constraints are checked after parsing.'],
         ['/General error: 1 generated columns cannot be part of the PRIMARY KEY$/', 'column constraints are checked after parsing.'],
         ['/General error: 1 must have at least one non-generated column$/', 'column lists are checked after parsing.'],
-        ['/General error: 1 default value of column \[[^\r\n]*\] is not constant$/', 'default expressions are checked after parsing.'],
+        ['/General error: 1 default value of column \[.*\] is not constant$/s', 'default expressions are checked after parsing.'],
         ['/General error: 1 number of columns in foreign key does not match the number of columns in the referenced table$/', 'foreign keys are resolved after parsing.'],
-        ['/General error: 1 foreign key on [^\r\n]+ should reference only one column of table [^\r\n]+$/', 'foreign keys are resolved after parsing.'],
+        ['/General error: 1 foreign key on .+ should reference only one column of table .+$/s', 'foreign keys are resolved after parsing.'],
         ['/General error: 1 expressions prohibited in PRIMARY KEY and UNIQUE constraints$/', 'constraint expressions are checked after parsing.'],
         ['/General error: 1 conflicting ON CONFLICT clauses specified$/', 'generated constraints may combine ON CONFLICT clauses.'],
         ['/General error: 1 parameters prohibited in (?:CHECK constraints|index expressions|partial index WHERE clauses|generated columns)$/', 'parameter placement is checked after parsing.'],
+        ['/General error: 1 subqueries prohibited in (?:CHECK constraints|index expressions|partial index WHERE clauses|generated columns)$/', 'subquery placement is checked after parsing.'],
         ['/General error: 1 (?:non-deterministic functions|the "\." operator) prohibited in (?:CHECK constraints|index expressions|partial index WHERE clauses|generated columns)$/', 'expression restrictions are checked after parsing.'],
         ['/General error: 1 parameters are not allowed in views$/', 'view bodies are checked after parsing.'],
-        ['/General error: 1 view [^\r\n]* cannot reference objects in database [^\r\n]*$/', 'cross-database references are checked after parsing.'],
+        ['/General error: 1 view .* cannot reference objects in database .*$/s', 'cross-database references are checked after parsing.'],
         ['/General error: 1 trigger .* cannot reference objects in database /', 'cross-database references are checked after parsing.'],
         ['/temporary trigger may not have qualified name/', 'trigger names are checked after parsing.'],
         ['/unable to identify the object to be reindexed/', 'REINDEX names are generated, none exists.'],
@@ -61,6 +64,7 @@ final class SqliteSyntaxCheck
         ['/General error: 1 row value misused$/', 'row value contexts are checked after parsing.'],
         ['/all VALUES must have the same number of terms/', 'row widths are checked after parsing.'],
         ['/General error: 1 [0-9]+ columns assigned [0-9]+ values$/', 'row widths are checked after parsing.'],
+        ['/General error: 1 sub-select returns [0-9]+ columns - expected [0-9]+$/', 'subquery widths are checked after parsing.'],
         ['/General error: 1 SELECTs to the left and right of (?:UNION(?: ALL)?|INTERSECT|EXCEPT) do not have the same number of result columns$/', 'compound widths are checked after parsing.'],
         ['/DISTINCT is not supported for window functions/', 'window function options are checked after parsing.'],
         ['/General error: 1 wrong number of arguments to function (?:GLOB|MATCH)\(\)$/', 'built-in function arity is checked after parsing.'],
