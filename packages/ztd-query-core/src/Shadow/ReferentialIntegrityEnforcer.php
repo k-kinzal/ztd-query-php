@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Shadow;
 
+use Closure;
 use ZtdQuery\Exception\ForeignKeyViolationException;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
@@ -19,15 +20,21 @@ use ZtdQuery\Shadow\Mutation\ShadowMutation;
  * nothing more follows, and only then is the result checked for the references
  * it has left dangling.
  *
+ * A session that does not check foreign keys does none of this: its writes
+ * leave references dangling, and nothing a key declares is carried out.
+ *
  * @phpstan-import-type Row from TableDefinition
  */
 final class ReferentialIntegrityEnforcer
 {
     /**
      * @param TableDefinitionRegistry $registry Answers what a table declares
+     * @param (Closure(): bool)|null $enforced Answers whether the session checks foreign keys now, or null when it always does
      */
-    public function __construct(private readonly TableDefinitionRegistry $registry)
-    {
+    public function __construct(
+        private readonly TableDefinitionRegistry $registry,
+        private readonly ?Closure $enforced = null,
+    ) {
     }
 
     /**
@@ -48,7 +55,10 @@ final class ReferentialIntegrityEnforcer
         array $resultRows,
         string $sql,
     ): void {
-        if (!$mutation instanceof DataMutation) {
+        if (!$mutation instanceof DataMutation || !$this->declaresForeignKeys()) {
+            return;
+        }
+        if ($this->enforced !== null && !($this->enforced)()) {
             return;
         }
 
@@ -71,6 +81,20 @@ final class ReferentialIntegrityEnforcer
             }
         }
 
-        (new ForeignKeyIntegrity($this->registry, $ends))->assertHolds($after, $sql);
+        (new ForeignKeyIntegrity($this->registry, $ends))->assertHolds($after, $sql, $before);
+    }
+
+    /**
+     * Reports whether any table declares a foreign key, so that nothing is asked of a session where none could apply.
+     */
+    public function declaresForeignKeys(): bool
+    {
+        foreach ($this->registry->getAll() as $definition) {
+            if ($definition->foreignKeys !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

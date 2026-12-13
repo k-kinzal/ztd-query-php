@@ -62,6 +62,53 @@ final class StatementValidatorTest extends TestCase
         (new StatementValidator())->assertKnownTables($statement, $sql);
     }
 
+    #[TestWith(['WITH RECURSIVE users AS (TABLE users) DELETE FROM users', 'invalid_recursion', "Recursive Common Table Expression 'users' should contain a UNION."])]
+    #[TestWith(["WITH RECURSIVE users AS (SELECT * FROM users) UPDATE users SET name = 'x'", 'invalid_recursion', "Recursive Common Table Expression 'users' should contain a UNION."])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT id FROM r UNION ALL SELECT 1) DELETE FROM r', 'invalid_recursion', "Recursive Common Table Expression 'r' should have one or more non-recursive query blocks followed by one or more recursive ones."])]
+    #[TestWith(['INSERT INTO users WITH RECURSIVE r AS (SELECT id, name FROM r) SELECT * FROM r', 'invalid_recursion', "Recursive Common Table Expression 'r' should contain a UNION."])]
+    #[TestWith(['CREATE TABLE users LIKE users', 'duplicate_alias', "Not unique table/alias: 'users'."])]
+    #[TestWith(['DELETE FROM missing WHERE id IN (SELECT 1 FROM users, users)', 'duplicate_alias', "Not unique table/alias: 'users'."])]
+    public function testAssertValidRefusesTheErrorMySqlRaisesFirst(string $sql, string $reason, string $detail): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $analyzer = new MySqlStatementAnalyzer();
+        $statement = $analyzer->analyze($sql, (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context());
+        self::assertNotNull($statement);
+
+        $this->expectExceptionObject(new InvalidStatementException($sql, $reason, $detail));
+
+        (new StatementValidator())->assertValid($statement, $sql);
+    }
+
+    public function testAssertValidRefusesAnUnknownWrittenTableBeforeAnErrorMySqlFindsWhenItResolvesTheStatement(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $analyzer = new MySqlStatementAnalyzer();
+        $sql = 'WITH RECURSIVE r AS (SELECT id FROM r) DELETE FROM missing WHERE id IN (SELECT id FROM r)';
+        $statement = $analyzer->analyze($sql, (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context());
+        self::assertNotNull($statement);
+
+        $this->expectExceptionObject(new UnknownSchemaException($sql, 'missing', 'table'));
+
+        (new StatementValidator())->assertValid($statement, $sql);
+    }
+
+    #[TestWith([DiagnosticCode::DuplicateAlias, 0])]
+    #[TestWith([DiagnosticCode::UnknownTable, 1])]
+    #[TestWith([DiagnosticCode::UnknownColumn, 2])]
+    #[TestWith([DiagnosticCode::InvalidRecursion, 2])]
+    #[TestWith([DiagnosticCode::NonUpdatableTarget, 2])]
+    public function testStepAnswersTheStepOfMySqlsChecksThatRaisesAnError(DiagnosticCode $code, int $step): void
+    {
+        self::assertSame($step, StatementValidator::step($code));
+    }
+
     public function testAssertValidAcceptsAStatementWithoutErrors(): void
     {
         $registry = new TableDefinitionRegistry();
