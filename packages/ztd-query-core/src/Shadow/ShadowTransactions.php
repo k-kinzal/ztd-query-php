@@ -66,21 +66,21 @@ final class ShadowTransactions implements TransactionTarget
     }
 
     /**
-     * Reports whether a statement would end the open transaction, keeping what it did.
+     * Answers what a statement would do to the open transaction, without carrying it out.
      *
-     * A COMMIT does, and so does releasing the savepoint the transaction was
-     * begun by, which leaves nothing open.
+     * A COMMIT commits, and so does releasing the savepoint the transaction
+     * was begun by, which leaves nothing open.
      *
      * @param TransactionStatement $statement Statement to ask about
      *
-     * @return bool True when it would commit the transaction
+     * @return TransactionEnd What it would do
      */
-    public function committedBy(TransactionStatement $statement): bool
+    public function outcomeOf(TransactionStatement $statement): TransactionEnd
     {
         $end = new TransactionEnd($this->isOpen(), $this->positionOf(...));
         $statement->apply($end);
 
-        return $end->commits();
+        return $end;
     }
 
     /**

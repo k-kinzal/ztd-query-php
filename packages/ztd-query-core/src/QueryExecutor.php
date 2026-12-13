@@ -175,7 +175,11 @@ final class QueryExecutor
     public function assertCommittable(?TransactionStatement $statement = null): void
     {
         $start = $this->session->transactionStart();
-        if ($start === null || ($statement !== null && !$this->session->commitsTransaction($statement))) {
+        if (
+            $start === null
+            || $this->session->isTransactionAborted()
+            || ($statement !== null && !$this->session->transactionOutcome($statement)->commits())
+        ) {
             return;
         }
 
@@ -188,6 +192,45 @@ final class QueryExecutor
 
             throw DatabaseException::refusing($refusal, $this->errors);
         }
+    }
+
+    /**
+     * Marks the session's transaction aborted where the database aborts a transaction once a statement in it fails.
+     *
+     * PostgreSQL does ({@see AbortingTransactions}): after a failed statement
+     * it refuses every statement until the transaction is rolled back, or
+     * rolled back to a savepoint declared before the failure, and a COMMIT
+     * rolls it back. MySQL and SQLite let the transaction go on, so nothing is
+     * marked for them.
+     */
+    public function abortTransaction(): void
+    {
+        if ($this->platform instanceof AbortingTransactions) {
+            $this->session->abortTransaction();
+        }
+    }
+
+    /**
+     * Refuses a statement in a transaction a failed statement has aborted, as PostgreSQL refuses it.
+     *
+     * COMMIT, ROLLBACK and ROLLBACK TO SAVEPOINT may still run.
+     *
+     * @param TransactionStatement|null $statement Statement about to run, when it is a transaction statement
+     *
+     * @throws DatabaseException When the transaction is aborted and the statement may not run in it
+     */
+    public function assertNotAborted(?TransactionStatement $statement = null): void
+    {
+        if (
+            !$this->session->isTransactionAborted()
+            || ($statement !== null && $this->session->transactionOutcome($statement)->permittedAfterFailure())
+        ) {
+            return;
+        }
+
+        $message = 'current transaction is aborted, commands ignored until end of transaction block';
+
+        throw new DatabaseException($message, databaseError: new DatabaseError('25P02', null, $message));
     }
 
     /**

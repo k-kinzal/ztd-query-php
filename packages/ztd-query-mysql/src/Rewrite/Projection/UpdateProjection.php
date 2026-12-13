@@ -6,6 +6,7 @@ namespace ZtdQuery\Platform\MySql\Rewrite\Projection;
 
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\TableReference;
+use SqlSemantics\Clause\Assignment;
 use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Platform\MySql\Statement;
 use ZtdQuery\Exception\UnsupportedSqlException;
@@ -15,6 +16,7 @@ use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
 use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
+use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Shadow\Mutation\MutationRowIdentity;
 use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationRow;
 
@@ -33,13 +35,22 @@ final class UpdateProjection
 
     private WriteTargets $targets;
 
+    private ColumnStorage $storage;
+
     /**
-     * Binds the shadowed relations, the statement the assignments are read from and the renderer of casts.
+     * Binds the shadowed relations, the statement the assignments are read from, the renderer of casts and what
+     * stores a value the statement assigns a column.
      */
-    public function __construct(private ShadowRelations $relations, private Statement $statement, private SourceText $source, private CastRenderer $castRenderer = new MySqlCastRenderer())
-    {
+    public function __construct(
+        private ShadowRelations $relations,
+        private Statement $statement,
+        private SourceText $source,
+        CastRenderer $castRenderer = new MySqlCastRenderer(),
+        ?ColumnStorage $storage = null,
+    ) {
         $this->quoter = new MySqlIdentifierQuoter();
         $this->targets = new WriteTargets($relations);
+        $this->storage = $storage ?? new ColumnStorage($castRenderer);
     }
 
     /**
@@ -66,9 +77,10 @@ final class UpdateProjection
     {
         $qualifier = $this->targets->qualifier($target);
         $assigned = $this->assigned($update, $target, true, $sql);
+        $defaulted = $this->defaulted($update, $target);
         $selects = [];
         foreach ($assigned as $column => $expression) {
-            $selects[] = $this->stored($target, $column, $expression) . ' AS ' . $this->quoter->quote($column);
+            $selects[] = $this->stored($target, $column, $expression, $defaulted[$column] ?? false) . ' AS ' . $this->quoter->quote($column);
         }
         foreach ($this->targets->columns($target) as $column) {
             if (!array_key_exists($column, $assigned)) {
@@ -97,8 +109,9 @@ final class UpdateProjection
         foreach ($targets as $index => $target) {
             $qualifier = $this->targets->qualifier($target);
             $assigned = $this->assigned($update, $target, false, $sql);
+            $defaulted = $this->defaulted($update, $target);
             foreach ($this->targets->columns($target) as $columnIndex => $column) {
-                $value = isset($assigned[$column]) ? $this->stored($target, $column, $assigned[$column]) : $qualifier . '.' . $this->quoter->quote($column);
+                $value = isset($assigned[$column]) ? $this->stored($target, $column, $assigned[$column], $defaulted[$column] ?? false) : $qualifier . '.' . $this->quoter->quote($column);
                 $selects[] = $value . ' AS ' . $this->quoter->quote($codec->valueColumn($index, $columnIndex));
             }
             foreach ($this->targets->primaryKeys($target) as $keyIndex => $primaryKey) {
@@ -135,6 +148,26 @@ final class UpdateProjection
      */
     public function assigned(UpdateClause $update, TableReference $target, bool $sequential, string $sql): array
     {
+        $relation = $this->relations->get($this->targets->table($target));
+        $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
+        $readsRow = fn (ColumnReference $column): bool => $column->scopeId === $update->scopeId
+            && strcasecmp($column->table->name->name ?? '', $target->name->name) === 0
+            && ($column->qualifier === null || strcasecmp($column->qualifier, $target->alias ?? $target->name->name) === 0);
+        $converted = function (string $column, string $expression, bool $default = false) use ($target): string {
+            $type = $this->typeOf($target, $column);
+            return $type === null ? $expression : $this->storage->read($this->stored($target, $column, $expression, $default), $type);
+        };
+        $qualified = fn (ColumnReference $column): string => $this->targets->qualifier($target) . '.' . $this->quoter->quote($column->column->name ?? $column->name);
+        return (new AssignedExpressions($this->statement, $this->source, $readsRow, $converted, $qualified))->of($this->assignments($update, $target), $defaults, $sequential);
+    }
+
+    /**
+     * Returns the assignments of one target, each with the column it names as the table declares it.
+     *
+     * @return list<array{Assignment, string}>
+     */
+    public function assignments(UpdateClause $update, TableReference $target): array
+    {
         $targets = $this->targets->distinct($update->targets);
         $assignments = [];
         foreach ($update->assignments as $assignment) {
@@ -142,25 +175,41 @@ final class UpdateProjection
                 $assignments[] = [$assignment, $this->targets->column($target, $assignment->column)];
             }
         }
-        $relation = $this->relations->get($this->targets->table($target));
-        $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
-        $readsRow = fn (ColumnReference $column): bool => $column->scopeId === $update->scopeId
-            && strcasecmp($column->table->name->name ?? '', $target->name->name) === 0
-            && ($column->qualifier === null || strcasecmp($column->qualifier, $target->alias ?? $target->name->name) === 0);
-        $types = $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'];
-        $converted = fn (string $column, string $expression): string => isset($types[$column]) ? $this->castRenderer->renderCast($expression, $types[$column]) : $expression;
-        return (new AssignedExpressions($this->statement, $this->source, $readsRow, $converted))->of($assignments, $defaults, $sequential);
+        return $assignments;
+    }
+
+    /**
+     * Returns, for each column of a target the statement assigns, whether it is assigned its default.
+     *
+     * @return array<string, bool>
+     */
+    public function defaulted(UpdateClause $update, TableReference $target): array
+    {
+        return (new AssignedExpressions($this->statement, $this->source, static fn (ColumnReference $column): bool => false))->defaulted($this->assignments($update, $target));
     }
 
     /**
      * Returns the value an assignment leaves in a column of a target: its expression converted to the column's type,
-     * as MySQL stores a value it assigns.
+     * as MySQL stores a value it assigns ({@see ColumnStorage::assign()}). The column's default is the column's own,
+     * which MySQL writes without converting it again, so it is only cast to the column's type.
      */
-    public function stored(TableReference $target, string $column, string $expression): string
+    public function stored(TableReference $target, string $column, string $expression, bool $default = false): string
+    {
+        $type = $this->typeOf($target, $column);
+        return match (true) {
+            $type === null => $expression,
+            $default => $this->storage->render($expression, $type),
+            default => $this->storage->assign($expression, $column, $type),
+        };
+    }
+
+    /**
+     * Returns the type of a column of a target, or null when the table does not say.
+     */
+    public function typeOf(TableReference $target, string $column): ?ColumnDeclaration
     {
         $relation = $this->relations->get($this->targets->table($target));
-        $type = $relation === null || isset($relation['viewSql']) ? null : ($relation['columnTypes'][$column] ?? null);
-        return $type === null ? $expression : (new ColumnStorage($this->castRenderer))->render($expression, $type);
+        return $relation === null || isset($relation['viewSql']) ? null : ($relation['columnTypes'][$column] ?? null);
     }
 
     /**

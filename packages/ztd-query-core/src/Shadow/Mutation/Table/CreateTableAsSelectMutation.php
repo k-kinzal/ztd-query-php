@@ -27,6 +27,7 @@ final class CreateTableAsSelectMutation implements ResultSetMutation
     private TableDefinitionRegistry $registry;
     private ColumnDeclaration $fallbackColumnType;
     private bool $ifNotExists;
+    private bool $temporary;
 
     /**
      * @param string $tableName The name of the new table to create.
@@ -34,19 +35,22 @@ final class CreateTableAsSelectMutation implements ResultSetMutation
      * @param TableDefinitionRegistry $registry The registry.
      * @param ColumnDeclaration $fallbackColumnType The dialect-provided type used when result metadata is unavailable.
      * @param bool $ifNotExists Whether to skip if table exists.
+     * @param bool $temporary Whether the statement creates a temporary table.
      */
     public function __construct(
         string $tableName,
         array $columnNames,
         TableDefinitionRegistry $registry,
         ColumnDeclaration $fallbackColumnType,
-        bool $ifNotExists = false
+        bool $ifNotExists = false,
+        bool $temporary = false
     ) {
         $this->tableName = $tableName;
         $this->columnNames = $columnNames;
         $this->registry = $registry;
         $this->fallbackColumnType = $fallbackColumnType;
         $this->ifNotExists = $ifNotExists;
+        $this->temporary = $temporary;
     }
 
     /**
@@ -99,7 +103,7 @@ final class CreateTableAsSelectMutation implements ResultSetMutation
             $typedColumns,
         );
 
-        $this->registry->register($this->tableName, $definition);
+        $this->registry->register($this->tableName, $definition, $this->temporary);
         $store->set($this->tableName, $result->rows);
     }
 

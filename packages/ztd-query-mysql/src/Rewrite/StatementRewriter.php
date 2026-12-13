@@ -29,6 +29,7 @@ use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\Analysis\ParameterMarkers;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -147,16 +148,45 @@ final class StatementRewriter
         [$relations, $shadowed, $source] = $this->shadowed($statement);
         $select = match (true) {
             $clause instanceof InsertClause => $this->insert($statement, $clause, $relations, $source, $sql),
-            $clause instanceof UpdateClause => (new Projection\UpdateProjection($relations, $statement, $source, $this->castRenderer))->of($clause, $sql),
+            $clause instanceof UpdateClause => (new Projection\UpdateProjection($relations, $statement, $source, $this->castRenderer, $this->storage()))->of($clause, $sql),
             $clause instanceof DeleteClause => (new Projection\DeleteProjection($relations, $source))->of($clause),
             default => throw new UnsupportedSqlException($sql, 'Statement type not supported by transformer'),
         };
         $ctes = (new ShadowCtes($relations, $this->analyzer, $this->castRenderer))->for($statement, $shadowed->declaredNames());
         return new RewritePlan(
-            $this->bound($shadowed->select($ctes, $select->ctes, $select->select), $statement),
+            $this->bound($shadowed->select($ctes, $select->ctes, $this->lenient($select->select, $statement)), $statement),
             QueryKind::WRITE_SIMULATED,
             $mutation,
         );
+    }
+
+    /**
+     * Returns what stores a value a statement gives a column, reading names under the session's `sql_mode`.
+     */
+    public function storage(): ColumnStorage
+    {
+        return new ColumnStorage($this->castRenderer, $this->analyzer->parser());
+    }
+
+    /**
+     * Returns the SELECT of a write, run without strict mode when the write carries `IGNORE`.
+     *
+     * Strict mode refuses a value that does not fit its column, but `IGNORE` turns that refusal into a warning, and
+     * MySQL then stores the value as it does outside strict mode: clipped, cut or zeroed. The SELECT stores the
+     * values it writes as MySQL does ({@see ColumnStorage::assign()}), so with `IGNORE` it runs under the session's
+     * `sql_mode` without `STRICT_TRANS_TABLES` and `STRICT_ALL_TABLES`, set for that SELECT alone.
+     */
+    public function lenient(string $select, Statement $statement): string
+    {
+        $modes = array_values(array_filter(
+            array_map('trim', explode(',', $this->analyzer->sqlMode())),
+            static fn (string $mode): bool => $mode !== '',
+        ));
+        $lenient = array_values(array_filter($modes, static fn (string $mode): bool => !in_array(strtoupper($mode), ['STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES'], true)));
+        if ($lenient === $modes || !$this->mutationResolver->ignores($statement) || preg_match('/^\s*SELECT\b/i', $select) !== 1) {
+            return $select;
+        }
+        return (string) preg_replace('/^\s*SELECT\b/i', "SELECT /*+ SET_VAR(sql_mode = '" . implode(',', $lenient) . "') */", $select, 1);
     }
 
     /**
@@ -169,14 +199,14 @@ final class StatementRewriter
     {
         $this->identities->beginProjection();
         $tokens = new StatementTokens($statement);
-        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, $tokens))->of($insert, $source, $sql);
+        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, $tokens, $this->storage()))->of($insert, $source, $sql);
         if ($insert->upsert === null) {
             return $select;
         }
         $table = $relations->name($insert->target->name->name) ?? $insert->target->name->name;
         $relation = $relations->get($table);
         $keys = $relation === null || isset($relation['viewSql']) ? [] : array_values($relation['candidateKeys'] ?? []);
-        return (new Projection\UpsertProjection($statement, $source, $tokens, $this->castRenderer))->of(
+        return (new Projection\UpsertProjection($statement, $source, $tokens, $this->castRenderer, $this->storage()))->of(
             $select,
             $insert,
             $insert->upsert,

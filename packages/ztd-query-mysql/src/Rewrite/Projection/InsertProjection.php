@@ -19,6 +19,7 @@ use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Rewrite\InsertRowProjectionPlanner;
 use ZtdQuery\Rewrite\InsertSelectProjectionPlanner;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+use ZtdQuery\Schema\ColumnDeclaration;
 
 /**
  * Turns an INSERT or REPLACE into the SELECT of the rows it would write.
@@ -35,16 +36,21 @@ final class InsertProjection
 
     private MySqlIdentifierQuoter $quoter;
 
+    private ColumnStorage $storage;
+
     /**
-     * Binds the shadowed relations, the allocator of AUTO_INCREMENT values and the renderer of casts.
+     * Binds the shadowed relations, the allocator of AUTO_INCREMENT values, the renderer of casts and what stores a
+     * value the statement gives a column.
      */
     public function __construct(
         private ShadowRelations $relations,
         private ShadowIdentityAllocator $identities,
-        private CastRenderer $castRenderer,
+        CastRenderer $castRenderer,
         private StatementTokens $tokens,
+        ?ColumnStorage $storage = null,
     ) {
         $this->quoter = new MySqlIdentifierQuoter();
+        $this->storage = $storage ?? new ColumnStorage($castRenderer);
     }
 
     /**
@@ -145,11 +151,12 @@ final class InsertProjection
         $selects = [];
         foreach ((new InsertRowProjectionPlanner())->plan($tableColumns, $provided, $defaults, $generated) as $projection) {
             $column = $projection->targetColumn();
-            $expression = $projection->providedExpression()
+            $provided = $projection->providedExpression();
+            $expression = $provided
                 ?? $projection->defaultExpressionValue()
                 ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : 'NULL');
             $type = $types[$column] ?? null;
-            $selects[] = ($type === null ? $expression : (new ColumnStorage($this->castRenderer))->render($expression, $type)) . ' AS ' . $this->quoter->quote($column);
+            $selects[] = $this->stored($expression, $column, $type, $provided !== null) . ' AS ' . $this->quoter->quote($column);
         }
         return 'SELECT ' . implode(', ', $selects);
     }
@@ -186,7 +193,7 @@ final class InsertProjection
                 default => $projection->defaultExpressionValue() ?? 'NULL',
             };
             $type = $types[$projection->targetColumn()] ?? null;
-            $selects[] = ($type === null ? $expression : (new ColumnStorage($this->castRenderer))->render($expression, $type)) . ' AS ' . $this->quoter->quote($projection->targetColumn());
+            $selects[] = $this->stored($expression, $projection->targetColumn(), $type, $index !== null) . ' AS ' . $this->quoter->quote($projection->targetColumn());
         }
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
         $query = $source->slice($insert->querySpan);
@@ -195,6 +202,21 @@ final class InsertProjection
             'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceName,
             [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . ($rollup ? 'SELECT * FROM (' . $query . ') AS `__ztd_insert_query`' : $query) . ')'],
         );
+    }
+
+    /**
+     * Returns the value a column of a written row holds.
+     *
+     * A value the statement gives the column is converted as MySQL converts a value it writes to the column
+     * ({@see ColumnStorage::assign()}). A default or an AUTO_INCREMENT value is the column's own, which MySQL writes
+     * without converting it again, so it is only cast to the column's type.
+     */
+    public function stored(string $expression, string $column, ?ColumnDeclaration $type, bool $given): string
+    {
+        if ($type === null) {
+            return $expression;
+        }
+        return $given ? $this->storage->assign($expression, $column, $type) : $this->storage->render($expression, $type);
     }
 
     /**

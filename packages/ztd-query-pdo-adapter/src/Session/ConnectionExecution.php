@@ -148,6 +148,8 @@ final class ConnectionExecution
      * @param array<TFetchArgument> $fetchModeArgs Native fetch options.
      * @param Closure(string): (PDOStatement|false) $prepare
      * @param Closure(PDOStatement): bool $run Runs the prepared statement as PDO::query() runs it
+     * @throws ZtdPdoException When ZTD refuses the statement, the transaction is aborted, or the commit is refused,
+     *     and the error mode is ERRMODE_EXCEPTION.
      * @throws PDOException When the statement fails and the error mode is ERRMODE_EXCEPTION.
      */
     public function query(string $query, ?int $fetchMode, array $fetchModeArgs, Closure $prepare, Closure $run): PDOStatement|false
@@ -157,16 +159,12 @@ final class ConnectionExecution
             $read = $this->escaper !== null && PdoConnection::emulatesPrepares($this->pdo) ? $this->literal($query) : $query;
             $transactionStatement = $this->executor->transactionStatement($read);
             if ($transactionStatement !== null) {
-                if (!$this->assertCommittable($transactionStatement, $query, 'PDO::query()')) {
-                    return false;
-                }
-                $this->errors->delegate();
-                $statement = $this->pdo->query($query, $fetchMode, ...$fetchModeArgs);
-                if ($statement !== false) {
-                    $this->executor->session()->applyTransactionStatement($transactionStatement);
-                }
-
-                return $statement;
+                return $this->transaction(
+                    $transactionStatement,
+                    $query,
+                    'PDO::query()',
+                    fn (string $sql): PDOStatement|false => $this->pdo->query($sql, $fetchMode, ...$fetchModeArgs),
+                );
             }
         }
 
@@ -210,6 +208,7 @@ final class ConnectionExecution
      *
      * @param Closure(string): (int|false) $execute Preserve facade dispatch for each batch statement.
      * @throws ZtdPdoException When shadow execution rejects the SQL and the error mode is ERRMODE_EXCEPTION.
+     * @throws PDOException When the connection fails the statement and the error mode is ERRMODE_EXCEPTION.
      */
     public function exec(string $statement, Closure $execute): int|false
     {
@@ -237,24 +236,67 @@ final class ConnectionExecution
         $read = $this->literal($statement);
         $transactionStatement = $this->executor->transactionStatement($read);
         if ($transactionStatement !== null) {
-            if (!$this->assertCommittable($transactionStatement, $statement, 'PDO::exec()')) {
-                return false;
-            }
-            $this->errors->delegate();
-            $result = $this->pdo->exec($statement);
-            if ($result !== false) {
-                $this->executor->session()->applyTransactionStatement($transactionStatement);
-            }
-
-            return $result;
+            return $this->transaction($transactionStatement, $statement, 'PDO::exec()', fn (string $sql): int|false => $this->pdo->exec($sql));
         }
 
         $executor = $this->executor;
         try {
-            return $this->reporting->ran(static fn (): int|false => $executor->execStatement($read), $this->errors, $statement, 'PDO::exec()');
+            $executor->assertNotAborted();
+            $result = $this->reporting->ran(static fn (): int|false => $executor->execStatement($read), $this->errors, $statement, 'PDO::exec()');
         } catch (DatabaseException $e) {
+            $executor->abortTransaction();
+
             return $this->reporting->refused($e, $this->errors, $statement, 'PDO::exec()');
         }
+        if ($result === false) {
+            $executor->abortTransaction();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Runs a transaction statement on the connection and applies it to the session.
+     *
+     * In a transaction a failed statement has aborted, only COMMIT, ROLLBACK and ROLLBACK TO SAVEPOINT run, and a
+     * COMMIT runs as ROLLBACK, as PostgreSQL ends an aborted transaction it is asked to commit. A transaction
+     * statement that fails aborts the transaction, as any other statement does. A statement refused in the
+     * database's place fails as the database fails it, in the connection's error mode.
+     *
+     * @template TResult of PDOStatement|int|false
+     * @param TransactionStatement $statement What the statement does to the transaction
+     * @param string $sql Statement as the application wrote it
+     * @param string $function The method PDO names in a warning
+     * @param Closure(string): TResult $run Runs SQL on the connection
+     *
+     * @return TResult|false
+     * @throws ZtdPdoException When the transaction is aborted, or the commit is refused, and the error mode is
+     *     ERRMODE_EXCEPTION.
+     * @throws PDOException When the connection fails the statement.
+     */
+    public function transaction(TransactionStatement $statement, string $sql, string $function, Closure $run): PDOStatement|int|false
+    {
+        try {
+            $this->executor->assertNotAborted($statement);
+        } catch (DatabaseException $e) {
+            return $this->reporting->refused($e, $this->errors, $sql, $function);
+        }
+        if (!$this->assertCommittable($statement, $sql, $function)) {
+            return false;
+        }
+        $this->errors->delegate();
+        $session = $this->executor->session();
+        $rollsBack = $session->isTransactionAborted() && $session->transactionOutcome($statement)->commits();
+        try {
+            $result = $run($rollsBack ? 'ROLLBACK' : $sql);
+        } catch (PDOException $e) {
+            $this->executor->abortTransaction();
+
+            throw $e;
+        }
+        $result === false ? $this->executor->abortTransaction() : $session->applyTransactionStatement($statement);
+
+        return $result;
     }
 
     /**
@@ -274,10 +316,20 @@ final class ConnectionExecution
     /**
      * Commit the shadow transaction after the native commit succeeds.
      *
+     * A transaction a failed statement has aborted is rolled back instead, as PostgreSQL rolls it back.
+     *
      * @throws ZtdPdoException When a foreign key checked at the commit does not hold.
      */
     public function commit(): bool
     {
+        if ($this->executor->session()->isTransactionAborted()) {
+            $result = $this->pdo->rollBack();
+            if ($result) {
+                $this->executor->session()->commitTransaction();
+            }
+
+            return $result;
+        }
         if (!$this->assertCommittable()) {
             return false;
         }

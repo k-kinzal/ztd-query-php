@@ -7,6 +7,7 @@ namespace ZtdQuery\Platform\MySql\Shadow\Resolution;
 use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Statement;
 use SqlSemantics\QualifiedName;
+use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\SchemaEffect;
 use ZtdQuery\Exception\InvalidStatementException;
@@ -56,7 +57,8 @@ final class TableMutationResolver
      *
      * A table without a visible column is refused before, by {@see \ZtdQuery\Platform\MySql\Rewrite\Analysis\VisibleColumnRule}.
      * MySQL opens the table LIKE copies before it checks that the table it creates does not exist, so a missing
-     * source is reported first, whether or not the statement says IF NOT EXISTS.
+     * source is reported first, whether or not the statement says IF NOT EXISTS. The table is a temporary table only
+     * when the statement says TEMPORARY, also when it copies a temporary table.
      *
      * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS.
      * @throws UnsupportedSqlException When CREATE TABLE ... AS SELECT also defines columns.
@@ -72,6 +74,7 @@ final class TableMutationResolver
             ? $statement->tableReferences()[0] ?? null
             : null;
         $sourceName = $source === null ? null : $lookup->tableName($source->name->name);
+        $temporary = $effect->declaration?->kind === RelationKind::TemporaryTable;
         if ($sourceName !== null && !$this->registry->has($sourceName)) {
             throw new UnknownSchemaException($sql, $sourceName, 'table');
         }
@@ -85,6 +88,7 @@ final class TableMutationResolver
                 $this->registry,
                 $effect->conditional,
                 static fn (TableDefinition $source): TableDefinition => $source->withCheckConstraints(CheckConstraints::copied($source->checkConstraints, $tableName)),
+                $temporary,
             );
         }
         $declaration = $effect->declaration;
@@ -93,36 +97,55 @@ final class TableMutationResolver
             if ($statement->tree()->find('table_element_list') !== []) {
                 throw new UnsupportedSqlException($sql, 'CREATE TABLE ... AS SELECT with column definitions');
             }
-            return new CreateTableAsSelectMutation($tableName, $columns, $this->registry, new ColumnType(ColumnTypeFamily::STRING, 'VARCHAR'), $effect->conditional);
+            return new CreateTableAsSelectMutation($tableName, $columns, $this->registry, new ColumnType(ColumnTypeFamily::STRING, 'VARCHAR'), $effect->conditional, $temporary);
         }
         $definition = (new MySqlSchemaParser($this->analyzer))->fromStatement($statement);
         (new AlteredChecks(new CheckConstraints($this->analyzer)))->distinct($definition->checkConstraints ?? [], $sql);
 
-        return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $effect->conditional);
+        return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $effect->conditional, $temporary);
     }
 
     /**
      * Resolves DROP TABLE of one table or several.
      *
-     * @param list<SchemaEffect> $effects
-     * @throws UnknownSchemaException When a table does not exist and the statement does not say IF EXISTS.
+     * DROP TEMPORARY TABLE drops only temporary tables: MySQL reports any other table as unknown (error 1051) and
+     * drops nothing, or leaves it as it is when the statement says IF EXISTS. A table the session dropped is not
+     * refused for that, since MySQL never drops a table that is not temporary for the statement.
+     *
+     * @throws UnknownSchemaException When a table does not exist, or is not temporary for DROP TEMPORARY TABLE, and
+     *         the statement does not say IF EXISTS.
      * @throws UnsupportedSqlException When a table was dropped earlier and the statement does not say IF EXISTS.
      */
-    public function resolveDropTable(array $effects, string $sql): ShadowMutation
+    public function resolveDropTable(Statement $statement, string $sql): ShadowMutation
     {
         $lookup = new MutationTableLookup($this->registry);
+        $temporary = self::dropsTemporaryTables($statement);
         $drops = [];
-        foreach ($effects as $effect) {
+        foreach ($statement->schemaEffects() as $effect) {
             $tableName = $lookup->tableName($effect->target->name);
-            if (!$effect->conditional && $this->registry->isRemoved($tableName)) {
+            if (!$effect->conditional && !$temporary && $this->registry->isRemoved($tableName)) {
                 throw new UnsupportedSqlException($sql, 'Table was removed from the virtual schema');
             }
-            if (!$effect->conditional && !$this->registry->has($tableName)) {
+            if (!$effect->conditional && !($temporary ? $this->registry->isTemporary($tableName) : $this->registry->has($tableName))) {
                 throw new UnknownSchemaException($sql, $tableName, 'table');
             }
-            $drops[] = new DropTableMutation($tableName, $this->registry, $sql, $effect->conditional);
+            $drops[] = new DropTableMutation($tableName, $this->registry, $sql, $effect->conditional, $temporary);
         }
         return count($drops) === 1 ? $drops[0] : new DropTablesMutation($drops);
+    }
+
+    /**
+     * Reports whether a DROP TABLE says TEMPORARY, which drops only temporary tables.
+     */
+    public static function dropsTemporaryTables(Statement $statement): bool
+    {
+        foreach ($statement->tree()->find('opt_temporary') as $modifier) {
+            if ($modifier->tokens() !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -881,4 +881,75 @@ final class QueryExecutorTest extends TestCase
         self::assertFalse((new QueryExecutor(new FakeConnection(), new \Tests\Fake\SwitchedForeignKeysPlatform($rewriter), ZtdConfig::default()))->refusedCommitRollsBack());
         self::assertTrue((new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform($rewriter), ZtdConfig::default()))->refusedCommitRollsBack());
     }
+
+    public function testAbortTransactionMarksTheSessionOnlyWhereThePlatformsTransactionsAbort(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new FakeSqlRewriter($store, $registry);
+        $aborting = new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform($rewriter), ZtdConfig::default());
+        $going = new QueryExecutor(new FakeConnection(), new \Tests\Fake\SwitchedForeignKeysPlatform($rewriter), ZtdConfig::default());
+        $aborting->session()->beginTransaction();
+        $going->session()->beginTransaction();
+
+        $aborting->abortTransaction();
+        $going->abortTransaction();
+
+        self::assertSame([true, false], [$aborting->session()->isTransactionAborted(), $going->session()->isTransactionAborted()]);
+    }
+
+    public function testAssertNotAbortedRefusesAllButWhatEndsTheTransactionOrGoesBackToASavepoint(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $executor = new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform(new FakeSqlRewriter($store, $registry)), ZtdConfig::default());
+        $executor->assertNotAborted();
+        $executor->session()->beginTransaction();
+        $executor->abortTransaction();
+
+        $executor->assertNotAborted(TransactionStatement::commit());
+        $executor->assertNotAborted(TransactionStatement::rollback());
+        $executor->assertNotAborted(TransactionStatement::rollbackTo('s'));
+        $refusals = [
+            \Tests\Fake\Attempt::of(static fn () => $executor->assertNotAborted())?->getMessage(),
+            \Tests\Fake\Attempt::of(static fn () => $executor->assertNotAborted(TransactionStatement::savepoint('s'))) !== null,
+        ];
+
+        self::assertSame(['current transaction is aborted, commands ignored until end of transaction block', true], $refusals);
+    }
+
+    public function testAssertCommittableLeavesAnAbortedTransactionToBeRolledBack(): void
+    {
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $store->set('children', []);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(['id', 'parent_id'], ['id' => 'INT', 'parent_id' => 'INT'], ['id'], ['id'], [], foreignKeys: [
+            'fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], deferred: true),
+        ]));
+        $executor = new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform(new FakeSqlRewriter($store, $registry)), ZtdConfig::default(), new \ZtdQuery\Session($store, $registry));
+        $executor->session()->beginTransaction();
+        $executor->processExecutedStatement(new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, new InsertMutation('children')), new FakeStatement([['id' => 1, 'parent_id' => 99]]));
+        $executor->abortTransaction();
+
+        $executor->assertCommittable(TransactionStatement::commit());
+
+        self::assertTrue($executor->session()->isTransactionAborted());
+    }
+
+    public function testAssertNotAbortedRefusesWithTheSqlStateOfAnAbortedTransaction(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $executor = new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform(new FakeSqlRewriter(new ShadowStore(), $registry)), ZtdConfig::default());
+        $executor->session()->beginTransaction();
+        $executor->abortTransaction();
+        $refusal = \Tests\Fake\Attempt::of(static fn () => $executor->assertNotAborted());
+
+        self::assertInstanceOf(DatabaseException::class, $refusal);
+        self::assertEquals(
+            new DatabaseError('25P02', null, 'current transaction is aborted, commands ignored until end of transaction block'),
+            $refusal->databaseError(),
+        );
+    }
 }

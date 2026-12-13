@@ -67,7 +67,9 @@ final class StatementExecution implements StatementInterface
     /**
      * {@inheritDoc}
      *
-     * A statement ZTD refuses fails as PDOStatement::execute() fails, and so does one the database refuses.
+     * A statement ZTD refuses fails as PDOStatement::execute() fails, and so does one the database refuses. In a
+     * transaction PostgreSQL has aborted, the statement is refused, and a statement that fails aborts the
+     * transaction where the database does.
      *
      * @param string $function The method PDO names in a warning: PDO::query() when the statement runs for it
      *
@@ -80,6 +82,7 @@ final class StatementExecution implements StatementInterface
         $this->errors->clear();
         $sql = $this->prepared?->sql() ?? $this->statement->queryString;
         try {
+            $this->executor->assertNotAborted();
             if ($this->prepared !== null) {
                 $this->plan = $this->prepared->rewrite();
                 $compiler = $this->executor->platform()->parameterBindingCompiler();
@@ -105,14 +108,19 @@ final class StatementExecution implements StatementInterface
                 : static fn (): bool => (new ParameterBinder())->execute($native, $params);
             $success = $this->reporting === null ? $run() : $this->reporting->silently($run);
             if (!$success) {
+                $this->executor->abortTransaction();
+
                 return $this->reporting?->raised($native, $this->errors, $sql, $function) ?? false;
             }
 
             return $this->plan === null || !$this->executor->needsPostProcessing($this->plan) || $this->postProcess($this->plan);
         } catch (DatabaseException $exception) {
+            $this->executor->abortTransaction();
+
             return $this->reporting?->refused($exception, $this->errors, $sql, $function)
                 ?? throw new ZtdPdoException($exception->getMessage(), 0, $exception);
         } catch (PDOException $exception) {
+            $this->executor->abortTransaction();
             $this->errors->fail(PdoError::reportedBy($exception));
 
             throw $exception;

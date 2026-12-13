@@ -174,4 +174,22 @@ final class CreateTableMutationTest extends TestCase
         self::assertNotNull($registry->get('users'));
         self::assertSame(['id'], $registry->get('users')->columns);
     }
+
+    public function testApplyRegistersATemporaryTableAsTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+
+        (new CreateTableMutation('scratch', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), $registry, 'fixture statement', false, true))->apply(new ShadowStore(), []);
+
+        self::assertTrue($registry->isTemporary('scratch'));
+    }
+
+    public function testApplyRegistersATableAsNotTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+
+        (new CreateTableMutation('users', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), $registry, 'fixture statement'))->apply(new ShadowStore(), []);
+
+        self::assertFalse($registry->isTemporary('users'));
+    }
 }
