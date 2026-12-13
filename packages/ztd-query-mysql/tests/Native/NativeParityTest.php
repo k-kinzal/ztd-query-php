@@ -30,7 +30,7 @@ final class NativeParityTest extends TestCase
      * fuzz findings #499 #517 #531 #541 #554 #575 #582 #592 #602 #613 #622 #633 #647 #667 #680 #692 #707 #723 #738
      * #756 #772 #788 #798 #808 #820 #831 #853 #866 #879 #891 #905 #912 #923 #932 #942 #954 #966 #978 #991 #1004
      * #1014 #1025 #1037 #1049 #1061 #1073 #1085 #1098 #1122 #1146 #1173 #1187 #1205 #1215 #1229 #1240 #1253 #1283
-     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484.
+     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484 #1539 #1542.
      *
      * @return iterable<string, array{string}>
      */
@@ -41,12 +41,23 @@ final class NativeParityTest extends TestCase
         yield 'TABLE statement in a derived table' => ['SELECT * FROM (TABLE items) AS t WHERE t.id > 1'];
         yield 'TABLE statement in a set operation' => ['TABLE items UNION TABLE items'];
         yield 'VALUES statement' => ['VALUES ROW(1, 2), ROW(3, 4)'];
-        yield '#1160 CREATE TABLE of only a FOREIGN KEY' => ['CREATE TABLE _sqlfaker_identifier ( FOREIGN KEY ( _sqlfaker_identifier ) REFERENCES _sqlfaker_identifier ON DELETE RESTRICT )'];
+        yield '#1160 #1539 CREATE TABLE of only a FOREIGN KEY' => ['CREATE TABLE _sqlfaker_identifier ( FOREIGN KEY ( _sqlfaker_identifier ) REFERENCES _sqlfaker_identifier ON DELETE RESTRICT )'];
+        yield 'CREATE TABLE of only a key naming an unknown column' => ['CREATE TABLE t5 (PRIMARY KEY (x))'];
+        yield 'CREATE TABLE of only a functional index naming an unknown column' => ['CREATE TABLE t5 (INDEX ((x + 1)))'];
+        yield 'CREATE TABLE of only an invisible column' => ['CREATE TABLE t5 (a INT INVISIBLE)'];
+        yield 'CREATE TABLE of an invisible column and a key naming an unknown column' => ['CREATE TABLE t5 (a INT INVISIBLE, UNIQUE (x))'];
+        yield 'CREATE TABLE of an invisible column declared twice' => ['CREATE TABLE t5 (a INT INVISIBLE, a INT INVISIBLE)'];
+        yield 'CREATE TABLE of invisible columns and a generated one naming an unknown column' => ['CREATE TABLE t5 (a INT INVISIBLE, b INT AS (x) INVISIBLE)'];
+        yield 'CREATE TABLE IF NOT EXISTS without a visible column of a table that exists' => ['CREATE TABLE IF NOT EXISTS items (a INT INVISIBLE)'];
         yield 'CREATE TABLE with a duplicate column' => ['CREATE TABLE t5 (a INT, a INT)'];
         yield 'INSERT with VALUES ROW' => ["INSERT INTO items VALUES ROW(6, 1, 'r')"];
         yield 'INSERT of an unknown column' => ['INSERT INTO items (nosuch) VALUES (1)'];
         yield 'UPDATE of an unknown column' => ['UPDATE items SET nosuch = 1'];
         yield 'UPDATE to DEFAULT' => ['UPDATE items SET label = DEFAULT WHERE id = 1'];
+        yield 'UPDATE rounds a decimal assigned to an INTEGER column' => ['UPDATE items SET value = 1.6 WHERE id = 1'];
+        yield 'UPDATE of a value that converts to the value a row holds changes no row' => ['UPDATE items SET value = -2.4 WHERE id = 1'];
+        yield 'UPDATE reads a value converted before it' => ['UPDATE items SET value = 2.5, label = value WHERE id = 3'];
+        yield 'multi-table UPDATE rounds a decimal assigned to an INTEGER column' => ['UPDATE items AS i JOIN items AS j ON j.id = i.id + 1 SET i.value = 1.6'];
         yield 'DELETE with USING and an alias' => ['DELETE FROM i USING items AS i WHERE i.id = 3'];
         yield 'WITH before INSERT, which MySQL does not accept' => ['WITH x AS (SELECT 30 AS a) INSERT INTO items (id) SELECT a FROM x'];
         yield 'TRUNCATE affects no row' => ['TRUNCATE TABLE items'];
@@ -57,6 +68,18 @@ final class NativeParityTest extends TestCase
         yield 'ALTER COLUMN SET DEFAULT' => ['ALTER TABLE items ALTER COLUMN value SET DEFAULT 3'];
         yield 'RENAME COLUMN affects no row' => ['ALTER TABLE items RENAME COLUMN label TO title'];
         yield 'DROP COLUMN affects no row' => ['ALTER TABLE items DROP COLUMN label'];
+        yield '#1542 CREATE TABLE ... LIKE of the table itself' => ['CREATE TABLE items LIKE items'];
+        yield '#1542 CREATE TABLE IF NOT EXISTS ... LIKE of the table itself' => ['CREATE TABLE IF NOT EXISTS items LIKE items'];
+        yield '#1542 CREATE TABLE ... LIKE of an unknown table itself' => ['CREATE TABLE nosuch LIKE nosuch'];
+        yield '#1542 CREATE TABLE ... LIKE of an unknown table onto one that exists' => ['CREATE TABLE items LIKE nosuch'];
+        yield '#1542 recursive CTE without a UNION as the target of a DELETE' => ['WITH RECURSIVE items AS (TABLE items) DELETE FROM items'];
+        yield '#1542 recursive CTE without a UNION of an unknown name as the target of a DELETE' => ['WITH RECURSIVE _x AS (TABLE _x) DELETE FROM _x'];
+        yield '#1542 recursive CTE without a UNION as the target of an UPDATE' => ['WITH RECURSIVE items AS (SELECT * FROM items) UPDATE items SET value = 1'];
+        yield '#1542 recursive CTE without a UNION joined to an UPDATE' => ['WITH RECURSIVE r AS (SELECT id FROM r) UPDATE items JOIN r ON 1 SET items.value = 1'];
+        yield '#1542 recursive CTE without a UNION read by INSERT ... SELECT' => ['INSERT INTO items WITH RECURSIVE r AS (SELECT id, value, label FROM r) SELECT * FROM r'];
+        yield '#1542 recursive CTE reading itself first as the target of a DELETE' => ['WITH RECURSIVE r AS (SELECT id FROM r UNION ALL SELECT 1) DELETE FROM r'];
+        yield '#1542 recursive CTE without a UNION and a DELETE of an unknown table' => ['WITH RECURSIVE r AS (SELECT id FROM r) DELETE FROM nosuch WHERE id IN (SELECT id FROM r)'];
+        yield '#1542 recursive CTE without a UNION the DELETE never reads' => ['WITH RECURSIVE r AS (SELECT id FROM r) DELETE FROM items WHERE id = 1'];
     }
 
     /**

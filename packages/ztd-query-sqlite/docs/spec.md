@@ -68,6 +68,16 @@ INSERT INTO users (id, name) VALUES (1, 'Alice')
 SELECT 1 AS "id", 'Alice' AS "name"
 ```
 
+When a column converts the values written to it (see [Column Affinity](#column-affinity)), this SELECT becomes a
+subquery, and each such column is read from it through the conversion, so that each written expression is evaluated
+once:
+
+```sql
+-- Schema: users (id INTEGER, name TEXT)
+SELECT <id converted to integer> AS "id", <name converted to text> AS "name"
+FROM (SELECT 1 AS "id", 'Alice' AS "name") AS "__ztd_stored"
+```
+
 **Supported Syntax:**
 - `INSERT INTO ... VALUES (...)` - Single row insert
 - `INSERT INTO ... VALUES (...), (...)` - Multi-row insert
@@ -224,6 +234,13 @@ Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, ind
 - `ALTER TABLE ... RENAME TO ...` - Rename virtual table (alternative #35)
 - `ALTER TABLE ... RENAME COLUMN ... TO ...` - Rename column (alternative #38, SQLite 3.25+)
 - `ALTER TABLE ... RENAME ... TO ...` - Rename column (without COLUMN keyword)
+
+`ADD COLUMN` refuses the columns SQLite refuses to add, with SQLite's own message in an `InvalidStatementException`:
+a `PRIMARY KEY` or `UNIQUE` column always; and, when the table holds a row, a `REFERENCES` column with a default
+other than NULL (only while the connection's `foreign_keys` setting is on; this refusal is a database error that
+quotes SQLite's message), a `NOT NULL` column whose default is NULL, a column whose default is not a constant (such as
+`CURRENT_TIMESTAMP` or an expression in parentheses), and a `STORED` generated column. A refused statement leaves the
+table as it was.
 
 **Design Decision:** SQLite's ALTER TABLE is intentionally limited compared to MySQL/PostgreSQL. The grammar defines exactly 4 operations and ZTD supports all of them. Operations not listed above throw `UnsupportedSqlException`.
 
@@ -458,28 +475,97 @@ The parser also recognizes backtick-quoted (`` `identifier` ``) and bracket-quot
 
 ## Type Mapping
 
-### ColumnTypeFamily to SQLite CAST Types
+### Column Affinity
 
-SQLite has a simplified type affinity system with five storage classes: NULL, INTEGER, REAL, TEXT, BLOB.
+SQLite does not give a column a type. It gives the column an affinity, read from the declared type by the
+[rules of SQLite](https://www.sqlite.org/datatype3.html#determination_of_column_affinity), and the affinity decides
+how a value is converted when it is stored. ZTD reads the affinity from the declared type in the same way, and does
+not use the portable `ColumnTypeFamily` for it:
 
-| ColumnTypeFamily | SQLite CAST Type |
-|------------------|-----------------|
-| `INTEGER` | `INTEGER` |
-| `FLOAT` | `REAL` |
-| `DOUBLE` | `REAL` |
-| `DECIMAL` | `NUMERIC` |
-| `STRING` | `TEXT` |
-| `TEXT` | `TEXT` |
-| `BOOLEAN` | `INTEGER` |
-| `DATE` | `TEXT` |
-| `TIME` | `TEXT` |
-| `DATETIME` | `TEXT` |
-| `TIMESTAMP` | `TEXT` |
-| `BINARY` | `BLOB` |
-| `JSON` | `TEXT` |
-| `UNKNOWN` | Mapped from native type or `TEXT` fallback |
+| Declared type | Affinity | Rule |
+|---------------|----------|------|
+| contains `INT` | `INTEGER` | 1 |
+| contains `CHAR`, `CLOB` or `TEXT` | `TEXT` | 2 |
+| contains `BLOB`, or no type | `BLOB` (none) | 3 |
+| contains `REAL`, `FLOA` or `DOUB` | `REAL` | 4 |
+| anything else (`NUMERIC`, `DECIMAL`, `BOOLEAN`, `DATE`, `DATETIME`, `JSON`, `STRING`, ...) | `NUMERIC` | 5 |
 
-**Design Decision:** SQLite stores dates, times, booleans, and JSON as TEXT. ZTD's CAST expressions reflect this by casting to TEXT for temporal and JSON types, and INTEGER for booleans.
+A column of a `STRICT` table declared `ANY` converts nothing.
+
+**Writes.** Every value an INSERT, UPDATE or upsert writes is converted as the column converts it on storage:
+
+- `INTEGER` and `NUMERIC`: text that is a well-formed number becomes that number (`'42'` and `'42.0'` become the
+  integer 42, `'4.5'` the REAL 4.5; `' 42 '` too, but not `'0x10'` or `'abc'`), and a REAL that is a whole number
+  within the 64-bit range becomes an integer.
+- `REAL`: integers and text that is a well-formed number become REAL.
+- `TEXT`: integers and REALs become text.
+- `BLOB` (none): nothing is converted.
+- BLOBs and NULL are never converted.
+
+The conversion is evaluated by SQLite itself, around the written expression, so it holds for literals, bound
+parameters, expressions, values read from other columns and rows of `INSERT ... SELECT`. Generated columns are
+converted by the affinity of their own column. They are computed when an INSERT or UPDATE writes a row, over the
+values the row stores and over the generated columns they read, so `RETURNING` gives what SQLite stores; they are
+computed again when the row is read. `RETURNING` of an upsert whose `DO UPDATE` changes a row still gives the
+generated values the row had before the update; a later read gives the new ones.
+
+**Reads.** A shadowed row is written into the CTE as the value stored. A value of the column's own kind is wrapped in a
+`CAST` to the affinity, which changes nothing but gives the CTE column the affinity, so a comparison such as
+`WHERE id = '42'` converts `'42'` as it would against the table:
+
+```sql
+-- Schema: users (id INTEGER, name TEXT, active BOOLEAN, data BLOB)
+WITH "users" AS (
+  SELECT CAST(1 AS INTEGER) AS "id", CAST('Alice' AS TEXT) AS "name", CAST(1 AS NUMERIC) AS "active", X'00ff' AS "data"
+)
+```
+
+A value the column stores as another kind (text in an `INTEGER` column, for example) is written without a `CAST`.
+
+**Bytes.** PDO returns a BLOB and a TEXT value as the same PHP string. ZTD writes a string back as text when it is
+valid UTF-8 without control characters other than tab, line feed and carriage return, and as a BLOB otherwise. A BLOB
+whose bytes are such text (`x'3432'`, for example) is therefore read back as the text `'42'`, and converted as text.
+
+### STRICT Tables
+
+In a `STRICT` table, a value that is not of the declared type after conversion (`INT`, `INTEGER`, `REAL`, `TEXT`,
+`BLOB`) fails the statement with the message SQLite gives: `cannot store TEXT value in INTEGER column readings.value`.
+A column declared `ANY` keeps every value as it is given. The message is raised from the generated SELECT and reported
+as SQLite reports it, with SQLSTATE `23000` and driver code 19.
+
+The generated columns of a `STRICT` table, `VIRTUAL` or `STORED`, are computed when a row is written, over the
+values the row stores, and refused in the same way when the column cannot store the value. This holds for the row an
+INSERT writes, the row an UPDATE leaves, and the row the `DO UPDATE` of an upsert leaves. A column added to a
+`STRICT` table with `ALTER TABLE ... ADD COLUMN` is strict too.
+
+SQLite releases differ here: SQLite 3.51.0 started to check generated columns this way ("Enforce STRICT typing on
+computed columns", https://sqlite.org/changes.html), and an earlier SQLite stores what the expression computes,
+converted by the column's affinity. The version a build reports does not settle it, so ZTD asks the SQLite linked
+into the process: once per process, it runs the statements on a private in-memory database (never on the connection
+it wraps) and writes the check only where they are refused. Without the PDO SQLite driver it assumes they are.
+
+When the table holds rows, a column added to a `STRICT` table is checked against each of them, as SQLite checks it.
+A default the column cannot store fails the statement with `type mismatch on DEFAULT`. A generated value it cannot
+store fails it with the message the linked SQLite gives, found in the same way: `constraint failed` on SQLite 3.54,
+`type mismatch on DEFAULT` on SQLite 3.46.
+
+### Primary Keys and NULL
+
+Following SQLite, a primary key column is `NOT NULL` only when it is declared so, or the table is `STRICT` or
+`WITHOUT ROWID`. Any other primary key may hold NULL, and several rows may hold it.
+
+The `INTEGER PRIMARY KEY` of a rowid table is the rowid. Given NULL, it takes the next rowid, as if it were not given:
+one more than the largest rowid the table holds when the row is inserted, counting the rows the same statement
+inserted before it. `INSERT INTO t (id) VALUES (NULL), (20), (NULL)` into a table whose largest rowid is 10 gives 11, 20
+and 21, in `VALUES` lists and in `INSERT ... SELECT` alike. Given text or a REAL that converts to an integer, it
+holds that integer; given anything else, or updated to NULL, the statement fails with `datatype mismatch`, raised in
+the same way as the STRICT errors.
+
+SQLite tells rows apart by their rowid, which the shadow does not hold. An UPDATE or DELETE finds the rows it changes
+by the primary key when no column of the key can be NULL, and otherwise, as for a table without a primary key, by all
+the columns that are not generated. Rows that share a NULL key are therefore changed one by one. Rows that agree on
+every such column cannot be told apart by a statement that does not read the rowid, so each is changed once, and
+which of them makes no difference.
 
 ### Native Type to ColumnTypeFamily Mapping
 
@@ -528,28 +614,45 @@ SQLite errors are classified using error codes and message patterns:
 | DROP TABLE unknown_table | ZTD | `UnknownSchemaException` |
 | ALTER TABLE unknown_table | ZTD | `UnknownSchemaException` |
 
+An `INSERT` into a table the session does not know is reported as `UnknownSchemaException` and handled as configured by `unknownSchemaBehavior`, also in a session that knows no table yet: passed through, SQLite refuses it itself (`no such table`). ZTD never simulates rows into a table nothing declared.
+
+#### Dropped Table
+
+A table dropped or renamed in the session is gone for the session under its old name, whatever the physical database still holds under it. A statement that reads or writes it (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, also through a join or a subquery) is refused whatever `unknownSchemaBehavior` says, as SQLite refuses a table that does not exist: `no such table: <name>` (SQLSTATE `HY000`, result code 1). The refusal is a `RemovedTableException`, which carries the SQLSTATE and the result code. A later `CREATE TABLE` of the name creates an empty table.
+
 #### Table/Column Already Exists
 
 | Operation | Detection | Behavior |
 |-----------|-----------|----------|
-| CREATE TABLE existing_table | ZTD | `UnsupportedSqlException` (Table already exists) |
+| CREATE TABLE existing_table | ZTD | `TableAlreadyExistsException` |
 | CREATE TABLE IF NOT EXISTS | ZTD | No action (table already exists) |
+
+### CHECK Constraints
+
+| Scenario | Detection | Behavior |
+|----------|-----------|----------|
+| INSERT, UPDATE, upsert or INSERT OR REPLACE writing a row that breaks a constraint | Database | Refused: `CHECK constraint failed: <name>` (SQLSTATE `23000`, result code 19) |
+| ALTER TABLE ADD COLUMN whose constraint a row of the table breaks | Database | Refused: `CHECK constraint failed` (SQLSTATE `HY000`, result code 1) |
+| A constraint whose condition is NULL for the row | Database | The row is kept, as SQLite keeps it |
+| INSERT OR IGNORE or UPDATE OR IGNORE writing a row that breaks a constraint | Database | The row is left out, or left as it was, as SQLite leaves it; an upsert's update that breaks one is still refused, as SQLite refuses it |
+| ALTER TABLE DROP COLUMN of a column a constraint names | ZTD | Refused: `error in table <table> after drop column: no such column: <column>` |
+
+**Design Decision:** ZTD does not interpret the condition itself. ZTD asks the database about each row a statement writes, as SQLite checks it: after the row's NOT NULL columns and before its keys, and for the row an upsert proposes even when it conflicts. The statement is refused for the first row, in the order ZTD writes the rows, that breaks a constraint. The rows of a statement are asked about together, with one query over the shadowed table when none of them breaks one. SQLite evaluates the constraints in declaration order and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
+
+A constraint is reported by the name SQLite gives it: the name of the last `CONSTRAINT <name>` before it in the same column definition, or before it in the table constraints since the last comma; otherwise the text of its condition. `ALTER TABLE ... RENAME COLUMN` renames the column in the conditions, as SQLite rewrites them. The constraints of a table the session did not create are read from the physical table.
 
 ### Data Type Errors
 
-ZTD applies CAST to all values using SQLite's type affinity system.
+ZTD converts written values by the column's affinity, and refuses the values SQLite refuses, as described in
+[Column Affinity](#column-affinity), [STRICT Tables](#strict-tables) and [Primary Keys and NULL](#primary-keys-and-null).
 
 **Example:**
 ```sql
 -- Schema: users (id INTEGER, name TEXT, active BOOLEAN)
 -- Original
-INSERT INTO users (id, name, active) VALUES ('123', 'Alice', 1)
+INSERT INTO users (id, name, active) VALUES ('123', 'Alice', '1')
 
--- Result Select (with CAST)
-SELECT
-  CAST('123' AS INTEGER) AS "id",
-  CAST('Alice' AS TEXT) AS "name",
-  CAST(1 AS INTEGER) AS "active"
+-- Stored: id = 123 (integer), name = 'Alice' (text), active = 1 (integer)
 ```
 
 ### Schema Reflection
@@ -560,6 +663,25 @@ SQLite schema is reflected via `sqlite_master`:
 - **All tables:** `SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`
 
 The original `CREATE TABLE` SQL is stored directly in `sqlite_master.sql`, so no reconstruction is needed (unlike PostgreSQL).
+
+---
+
+### Constraint Checks
+
+The database only runs the SELECT a write is turned into, so ZTD checks the rows that SELECT produces against the constraints the table declares before it keeps them.
+
+| Statement | Checks | Refusal |
+|-----------|--------|---------|
+| `INSERT` | NOT NULL, primary key and every UNIQUE constraint | `NotNullViolationException`, `DuplicateKeyException` |
+| `UPDATE` | NOT NULL, primary key and every UNIQUE constraint, row by row | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT (target) DO NOTHING` | A row conflicting on the target is skipped; NOT NULL and every other key still apply | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT (target) DO UPDATE` | A row that conflicts on nothing the target names is inserted and checked like an `INSERT`; the updated row must not repeat any key another row holds | `NotNullViolationException`, `DuplicateKeyException` |
+| `UPDATE OR IGNORE` | A row that breaks any of these is left unchanged and not counted | - |
+| `UPDATE OR REPLACE` | The rows a row would collide with on a key are deleted; a NULL in a NOT NULL column without a default is refused, and one with a default is unsupported | `NotNullViolationException`, `UnsupportedSqlException` |
+
+The conflict target picks the one key a conflict is resolved on; a row colliding on any other key is refused, as SQLite refuses it. `OR ABORT`, `OR FAIL` and `OR ROLLBACK` refuse the statement and leave every row as it was, though SQLite keeps the rows `OR FAIL` changed before the failing one. Which primary keys take NULL is described in [Primary Keys and NULL](#primary-keys-and-null).
+
+An `UPDATE` is checked row by row, in the order the rows are read back, as SQLite checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the row key it had, so it never collides with itself. A refused statement leaves every row as it was.
 
 ---
 
@@ -599,10 +721,9 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 8. **TCL not ignored** - Unlike MySQL/PostgreSQL, transaction statements are treated as unsupported, not silently ignored.
 9. **Limited ALTER TABLE** - Only ADD COLUMN, DROP COLUMN, RENAME TABLE, and RENAME COLUMN are supported (all 4 grammar alternatives).
 10. **No stored procedures / functions** - SQLite has no server-side programming.
-11. **CHECK constraints** - Not evaluated by ZTD.
-12. **Triggers** - Not simulated.
-13. **Type affinity** - SQLite's flexible typing means CAST may behave differently than strict-typed databases.
-14. **Virtual tables** - FTS, R-Tree, and other virtual table modules are unsupported.
+11. **Triggers** - Not simulated.
+12. **Type affinity** - A BLOB whose bytes are valid text is read back as text (see [Column Affinity](#column-affinity)).
+13. **Virtual tables** - FTS, R-Tree, and other virtual table modules are unsupported.
 
 ---
 
@@ -613,5 +734,5 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 3. **Real Database Engine** - Uses actual SQLite database for SQL parsing, type inference, and query execution
 4. **CTE-Based Isolation** - Tables are shadowed with CTEs, not mocked
 5. **Simplicity** - Complex features (triggers, views, virtual tables) are out of scope
-6. **Type Conversion via CAST** - Schema metadata used to apply appropriate type casts using SQLite's affinity system
+6. **Type Conversion by Affinity** - Written values are converted by the column affinity SQLite reads from the declared type
 7. **Result Select over RETURNING** - Consistent cross-platform approach; does not rely on SQLite 3.35+ `RETURNING`

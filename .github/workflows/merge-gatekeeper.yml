@@ -12,7 +12,7 @@ on:
   check_suite:
     types:
       - completed
-  status: {}
+  status:
 
 jobs:
   merge-gatekeeper:
@@ -25,5 +25,7 @@ jobs:
       - uses: upsidr/merge-gatekeeper@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # The read-only documentation build and artifact check still gate every preview.
+          ignored: Publish PR documentation preview
           # Mutation jobs may run for 60 minutes; allow their startup and queue time as well.
           timeout: 4200

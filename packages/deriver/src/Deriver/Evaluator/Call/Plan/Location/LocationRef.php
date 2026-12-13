@@ -8,7 +8,7 @@ use Deriver\Deriver\Evaluator\Call\Plan\Expression;
 
 /**
  * A declarative reference to evaluator storage, resolved by the core after argument binding.
- * @visibility root
+ * @visibility public
  * @example Naming a reference parameter
  *     \Deriver\Deriver\Evaluator\Call\Plan\Location\LocationRef::parameter('value')->name // => 'value'
  */

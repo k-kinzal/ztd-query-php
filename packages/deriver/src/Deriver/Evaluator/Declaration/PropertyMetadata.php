@@ -8,7 +8,7 @@ use Deriver\Deriver\Evaluator\Term;
 
 /**
  * A property declaration, independent of any object's current state.
- * @visibility root
+ * @visibility public
  * @example Inspecting a declared property
  *     (new \Deriver\Deriver\Evaluator\Declaration\PropertyMetadata("table", "User", "string", \Deriver\Deriver\Lowerer\Declaration\Metadata\Visibility::Protected, false, false, \Deriver\Deriver\Evaluator\Term::constant("users")))->type // => "string"
  */

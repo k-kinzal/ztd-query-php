@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\Field;
+use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
@@ -16,6 +18,7 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\CteBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\Span;
@@ -51,6 +54,43 @@ final class CteBinderTest extends TestCase
         (new SelectBinder($builder))->cteBinder()->bindOneCte($cteNode, new Scope($platform->context($profile, null, [], true)->catalog), false);
 
         self::assertSame(DiagnosticCode::ColumnCountMismatch, $builder->build()->diagnostics[0]->code);
+    }
+
+    #[TestWith(['WITH RECURSIVE r AS (TABLE r) SELECT 1', "Recursive Common Table Expression 'r' should contain a UNION."])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT a FROM r UNION ALL SELECT 1) SELECT 1', "Recursive Common Table Expression 'r' should have one or more non-recursive query blocks followed by one or more recursive ones."])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT 1 AS a UNION ALL SELECT a FROM r) SELECT 1', null])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT 1 AS a) SELECT 1', null])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT * FROM (SELECT a FROM r) d) SELECT 1', null])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT 1 AS a UNION ALL SELECT r.a FROM r, r AS s) SELECT 1', null])]
+    public function testRecursionErrorAnswersTheErrorMySqlRaisesForTheFormOfARecursiveCte(string $sql, ?string $error): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $cteNode = DdlBinder::findDescendant($platform->parser($profile)->parse($sql), ['common_table_expr']);
+        self::assertNotNull($cteNode);
+        $body = DdlBinder::findDescendant($cteNode, ['query_expression']);
+        self::assertNotNull($body);
+        $builder = new StatementAnalysisBuilder();
+        $binder = (new SelectBinder($builder))->cteBinder();
+        $binder->bindOneCte($cteNode, new Scope($platform->context($profile, null, [], true)->catalog), true);
+
+        self::assertSame($error, $binder->recursionError('r', NameCodec::spanOf($cteNode), $body, 1, 0));
+        self::assertSame($error === null ? [] : [$error], array_map(static fn ($diagnostic): string => $diagnostic->message, $builder->diagnostics));
+    }
+
+    public function testQueryBlockOfAnswersTheBranchAReferenceIsInOrNullInsideASubquery(): void
+    {
+        $builder = new StatementAnalysisBuilder();
+        $cte = $builder->openScope(QueryScopeKind::CommonTable, new Span(0, 40));
+        $branch = $builder->openScope(QueryScopeKind::SetOperationBranch, new Span(0, 20), $cte);
+        $subquery = $builder->openScope(QueryScopeKind::Subquery, new Span(5, 15), $branch);
+        $derived = $builder->openScope(QueryScopeKind::DerivedTable, new Span(25, 35), $cte);
+        $binder = (new SelectBinder($builder))->cteBinder();
+
+        self::assertSame($cte, $binder->queryBlockOf($cte, $cte));
+        self::assertSame($branch, $binder->queryBlockOf($branch, $cte));
+        self::assertNull($binder->queryBlockOf($subquery, $cte));
+        self::assertNull($binder->queryBlockOf($derived, $cte));
     }
 
     public function testExtractDerivedColumnsReadsColumnAliasList(): void

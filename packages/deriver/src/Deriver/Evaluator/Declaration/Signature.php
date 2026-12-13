@@ -8,7 +8,7 @@ namespace Deriver\Deriver\Evaluator\Declaration;
  * An external callable signature with a declared return contract.
  * Source signatures carry their raw doc comment; Deriver never reads PHPDoc types from it.
  *
- * @visibility root
+ * @visibility public
  * @example Inspecting the contract
  *     (new \Deriver\Deriver\Evaluator\Declaration\Signature())->parameters // => []
  */

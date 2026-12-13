@@ -161,7 +161,8 @@ final class CallSiteIndexTest extends TestCase
         $trees = array_map(static fn (Source $source1): File => (new Resolver())->resolve($parser->parse(new Source(Path::normalize($source1->path), $source1->contents, $source1->declarationsOnly))), iterator_to_array($input, false));
         $index = new Index($snapshotId, $trees);
         self::assertSame(['N\target'], (new CallSiteIndex($index))->owners('N\Repo::__construct'));
-        self::assertSame(['N\target'], (new CallSiteIndex($index))->owners('*'));
+        self::assertSame(['N\other', 'N\target'], (new CallSiteIndex($index))->owners('*'));
+        self::assertSame(['N\other'], (new CallSiteIndex($index))->owners(''));
         self::assertSame(0, $index->graphCount());
     }
 }

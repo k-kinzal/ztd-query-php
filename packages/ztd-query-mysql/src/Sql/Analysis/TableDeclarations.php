@@ -8,11 +8,13 @@ use SqlSemantics\Binding\Field;
 use SqlSemantics\Nullability;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\CheckConstraint as DeclaredCheck;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\ForeignKeyConstraint;
 use SqlSemantics\Schema\ReferentialAction as DeclaredAction;
 use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Schema\UniqueConstraint;
+use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\ReferentialAction;
@@ -68,6 +70,10 @@ final class TableDeclarations
                 self::action($foreignKey->onUpdate),
             );
         }
+        $checks = [];
+        foreach ($definition->checkConstraints as $check) {
+            $checks[] = new DeclaredCheck($check->name, $check->expression, new Span(0, 0), enforced: $check->enforced);
+        }
         return new TableDeclaration(
             new QualifiedName(null, $name),
             RelationKind::BaseTable,
@@ -75,6 +81,7 @@ final class TableDeclarations
             primaryKey: $definition->primaryKeys,
             uniqueConstraints: $unique,
             foreignKeys: $foreignKeys,
+            checkConstraints: $checks,
         );
     }
 

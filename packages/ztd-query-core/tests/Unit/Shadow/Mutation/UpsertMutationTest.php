@@ -7,10 +7,16 @@ namespace Tests\Unit\Shadow\Mutation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeRowChecks;
+use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
+use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
+use ZtdQuery\Shadow\Mutation\RowConstraints;
 use ZtdQuery\Shadow\Mutation\Upsert\UpsertOperator;
 use ZtdQuery\Shadow\Mutation\UpsertColumnSource;
 use ZtdQuery\Shadow\Mutation\UpsertExpression;
@@ -38,6 +44,11 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(UpsertOperator::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Upsert\UpsertLiteral::class)]
+#[UsesClass(DuplicateKeyException::class)]
+#[UsesClass(NotNullViolationException::class)]
+#[UsesClass(RowConstraints::class)]
+#[UsesClass(RowAffectedTwiceException::class)]
+#[UsesClass(CheckViolationException::class)]
 final class UpsertMutationTest extends TestCase
 {
     public function testApplyInsertsNewRowWhenNoDuplicate(): void
@@ -567,4 +578,211 @@ final class UpsertMutationTest extends TestCase
         );
     }
 
+    public function testApplyRefusesAnInsertedRowThatRepeatsAKeyTheConflictTargetDoesNotName(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], ['code_UNIQUE' => ['code']]);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::column(UpsertColumnSource::Incoming, 'code')], CandidateKeySet::fromSchema(['id']), tableDefinition: $definition, sql: 'INSERT INTO t VALUES (3, \'A\') ON CONFLICT (id) DO UPDATE SET code = excluded.code');
+
+        $this->expectException(DuplicateKeyException::class);
+        $this->expectExceptionMessage("Duplicate entry ''A'' for key 'code_UNIQUE' in table 't'.");
+
+        $mutation->apply($store, [['id' => 3, 'code' => 'A']]);
+    }
+
+    public function testApplyRefusesAnUpdateThatRepeatsTheKeyOfAnotherRow(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], ['code_UNIQUE' => ['code']]);
+        $mutation = new UpsertMutation('t', ['id'], ['id'], ['id' => UpsertExpression::literal(2)], $definition->candidateKeys(), tableDefinition: $definition, sql: 'INSERT INTO t VALUES (1, \'N\') ON DUPLICATE KEY UPDATE id = 2');
+
+        try {
+            $mutation->apply($store, [['id' => 1, 'code' => 'N']]);
+            self::fail('The update moves the row onto the key another row holds.');
+        } catch (DuplicateKeyException $refusal) {
+            self::assertSame('PRIMARY', $refusal->getKeyName());
+        }
+        self::assertSame([['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']], $store->get('t'));
+    }
+
+    public function testApplyRefusesAnUpdateThatLeavesNullWhereNoneIsAllowed(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], []);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::literal(null)], $definition->candidateKeys(), tableDefinition: $definition, sql: 'INSERT INTO t VALUES (1, \'N\') ON DUPLICATE KEY UPDATE code = NULL');
+
+        $this->expectException(NotNullViolationException::class);
+        $this->expectExceptionMessage("Column 'code' in table 't' cannot be NULL.");
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'N']]);
+    }
+
+    public function testApplyRefusesAnIncomingRowWithNullWhereNoneIsAllowedEvenWhenItConflicts(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A', 'n' => 0]]);
+        $definition = new TableDefinition(['id', 'code', 'n'], [], ['id'], ['id', 'code'], []);
+        $mutation = new UpsertMutation('t', ['id'], ['n'], ['n' => UpsertExpression::literal(5)], $definition->candidateKeys(), tableDefinition: $definition, sql: 'INSERT INTO t (id, code) VALUES (1, NULL) ON CONFLICT (id) DO UPDATE SET n = 5');
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->apply($store, [['id' => 1, 'code' => null, 'n' => null]]);
+    }
+
+    public function testApplyWithIgnoreLeavesAnUpdateThatRepeatsAKeyAsItWas(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], ['code_UNIQUE' => ['code']]);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::literal('B')], $definition->candidateKeys(), tableDefinition: $definition, sql: 'INSERT IGNORE INTO t VALUES (1, \'N\') ON DUPLICATE KEY UPDATE code = \'B\'', ignore: true);
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'N']]);
+
+        self::assertSame([['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']], $store->get('t'));
+        self::assertSame([], $mutation->resultRows());
+    }
+
+    public function testAssertNoRepeatedKeyAcceptsARowNoOtherRowSharesAKeyWith(): void
+    {
+        $mutation = new UpsertMutation('t', ['id'], tableDefinition: new TableDefinition(['id'], [], ['id'], ['id'], []));
+
+        $mutation->assertNoRepeatedKey(['id' => 3], [['id' => 1], ['id' => 2]]);
+        (new UpsertMutation('t', ['id']))->assertNoRepeatedKey(['id' => 1], [['id' => 1]]);
+
+        $this->expectException(DuplicateKeyException::class);
+
+        $mutation->assertNoRepeatedKey(['id' => 2], [['id' => 1], ['id' => 2]]);
+    }
+
+    public function testApplyRefusesToUpdateARowTwiceWhereEachRowIsTouchedOnce(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::column(UpsertColumnSource::Incoming, 'code')], CandidateKeySet::fromSchema(['id']), sql: 'INSERT INTO t VALUES (1, \'x\'), (1, \'y\') ON CONFLICT (id) DO UPDATE SET code = excluded.code', touchesEachRowOnce: true);
+
+        $this->expectException(RowAffectedTwiceException::class);
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'x'], ['id' => 1, 'code' => 'y']]);
+    }
+
+    public function testApplyUpdatesARowTwiceWhereThatIsAllowed(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $mutation = new UpsertMutation('t', ['id'], ['code'], ['code' => UpsertExpression::column(UpsertColumnSource::Incoming, 'code')], CandidateKeySet::fromSchema(['id']));
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'x'], ['id' => 1, 'code' => 'y']]);
+
+        self::assertSame([['id' => 1, 'code' => 'y']], $store->get('t'));
+    }
+
+    public function testCheckRowsWithRefusesTheProposedRowEvenWhenItConflictsAndTheUpdateWouldKeepEveryCheck(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'visits' => 1]]);
+        $mutation = new UpsertMutation('users', ['id'], ['visits'], ['visits' => UpsertExpression::literal(7)]);
+        $checks = new FakeRowChecks([['id' => 1, 'visits' => -1]]);
+        $mutation->checkRowsWith($checks);
+
+        $this->expectExceptionMessage('broken c');
+
+        $mutation->apply($store, [['id' => 1, 'visits' => -1]]);
+    }
+
+    public function testCheckRowsWithRefusesTheRowAnUpdateProduces(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'visits' => 1]]);
+        $mutation = new UpsertMutation('users', ['id'], ['visits'], ['visits' => UpsertExpression::literal(-7)]);
+        $checks = new FakeRowChecks([['id' => 1, 'visits' => -7]]);
+        $mutation->checkRowsWith($checks);
+
+        try {
+            $mutation->apply($store, [['id' => 1, 'visits' => 1]]);
+            self::fail('The updated row breaking the check was written.');
+        } catch (CheckViolationException $refusal) {
+            self::assertSame('broken c', $refusal->getMessage());
+        }
+
+        self::assertSame([['users', [['id' => 1, 'visits' => 1]]]], $checks->prepared);
+        self::assertSame([['id' => 1, 'visits' => 1], ['id' => 1, 'visits' => -7]], $checks->asked);
+    }
+
+    public function testKeepsChecksKeepsARowWhenNothingAsks(): void
+    {
+        self::assertTrue((new UpsertMutation('users', ['id']))->keepsChecks(['id' => 1], false));
+    }
+
+    public function testKeepsChecksLeavesOutOrRefusesARowThatBreaksOne(): void
+    {
+        $mutation = new UpsertMutation('users', ['id']);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1]]));
+
+        self::assertFalse($mutation->keepsChecks(['id' => 1], true));
+        $this->expectExceptionMessage('broken c');
+        $mutation->keepsChecks(['id' => 1], false);
+    }
+
+    public function testAdmitsProposalLeavesOutAProposedRowThatBreaksAConstraintUnderOrIgnore(): void
+    {
+        $definition = new TableDefinition(['id', 'u', 'a'], [], ['id'], ['a'], ['u_UNIQUE' => ['u']]);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(7)], CandidateKeySet::fromSchema(['id']), tableDefinition: $definition, leavesOutBrokenProposals: true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'u' => 1, 'a' => -1]]));
+        $constraints = new RowConstraints($definition, 't', 'SQL');
+        $existing = [['id' => 1, 'u' => 1, 'a' => 1]];
+
+        self::assertFalse($mutation->admitsProposal(['id' => 2, 'u' => 2, 'a' => null], $existing, $constraints));
+        self::assertFalse($mutation->admitsProposal(['id' => 1, 'u' => 1, 'a' => -1], $existing, $constraints));
+        self::assertFalse($mutation->admitsProposal(['id' => 2, 'u' => 1, 'a' => 1], $existing, $constraints));
+        self::assertTrue($mutation->admitsProposal(['id' => 1, 'u' => 1, 'a' => 1], $existing, $constraints));
+        self::assertTrue($mutation->admitsProposal(['id' => 2, 'u' => 2, 'a' => 1], $existing, $constraints));
+    }
+
+    public function testAdmitsProposalRefusesAProposedNullUnlessTheStatementLeavesItOut(): void
+    {
+        $definition = new TableDefinition(['id', 'a'], [], ['id'], ['a'], []);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(7)], tableDefinition: $definition);
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->admitsProposal(['id' => 2, 'a' => null], [], new RowConstraints($definition, 't', 'SQL'));
+    }
+
+    public function testApplyUnderMySqlIgnoreLeavesOutABrokenProposalAndLeavesARowAsItWasWhenItsUpdateBreaksACheck(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1], ['id' => 2, 'a' => 1]]);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(-9)], ignore: true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => -1], ['id' => 2, 'a' => -9]]));
+
+        $mutation->apply($store, [['id' => 1, 'a' => -1], ['id' => 2, 'a' => 1], ['id' => 3, 'a' => 3]]);
+
+        self::assertSame([['id' => 1, 'a' => 1], ['id' => 2, 'a' => 1], ['id' => 3, 'a' => 3]], $store->get('t'));
+    }
+
+    public function testApplyUnderOrIgnoreStillRefusesAnUpdateThatBreaksACheck(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1]]);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(-9)], leavesOutBrokenProposals: true);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => -9]]));
+
+        $this->expectExceptionMessage('broken c');
+
+        $mutation->apply($store, [['id' => 1, 'a' => 1]]);
+    }
+
+    public function testPrepareChecksAsksAboutTheRowsTheStatementProposes(): void
+    {
+        $mutation = new UpsertMutation('users', ['id'], ['visits']);
+        $checks = new FakeRowChecks();
+        $mutation->checkRowsWith($checks);
+
+        $mutation->prepareChecks([['id' => 1, 'visits' => 1], ['id' => 2, 'visits' => 2]]);
+
+        self::assertSame([['users', [['id' => 1, 'visits' => 1], ['id' => 2, 'visits' => 2]]]], $checks->prepared);
+    }
 }

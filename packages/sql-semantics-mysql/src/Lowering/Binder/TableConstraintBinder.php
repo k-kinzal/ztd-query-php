@@ -68,6 +68,10 @@ final class TableConstraintBinder
                     $inlineChecks[] = $chk;
                 }
             }
+            $enforcement = NameCodec::firstChild($attr, ['constraint_enforcement']);
+            if ($enforcement !== null && $inlineChecks !== []) {
+                $inlineChecks[] = self::withEnforcement(array_pop($inlineChecks), $enforcement);
+            }
         }
         [$genStorage, $genExpr, $genSpan] = self::extractGeneratedInfo($colNode);
         $inlineFk = null;
@@ -150,8 +154,10 @@ final class TableConstraintBinder
         $checkNode = NameCodec::firstChild($constraint, ['check_constraint']);
         if ($checkNode !== null) {
             $chk = self::parseCheckConstraint($checkNode, $name, $span);
+            $enforcement = NameCodec::firstChild($constraint, ['opt_constraint_enforcement']);
+            $enforcement = $enforcement === null ? null : NameCodec::firstChild($enforcement, ['constraint_enforcement']);
             if ($chk !== null) {
-                $checkConstraints[] = $chk;
+                $checkConstraints[] = $enforcement === null ? $chk : self::withEnforcement($chk, $enforcement);
             }
 
             return;
@@ -352,6 +358,17 @@ final class TableConstraintBinder
         }
 
         return new CheckConstraint($name, trim($exprNode->toString()), NameCodec::spanOf($exprNode), $span);
+    }
+
+    /**
+     * Returns a check as a `constraint_enforcement` CST node declares it: enforced, or `NOT ENFORCED`.
+     */
+    public static function withEnforcement(CheckConstraint $check, Node $enforcement): CheckConstraint
+    {
+        $not = NameCodec::firstChild($enforcement, ['opt_not']);
+        $enforced = $not === null || $not->tokens() === [];
+
+        return new CheckConstraint($check->name, $check->expression, $check->expressionSpan, $check->span, $check->column, $enforced);
     }
 
     /**

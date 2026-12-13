@@ -6,6 +6,7 @@ namespace Deriver\Deriver\Evaluator;
 
 use Closure;
 use Deriver\Deriver\Evaluator\Index\BodyIndex;
+use Deriver\Deriver\Lowerer\Graph\Instruction;
 
 /**
  * Places a selected target's demand on the engine: the selected expression, return, tuple, or storage definition in each entry frame.
@@ -35,9 +36,26 @@ final class Demand
         if ($this->engine->context->callPath !== null) {
             return (new Invocation\Path\Traversal($this->engine, $this->engine->context->callPath))->select($graph, fn (Scope\Frame $frame): Term => $this->pathObservation($frame, $target));
         }
-        $branches = array_map(fn (Scope\Frame $frame): Closure => fn (): Term => $this->observe($frame, $target), $this->frames($graph, $this->engine->context->entries));
-        $rows = array_map(static fn (Term $value): array => [$value, []], $this->engine->context->search->all($branches));
-        return (new Enumeration\Choices($this->engine->context->provenance))->make($rows);
+        $context = $this->engine->context;
+        $frames = $this->frames($graph, $context->entries);
+        $branches = [];
+        $identity = new \Deriver\Deriver\Lowerer\Declaration\CallableIdentity();
+        $owners = [];
+        foreach ($context->entries as $entry) {
+            $owners[$identity->key($entry->symbol)] = $entry->symbol;
+        }
+        if ($owners === [] || isset($owners[$identity->key($graph->body->symbol)])) {
+            $branches = array_map(fn (Scope\Frame $frame): Closure => fn (): Term => $this->observe($frame, $target), $frames);
+        }
+        unset($owners[$identity->key($graph->body->symbol)]);
+        foreach ($owners as $symbol) {
+            $path = new Request\CallPath([$symbol, '...']);
+            $branches[] = fn (): Term => (new Invocation\Path\Traversal($this->engine, $path))->select($graph, fn (Scope\Frame $frame): Term => $this->observe($frame, $target));
+        }
+        if (count($branches) === 1) {
+            return $context->search->all($branches)[0];
+        }
+        return $context->controller->choose($context, $frames[0], 'entry', $branches, frames: $frames);
     }
 
     /**
@@ -45,8 +63,9 @@ final class Demand
      */
     public function pathObservation(Scope\Frame $frame, Target $target): Term
     {
-        if ($this->engine->context->callPath?->atCall === true && $target->register !== null) {
-            return (new Invocation\Path\Edge($this->engine))->observe($frame, $frame->graph->positions[$target->register][0], $this->engine->context->budget->maxDepth, fn (): Term => $this->observe($frame, $target));
+        $register = $target->register ?? ($target->point === null ? null : $frame->graph->instructions[$target->point->instruction]);
+        if ($this->engine->context->callPath?->atCall === true && $register !== null) {
+            return (new Invocation\Path\Edge($this->engine))->observe($frame, $frame->graph->positions[$register][0], $this->engine->context->budget->maxDepth, fn (): Term => $this->observe($frame, $target));
         }
         return $this->observe($frame, $target);
     }
@@ -60,7 +79,8 @@ final class Demand
     {
         $frames = [];
         foreach ($entries as $entry) {
-            if (strcasecmp($entry->symbol, $graph->body->symbol) !== 0) {
+            $identity = new \Deriver\Deriver\Lowerer\Declaration\CallableIdentity();
+            if ($identity->key($entry->symbol) !== $identity->key($graph->body->symbol)) {
                 continue;
             }
             $bindings = $entry->captures;
@@ -71,8 +91,8 @@ final class Demand
             if ($entry->receiver !== null) {
                 $bindings['this'] = $entry->receiver;
             }
-            $identity = 'entry:' . hash('sha256', serialize([$entry->symbol, $bindings, $entry->properties]));
-            $frames[] = new Scope\Frame($graph, $identity, $bindings, $entry->properties, invocation: !$entry->symbolicArguments);
+            $key = 'entry:' . hash('sha256', serialize([$entry->symbol, $bindings, $entry->properties, $entry->symbolicArguments]));
+            $frames[] = new Scope\Frame($graph, $key, $bindings, $entry->properties, invocation: !$entry->symbolicArguments);
         }
         return $frames === [] ? [new Scope\Frame($graph, 'source:' . $graph->body->symbol)] : $frames;
     }
@@ -89,12 +109,23 @@ final class Demand
             return $this->tuple(['value' => (new Expression\Origins($this->engine))->parameter($frame, $local, $depth)]);
         }
         if ($target->kind === TargetKind::Return) {
-            return $this->returns($frame, $depth);
+            return $this->returns($frame, $depth, $target->projection);
+        }
+        if ($target->kind === TargetKind::Callees && $target->point !== null) {
+            $call = $frame->graph->definitions[$frame->graph->instructions[$target->point->instruction]];
+            return $this->tuple(['callee' => $this->callees($frame, $call, $depth)]);
         }
         if ($target->kind === TargetKind::Value && $target->register !== null) {
+            $path = $target->projection->path ?? [];
+            if ($target->projection?->slot === null && $path !== []) {
+                $field = (new Expression\FieldSelection($this->engine))->literal($frame, $target->register, $path, $depth);
+                if ($field !== null) {
+                    return $this->tuple(['value' => $field]);
+                }
+            }
             $value = $this->engine->value($frame, $target->register, $depth);
             [$block, $offset] = $frame->graph->positions[$target->register];
-            return $this->tuple(['value' => $this->project($frame, $value, $target, $block, $offset, $depth)]);
+            return $this->tuple(['value' => $this->project($frame, $value, $target, $block, $offset + 1, $depth)]);
         }
         if ($target->kind === TargetKind::Tuple) {
             $branches = array_map(fn (string $register): Closure => fn (): Term => $this->engine->value($frame, $register, $depth), array_values($target->registers));
@@ -116,6 +147,24 @@ final class Demand
     }
 
     /**
+     * Looks up possible targets at a call without evaluating their return bodies.
+     */
+    public function callees(Scope\Frame $frame, Instruction $call, int $depth): Term
+    {
+        $context = $this->engine->context;
+        $reason = $context->boundary($depth) ?? $context->work();
+        if ($reason !== null) {
+            return $context->reference($frame, 'callee', $call->source, reason: $reason, kind: TermKind::Deferred);
+        }
+        return (new Invocation\Dispatch($this->engine))->apply($frame, $call, $depth, static function (string $target) use ($context, $frame, $call): Term {
+            if ($target === '' || str_starts_with($target, '::') || str_ends_with($target, '::')) {
+                return $context->reference($frame, 'callee', $call->source, reason: 'UNRESOLVED_DISPATCH');
+            }
+            return Term::constant($target);
+        });
+    }
+
+    /**
      * Applies the target's slot and path projection to a selected value at its observation position.
      */
     public function project(Scope\Frame $frame, Term $value, Target $target, int $block, int $offset, int $depth): Term
@@ -126,18 +175,15 @@ final class Demand
         if ($target->projection->slot !== null) {
             $value = (new Memory\Slots($this->engine))->before($frame, $value, $target->projection->slot, $block, $offset, $depth);
         }
-        foreach ($target->projection->path as $key) {
-            $value = $this->engine->operation('array-read', '', [$value, Term::constant($key)]);
-        }
-        return $value;
+        return $target->projection->path === [] ? $value : (new Expression\FieldSelection($this->engine))->project($value, $target->projection->path);
     }
 
     /**
      * Combines conditional declarations using the same return expansion.
      */
-    public function returns(Scope\Frame $frame, int $depth): Term
+    public function returns(Scope\Frame $frame, int $depth, ?Projection $projection = null): Term
     {
-        return $this->tuple(['return' => (new Micro\ReturnEvaluator())->select($this->engine, $frame, $depth)]);
+        return $this->tuple(['return' => (new Micro\ReturnEvaluator($projection->path ?? []))->select($this->engine, $frame, $depth)]);
     }
 
     /**

@@ -8,7 +8,7 @@ namespace Deriver\Deriver\Evaluator\Request;
  * Requests the source origins or explicit binding of a declared formal parameter.
  * @example Selecting a formal parameter
  *     (new \Deriver\Deriver\Evaluator\Request\ParameterQuery('f', 'table'))->parameter // => 'table'
- * @visibility root
+ * @visibility public
  */
 final class ParameterQuery implements Query
 {

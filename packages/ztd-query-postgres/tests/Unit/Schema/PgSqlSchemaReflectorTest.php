@@ -377,7 +377,7 @@ final class PgSqlSchemaReflectorTest extends TestCase
             return array_shift($statementResults) ?? false;
         });
         $r = new PgSqlSchemaReflector($connection);
-        self::assertSame("CREATE TABLE \"t\" (\n  \"x\" CHAR(1)\n)", $r->getCreateStatement('t'));
+        self::assertSame("CREATE TABLE \"t\" (\n  \"x\" BPCHAR\n)", $r->getCreateStatement('t'));
     }
     public function testExactSqlPreservesBitWidths(): void
     {
@@ -726,11 +726,12 @@ final class PgSqlSchemaReflectorTest extends TestCase
             return str_contains($sql, 'information_schema.columns') ? $columns : $empty;
         });
         self::assertNotNull((new PgSqlSchemaReflector($connection))->getCreateStatement("it's"));
-        self::assertCount(4, $queries);
+        self::assertCount(5, $queries);
         self::assertStringContainsString("'it''s'", $queries[0]);
         self::assertStringContainsString("'it''s'", $queries[1]);
         self::assertStringContainsString("'it''s'", $queries[2]);
         self::assertStringContainsString("'it''s'", $queries[3]);
+        self::assertStringContainsString("'it''s'", $queries[4]);
     }
     public function testVerifyColumnsQueryExact(): void
     {
@@ -744,7 +745,7 @@ final class PgSqlSchemaReflectorTest extends TestCase
         });
         $reflector = new PgSqlSchemaReflector($connection);
         $reflector->getCreateStatement('users');
-        self::assertSame('SELECT column_name, data_type, character_maximum_length, ' . 'numeric_precision, numeric_scale, is_nullable, column_default, ' . 'udt_name, domain_schema, domain_name, is_identity, identity_generation, ' . 'is_generated, generation_expression ' . 'FROM information_schema.columns ' . "WHERE table_schema = current_schema() AND table_name = 'users' " . 'ORDER BY ordinal_position', $queries[0]);
+        self::assertSame('SELECT column_name, data_type, character_maximum_length, ' . 'numeric_precision, numeric_scale, datetime_precision, is_nullable, column_default, ' . 'udt_name, domain_schema, domain_name, is_identity, identity_generation, ' . 'is_generated, generation_expression ' . 'FROM information_schema.columns ' . "WHERE table_schema = current_schema() AND table_name = 'users' " . 'ORDER BY ordinal_position', $queries[0]);
     }
     public function testReflectsSchemaQualifiedDomainTypeInsteadOfItsBaseType(): void
     {
@@ -1057,13 +1058,9 @@ final class PgSqlSchemaReflectorTest extends TestCase
             return match ($callCount) {
                 1 => $tableStmt,
                 2 => $colStmtA,
-                3 => $emptyStmt,
-                4 => $emptyStmt,
-                5 => $emptyStmt,
-                6 => $colStmtB,
-                7 => $emptyStmt,
-                8 => $emptyStmt,
-                9 => $emptyStmt,
+                3, 4, 5, 6 => $emptyStmt,
+                7 => $colStmtB,
+                8, 9, 10, 11 => $emptyStmt,
                 default => false,
             };
         });
@@ -1258,7 +1255,7 @@ final class PgSqlSchemaReflectorTest extends TestCase
             return $callCount === 1 ? $columnStatement : $emptyStatement;
         });
         (new PgSqlSchemaReflector($connection))->getCreateStatement("child'ren");
-        self::assertSame('SELECT fk.constraint_name, fk.column_name, ' . 'pk.table_name AS foreign_table_name, pk.column_name AS foreign_column_name, ' . 'rc.update_rule, rc.delete_rule ' . 'FROM information_schema.referential_constraints rc ' . 'JOIN information_schema.key_column_usage fk ' . '  ON fk.constraint_catalog = rc.constraint_catalog ' . '  AND fk.constraint_schema = rc.constraint_schema ' . '  AND fk.constraint_name = rc.constraint_name ' . 'JOIN information_schema.key_column_usage pk ' . '  ON pk.constraint_catalog = rc.unique_constraint_catalog ' . '  AND pk.constraint_schema = rc.unique_constraint_schema ' . '  AND pk.constraint_name = rc.unique_constraint_name ' . '  AND pk.ordinal_position = fk.position_in_unique_constraint ' . 'WHERE fk.table_schema = current_schema() ' . "  AND fk.table_name = 'child''ren' " . 'ORDER BY fk.constraint_name, fk.ordinal_position', $queries[3]);
+        self::assertSame('SELECT fk.constraint_name, fk.column_name, ' . 'pk.table_name AS foreign_table_name, pk.column_name AS foreign_column_name, ' . 'rc.update_rule, rc.delete_rule, tc.initially_deferred ' . 'FROM information_schema.referential_constraints rc ' . 'JOIN information_schema.table_constraints tc ' . '  ON tc.constraint_catalog = rc.constraint_catalog ' . '  AND tc.constraint_schema = rc.constraint_schema ' . '  AND tc.constraint_name = rc.constraint_name ' . 'JOIN information_schema.key_column_usage fk ' . '  ON fk.constraint_catalog = rc.constraint_catalog ' . '  AND fk.constraint_schema = rc.constraint_schema ' . '  AND fk.constraint_name = rc.constraint_name ' . 'JOIN information_schema.key_column_usage pk ' . '  ON pk.constraint_catalog = rc.unique_constraint_catalog ' . '  AND pk.constraint_schema = rc.unique_constraint_schema ' . '  AND pk.constraint_name = rc.unique_constraint_name ' . '  AND pk.ordinal_position = fk.position_in_unique_constraint ' . 'WHERE fk.table_schema = current_schema() ' . "  AND fk.table_name = 'child''ren' " . 'ORDER BY fk.constraint_name, fk.ordinal_position', $queries[3]);
     }
     public function testMalformedForeignKeyRowsAreSkippedIndependently(): void
     {

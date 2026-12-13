@@ -319,4 +319,17 @@ final class TermTest extends TestCase
         $value = $leaf;
         self::assertTrue($value->isConcrete());
     }
+
+    public function testSerializeIgnoresMemoizedFactsOnSharedTerms(): void
+    {
+        $child = Term::constant(30);
+        $term = Term::array(['ttl' => $child, 'default' => $child]);
+        $key = serialize($term);
+        self::assertTrue($term->isConcrete());
+        self::assertSame($key, serialize($term));
+        $copy = unserialize($key, ['allowed_classes' => [Term::class]]);
+        self::assertInstanceOf(Term::class, $copy);
+        self::assertSame(['ttl' => 30, 'default' => 30], $copy->native());
+        self::assertSame($copy->operands['default'], $copy->operands['ttl']);
+    }
 }

@@ -6,14 +6,12 @@ namespace ZtdQuery\Platform\MySql\Rewrite\Analysis;
 
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Clause\InsertClause;
-use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Platform\MySql\Statement;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
-use ZtdQuery\Exception\UnsupportedSqlException;
 
 /**
  * ZTD's rule for refusing a statement it simulates.
@@ -48,28 +46,32 @@ final class StatementValidator
     }
 
     /**
-     * Refuses an INSERT or REPLACE into a table the session does not know, unless ZTD can simulate it.
+     * Refuses an INSERT or REPLACE into a table the session does not know, under the unknown-schema policy.
      *
-     * Only a plain INSERT of listed columns from VALUES, into a table named without a database, is simulated into
-     * such a table, from the columns it lists. Any other form needs the table's declaration, and a table of another
-     * database cannot be held apart from the session's table of the same name; both are refused as unsupported.
+     * MySQL refuses an insert into a table that does not exist whatever its form, so ZTD never simulates one into a
+     * table the session does not hold: with the policy to pass it through, MySQL refuses it itself. A session that
+     * knows no relation holds no table at all, so there every insert is into a table it does not know.
      *
-     * @throws UnsupportedSqlException When the statement inserts into an unknown table in any other form.
+     * @param bool $knowsRelations Whether the session knows any relation, as {@see SessionCatalog::knowsRelations()} says
+     *
+     * @throws UnknownSchemaException When the statement inserts into an unknown table.
      */
-    public function assertInsertable(Statement $statement, string $sql): void
+    public function assertInsertable(Statement $statement, string $sql, bool $knowsRelations = true): void
     {
         foreach ($statement->writeClauses() as $clause) {
-            if (!$clause instanceof InsertClause || $clause->target->resolution !== TableResolutionKind::Missing) {
-                continue;
-            }
-            if ($clause->target->name->schema !== null || $clause->isReplace || $clause->ignore || $clause->upsert !== null || $clause->targetColumns === [] || $clause->sourceKind !== InsertSourceKind::Values) {
-                throw new UnsupportedSqlException($sql, 'Cannot insert into a table the session does not know in this form');
+            if ($clause instanceof InsertClause && (!$knowsRelations || $clause->target->resolution === TableResolutionKind::Missing)) {
+                throw new UnknownSchemaException($sql, $clause->target->name->name, 'table');
             }
         }
     }
 
     /**
-     * Refuses a simulated write or schema change at the first error the analysis reports.
+     * Refuses a simulated write or schema change at the error MySQL raises first.
+     *
+     * MySQL checks a statement in three steps, and raises the first error of the first step that fails: it parses the
+     * statement, where a table or alias named twice is refused; it opens the tables, where an unknown one is refused;
+     * then it resolves the statement, where every other error is found. SQL Semantics reports the errors of a step in
+     * the order MySQL meets them, so the first error of the earliest step is the one refused.
      *
      * A table the session does not know is an error only when the statement updates, deletes from or changes it: as
      * before SQL Semantics read the statements, a write that only reads such a table is simulated, the unknown table
@@ -87,6 +89,7 @@ final class StatementValidator
             $this->errors($statement),
             static fn (Diagnostic $error): bool => $error->code !== DiagnosticCode::UnknownTable || $target !== '',
         ));
+        usort($errors, static fn (Diagnostic $a, Diagnostic $b): int => self::step($a->code) <=> self::step($b->code));
         $error = $errors[0] ?? null;
         if ($error === null) {
             return;
@@ -102,7 +105,29 @@ final class StatementValidator
             DiagnosticCode::InvalidOrdinal,
             DiagnosticCode::DuplicateAlias,
             DiagnosticCode::GeneratedColumnWrite,
-            DiagnosticCode::NonUpdatableTarget => new InvalidStatementException($sql, $error->code->value, $error->message),
+            DiagnosticCode::NonUpdatableTarget,
+            DiagnosticCode::InvalidRecursion => new InvalidStatementException($sql, $error->code->value, $error->message),
+        };
+    }
+
+    /**
+     * Answers the step of MySQL's checks that raises an error: 0 while parsing, 1 while opening the tables, 2 while
+     * resolving the statement.
+     */
+    public static function step(DiagnosticCode $code): int
+    {
+        return match ($code) {
+            DiagnosticCode::DuplicateAlias => 0,
+            DiagnosticCode::UnknownTable => 1,
+            DiagnosticCode::AmbiguousTable,
+            DiagnosticCode::UnknownColumn,
+            DiagnosticCode::AmbiguousColumn,
+            DiagnosticCode::DuplicateColumn,
+            DiagnosticCode::ColumnCountMismatch,
+            DiagnosticCode::InvalidOrdinal,
+            DiagnosticCode::GeneratedColumnWrite,
+            DiagnosticCode::NonUpdatableTarget,
+            DiagnosticCode::InvalidRecursion => 2,
         };
     }
 

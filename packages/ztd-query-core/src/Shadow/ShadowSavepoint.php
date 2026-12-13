@@ -64,6 +64,16 @@ final class ShadowSavepoint
     }
 
     /**
+     * Answers the rows as they were when the savepoint was taken, as a copy.
+     *
+     * @return ShadowStore The rows
+     */
+    public function rows(): ShadowStore
+    {
+        return $this->store->snapshot();
+    }
+
+    /**
      * Reports whether this is the savepoint declared under a name.
      *
      * @param string $name Name to test against

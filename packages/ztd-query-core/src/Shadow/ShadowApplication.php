@@ -6,12 +6,14 @@ namespace ZtdQuery\Shadow;
 
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\MutationImpact;
 use ZtdQuery\Shadow\Mutation\Row\ResultSetMutation;
+use ZtdQuery\Shadow\Mutation\RowCheckedMutation;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 
 /**
@@ -33,12 +35,16 @@ final class ShadowApplication
      * @param ReferentialIntegrityEnforcer $referentialIntegrity Carries the consequences outward
      * @param TableDefinitionRegistry $registry Answers what a table declares
      * @param SqlRewriter $rewriter Rewriter whose own state moves on with a committed insert
+     * @param CheckConstraintEnforcer|null $checks Refuses rows that break a CHECK constraint, or null when the dialect cannot tell
+     * @param ErrorDialect|null $errors Words a refusal the way the database words it, or null when nothing does
      */
     public function __construct(
         private readonly ShadowStore $shadowStore,
         private readonly ReferentialIntegrityEnforcer $referentialIntegrity,
         private readonly TableDefinitionRegistry $registry,
         private readonly SqlRewriter $rewriter,
+        private readonly ?CheckConstraintEnforcer $checks = null,
+        private readonly ?ErrorDialect $errors = null,
     ) {
     }
 
@@ -57,12 +63,10 @@ final class ShadowApplication
     {
         $before = $this->shadowStore->get($mutation->tableName());
         $snapshot = $this->shadowStore->snapshot();
+        $definitions = $this->registry->snapshot();
+        $rowChecks = $this->checks?->forStatement($sql);
         try {
-            if ($mutation instanceof ResultSetMutation) {
-                $mutation->applyResultSet($this->shadowStore, $resultSet);
-            } else {
-                $mutation->apply($this->shadowStore, $resultSet->rows);
-            }
+            $this->write($mutation, $resultSet, $rowChecks);
             $this->referentialIntegrity->synchronize(
                 $snapshot,
                 $this->shadowStore,
@@ -70,10 +74,17 @@ final class ShadowApplication
                 $resultSet->rows,
                 $sql,
             );
+            $this->checks?->enforce($snapshot, $definitions, $sql, $rowChecks);
         } catch (SimulationException $refusal) {
             $this->shadowStore->restore($snapshot);
+            $this->registry->restore($definitions);
 
-            throw new DatabaseException($refusal->getMessage(), null, 0, $refusal);
+            throw DatabaseException::refusing($refusal, $this->errors);
+        } catch (DatabaseException $failure) {
+            $this->shadowStore->restore($snapshot);
+            $this->registry->restore($definitions);
+
+            throw $failure;
         }
 
         $impact = new MutationImpact(
@@ -87,6 +98,27 @@ final class ShadowApplication
         }
 
         return $impact;
+    }
+
+    /**
+     * Writes a mutation into the shadow, having it ask about each row it writes where it can.
+     *
+     * @param ShadowMutation $mutation Mutation to write
+     * @param ResultSet $resultSet What the rewritten statement read back
+     * @param StatementRowChecks|null $rowChecks Answers whether a row keeps the CHECK constraints of its table, or null when the dialect cannot tell
+     *
+     * @throws SimulationException When the mutation refuses a row
+     */
+    public function write(ShadowMutation $mutation, ResultSet $resultSet, ?StatementRowChecks $rowChecks): void
+    {
+        if ($rowChecks !== null && $mutation instanceof RowCheckedMutation) {
+            $mutation->checkRowsWith($rowChecks);
+        }
+        if ($mutation instanceof ResultSetMutation) {
+            $mutation->applyResultSet($this->shadowStore, $resultSet);
+        } else {
+            $mutation->apply($this->shadowStore, $resultSet->rows);
+        }
     }
 
     /**

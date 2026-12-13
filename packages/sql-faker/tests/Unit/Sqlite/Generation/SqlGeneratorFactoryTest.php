@@ -73,6 +73,7 @@ use SqlFaker\Sqlite\Generation\SqlGeneratorFactory;
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\TableOptionRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\WindowFrameRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\WithoutRowidRule::class)]
+#[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\IndexedColumnRule::class)]
 #[UsesClass(\SqlFaker\Generation\Token\TerminalMappingRule::class)]
 #[UsesClass(\SqlFaker\Generation\Plan\ProductionPattern::class)]
 #[UsesClass(\SqlFaker\Generation\Exception\GenerationException::class)]

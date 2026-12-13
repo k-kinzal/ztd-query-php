@@ -30,6 +30,11 @@ final class Truth implements Micro\MicroEvaluator
      */
     public function value(Frame $frame, string $register, int $depth): Term
     {
+        if (!$this->engine->context->controller->policy->witnesses()) {
+            $provenance = $this->engine->context->provenance;
+            $value = $this->engine->value($frame, $register, $depth);
+            return (new Projection($provenance))->value($value, origins: true);
+        }
         return $this->engine->context->search->resolve(
             $frame->identity . ':truth:' . $this->wanted . ':' . ($this->finite->identity ?? '') . ':' . $register,
             fn (): Term => $this->definition($frame, $register, $depth),
@@ -46,6 +51,12 @@ final class Truth implements Micro\MicroEvaluator
         $context = $this->engine->context;
         if ($definition === null || $context->boundary($depth) !== null) {
             return (new Projection($context->provenance, $this->finite))->value($this->engine->value($frame, $register, $depth));
+        }
+        if ($context->controller->policy->before !== null) {
+            $cut = $context->controller->before($context, $frame, $definition, $depth);
+            if ($cut !== null) {
+                return $cut;
+            }
         }
         if (($reason = $context->work()) !== null) {
             return $context->reference($frame, $register, $definition->source, reason: $reason, kind: TermKind::Deferred);

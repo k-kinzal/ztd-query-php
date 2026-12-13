@@ -21,6 +21,7 @@ use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiDeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationTarget;
 use ZtdQuery\Shadow\Mutation\Row\MultiUpdateMutation;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTableState;
@@ -40,8 +41,20 @@ final class RowMutationResolverTest extends TestCase
             new TableReference(new Span(20, 25), new QualifiedName(null, 'users'), 'u', TableResolutionKind::Declared, writeTarget: true),
         ], 'UPDATE users u SET name = 1');
 
-        self::assertEquals(new UpdateMutation('Users', ['id']), $mutation);
+        self::assertEquals(new UpdateMutation('Users', ['id'], $registry->get('Users'), 'UPDATE users u SET name = 1', true), $mutation);
         self::assertSame(ShadowTableState::Initialized, $store->state('Users'));
+    }
+
+    public function testResolveUpdateWithIgnoreLeavesARowThatWouldRepeatAKey(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+
+        $mutation = (new RowMutationResolver($registry, new ShadowStore()))->resolveUpdate([
+            new TableReference(new Span(14, 19), new QualifiedName(null, 'users'), null, TableResolutionKind::Declared, writeTarget: true),
+        ], 'UPDATE IGNORE users SET id = 1', true);
+
+        self::assertEquals(new UpdateMutation('users', ['id'], $registry->get('users'), 'UPDATE IGNORE users SET id = 1', true, UpdateConflictAction::IgnoreDuplicates), $mutation);
     }
 
     public function testResolveUpdateOfSeveralTablesIsAMultiTableUpdate(): void
@@ -56,9 +69,9 @@ final class RowMutationResolverTest extends TestCase
         ], 'UPDATE users, orders o SET users.name = o.id');
 
         self::assertEquals(new MultiUpdateMutation([
-            new MultiTableMutationTarget('users', ['id', 'name'], ['id']),
-            new MultiTableMutationTarget('orders', ['id', 'user_id'], ['id']),
-        ]), $mutation);
+            new MultiTableMutationTarget('users', ['id', 'name'], ['id'], $registry->get('users')),
+            new MultiTableMutationTarget('orders', ['id', 'user_id'], ['id'], $registry->get('orders')),
+        ], 'UPDATE users, orders o SET users.name = o.id'), $mutation);
     }
 
     public function testResolveUpdateRejectsATableTheSessionDoesNotKnow(): void
@@ -109,7 +122,7 @@ final class RowMutationResolverTest extends TestCase
         ], 'DELETE u, l FROM users u JOIN logs l ON l.user_id = u.id');
 
         self::assertEquals(new MultiDeleteMutation([
-            new MultiTableMutationTarget('users', ['id'], ['id']),
+            new MultiTableMutationTarget('users', ['id'], ['id'], $registry->get('users')),
             new MultiTableMutationTarget('logs', ['user_id', 'message'], []),
         ]), $mutation);
     }
@@ -147,7 +160,7 @@ final class RowMutationResolverTest extends TestCase
         $store->set('tags', []);
 
         self::assertEquals([
-            new MultiTableMutationTarget('users', ['id', 'name'], ['id']),
+            new MultiTableMutationTarget('users', ['id', 'name'], ['id'], $registry->get('users')),
             new MultiTableMutationTarget('tags', [], []),
         ], (new RowMutationResolver($registry, $store))->multiTableTargets([
             new TableReference(new Span(7, 12), new QualifiedName(null, 'users'), null, TableResolutionKind::Declared),

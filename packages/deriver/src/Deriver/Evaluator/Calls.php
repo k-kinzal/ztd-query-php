@@ -26,7 +26,7 @@ final class Calls
      */
     public function value(Scope\Frame $frame, Instruction $instruction, int $depth): Term
     {
-        return (new Invocation\Dispatch($this->engine))->apply($frame, $instruction, $depth, fn (string $target, ?Term $receiver, ?Term $callable): Term => $this->expand($frame, $instruction, $target, $callable, $depth, $receiver));
+        return (new Invocation\Dispatch($this->engine))->apply($frame, $instruction, $depth, fn (string $target, ?Term $receiver, ?Term $callable): Term => $this->expand($frame, $instruction, $target, $callable, $depth, $receiver), opened: true);
     }
 
     /**
@@ -40,7 +40,7 @@ final class Calls
             return (new Enumeration\Suspension())->expression($context, $frame, $instruction, $reason);
         }
         $context->referenceExpansions++;
-        $body = (new Invocation\Bodies($this->engine))->select($frame, $instruction, $target, $depth - 1);
+        $body = (new Invocation\Bodies($this->engine))->select($frame, $instruction, $target, $depth - 1, $receiver);
         if ($variants && !$body->replacement && $context->index->program->variants($target) !== []) {
             $names = [$target, ...$context->index->program->variants($target)];
             $branches = array_map(fn (string $variant): Closure => fn (): Term => $this->expand($frame, $instruction, $variant, $callable, $depth, $receiver, false), $names);
@@ -225,7 +225,7 @@ final class Calls
      */
     public function selectedEffect(Scope\Frame $caller, Instruction $call, string $address, string $actual, string $target, ?Term $receiver, int $depth): ?Term
     {
-        $body = (new Invocation\Bodies($this->engine))->select($caller, $call, $target, $depth);
+        $body = (new Invocation\Bodies($this->engine))->select($caller, $call, $target, $depth, $receiver);
         $graph = $body->implementation;
         if ($graph instanceof Term) {
             if ($this->byValue($call, $target, $actual)) {

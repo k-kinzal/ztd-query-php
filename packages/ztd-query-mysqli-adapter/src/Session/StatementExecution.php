@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Adapter\Mysqli\Session;
 
+use mysqli;
 use mysqli_result;
 use mysqli_stmt;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
+use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\ExecuteResult;
 use ZtdQuery\QueryExecutor;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -20,21 +22,15 @@ final class StatementExecution
 {
     private ?ExecuteResult $result = null;
 
-    private mysqli_result|false|null $cachedMysqliResult = null;
-
     /**
-     * Retain the native statement and its shadow execution plan.
+     * Retain the statement, the session it runs against, and the plan of the SQL it was prepared with.
+     *
+     * The statement may be a subclass that overrides its methods, so it is driven
+     * through the native mysqli_stmt_* functions. Given the connection the statement
+     * belongs to, an execution sets its LAST_INSERT_ID() to the session's first.
      */
-    public function __construct(private readonly mysqli_stmt $delegate, private readonly QueryExecutor $executor, private readonly ?RewritePlan $plan)
+    public function __construct(private readonly mysqli_stmt $statement, private readonly QueryExecutor $executor, private ?RewritePlan $plan = null, private readonly ?mysqli $connection = null)
     {
-    }
-
-    /**
-     * Return the native statement.
-     */
-    public function native(): mysqli_stmt
-    {
-        return $this->delegate;
     }
 
     /**
@@ -48,12 +44,7 @@ final class StatementExecution
     /**
      * Get affected rows for ZTD results.
      *
-     * This method exists because mysqli_stmt's C extension property handler
-     * takes precedence over __get, making $stmt->affected_rows inaccessible
-     * when the parent constructor was not called. This provides a safe
-     * alternative for ZtdMysqli to query affected rows after execution.
-     *
-     * @return int The number of affected rows from ZTD processing, or from the delegate.
+     * @return int The number of affected rows from ZTD processing, or from the statement.
      */
     public function affectedRows(): int
     {
@@ -61,7 +52,7 @@ final class StatementExecution
             return $this->result->rowCount();
         }
 
-        return (int) $this->delegate->affected_rows;
+        return (int) mysqli_stmt_affected_rows($this->statement);
     }
 
     /**
@@ -77,14 +68,23 @@ final class StatementExecution
         if ($this->plan !== null && !$this->executor->shouldExecute($this->plan)) {
             return false;
         }
-        if ($this->plan === null || !$this->executor->needsPostProcessing($this->plan)) {
-            return $this->delegate->execute($params);
+        if ($this->plan !== null && $this->connection !== null) {
+            LastInsertId::apply($this->connection);
         }
-        if (!$this->delegate->execute($params)) {
+        if ($this->plan === null || !$this->executor->needsPostProcessing($this->plan)) {
+            return mysqli_stmt_execute($this->statement, $params);
+        }
+        if (!mysqli_stmt_execute($this->statement, $params)) {
             return false;
         }
-        $this->cachedMysqliResult = $this->delegate->get_result();
-        $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $this->cachedMysqliResult, $this->delegate->affected_rows);
+        $native = mysqli_stmt_get_result($this->statement);
+        $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $native, mysqli_stmt_affected_rows($this->statement));
+        if ($this->connection !== null) {
+            LastInsertId::remember($this->connection, $this->plan, $this->result->rowCount());
+        }
+        if ($native instanceof mysqli_result) {
+            $native->free();
+        }
         return $this->result->isSuccess();
     }
 
@@ -93,20 +93,13 @@ final class StatementExecution
      */
     public function getResult(): mysqli_result|false
     {
-        if ($this->cachedMysqliResult !== null) {
-            $result = $this->cachedMysqliResult;
-            $this->cachedMysqliResult = null;
-
-            return $result;
-        }
-
         if ($this->result !== null && !$this->result->isPassthrough()) {
             if (!$this->result->hasResultSet()) {
                 return false;
             }
         }
 
-        return $this->delegate->get_result();
+        return mysqli_stmt_get_result($this->statement);
     }
 
     /**
@@ -120,7 +113,32 @@ final class StatementExecution
             }
         }
 
-        return $this->delegate->fetch();
+        return mysqli_stmt_fetch($this->statement);
+    }
+
+    /**
+     * Prepare a statement, as mysqli_stmt::prepare() does, with the SQL ZTD rewrites it to.
+     *
+     * @throws ZtdMysqliException When ZTD cannot rewrite the statement.
+     */
+    public function prepare(string $query): bool
+    {
+        $this->result = null;
+        $this->plan = null;
+        if (!$this->executor->session()->isEnabled()) {
+            return mysqli_stmt_prepare($this->statement, $query);
+        }
+        try {
+            $plan = $this->executor->rewrite($query);
+        } catch (DatabaseException $e) {
+            throw new ZtdMysqliException($e->getMessage(), 0, $e);
+        }
+        if (!mysqli_stmt_prepare($this->statement, $plan->sql())) {
+            return false;
+        }
+        $this->plan = $plan;
+
+        return true;
     }
 
     /**
@@ -130,6 +148,6 @@ final class StatementExecution
     {
         $this->result = null;
 
-        return $this->delegate->reset();
+        return mysqli_stmt_reset($this->statement);
     }
 }

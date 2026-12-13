@@ -7,6 +7,7 @@ namespace Tests\Unit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Fake\FakeConnection;
 use Tests\Fake\FakeSqlRewriter;
 use Tests\Fake\FakeStatement;
@@ -15,9 +16,11 @@ use ZtdQuery\Config\UnsupportedSqlBehavior;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\ForeignKeyViolationException;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\MissingPrimaryKeyException;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Platform\CopySupport;
 use ZtdQuery\Platform\CopyTarget;
 use ZtdQuery\Platform\MissingResultColumnTypeResolver;
@@ -43,6 +46,9 @@ use ZtdQuery\Sql\TransactionStatement;
 
 #[CoversClass(QueryExecutor::class)]
 #[UsesClass(InvalidStatementException::class)]
+#[UsesClass(RemovedTableException::class)]
+#[UsesClass(DatabaseError::class)]
+#[UsesClass(\ZtdQuery\Exception\DuplicateKeyException::class)]
 #[UsesClass(\ZtdQuery\Schema\ColumnDeclaration::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(ZtdConfig::class)]
@@ -64,6 +70,9 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(ForeignKeyViolationException::class)]
 #[UsesClass(ReferentialIntegrityEnforcer::class)]
 #[UsesClass(MissingPrimaryKeyException::class)]
+#[UsesClass(\ZtdQuery\Shadow\CheckConstraintEnforcer::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 #[UsesClass(CopyTarget::class)]
 #[UsesClass(MissingResultColumnTypeResolver::class)]
 #[UsesClass(TransactionStatement::class)]
@@ -232,6 +241,33 @@ final class QueryExecutorTest extends TestCase
             self::assertSame(0, $exception->getCode());
             self::assertInstanceOf(MissingPrimaryKeyException::class, $exception->getPrevious());
         }
+    }
+
+    public function testARowBreakingACheckIsRefusedWhenTheDialectCanTell(): void
+    {
+        $shadowStore = new ShadowStore();
+        $shadowStore->set('stock', [['id' => 1, 'qty' => 5]]);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('stock', new TableDefinition(['id', 'qty'], [], ['id'], ['id'], [], checkConstraints: [new \ZtdQuery\Schema\CheckConstraint('stock_chk_1', 'qty >= 0')]));
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\CheckingRewriter(new FakeSqlRewriter($shadowStore, $registry)),
+            $shadowStore,
+            new ResultSelectRunner(),
+            ZtdConfig::default(),
+            new FakeConnection(['PROBE stock 0' => [['broken' => 0]]]),
+            $registry,
+        );
+        $plan = new RewritePlan('SELECT 1 AS id, -1 AS qty', QueryKind::WRITE_SIMULATED, new UpdateMutation('stock', ['id']));
+
+        try {
+            $executor->processExecutedStatement($plan, new FakeStatement([['id' => 1, 'qty' => -1]]));
+            self::fail('Expected a database exception.');
+        } catch (DatabaseException $exception) {
+            self::assertSame('broken stock_chk_1', $exception->getMessage());
+            self::assertSame(3819, $exception->getDriverErrorCode());
+        }
+
+        self::assertSame([['id' => 1, 'qty' => 5]], $shadowStore->get('stock'));
     }
 
     public function testForeignKeyFailureRestoresShadowState(): void
@@ -526,6 +562,27 @@ final class QueryExecutorTest extends TestCase
         }
     }
 
+    public function testRewriteRejectsADroppedTableWithTheDatabaseErrorWhateverTheUnknownSchemaPolicy(): void
+    {
+        $rejection = new RemovedTableException('SELECT * FROM items', 'items', "Table 'app.items' doesn't exist", '42S02', 1146);
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\ExceptionThrowingRewriter($rejection),
+            new ShadowStore(),
+            new ResultSelectRunner(),
+            new ZtdConfig(UnsupportedSqlBehavior::Ignore, UnknownSchemaBehavior::Passthrough),
+            new FakeConnection(),
+        );
+
+        try {
+            $executor->rewrite('SELECT * FROM items');
+            self::fail('The dropped table was read.');
+        } catch (DatabaseException $exception) {
+            self::assertSame($rejection, $exception->getPrevious());
+            self::assertSame("Table 'app.items' doesn't exist", $exception->getMessage());
+            self::assertSame(1146, $exception->getDriverErrorCode());
+        }
+    }
+
     public function testProcessExecutedStatementReadsAReadStatementStraightBack(): void
     {
         $store = new ShadowStore();
@@ -720,5 +777,179 @@ final class QueryExecutorTest extends TestCase
         $platform->expects(self::never())->method('createRewriter');
         $this->expectException(DatabaseException::class);
         new QueryExecutor(new FakeConnection(), $platform);
+    }
+
+    public function testRewriteWordsARefusalAsTheRewritersDialectSays(): void
+    {
+        $refusal = new \ZtdQuery\Exception\DuplicateKeyException('INSERT INTO t VALUES (1)', 't', 'PRIMARY', ['id' => 1]);
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\RefusingDialectRewriter($refusal),
+            new ShadowStore(),
+            new ResultSelectRunner(),
+            ZtdConfig::default(),
+            new FakeConnection(),
+        );
+
+        try {
+            $executor->rewrite('INSERT INTO t VALUES (1)');
+            self::fail('The repeated key was accepted.');
+        } catch (DatabaseException $exception) {
+            self::assertSame($refusal, $exception->getPrevious());
+            self::assertEquals(new DatabaseError('23000', 1062, "Duplicate entry '1' for key 't.PRIMARY'"), $exception->databaseError());
+        }
+    }
+
+    public function testRaisedRefusalAsksTheRewritersDialect(): void
+    {
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\RefusingDialectRewriter(new RuntimeException('unused')),
+            new ShadowStore(),
+            new ResultSelectRunner(),
+            ZtdConfig::default(),
+            new FakeConnection(),
+        );
+
+        self::assertEquals(new DatabaseError('23000', 19, 'raised'), $executor->raisedRefusal('ZTD:raised'));
+        self::assertNull($executor->raisedRefusal('no such table: t'));
+    }
+
+    public function testRaisedRefusalIsNullForARewriterWithoutADialect(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new FakeSqlRewriter($store, $registry),
+            $store,
+            new ResultSelectRunner(),
+            ZtdConfig::default(),
+            new FakeConnection(),
+            registry: $registry,
+        );
+
+        self::assertNull($executor->raisedRefusal('ZTD:raised'));
+    }
+
+    public function testExecStatementFailsAsTheConnectionFailsTheStatementThatReadsBackAWrite(): void
+    {
+        $connection = new FakeConnection();
+        $connection->failOnQuery('SELECT 1 AS id');
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\FixedRewriter(new RewritePlan('SELECT 1 AS id', QueryKind::WRITE_SIMULATED, new InsertMutation('users'))),
+            new ShadowStore(),
+            new ResultSelectRunner(),
+            ZtdConfig::default(),
+            $connection,
+        );
+
+        self::assertFalse($executor->execStatement('INSERT INTO users VALUES (1)'));
+    }
+
+    public function testAssertCommittableRefusesACommitWhileADeferredKeyDanglesAndKeepsTheTransaction(): void
+    {
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $store->set('children', []);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(['id', 'parent_id'], ['id' => 'INT', 'parent_id' => 'INT'], ['id'], ['id'], [], foreignKeys: [
+            'fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], deferred: true),
+        ]));
+        $session = new \ZtdQuery\Session($store, $registry);
+        $platform = new \Tests\Fake\SwitchedForeignKeysPlatform(new FakeSqlRewriter($store, $registry));
+        $platform->enforced = true;
+        $executor = new QueryExecutor(new FakeConnection(), $platform, ZtdConfig::default(), $session);
+        $executor->assertCommittable();
+        $session->beginTransaction();
+        $executor->processExecutedStatement(new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, new InsertMutation('children')), new FakeStatement([['id' => 1, 'parent_id' => 99]]));
+
+        $executor->assertCommittable(TransactionStatement::savepoint('a'));
+        $refusal = \Tests\Fake\Attempt::of(static fn () => $executor->assertCommittable(TransactionStatement::commit()));
+
+        self::assertInstanceOf(DatabaseException::class, $refusal);
+        self::assertInstanceOf(ForeignKeyViolationException::class, $refusal->getPrevious());
+        self::assertSame([true, [['id' => 1, 'parent_id' => 99]]], [$session->inTransaction(), $store->get('children')]);
+        $store->insert('parents', [['id' => 99]]);
+        $executor->assertCommittable();
+    }
+
+    public function testRefusedCommitRollsBackOnlyWhereThePlatformsTransactionsAbort(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new FakeSqlRewriter($store, $registry);
+
+        self::assertFalse((new QueryExecutor(new FakeConnection(), new \Tests\Fake\SwitchedForeignKeysPlatform($rewriter), ZtdConfig::default()))->refusedCommitRollsBack());
+        self::assertTrue((new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform($rewriter), ZtdConfig::default()))->refusedCommitRollsBack());
+    }
+
+    public function testAbortTransactionMarksTheSessionOnlyWhereThePlatformsTransactionsAbort(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new FakeSqlRewriter($store, $registry);
+        $aborting = new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform($rewriter), ZtdConfig::default());
+        $going = new QueryExecutor(new FakeConnection(), new \Tests\Fake\SwitchedForeignKeysPlatform($rewriter), ZtdConfig::default());
+        $aborting->session()->beginTransaction();
+        $going->session()->beginTransaction();
+
+        $aborting->abortTransaction();
+        $going->abortTransaction();
+
+        self::assertSame([true, false], [$aborting->session()->isTransactionAborted(), $going->session()->isTransactionAborted()]);
+    }
+
+    public function testAssertNotAbortedRefusesAllButWhatEndsTheTransactionOrGoesBackToASavepoint(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $executor = new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform(new FakeSqlRewriter($store, $registry)), ZtdConfig::default());
+        $executor->assertNotAborted();
+        $executor->session()->beginTransaction();
+        $executor->abortTransaction();
+
+        $executor->assertNotAborted(TransactionStatement::commit());
+        $executor->assertNotAborted(TransactionStatement::rollback());
+        $executor->assertNotAborted(TransactionStatement::rollbackTo('s'));
+        $refusals = [
+            \Tests\Fake\Attempt::of(static fn () => $executor->assertNotAborted())?->getMessage(),
+            \Tests\Fake\Attempt::of(static fn () => $executor->assertNotAborted(TransactionStatement::savepoint('s'))) !== null,
+        ];
+
+        self::assertSame(['current transaction is aborted, commands ignored until end of transaction block', true], $refusals);
+    }
+
+    public function testAssertCommittableLeavesAnAbortedTransactionToBeRolledBack(): void
+    {
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $store->set('children', []);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(['id', 'parent_id'], ['id' => 'INT', 'parent_id' => 'INT'], ['id'], ['id'], [], foreignKeys: [
+            'fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], deferred: true),
+        ]));
+        $executor = new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform(new FakeSqlRewriter($store, $registry)), ZtdConfig::default(), new \ZtdQuery\Session($store, $registry));
+        $executor->session()->beginTransaction();
+        $executor->processExecutedStatement(new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, new InsertMutation('children')), new FakeStatement([['id' => 1, 'parent_id' => 99]]));
+        $executor->abortTransaction();
+
+        $executor->assertCommittable(TransactionStatement::commit());
+
+        self::assertTrue($executor->session()->isTransactionAborted());
+    }
+
+    public function testAssertNotAbortedRefusesWithTheSqlStateOfAnAbortedTransaction(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $executor = new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform(new FakeSqlRewriter(new ShadowStore(), $registry)), ZtdConfig::default());
+        $executor->session()->beginTransaction();
+        $executor->abortTransaction();
+        $refusal = \Tests\Fake\Attempt::of(static fn () => $executor->assertNotAborted());
+
+        self::assertInstanceOf(DatabaseException::class, $refusal);
+        self::assertEquals(
+            new DatabaseError('25P02', null, 'current transaction is aborted, commands ignored until end of transaction block'),
+            $refusal->databaseError(),
+        );
     }
 }

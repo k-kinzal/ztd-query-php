@@ -239,7 +239,9 @@ final class QueryScopeTest extends TestCase
         $scope = QueryScope::fromEntrypoints([$entry]);
         self::assertSame(ScopeMode::Entrypoint, $scope->mode);
         self::assertSame([$entry], $scope->entries);
-    }    public function testThroughRetainsTheCallerPathWithoutFixingAnEntry(): void
+    }
+
+    public function testThroughRetainsTheCallerPathWithoutFixingAnEntry(): void
     {
         $path = new Deriver\Evaluator\Request\CallPath(['entry','...','bar']);
         $scope = QueryScope::through($path);

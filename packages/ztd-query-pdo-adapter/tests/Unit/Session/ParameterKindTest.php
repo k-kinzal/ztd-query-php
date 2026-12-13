@@ -18,8 +18,8 @@ final class ParameterKindTest extends TestCase
         self::assertIsResource($resource);
 
         self::assertSame(PDO::PARAM_NULL, ParameterKind::fromType(gettype(null)));
-        self::assertSame(PDO::PARAM_BOOL, ParameterKind::fromType(gettype(true)));
-        self::assertSame(PDO::PARAM_INT, ParameterKind::fromType(gettype(7)));
+        self::assertSame(PDO::PARAM_STR, ParameterKind::fromType(gettype(true)));
+        self::assertSame(PDO::PARAM_STR, ParameterKind::fromType(gettype(7)));
         self::assertSame(PDO::PARAM_LOB, ParameterKind::fromType(gettype($resource)));
         self::assertSame(PDO::PARAM_STR, ParameterKind::fromType(gettype('value')));
         self::assertSame(PDO::PARAM_STR, ParameterKind::fromType(gettype(1.5)));

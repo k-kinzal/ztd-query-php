@@ -12,6 +12,7 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\TableConstraintBinder;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\QualifiedName;
+use SqlSemantics\Schema\CheckConstraint;
 use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\Span;
@@ -188,6 +189,44 @@ final class TableConstraintBinderTest extends TestCase
         self::assertNotNull($chk);
         self::assertSame('chk_age', $chk->name);
         self::assertSame('age >= 18', $chk->expression);
+    }
+
+    public function testExtractColumnConstraintsReadsWhetherAnInlineCheckIsEnforced(): void
+    {
+        $parser = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044));
+        $node = DdlBinder::findDescendant($parser->parse('CREATE TABLE t (qty INT CHECK (qty > 0) NOT ENFORCED CHECK (qty < 9))'), ['column_def']);
+        self::assertNotNull($node);
+
+        $checks = TableConstraintBinder::extractColumnConstraints($node, 'qty')['inlineChecks'];
+
+        self::assertSame([false, true], array_map(static fn ($check): bool => $check->enforced, $checks));
+    }
+
+    public function testExtractTableConstraintsReadsWhetherACheckIsEnforced(): void
+    {
+        $parser = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044));
+        $create = DdlBinder::findDescendant(
+            $parser->parse('CREATE TABLE t (qty INT, CONSTRAINT a CHECK (qty > 0) NOT ENFORCED, CONSTRAINT b CHECK (qty < 9) ENFORCED, CHECK (qty <> 5) /*!80016 NOT ENFORCED */)'),
+            ['create_table_stmt'],
+        );
+        self::assertNotNull($create);
+
+        $checks = TableConstraintBinder::extractTableConstraints($create)['checkConstraints'];
+
+        self::assertSame([false, true, false], array_map(static fn ($check): bool => $check->enforced, $checks));
+    }
+
+    public function testWithEnforcementReadsNotEnforced(): void
+    {
+        $parser = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044));
+        $tree = $parser->parse('CREATE TABLE t (qty INT, CHECK (qty > 0) NOT ENFORCED)');
+        $enforcement = DdlBinder::findDescendant($tree, ['constraint_enforcement']);
+        self::assertNotNull($enforcement);
+
+        $check = TableConstraintBinder::withEnforcement(new CheckConstraint(null, 'qty > 0', new Span(0, 7)), $enforcement);
+
+        self::assertFalse($check->enforced);
+        self::assertSame('qty > 0', $check->expression);
     }
 
     public function testExtractKeyColumnNamesPreservesColumnOrder(): void

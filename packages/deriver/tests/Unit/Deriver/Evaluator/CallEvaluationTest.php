@@ -68,7 +68,7 @@ final class CallEvaluationTest extends TestCase
              */
             public function descriptor(): CallDescriptor
             {
-                return new CallDescriptor('heavy.override', '1', 'heavy', new Signature([new Parameter('input'), new Parameter('unused')]));
+                return new CallDescriptor('heavy.override', '1', 'heavy', new Signature([new Parameter('input'), new Parameter('unused')]), replaceSource: true);
             }
             /**
              * Verifies describe.
@@ -185,5 +185,20 @@ final class CallEvaluationTest extends TestCase
         $prepared1Program = new Index($snapshotId, $trees);
         $prepared1Snapshot = $prepared1Identity->snapshot(array_map(Frontier::fromDiagnostic(...), $prepared1Program->diagnostics()));
         self::assertSame(3, (new CandidateQuery(new DefinitionIndex($prepared1Program), $prepared1Settings, $prepared1Evaluators, $prepared1Snapshot))->derive(new ReturnQuery('target', budget: $budget))[0]->result);
+    }
+
+    public function testAvailableRequiresAnImplementationInTheCapturedWorld(): void
+    {
+        $parser = new Parser(new ParserConfig('8.3'));
+        $resolver = new Resolver();
+        $index = new Index('s', [
+            $resolver->resolve($parser->parse(new Source('app.php', '<?php function real(){} interface Store{function read();}'))),
+            $resolver->resolve($parser->parse(new Source('stub.php', '<?php function stub(){}', declarationsOnly: true))),
+        ]);
+        $model = new CallEvaluation(new Evaluator(new Context(new DefinitionIndex($index), new EvaluatorConfig(), new Evaluators(), new Budget())));
+        self::assertTrue($model->available('real'));
+        self::assertFalse($model->available('stub'));
+        self::assertFalse($model->available('Store::read'));
+        self::assertFalse($model->available('missing'));
     }
 }

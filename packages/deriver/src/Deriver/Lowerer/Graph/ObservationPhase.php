@@ -8,7 +8,7 @@ namespace Deriver\Deriver\Lowerer\Graph;
  * The point at which an instruction is observed.
  * @example Reading a classification identifier
  *     \Deriver\Deriver\Lowerer\Graph\ObservationPhase::Before->value // => 'before'
- * @visibility root
+ * @visibility public
  */
 enum ObservationPhase: string
 {

@@ -9,7 +9,7 @@ use Deriver\Deriver\Evaluator\Call\Plan\SemanticPlan;
 /**
  * Distinguishes a handled call, a declined matcher, and an unsupported overload.
  *
- * @visibility root
+ * @visibility public
  * @example Declining an unrelated call
  *     \Deriver\Deriver\Evaluator\Call\CallDecision::declined()->kind === \Deriver\Deriver\Evaluator\Call\DecisionKind::Declined // => true
  */

@@ -32,7 +32,7 @@ final class ParameterBinderTest extends TestCase
         self::assertNotFalse($statement);
 
         self::assertTrue((new ParameterBinder())->execute($statement, [1, null, '1']));
-        self::assertSame(['integer', 'null', 'text'], $statement->fetch(PDO::FETCH_NUM));
+        self::assertSame(['text', 'null', 'text'], $statement->fetch(PDO::FETCH_NUM));
     }
 
     public function testExecuteBindsEveryKindAndNamesEveryNamedPlaceholder(): void
@@ -55,7 +55,7 @@ final class ParameterBinderTest extends TestCase
         ]));
 
         self::assertSame(
-            ['null', 'integer', 'integer', 'blob', 'text', 'text'],
+            ['null', 'text', 'text', 'blob', 'text', 'text'],
             $statement->fetch(PDO::FETCH_NUM),
         );
         fclose($resource);

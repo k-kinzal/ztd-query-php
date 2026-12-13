@@ -355,4 +355,28 @@ final class CandidateCollectionTest extends TestCase
         $result = (new CandidateQuery(new DefinitionIndex($prepared1Program), $prepared1Settings, $prepared1Evaluators, $prepared1Snapshot))->derive(new ReturnQuery('target', budget: $budget));
         self::assertCount(2, $result->forCaller('caller'));
     }
+
+    public function testFilterKeepsTheOriginalQueryReportEvenForAnEmptyView(): void
+    {
+        $result = (new CandidateCollection([], new ResultRef('origin'), interrupted: true));
+        $view = $result->filter(static fn (): bool => false);
+        self::assertTrue($view->interrupted);
+        self::assertSame($result->reference, $view->reference);
+        self::assertSame($result->statistics, $view->statistics);
+        self::assertSame($result->exploration, $view->exploration);
+        self::assertCount(0, $view);
+    }
+
+    public function testFilterEvidenceSelectsOneProofWithoutChangingTheSourceCollection(): void
+    {
+        $program = \Deriver\Deriver::prepare(new Sources([new Source('a.php', '<?php function f($flag){return $flag ? 30 : 30;}')]));
+        $result = $program->derive('f#return');
+        $proof = $result[0]->evidence[1];
+        $view = $result->filterEvidence(static fn ($item): bool => $item === $proof);
+        self::assertSame(30, $view[0]->result);
+        self::assertSame([$proof], $view[0]->evidence);
+        self::assertCount(2, $result[0]->evidence);
+        self::assertSame($result->exploration, $view->exploration);
+        self::assertCount(0, $view->filterEvidence(static fn (): bool => false));
+    }
 }

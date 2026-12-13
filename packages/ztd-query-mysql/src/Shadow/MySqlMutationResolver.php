@@ -46,7 +46,7 @@ final class MySqlMutationResolver
      *
      * @throws UnknownSchemaException When the statement targets a table the session does not know.
      * @throws UnsupportedSqlException When the statement cannot be simulated.
-     * @throws InvalidStatementException When the statement would leave a table without a column.
+     * @throws InvalidStatementException When two CHECK constraints would share a name, or a CHECK constraint would name a column the statement drops or renames.
      */
     public function resolveStatement(Statement $statement, string $sql, ?AnalysisContext $context = null): ?ShadowMutation
     {
@@ -56,14 +56,28 @@ final class MySqlMutationResolver
         $tables = new Resolution\TableMutationResolver($this->registry, $this->analyzer, $this->castRenderer);
         return match (true) {
             $write instanceof InsertClause => (new Resolution\InsertMutationResolver($this->registry))->resolveInsert($statement, $write, $sql),
-            $write instanceof UpdateClause => $rows->resolveUpdate($write->targets, $sql),
+            $write instanceof UpdateClause => $rows->resolveUpdate($write->targets, $sql, $this->ignores($statement)),
             $write instanceof DeleteClause => $rows->resolveDelete($write->targets, $sql),
             $statement->tree()->find('truncate_stmt') !== [] => $tables->resolveTruncate($statement, $sql),
             $effect === null => null,
             $statement->kind() === StatementKind::CreateTable => $tables->resolveCreateTable($statement, $effect, $sql),
-            $statement->kind() === StatementKind::DropTable => $tables->resolveDropTable($statement->schemaEffects(), $sql),
+            $statement->kind() === StatementKind::DropTable => $tables->resolveDropTable($statement, $sql),
             $statement->kind() === StatementKind::AlterTable => $tables->resolveAlterTable($statement, $effect, $context ?? $this->analyzer->semantics()->context([]), $sql),
             default => null,
         };
+    }
+
+    /**
+     * Reports whether a write carries the `IGNORE` modifier, which turns the errors it would raise into warnings.
+     */
+    public function ignores(Statement $statement): bool
+    {
+        foreach ($statement->tree()->find('opt_ignore') as $modifier) {
+            if ($modifier->tokens() !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -13,6 +13,7 @@ use Deriver\Deriver\Evaluator\EvaluatorConfig;
 use Deriver\Deriver\Evaluator\Index\DefinitionIndex;
 use Deriver\Deriver\Evaluator\Request\Query;
 use Deriver\Deriver\Evaluator\Scope\Context;
+use Deriver\Deriver\Evaluator\Search\Exploration;
 use Deriver\Deriver\Selection\TargetResolution;
 
 /**
@@ -33,11 +34,11 @@ final class CandidateQuery
     /**
      * Derives only the selected observation and its dependencies.
      */
-    public function derive(Query $query): CandidateCollection
+    public function derive(Query $query, Exploration $exploration = new Exploration()): CandidateCollection
     {
         $start = microtime(true);
-        $target = (new TargetResolution($this->index->program, $this->snapshot->id))->resolve($query);
-        $context = new Context($this->index, $this->configuration, $this->evaluators, $query->budget());
+        $target = (new TargetResolution($this->index->program, $this->snapshot->id, $this->index))->resolve($query);
+        $context = new Context($this->index, $this->configuration, $this->evaluators, $query->budget(), $exploration);
         $context->entries = $query->scope()->entries;
         $context->callPath = $query->scope()->path;
         return (new CandidateCollector())->collect($query, $target, (new Evaluator($context))->evaluate($target), $context, $this->snapshot, $start);

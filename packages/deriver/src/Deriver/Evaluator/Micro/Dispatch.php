@@ -21,12 +21,22 @@ final class Dispatch
      */
     public function evaluate(Request $request, MicroEvaluator $builtin): BodyIndex|Term|null
     {
-        foreach ($request->engine->context->configuration->evaluators as $evaluator) {
-            $attempt = new Request($request->engine, $request->frame, $request->instruction, $request->depth, $request->function, $request->site);
+        $context = $request->engine->context;
+        $index = $context->configuration->byOperation;
+        $bucket = $index === [] ? [] : ($index[$request->operation()] ?? []);
+        foreach ($bucket === [] ? [] : ($bucket[$request->name()] ?? []) as $evaluator) {
+            if ($context->stopReason !== null) {
+                break;
+            }
+            $context->evaluatorAttempts++;
+            $attempt = new Request($request->engine, $request->frame, $request->instruction, $request->depth, $request->function, $request->site, $request->receiver);
             $result = $evaluator->evaluate($attempt);
             if ($result !== null) {
                 return $result;
             }
+        }
+        if ($context->stopReason === 'POLICY_STOP') {
+            return $context->reference($request->frame, $request->name(), $request->source(), reason: $context->stopReason, kind: \Deriver\Deriver\Evaluator\TermKind::Deferred);
         }
         return $builtin->evaluate($request);
     }

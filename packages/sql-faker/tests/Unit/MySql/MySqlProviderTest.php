@@ -139,6 +139,7 @@ use SqlFaker\MySql\MySqlProvider;
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\TableOptionRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\WindowFrameRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\WithoutRowidRule::class)]
+#[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\IndexedColumnRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\GrammarAdaptation::class)]
 #[UsesClass(\SqlFaker\Sqlite\Grammar\SqliteGrammar::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\LexicalGrammar::class)]
@@ -155,6 +156,12 @@ use SqlFaker\MySql\MySqlProvider;
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Transaction\XidRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\View\IfNotExistsRule::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Replication\CredentialRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Partition\LocalNameRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Name\AccountHostRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Name\ResourceGroupNameRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\SpatialReference\AttributeRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Routine\LoadRule::class)]
+#[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Partition\SubpartitionNameRule::class)]
 #[UsesClass(\SqlFaker\PostgreSql\Generation\Rewrite\GeneratedColumnRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Lexeme\WindowNameLexemeGenerator::class)]
 #[UsesClass(\SqlFaker\MySql\Generation\Rewrite\Alter\OrderByRule::class)]
@@ -567,6 +574,29 @@ final class MySqlProviderTest extends TestCase
             $tokens,
             static fn (string $token): bool => in_array($token, ['IDENT', 'IDENT_QUOTED'], true),
         )));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function providerInputsTheServerRefusedWhileParsing(): iterable
+    {
+        yield '#1192 partition named LOCAL' => ['mysql-9.1.0', 'db9292597892924d4d4de4e47edb4d1818181a18ff15151508db4d1818181a18ff151515', '/ REBUILD PARTITION `[^`]+`$/'];
+        yield '#1441 system variable named GLOBAL' => ['mysql-9.1.0', 'a0e2e3e232a0ba2985ba092b2b2b604928490905a49fa224b1f1f1f131', '/ CONDITION @@`/'];
+        yield '#1217 spatial reference system name' => ['mysql-9.1.0', '0b59191948591974741010ff7410', '/ NAME \'[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?\'$/'];
+        yield '#543 spatial reference system name' => ['mysql-9.1.0', '46468b464619191946824646f646', '/ NAME \'[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?\'$/'];
+        yield '#329 spatial reference system name' => ['mysql-8.4.7', '2fb4b4a70a4da12fb47d292929', '/ NAME \'[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?\'$/'];
+        yield '#822 resource group name' => ['mysql-9.1.0', '7e2300310031257e7ebe003125', '/^DROP RESOURCE GROUP `[\x20-\x7e]{1,64}`$/'];
+        yield '#1162 account host' => ['mysql-9.1.0', '4104042f042f5e5d4d3f045e5d4d3f043131f72e050e31315e5d4d3f045e5d4d3f043131f72e050e3131f72e050e', '/^SHOW CREATE USER \S+ @\'[^@]*\'$/'];
+    }
+
+    #[DataProvider('providerInputsTheServerRefusedWhileParsing')]
+    public function testGeneratedStatementsPassTheChecksTheParserMakes(string $version, string $input, string $pattern): void
+    {
+        $provider = new MySqlProvider(Factory::create(), $version);
+        $plan = (new \SqlFaker\Generation\Choice\BytePlanCompiler())->compile((string) hex2bin($input), $provider->planner(), GenerationPlan::fromRule('simple_statement_or_begin')->requiringNonEmpty());
+
+        self::assertMatchesRegularExpression($pattern, $provider->generate($plan));
     }
 
     /**

@@ -13,10 +13,12 @@ use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\Context\TableContextBuilder;
 use ZtdQuery\Platform\MySql\Rewrite\Projection\InsertProjection;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 
@@ -42,8 +44,8 @@ final class InsertProjectionTest extends TestCase
         $select = $projection->of($insert, SourceText::of($statement), $sql);
 
         self::assertSame(
-            "SELECT CAST(4 AS SIGNED) AS `id`, CAST('a' AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`"
-            . ' UNION ALL SELECT CAST(5 AS SIGNED) AS `id`, CAST(:__ztd_p1 AS CHAR) AS `name`, CAST(5 AS SIGNED) AS `age`',
+            'SELECT CAST(4 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign("'a'", 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`'
+            . ' UNION ALL SELECT CAST(5 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign(':__ztd_p1', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('5', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`',
             $select->select,
         );
         self::assertSame([], $select->ctes);
@@ -68,7 +70,7 @@ final class InsertProjectionTest extends TestCase
         $select = $projection->of($insert, SourceText::of($statement), $sql);
 
         self::assertSame(
-            'SELECT CAST(1 + ROW_NUMBER() OVER () - 1 AS SIGNED) AS `id`, CAST(`__ztd_insert_source`.`__ztd_insert_0` AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`'
+            'SELECT CAST(1 + ROW_NUMBER() OVER () - 1 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_0`', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`'
             . ' FROM `__ztd_insert_source`',
             $select->select,
         );
@@ -92,7 +94,7 @@ final class InsertProjectionTest extends TestCase
         );
 
         self::assertSame(
-            "SELECT CAST(1 AS SIGNED) AS `id`, CAST('y' AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`",
+            'SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('1', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign("'y'", 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`',
             $projection->of($insert, SourceText::of($statement), $sql)->select,
         );
     }
@@ -225,7 +227,7 @@ final class InsertProjectionTest extends TestCase
         );
 
         self::assertSame(
-            "SELECT CAST(10 AS SIGNED) AS `id`, CAST('n' AS CHAR) AS `name`, CAST(2 AS SIGNED) AS `age`",
+            "SELECT CAST(10 AS SIGNED) AS `id`, CAST('n' AS CHAR) AS `name`, " . (new ColumnStorage(new MySqlCastRenderer()))->assign('2', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`',
             $projection->row(['age' => '2'], 'users', ['id', 'name', 'age']),
         );
     }
@@ -263,7 +265,7 @@ final class InsertProjectionTest extends TestCase
         $select = $projection->fromQuery($insert, SourceText::of($statement), 'users', ['id', 'name', 'age'], ['age', 'id'], $sql);
 
         self::assertSame(
-            'SELECT CAST(`__ztd_insert_source`.`__ztd_insert_1` AS SIGNED) AS `id`, CAST(NULL AS CHAR) AS `name`, CAST(`__ztd_insert_source`.`__ztd_insert_0` AS SIGNED) AS `age`'
+            'SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_1`', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`, CAST(NULL AS CHAR) AS `name`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_0`', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`'
             . ' FROM `__ztd_insert_source`',
             $select->select,
         );
@@ -289,7 +291,7 @@ final class InsertProjectionTest extends TestCase
         $select = $projection->fromQuery($insert, SourceText::of($statement), 'totals', ['name', 'total'], ['name', 'total'], $sql);
 
         self::assertSame(
-            'SELECT CAST(`__ztd_insert_source`.`__ztd_insert_0` AS CHAR) AS `name`, CAST(`__ztd_insert_source`.`__ztd_insert_1` AS SIGNED) AS `total`'
+            'SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_0`', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_1`', 'total', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `total`'
             . ' FROM `__ztd_insert_source`',
             $select->select,
         );
@@ -321,5 +323,111 @@ final class InsertProjectionTest extends TestCase
 
         self::assertSame(['Name', 'other', 'id'], $projection->declaredNames(['NAME', 'other', 'ID'], ['id', 'Name']));
         self::assertSame(['NAME'], $projection->declaredNames(['NAME'], []));
+    }
+
+    public function testStored(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO users VALUES ()');
+        self::assertNotNull($statement);
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+        $type = (new MySqlColumnTypeMapper())->map('TINYINT');
+
+        self::assertSame((new ColumnStorage(new MySqlCastRenderer()))->assign('300', 'n', $type), $projection->stored('300', 'n', $type, true));
+        self::assertSame('CAST(300 AS SIGNED)', $projection->stored('300', 'n', $type, false));
+        self::assertSame('300', $projection->stored('300', 'n', null, true));
+    }
+
+    /**
+     * @param list<string> $expected The keys generated, in order
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users (id, name) VALUES (NULL, 'a'), (0, 'b')", true, ['4', '5']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users (id, name) VALUES (10, 'a'), (NULL, 'b'), (DEFAULT, 'c')", true, ['11', '12']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users (id, name) VALUES (0, 'a'), (NULL, 'b')", false, ['4']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users SET id = NULL, name = 'a'", true, ['4']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users (id, name) VALUES (DEFAULT, 'a')", false, []])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["INSERT INTO users SET id = DEFAULT, name = 'a'", true, ['4']])]
+    public function testRowsGivesARowThatGeneratesAKeyTheNextOneAndMovesTheCounterPastAGivenKey(string $sql, bool $zeroGenerates, array $expected): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [['id' => 3, 'name' => 'c']])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+            null,
+            $zeroGenerates,
+        );
+
+        $select = $projection->of($insert, SourceText::of($statement), $sql)->select;
+
+        preg_match_all('/CAST\((\d+) AS SIGNED\) AS `id`/', $select, $keys);
+
+        self::assertSame($expected, $keys[1]);
+    }
+
+    public function testRowsComputesTheKeysAsTheStatementRunsWhereARowGivesAParameter(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $sql = "INSERT INTO users (id, name) VALUES (?, 'a'), (DEFAULT, 'b')";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [['id' => 3, 'name' => 'c']])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        $select = $projection->of($insert, SourceText::of($statement), $sql)->select;
+
+        self::assertStringStartsWith('SELECT CAST(COALESCE(`__ztd_keys_given_id`, `__ztd_keys_none_id` + GREATEST(3, ', $select);
+        self::assertStringContainsString('CAST(NULL AS SIGNED) AS `id`', $select);
+        self::assertStringEndsWith('1 AS `__ztd_row`) AS `__ztd_keys_rows`) AS `__ztd_keys` ORDER BY `__ztd_row`', $select);
+    }
+
+    public function testCasts(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze('SELECT 1');
+        self::assertNotNull($statement);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        self::assertSame(['id' => 'CAST(%s AS SIGNED)'], $projection->casts('users', ['id']));
+    }
+
+    public function testFromQueryComputesTheKeysOfAQueryThatGivesTheKeyColumn(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $sql = "INSERT INTO users (id, name) SELECT NULL, 'a'";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $projection = new InsertProjection(
+            new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])]),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+            new StatementTokens($statement),
+        );
+
+        $select = $projection->of($insert, SourceText::of($statement), $sql)->select;
+
+        self::assertStringContainsString('ROW_NUMBER() OVER () AS `__ztd_row` FROM `__ztd_insert_source`', $select);
+        self::assertStringStartsWith('SELECT CAST(COALESCE(`__ztd_keys_given_id`, `__ztd_keys_none_id` + GREATEST(0, ', $select);
     }
 }

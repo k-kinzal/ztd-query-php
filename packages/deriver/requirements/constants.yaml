@@ -5,8 +5,8 @@ source:
   uri: 'https://www.php.net/manual/en/reserved.constants.php'
   format: html
   selector: '[id="reserved.constants.core"] dt code'
-  snapshot: .requirements-cache/reserved.constants.php
-  sha256: 743ed0195c448eaf1ff1f1e494b4eae504c745c762bbf7e03afacbc4499a498b
+  snapshot: requirements/manual/constants.html
+  sha256: dc4006e0bb8579a95c3db5edbe218a392c0803bfa7ccb32a779da3fe7a88dac1
 items:
   -
     id: PHP-CONSTANT-TRUE

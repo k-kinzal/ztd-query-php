@@ -9,7 +9,9 @@ use Deriver\Exception\InvalidInputException;
 
 /**
  * An ordered caller pattern ending immediately before the selected observation.
- * @visibility root
+ * @example Selecting a direct caller
+ *     (new \Deriver\Deriver\Evaluator\Request\CallPath(['run']))->callers // => ['run']
+ * @visibility public
  */
 final class CallPath
 {
@@ -26,6 +28,9 @@ final class CallPath
         $identifier = '[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*';
         foreach ($callers as $index => $caller) {
             if ($caller === '...' && ($callers[$index - 1] ?? '') !== '...') {
+                continue;
+            }
+            if (str_starts_with($caller, 'script:') || str_starts_with($caller, 'closure:')) {
                 continue;
             }
             if (preg_match('~\A\\\\?(?:' . $identifier . '\\\\)*' . $identifier . '(?:::' . $identifier . ')?\z~', $caller) !== 1) {

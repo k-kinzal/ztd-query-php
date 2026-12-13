@@ -14,10 +14,13 @@ use SqlSemantics\Span;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Projection\UpsertProjection;
 use ZtdQuery\Platform\MySql\Rewrite\Projection\WriteSelect;
+use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\ShadowStore;
@@ -53,6 +56,58 @@ final class UpsertProjectionTest extends TestCase
             $select->select,
         );
         self::assertSame(['`s` AS (SELECT 1)'], $select->ctes);
+    }
+
+    public function testOfConvertsEachValueToTheTypeOfItsColumn(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE years (id INT PRIMARY KEY, y YEAR, n INT)');
+        self::assertNotNull($definition);
+        $registry->register('years', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze('INSERT INTO years (id, y) VALUES (1, 0) ON DUPLICATE KEY UPDATE Y = VALUES(y), n = y + 1', $context);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        self::assertInstanceOf(UpsertClause::class, $insert->upsert);
+        $projection = new UpsertProjection($statement, SourceText::of($statement), new StatementTokens($statement));
+
+        $select = $projection->of(new WriteSelect('SELECT 1 AS `id`'), $insert, $insert->upsert, 'years', ['id', 'y', 'n'], [['id']], $definition->typedColumns);
+
+        $existing = ' FROM `years` AS `__ztd_existing` WHERE ((`__ztd_existing`.`id` = `__ztd_incoming`.`id`)) LIMIT 1)';
+        $incoming = '(CAST(CAST(`__ztd_incoming`.`y` AS UNSIGNED) AS YEAR))';
+        $year = (new ColumnStorage(new MySqlCastRenderer()))->assign($incoming, 'y', (new MySqlColumnTypeMapper())->map('YEAR'));
+        self::assertSame(
+            'SELECT `__ztd_incoming`.`id` AS `id`, `__ztd_incoming`.`y` AS `y`, `__ztd_incoming`.`n` AS `n`,'
+            . ' (SELECT ' . $year . $existing . ' AS `__ztd_upsert_value_0`,'
+            . ' (SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('((CAST(CAST(' . $year . ' AS UNSIGNED) AS YEAR)) + 1)', 'n', (new MySqlColumnTypeMapper())->map('INT')) . $existing . ' AS `__ztd_upsert_value_1`'
+            . ' FROM (SELECT 1 AS `id`) AS `__ztd_incoming`',
+            $select->select,
+        );
+    }
+
+    public function testIncoming(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO years (y) VALUES (1) ON DUPLICATE KEY UPDATE y = 2');
+        self::assertNotNull($statement);
+        $projection = new UpsertProjection($statement, SourceText::of($statement), new StatementTokens($statement));
+        $types = ['y' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'YEAR'), 'n' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'INT')];
+
+        self::assertSame('CAST(CAST(`__ztd_incoming`.`Y` AS UNSIGNED) AS YEAR)', $projection->incoming('Y', $types));
+        self::assertSame('`__ztd_incoming`.`n`', $projection->incoming('n', $types));
+        self::assertSame('`__ztd_incoming`.`x`', $projection->incoming('x', $types));
+    }
+
+    public function testTypeOf(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO years (y) VALUES (1) ON DUPLICATE KEY UPDATE y = 2');
+        self::assertNotNull($statement);
+        $projection = new UpsertProjection($statement, SourceText::of($statement), new StatementTokens($statement));
+        $year = new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'YEAR');
+
+        self::assertSame($year, $projection->typeOf('Y', ['y' => $year]));
+        self::assertNull($projection->typeOf('n', ['y' => $year]));
     }
 
     public function testOfReturnsTheIncomingRowsWhenNoKeyCanCollide(): void
@@ -175,5 +230,16 @@ final class UpsertProjectionTest extends TestCase
             $projection->conflict([['a', 'b'], [], ['c']]),
         );
         self::assertSame('FALSE', $projection->conflict([[]]));
+    }
+
+    public function testDeclaredName(): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze('INSERT INTO years (y) VALUES (1) ON DUPLICATE KEY UPDATE y = 2');
+        self::assertNotNull($statement);
+        $projection = new UpsertProjection($statement, SourceText::of($statement), new StatementTokens($statement));
+        $type = (new MySqlColumnTypeMapper())->map('INT');
+
+        self::assertSame('Year', $projection->declaredName('YEAR', ['Year' => $type]));
+        self::assertSame('other', $projection->declaredName('other', ['Year' => $type]));
     }
 }

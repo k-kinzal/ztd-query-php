@@ -30,4 +30,12 @@ final class SimulationExceptionTest extends TestCase
             return;
         }
     }
+
+    public function testDatabaseErrorIsNullForARefusalThatCarriesNone(): void
+    {
+        $exception = new class ('refused') extends SimulationException {
+        };
+
+        self::assertNull($exception->databaseError());
+    }
 }

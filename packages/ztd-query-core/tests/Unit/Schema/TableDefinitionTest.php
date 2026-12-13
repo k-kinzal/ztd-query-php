@@ -7,6 +7,7 @@ namespace Tests\Unit\Schema;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\CandidateKeySet;
@@ -20,6 +21,7 @@ use ZtdQuery\Schema\Partition\TablePartitionStrategy;
 use ZtdQuery\Schema\TableDefinition;
 
 #[UsesClass(ColumnDeclaration::class)]
+#[UsesClass(CheckConstraint::class)]
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(ForeignKeyDefinition::class)]
 #[UsesClass(PartialUniqueIndex::class)]
@@ -141,5 +143,35 @@ final class TableDefinitionTest extends TestCase
 
         self::assertSame($relation, $part->partitionRelation);
         self::assertNull($definition->partitionRelation);
+    }
+    public function testCheckConstraintsDefaultToNone(): void
+    {
+        $definition = new TableDefinition(['id'], [], ['id'], ['id'], []);
+
+        self::assertSame([], $definition->checkConstraints);
+    }
+
+    public function testWithCheckConstraintsReplacesTheChecksAndKeepsTheRest(): void
+    {
+        $check = new CheckConstraint('t_chk_1', 'qty >= 0');
+        $definition = new TableDefinition(['id', 'qty'], ['qty' => 'INT'], ['id'], ['id'], [], checkConstraints: [new CheckConstraint('old', 'qty > 9')]);
+
+        $replaced = $definition->withCheckConstraints([$check]);
+
+        self::assertSame([$check], $replaced->checkConstraints);
+        self::assertSame(['id', 'qty'], $replaced->columns);
+        self::assertSame(['qty' => 'INT'], $replaced->columnTypes);
+        self::assertSame('old', $definition->checkConstraints[0]->name);
+    }
+
+    public function testCopiesKeepTheCheckConstraints(): void
+    {
+        $check = new CheckConstraint('t_chk_1', 'qty >= 0');
+        $definition = new TableDefinition(['id', 'qty'], [], ['id'], ['id'], [], checkConstraints: [$check]);
+
+        self::assertSame([$check], $definition->withPartitioning(null)->checkConstraints);
+        self::assertSame([$check], $definition->withPartitionKey(null)->checkConstraints);
+        self::assertSame([$check], $definition->withPartitionRelation(null)->checkConstraints);
+        self::assertSame([$check], $definition->withPartialUniqueIndex(new PartialUniqueIndex('p', ['qty'], 'qty > 0'))->checkConstraints);
     }
 }

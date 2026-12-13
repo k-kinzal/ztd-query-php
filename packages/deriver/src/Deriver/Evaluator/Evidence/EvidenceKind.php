@@ -16,6 +16,7 @@ enum EvidenceKind: string
     case Call = 'call';
     case Capture = 'capture';
     case Choice = 'choice';
+    case Dispatch = 'dispatch';
     case ContextAnd = 'context-and';
     case ContextAny = 'context-any';
     case ContextCall = 'context-call';

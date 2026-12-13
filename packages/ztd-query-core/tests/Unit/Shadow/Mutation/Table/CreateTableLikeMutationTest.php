@@ -16,6 +16,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(TableDefinition::class)]
 #[UsesClass(TableDefinitionRegistry::class)]
 #[UsesClass(ShadowStore::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 #[CoversClass(CreateTableLikeMutation::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 final class CreateTableLikeMutationTest extends TestCase
@@ -39,6 +40,17 @@ final class CreateTableLikeMutationTest extends TestCase
         $newDefinition = $registry->get('users_backup');
         self::assertNotNull($newDefinition);
         self::assertSame(['id', 'name'], $newDefinition->columns);
+    }
+
+    public function testApplyLetsTheDialectDecideWhatTheCopyKeeps(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], [], checkConstraints: [new \ZtdQuery\Schema\CheckConstraint('positive', 'id > 0')]));
+
+        (new CreateTableLikeMutation('users_backup', 'users', $registry, false, static fn (TableDefinition $source): TableDefinition => $source->withCheckConstraints([])))->apply(new ShadowStore(), []);
+
+        self::assertSame([], $registry->get('users_backup')?->checkConstraints);
+        self::assertCount(1, $registry->get('users')->checkConstraints ?? []);
     }
 
     public function testApplyEnsuresNewTableInShadowStore(): void
@@ -139,5 +151,25 @@ final class CreateTableLikeMutationTest extends TestCase
         $this->expectExceptionMessage("Source table 'users' does not exist.");
 
         $mutation->apply($store, []);
+    }
+
+    public function testApplyRegistersATemporaryCopyAsTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+
+        (new CreateTableLikeMutation('scratch', 'users', $registry, false, null, true))->apply(new ShadowStore(), []);
+
+        self::assertTrue($registry->isTemporary('scratch'));
+    }
+
+    public function testApplyRegistersACopyOfATemporaryTableAsNotTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+
+        (new CreateTableLikeMutation('users_backup', 'scratch', $registry))->apply(new ShadowStore(), []);
+
+        self::assertFalse($registry->isTemporary('users_backup'));
     }
 }

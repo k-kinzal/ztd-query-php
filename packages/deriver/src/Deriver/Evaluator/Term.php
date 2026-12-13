@@ -40,6 +40,15 @@ final class Term
     }
 
     /**
+     * Keeps memoized facts out of serialized plans, entry keys and snapshot identities.
+     * @return array{kind: TermKind, literal: scalar|null, operands: array<int|string, self>, attributes: array<string, scalar|null>}
+     */
+    public function __serialize(): array
+    {
+        return ['kind' => $this->kind, 'literal' => $this->literal, 'operands' => $this->operands, 'attributes' => $this->attributes];
+    }
+
+    /**
      * Creates a scalar constant.
      * @param scalar|null $value The PHP scalar
      * @return self The constant

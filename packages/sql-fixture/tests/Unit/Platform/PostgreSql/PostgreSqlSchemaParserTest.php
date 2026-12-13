@@ -19,10 +19,11 @@ use SqlFixture\Schema\TableSchema;
 #[UsesClass(SchemaParseException::class)]
 #[CoversClass(\SqlFixture\Platform\PostgreSql\Schema\ColumnParser::class)]
 #[CoversClass(\SqlFixture\Platform\PostgreSql\Schema\DefaultExpression::class)]
-#[CoversClass(\SqlFixture\Platform\PostgreSql\Schema\DefinitionList::class)]
-#[CoversClass(\SqlFixture\Platform\PostgreSql\Schema\TableSyntax::class)]
+#[CoversClass(\SqlFixture\Platform\PostgreSql\Schema\TableDefinition::class)]
 #[CoversClass(\SqlFixture\Platform\PostgreSql\Schema\TypeDeclaration::class)]
-#[CoversClass(\SqlFixture\Schema\DefinitionSegments::class)]
+#[UsesClass(\SqlFixture\Version\ServerVersion::class)]
+#[UsesClass(\SqlFixture\Version\Releases::class)]
+#[UsesClass(\SqlFixture\Version\UnsupportedVersionException::class)]
 #[UsesClass(\SqlFixture\Schema\SchemaParserInterface::class)]
 #[UsesClass(\SqlFixture\Schema\TypeShape::class)]
 #[UsesClass(\SqlFixture\Schema\Exception\InvalidSqlException::class)]
@@ -584,15 +585,6 @@ final class PostgreSqlSchemaParserTest extends TestCase
     }
 
     #[Test]
-    public function testParseColumnWithEmptyType(): void
-    {
-        $sql = 'CREATE TABLE test (id)';
-        $schema = (new PostgreSqlSchemaParser())->parse($sql);
-
-        self::assertSame('TEXT', $schema->columns['id']->type);
-    }
-
-    #[Test]
     public function testParseBlockComment(): void
     {
         $sql = '/* comment */ CREATE TABLE test (id INTEGER)';
@@ -674,19 +666,114 @@ final class PostgreSqlSchemaParserTest extends TestCase
     }
 
     #[Test]
-    public function testParseDefaultStringDoubleQuotes(): void
+    public function testRejectsAColumnWithoutATypeAsPostgreSqlDoes(): void
     {
-        $sql = 'CREATE TABLE test (name TEXT DEFAULT "hello")';
-        $schema = (new PostgreSqlSchemaParser())->parse($sql);
-        self::assertSame('hello', $schema->columns['name']->default);
+        $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
+        (new PostgreSqlSchemaParser())->parse('CREATE TABLE test (col1, col2 INTEGER)');
     }
 
     #[Test]
-    public function testParseColumnWithNoTypeGetsTextDefault(): void
+    public function testFoldsUnquotedNamesAsPostgreSqlDoes(): void
     {
-        $sql = 'CREATE TABLE test (col)';
-        $schema = (new PostgreSqlSchemaParser())->parse($sql);
-        self::assertSame('TEXT', $schema->columns['col']->type);
+        $schema = (new PostgreSqlSchemaParser())->parse('CREATE TABLE Public.Users (ID INTEGER PRIMARY KEY, "Name" TEXT)');
+
+        self::assertSame('users', $schema->tableName);
+        self::assertSame(['id', 'Name'], $schema->getColumnNames());
+        self::assertSame(['id'], $schema->primaryKeys);
+    }
+
+    #[Test]
+    public function testRejectsAColumnDefinedTwiceAsPostgreSqlDoes(): void
+    {
+        try {
+            (new PostgreSqlSchemaParser())->parse('CREATE TABLE test (id INTEGER, id TEXT)');
+            self::fail('A column defined twice was accepted');
+        } catch (\SqlFixture\Schema\Exception\InvalidSqlException $e) {
+            self::assertInstanceOf(\SqlSemantics\AnalysisException::class, $e->getPrevious());
+        }
+    }
+
+    #[Test]
+    public function testRejectsAStatementThatIsNotCreateTable(): void
+    {
+        $this->expectException(\SqlFixture\Schema\Exception\ExpectedCreateTableException::class);
+        (new PostgreSqlSchemaParser())->parse('CREATE VIEW v AS SELECT 1 AS a');
+    }
+
+    #[Test]
+    public function testRejectsAnEmptyStatement(): void
+    {
+        $this->expectException(\SqlFixture\Schema\Exception\InvalidSqlException::class);
+        $this->expectExceptionMessage('No statements found');
+        (new PostgreSqlSchemaParser())->parse('-- nothing');
+    }
+
+    #[Test]
+    public function testReadsWithTheGrammarOfTheReleaseGiven(): void
+    {
+        $schema = (new PostgreSqlSchemaParser('pg-16.6'))->parse('CREATE TABLE test (id INTEGER)');
+
+        self::assertSame('INTEGER', $schema->columns['id']->type);
+    }
+
+    #[Test]
+    public function testRejectsAReleaseThatIsNotSupported(): void
+    {
+        $this->expectException(\SqlFixture\Version\UnsupportedVersionException::class);
+        new PostgreSqlSchemaParser('pg-9.6');
+    }
+
+    #[Test]
+    public function testReadsTypesWithoutTheirModifiers(): void
+    {
+        $schema = (new PostgreSqlSchemaParser())->parse(
+            'CREATE TABLE test (a timestamp(3) with time zone, b interval day to second, c int ARRAY[3], d bit varying(4), e character varying(20)[], f public.my_domain)',
+        );
+
+        self::assertSame('TIMESTAMP WITH TIME ZONE', $schema->columns['a']->type);
+        self::assertSame('INTERVAL', $schema->columns['b']->type);
+        self::assertSame('INT_ARRAY', $schema->columns['c']->type);
+        self::assertSame('BIT VARYING', $schema->columns['d']->type);
+        self::assertSame(4, $schema->columns['d']->length);
+        self::assertSame('CHARACTER VARYING_ARRAY', $schema->columns['e']->type);
+        self::assertSame('PUBLIC.MY_DOMAIN', $schema->columns['f']->type);
+    }
+
+    #[Test]
+    public function testReadsEverySerialSpelling(): void
+    {
+        $schema = (new PostgreSqlSchemaParser())->parse('CREATE TABLE test (a serial2, b serial4, c serial8)');
+
+        self::assertSame(['SMALLINT', 'INTEGER', 'BIGINT'], array_map(static fn ($column): string => $column->type, array_values($schema->columns)));
+        self::assertTrue($schema->columns['a']->autoIncrement);
+        self::assertFalse($schema->columns['c']->nullable);
+    }
+
+    #[Test]
+    public function testIdentityColumnIsFilledByPostgreSql(): void
+    {
+        $schema = (new PostgreSqlSchemaParser())->parse('CREATE TABLE test (id INTEGER GENERATED BY DEFAULT AS IDENTITY, n INTEGER)');
+
+        self::assertTrue($schema->columns['id']->autoIncrement);
+        self::assertTrue($schema->columns['id']->generated);
+        self::assertFalse($schema->columns['id']->nullable);
+    }
+
+    #[Test]
+    public function testReadsConstantDefaultsUnderCastsParenthesesAndSigns(): void
+    {
+        $schema = (new PostgreSqlSchemaParser())->parse(
+            "CREATE TABLE test (a TEXT DEFAULT 'it''s'::text, b INTEGER DEFAULT -(1), c TEXT DEFAULT \$tag\$a\$b\$tag\$, d INTEGER DEFAULT 0x1F, e NUMERIC DEFAULT +1.5, f TEXT DEFAULT E'a\\nb', g BOOLEAN DEFAULT (false), h TEXT DEFAULT NULL::text)",
+        );
+
+        self::assertSame("it's", $schema->columns['a']->default);
+        self::assertSame(-1, $schema->columns['b']->default);
+        self::assertSame('a$b', $schema->columns['c']->default);
+        self::assertSame(31, $schema->columns['d']->default);
+        self::assertSame(1.5, $schema->columns['e']->default);
+        self::assertSame("E'a\\nb'", $schema->columns['f']->default);
+        self::assertFalse($schema->columns['g']->default);
+        self::assertNull($schema->columns['h']->default);
     }
 
     #[Test]
@@ -727,15 +814,6 @@ final class PostgreSqlSchemaParserTest extends TestCase
         $sql = 'CREATE TABLE test (t TIME DEFAULT CURRENT_TIME)';
         $schema = (new PostgreSqlSchemaParser())->parse($sql);
         self::assertSame('CURRENT_TIME', $schema->columns['t']->default);
-    }
-
-    #[Test]
-    public function testParseSerialWithPrecision(): void
-    {
-        $sql = 'CREATE TABLE test (id SERIAL(10) PRIMARY KEY, name TEXT)';
-        $schema = (new PostgreSqlSchemaParser())->parse($sql);
-        self::assertSame('INTEGER', $schema->columns['id']->type);
-        self::assertTrue($schema->columns['id']->autoIncrement);
     }
 
     #[Test]
@@ -1057,16 +1135,6 @@ final class PostgreSqlSchemaParserTest extends TestCase
     }
 
     #[Test]
-    public function testParseColumnWithNoTypeReturnsTextViaExtractType(): void
-    {
-        $sql = 'CREATE TABLE test (col1, col2 INTEGER)';
-        $schema = (new PostgreSqlSchemaParser())->parse($sql);
-
-        self::assertSame('TEXT', $schema->columns['col1']->type);
-        self::assertSame('INTEGER', $schema->columns['col2']->type);
-    }
-
-    #[Test]
     public function testParseDefaultExpressionWrappedInParens(): void
     {
         $sql = 'CREATE TABLE test (val INTEGER DEFAULT (10 * 2))';
@@ -1179,15 +1247,6 @@ final class PostgreSqlSchemaParserTest extends TestCase
         $schema = (new PostgreSqlSchemaParser())->parse($sql);
 
         self::assertSame('test', $schema->tableName);
-    }
-
-    #[Test]
-    public function testParseDefaultStringWithDoubleQuotes(): void
-    {
-        $sql = 'CREATE TABLE test (name TEXT DEFAULT "value_here")';
-        $schema = (new PostgreSqlSchemaParser())->parse($sql);
-
-        self::assertSame('value_here', $schema->columns['name']->default);
     }
 
     #[Test]

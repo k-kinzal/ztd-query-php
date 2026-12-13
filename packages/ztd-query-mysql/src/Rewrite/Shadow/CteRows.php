@@ -9,6 +9,7 @@ use SqlSemantics\TypeHint;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\IdentifierQuoter;
 use ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector;
+use ZtdQuery\Platform\MySql\Sql\Value\YearColumn;
 use ZtdQuery\Platform\ValueRenderer;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
@@ -57,7 +58,7 @@ final class CteRows
             if ($columns === []) {
                 throw new RuntimeException("Cannot shadow table '$tableName' with empty data (columns unknown).");
             }
-            return $this->wrapCte($quotedTable, $this->emptySelect($columns, $columnTypes), $columns, $generatedExpressions);
+            return $this->wrapCte($quotedTable, $this->typed($this->emptySelect($columns, $columnTypes), $columns, $columnTypes), $columns, $generatedExpressions);
         }
         $ctes = [];
         foreach ($rows as $row) {
@@ -68,12 +69,46 @@ final class CteRows
             }
             $ctes[] = 'SELECT ' . implode(', ', $selects);
         }
+        $columns = $columns !== [] ? $columns : array_keys($rows[0]);
         return $this->wrapCte(
             $quotedTable,
-            implode(' UNION ALL ', $ctes),
-            $columns !== [] ? $columns : array_keys($rows[0]),
+            $this->typed(implode(' UNION ALL ', $ctes), $columns, $columnTypes),
+            $columns,
             $generatedExpressions,
         );
+    }
+
+    /**
+     * Returns the rows of a table holding a YEAR column as a union, so that the column reads as YEAR.
+     *
+     * MySQL reads a value cast to YEAR in a derived table or CTE of a single SELECT as an integer: it compares with a
+     * two-digit year as with any integer, and the driver gives 0 rather than `0000`. A column of a union is a YEAR
+     * column, so the rows of such a table are joined to an empty SELECT of the table's types.
+     *
+     * The empty SELECT casts a subquery to YEAR, which keeps MySQL from pushing a condition on a YEAR column down into
+     * the rows. To push one, MySQL copies the column's expression by printing it and parsing the text again, and
+     * before 8.2.0 it prints `CAST(x AS YEAR)` as `cast_as_year(x)`, which parses as a call to a stored function. It
+     * pushes no condition on a column whose expression holds a subquery in any SELECT of the union.
+     *
+     * @param array<int, string> $columns
+     * @param array<string, ColumnDeclaration> $columnTypes
+     */
+    public function typed(string $baseSql, array $columns, array $columnTypes): string
+    {
+        $year = new YearColumn();
+        foreach ($columns as $column) {
+            if ($year->matches($columnTypes[$column] ?? null)) {
+                $selects = [];
+                foreach ($columns as $typed) {
+                    $type = $columnTypes[$typed] ?? new ColumnDeclaration(ColumnTypeFamily::STRING, 'VARCHAR');
+                    $null = $year->matches($type) ? $this->castRenderer->renderCast('(SELECT NULL)', $type) : $this->castRenderer->renderNullCast($type);
+                    $selects[] = $null . ' AS ' . $this->quoter->quote($typed);
+                }
+
+                return $baseSql . ' UNION ALL SELECT ' . implode(', ', $selects) . ' FROM DUAL WHERE 0';
+            }
+        }
+        return $baseSql;
     }
 
     /**
@@ -138,5 +173,4 @@ final class CteRows
         }
         return 'SELECT ' . implode(', ', $selects) . ' FROM DUAL WHERE 0';
     }
-
 }

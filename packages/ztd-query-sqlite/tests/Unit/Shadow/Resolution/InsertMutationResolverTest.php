@@ -45,6 +45,32 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertMutation::class, $mutation);
     }
 
+    public function testResolveInsertOrIgnoreLeavesOutARowThatLeavesANullWhereNoneIsAllowed(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'name' => 'existing']]);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id', 'name'], [], ['id'], ['name'], []));
+        $mutation = AnalyzedSql::resolveInsert(new InsertMutationResolver($registry), "INSERT OR IGNORE INTO users (id, name) VALUES (2, NULL), (1, 'a'), (3, 'c')");
+
+        $mutation->apply($store, [['id' => 2, 'name' => null], ['id' => 1, 'name' => 'a'], ['id' => 3, 'name' => 'c']]);
+
+        self::assertSame([['id' => 1, 'name' => 'existing'], ['id' => 3, 'name' => 'c']], $store->get('users'));
+    }
+
+    public function testResolveUpsertUnderOrIgnoreLeavesOutAProposedRowThatRepeatsAKeyTheTargetDoesNotName(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'name' => 'a']]);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id', 'name'], [], ['id'], [], ['name_UNIQUE' => ['name']]));
+        $mutation = AnalyzedSql::resolveInsert(new InsertMutationResolver($registry), "INSERT OR IGNORE INTO users (id, name) VALUES (2, 'a'), (3, 'c') ON CONFLICT (id) DO UPDATE SET name = excluded.name");
+
+        $mutation->apply($store, [['id' => 2, 'name' => 'a'], ['id' => 3, 'name' => 'c']]);
+
+        self::assertSame([['id' => 1, 'name' => 'a'], ['id' => 3, 'name' => 'c']], $store->get('users'));
+    }
+
     public function testResolveInsertReplace(): void
     {
         $store = new ShadowStore();
@@ -282,17 +308,27 @@ final class InsertMutationResolverTest extends TestCase
         $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (NAME) DO NOTHING")->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        self::assertSame(['PRIMARY' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+        self::assertSame(['conflict_target' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
     }
 
-    public function testCandidateKeysPrefersTheKeysTheTableDeclares(): void
+    public function testCandidateKeysAreLimitedToTheKeyTheConflictTargetNames(): void
     {
         $registry = new TableDefinitionRegistry();
-        $registry->register('users', new TableDefinition(['id', 'name'], [], ['id'], [], []));
-        $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (name) DO NOTHING")->writeClauses()[0];
+        $registry->register('users', new TableDefinition(['id', 'name'], [], ['id'], [], ['name_UNIQUE' => ['name']]));
+        $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (Name) DO NOTHING")->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        self::assertSame(['PRIMARY' => ['id']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+        self::assertSame(['name_UNIQUE' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+    }
+
+    public function testCandidateKeysWithoutAConflictTargetAreEveryKeyTheTableDeclares(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id', 'name'], [], ['id'], [], ['name_UNIQUE' => ['name']]));
+        $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT DO NOTHING")->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insert);
+
+        self::assertSame(['PRIMARY' => ['id'], 'name_UNIQUE' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
     }
 
     public function testReadRequiresAnExpressionTheShadowCanEvaluateUnlessTheDatabaseEvaluatesIt(): void

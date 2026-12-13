@@ -184,6 +184,14 @@ final class Index implements Program
     }
 
     /**
+     * @return list<string> Lexical owners at a captured line and byte column
+     */
+    public function ownersAt(string $path, int $line, int $column): array
+    {
+        return $this->references->at($path, $line, $column);
+    }
+
+    /**
      * Registers a lexical closure without executing its body.
      * @param Expr\Closure|Expr\ArrowFunction $node Closure expression
      * @param string $path \Deriver\Deriver\Sources\Source path

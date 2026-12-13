@@ -51,9 +51,15 @@ final class CallEvaluation implements Micro\MicroEvaluator
             return null;
         }
         $descriptor = $evaluator->descriptor();
-        $description = new CallDescription($target, $descriptor->signature, $context->configuration->target, source: $call->source, declarations: new Declarations($context->index->program));
+        if (isset($context->evaluators->evaluators[$key]) && !$descriptor->replaceSource && $this->available($target)) {
+            return null;
+        }
+        $description = new CallDescription($target, $descriptor->signature, $context->configuration->target, (string) ($request->receiver->attributes['type'] ?? ''), source: $call->source, declarations: new Declarations($context->index->program));
         if ($evaluator instanceof ArgumentDemand) {
             $description = $this->demand($evaluator, $descriptor, $description, $caller, $call, $depth);
+            if ($context->stopReason !== null) {
+                return $context->reference($caller, 'call:' . $target, $call->source, reason: $context->stopReason, kind: TermKind::Deferred);
+            }
         }
 
         try {
@@ -61,12 +67,13 @@ final class CallEvaluation implements Micro\MicroEvaluator
         } catch (Throwable $error) {
             throw new \Deriver\Exception\EvaluationContractException($descriptor->id . ': ' . $error->getMessage(), previous: $error);
         }
-        if ($decision->kind === Call\DecisionKind::Declined) {
+        if ($decision->kind === Call\DecisionKind::Declined || $decision->fallbackToSource && $this->available($target)) {
             return null;
         }
         $context->evaluatorApplications++;
         if ($decision->kind !== Call\DecisionKind::Handled || $decision->plan === null) {
-            return $context->reference($caller, 'call:' . $target, $call->source, reason: 'UNSUPPORTED_EVALUATOR_CASE');
+            $partial = $context->reference($caller, 'call:' . $target, $call->source, reason: 'UNSUPPORTED_EVALUATOR_CASE');
+            return $context->provenance->wrap($partial, Evidence\EvidenceKind::EvaluatorApplication, $call->source, ['id' => $descriptor->id, 'version' => $descriptor->version, 'reason' => $decision->reason]);
         }
         $violations = (new PlanValidation())->validate($decision->plan, $descriptor->signature, $context->evaluators->state->slots);
         if ($violations !== []) {
@@ -77,6 +84,15 @@ final class CallEvaluation implements Micro\MicroEvaluator
         $body = (new PlanCompiler($source))->compile($descriptor, $decision->plan, $declaration);
         $context->evaluationEvidence->offsetSet($body, new Evidence\Node(Evidence\EvidenceKind::EvaluatorApplication, $this->engine->context->provenance->inputs(array_map(static fn (BoundArgument $argument): Term => $argument->value, $description->arguments->arguments)), $call->source, ['id' => $descriptor->id, 'version' => $descriptor->version, 'operation' => $call->operation, 'name' => $target]));
         return new BodyIndex($body);
+    }
+
+    /**
+     * Signature-only declarations and abstract methods cannot supply a fallback body.
+     */
+    public function available(string $target): bool
+    {
+        $source = $this->engine->context->index->program->callable($target);
+        return $source !== null && !$source->external && !$source->abstract;
     }
 
     /**
@@ -94,6 +110,9 @@ final class CallEvaluation implements Micro\MicroEvaluator
         }
         $actuals = $demanded === [] ? [] : (new Invocation\Arguments($this->engine))->actuals($caller, $call, $depth);
         foreach ($demanded as $name) {
+            if ($context->stopReason !== null) {
+                break;
+            }
             $position = array_search($name, array_column($descriptor->signature->parameters, 'name'), true);
             if ($position === false) {
                 throw new \Deriver\Exception\EvaluationContractException($descriptor->id . ': demand names an absent parameter ' . $name);
@@ -102,7 +121,7 @@ final class CallEvaluation implements Micro\MicroEvaluator
             $value = $actual instanceof Scope\Binding ? $actual->value($this->engine, 'mixed', $depth) : ($actual ?? $descriptor->signature->parameters[$position]->default ?? Term::parameter($name));
             $arguments[$name] = new BoundArgument($name, $value, supplied: $actual !== null);
         }
-        return new CallDescription($description->symbol, $descriptor->signature, $context->configuration->target, arguments: new ArgumentBindings($arguments, true), source: $call->source, declarations: $description->declarations);
+        return new CallDescription($description->symbol, $descriptor->signature, $context->configuration->target, $description->receiverType, new ArgumentBindings($arguments, true), $call->source, $description->declarations);
     }
 
     /**

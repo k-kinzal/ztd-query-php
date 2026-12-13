@@ -90,6 +90,7 @@ final class Demand
                     unset($missing[$key]);
                 }
                 if ($missing === []) {
+                    $provenance->witnessCompletions++;
                     return $choices->make([...array_values($known), ...$failures]);
                 }
             }

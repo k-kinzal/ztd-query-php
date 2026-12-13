@@ -207,6 +207,8 @@ final class BehaviorTarget implements ConnectionInterface
                     'unknown_column' => 'missing-column',
                     'duplicate_column' => 'duplicate-column',
                     'no_visible_column' => 'no-visible-column',
+                    'duplicate_alias' => 'duplicate-alias',
+                    'invalid_recursion' => 'invalid-recursion',
                     default => 'invalid:' . $cause->getReason(),
                 };
             }
@@ -240,6 +242,12 @@ final class BehaviorTarget implements ConnectionInterface
                 }
                 if ($code === 4028) {
                     return 'no-visible-column';
+                }
+                if ($code === 1066) {
+                    return 'duplicate-alias';
+                }
+                if ($code === 3573 || $code === 3574) {
+                    return 'invalid-recursion';
                 }
                 if ($code === 1064) {
                     return 'syntax-error';

@@ -40,7 +40,7 @@ final class SystemVariableRuleTest extends TestCase
      */
     public static function providerVariables(): array
     {
-        return [[['@', '@', 'TEXT_STRING'], ['@', '@', 'IDENT_QUOTED']], [['@', 'TEXT_STRING'], ['@', 'TEXT_STRING']], [['@', '@', 'IDENT_QUOTED'], ['@', '@', 'IDENT_QUOTED']], [['@', '@', 'GLOBAL_SYM', '.', 'TEXT_STRING'], ['@', '@', 'GLOBAL_SYM', '.', 'TEXT_STRING']], [['TEXT_STRING'], ['TEXT_STRING']]];
+        return [[['@', '@', 'TEXT_STRING'], ['@', '@', 'IDENT_QUOTED']], [['@', 'TEXT_STRING'], ['@', 'TEXT_STRING']], [['@', '@', 'IDENT_QUOTED'], ['@', '@', 'IDENT_QUOTED']], [['@', '@', 'GLOBAL_SYM', '.', 'TEXT_STRING'], ['@', '@', 'GLOBAL_SYM', '.', 'TEXT_STRING']], [['TEXT_STRING'], ['TEXT_STRING']], [['@', '@', 'GLOBAL_SYM'], ['@', '@', 'IDENT_QUOTED']], [['@', '@', 'LOCAL_SYM', '@', 'IDENT'], ['@', '@', 'IDENT_QUOTED', '@', 'IDENT']], [['@', '@', 'SESSION_SYM', 'EQ'], ['@', '@', 'IDENT_QUOTED', 'EQ']], [['@', '@', 'PERSIST_SYM'], ['@', '@', 'PERSIST_SYM']], [['@', 'GLOBAL_SYM'], ['@', 'GLOBAL_SYM']]];
     }
 
     #[DataProvider('providerPrefixes')]
@@ -68,6 +68,36 @@ final class SystemVariableRuleTest extends TestCase
             ['rvalue_system_variable', 'IDENT', '.', 'IDENT'],
             ['rvalue_system_variable', 'SESSION_SYM', 'EQ', 'SESSION_SYM'],
             ['opt_rvalue_system_variable_type', 'GLOBAL_SYM', '.', 'GLOBAL_SYM'],
+        ];
+    }
+
+    #[DataProvider('providerAssignedScopes')]
+    public function testIsScopeKeywordUsedAsNameAcceptsPersistOnlyInAnAssignedVariable(string $rule, string $keyword, bool $expected): void
+    {
+        $tokens = [
+            new TerminalOccurrence('@', 0, [0], ['option_value_no_option_type']),
+            new TerminalOccurrence('@', 1, [0], ['option_value_no_option_type']),
+            new TerminalOccurrence($keyword, 2, [0, 1], ['option_value_no_option_type', $rule]),
+            new TerminalOccurrence('EQ', 3, [0], ['option_value_no_option_type']),
+        ];
+        $input = new TerminalSequence($tokens, $tokens);
+
+        self::assertSame($expected, (new SystemVariableRule())->isScopeKeywordUsedAsName($input, 2));
+        self::assertFalse((new SystemVariableRule())->isScopeKeywordUsedAsName($input, 3));
+    }
+
+    /**
+     * @return list<array{string, string, bool}>
+     */
+    public static function providerAssignedScopes(): array
+    {
+        return [
+            ['lvalue_variable', 'PERSIST_SYM', true],
+            ['lvalue_variable', 'PERSIST_ONLY_SYM', true],
+            ['internal_variable_name', 'PERSIST_SYM', true],
+            ['rvalue_system_variable', 'PERSIST_SYM', false],
+            ['rvalue_system_variable', 'GLOBAL_SYM', true],
+            ['lvalue_variable', 'IDENT', false],
         ];
     }
 }

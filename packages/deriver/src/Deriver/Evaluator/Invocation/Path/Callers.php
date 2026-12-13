@@ -38,7 +38,7 @@ final class Callers
             return $this->cache[$key];
         }
         $selector = str_contains($callee, '::') && !str_ends_with(strtolower($callee), '::__construct') ? explode('::', $callee)[1] : $callee;
-        $owners = $owner === null ? array_unique([...$this->index->program->callOwners($selector), ...$this->index->program->callOwners('')]) : [$owner];
+        $owners = $owner === null ? array_unique([...$this->index->owners($callee, $selector), ...$this->index->program->callOwners('')]) : [$owner];
         $sites = [];
         foreach ($owners as $name) {
             $graph = $this->index->graph($name);
@@ -66,7 +66,7 @@ final class Callers
             $dynamic = $call->operation === 'invoke' && $this->index->literal($graph, $call->operands[0]) === '';
             $name = $this->index->literal($graph, $call->operands[1] ?? '');
             $methodCall = $method !== null && in_array($call->operation, ['invoke-method', 'invoke-static'], true) && ($name === '' || strcasecmp($name, $method) === 0) && $this->index->compatible($target, $callee);
-            if ($identity->key($target) === $identity->key($callee) || $dynamic || $methodCall) {
+            if ($identity->key($target) === $identity->key($callee) || $dynamic || $methodCall || $this->index->proposed($graph, $call, $callee)) {
                 $sites[] = [$graph, $call];
             }
         }

@@ -58,6 +58,7 @@ final class InsertMutationResolver
             sql: $sql,
             validateConstraints: !$insert->ignore,
             candidateKeys: $definition?->candidateKeys(),
+            leavesOutBrokenRows: $insert->ignore,
         );
     }
 
@@ -65,7 +66,8 @@ final class InsertMutationResolver
      * Resolves INSERT ... ON DUPLICATE KEY UPDATE into an upsert.
      *
      * The database evaluates the assignments whenever the table has a primary or unique key to find the colliding
-     * row by.
+     * row by. Inserted and updated rows are checked against the table's constraints; with `IGNORE`, an update that
+     * would repeat a key leaves the row as it was.
      *
      * @throws UnsupportedSqlException
      */
@@ -104,6 +106,9 @@ final class InsertMutationResolver
             databaseEvaluated: $databaseEvaluated,
             updateSqlValues: $sqlValues,
             updateSqlPredicate: $predicate,
+            tableDefinition: $definition,
+            sql: $sql,
+            ignore: $insert->ignore,
         );
     }
 

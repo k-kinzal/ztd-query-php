@@ -38,10 +38,10 @@ final class Branch implements Micro\MicroEvaluator
             fn (int|string $key): Term => $this->input($frame, $register, $key, $depth, false),
             fn (int|string $key): Term => $this->input($frame, $register, $key, $depth, true)
         );
-        $builtin = new self($this->engine, isset($this->engine->context->evaluationEvidence[$frame->graph->body]) || ($frame->graph->definitions[$register]->operation ?? '') === 'static-initialized');
+        $builtin = new self($this->engine, $this->engine->context->evaluators->refinements !== [] || isset($this->engine->context->evaluationEvidence[$frame->graph->body]) || ($frame->graph->definitions[$register]->operation ?? '') === 'static-initialized');
         return $this->engine->context->search->resolve(
             $frame->identity . ':branch:' . $register,
-            fn (): Term => (new Micro\Dispatch())->evaluate(new Micro\Request($this->engine, $frame, null, $depth, site: $site), $builtin),
+            fn (): Term => (new Selection($this->engine))->refine((new Micro\Dispatch())->evaluate(new Micro\Request($this->engine, $frame, null, $depth, site: $site), $builtin)),
             fn (): Term => $this->engine->context->reference($frame, $register, $site->source, reason: 'CYCLE')
         );
     }

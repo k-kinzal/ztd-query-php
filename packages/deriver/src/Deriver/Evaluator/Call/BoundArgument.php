@@ -8,7 +8,7 @@ use Deriver\Deriver\Evaluator\Term;
 
 /**
  * One signature-normalized argument and its optional reference-capable evaluator location.
- * @visibility root
+ * @visibility public
  * @example Describing a supplied argument
  *     (new \Deriver\Deriver\Evaluator\Call\BoundArgument('id', \Deriver\Deriver\Evaluator\Term::constant(2), supplied: true))->supplied // => true
  */

@@ -9,26 +9,18 @@ use Override;
 
 /**
  * Isolates native mysqli by-reference signatures that PHPStan models incorrectly.
+ *
+ * The variables are bound to the statement itself, as mysqli_stmt binds them.
  */
 abstract class MysqliStatementBindingBridge extends mysqli_stmt
 {
-    private mysqli_stmt $bindingDelegate;
-
-    /**
-     * Retain the native statement used for reference binding.
-     */
-    public function __construct(mysqli_stmt $bindingDelegate)
-    {
-        $this->bindingDelegate = $bindingDelegate;
-    }
-
     /**
      * @param mixed ...$vars
      */
     #[Override]
     final public function bind_param(string $types, mixed &...$vars): bool
     {
-        return $this->bindingDelegate->bind_param($types, ...$vars);
+        return parent::bind_param($types, ...$vars);
     }
 
     /**
@@ -37,6 +29,6 @@ abstract class MysqliStatementBindingBridge extends mysqli_stmt
     #[Override]
     final public function bind_result(mixed &...$vars): bool
     {
-        return $this->bindingDelegate->bind_result(...$vars);
+        return parent::bind_result(...$vars);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\TableConstraintBinder;
@@ -15,6 +16,7 @@ use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\Span;
 
 #[CoversClass(TableConstraintBinder::class)]
+#[\PHPUnit\Framework\Attributes\UsesClass(\SqlSemantics\Platform\PostgreSql\Lowering\ConstraintTiming::class)]
 final class TableConstraintBinderTest extends TestCase
 {
     public function testExtractTableConstraintsParsesPkUniqueFkAndCheck(): void
@@ -36,6 +38,33 @@ final class TableConstraintBinderTest extends TestCase
         self::assertCount(1, $result['checks']);
         self::assertSame('chk_total', $result['checks'][0]->name);
         self::assertSame('total >= 0', $result['checks'][0]->expression);
+    }
+
+    /**
+     * @return iterable<string, array{string, array{bool, bool}}>
+     */
+    public static function providerTimings(): iterable
+    {
+        yield 'column DEFERRABLE INITIALLY DEFERRED' => ['CREATE TABLE i (o INT REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)', [true, true]];
+        yield 'column INITIALLY DEFERRED implies DEFERRABLE' => ['CREATE TABLE i (o INT REFERENCES p(id) INITIALLY DEFERRED)', [true, true]];
+        yield 'column DEFERRABLE alone' => ['CREATE TABLE i (o INT REFERENCES p(id) DEFERRABLE)', [true, false]];
+        yield 'column DEFERRABLE INITIALLY IMMEDIATE' => ['CREATE TABLE i (o INT REFERENCES p(id) DEFERRABLE INITIALLY IMMEDIATE)', [true, false]];
+        yield 'column attributes after another constraint' => ['CREATE TABLE i (o INT REFERENCES p(id) NOT NULL)', [false, false]];
+        yield 'table DEFERRABLE INITIALLY DEFERRED' => ['CREATE TABLE i (o INT, FOREIGN KEY (o) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)', [true, true]];
+        yield 'table INITIALLY DEFERRED implies DEFERRABLE' => ['CREATE TABLE i (o INT, CONSTRAINT x FOREIGN KEY (o) REFERENCES p(id) INITIALLY DEFERRED)', [true, true]];
+        yield 'table NOT DEFERRABLE' => ['CREATE TABLE i (o INT, FOREIGN KEY (o) REFERENCES p(id) NOT DEFERRABLE INITIALLY IMMEDIATE)', [false, false]];
+    }
+
+    /**
+     * @param array{bool, bool} $expected
+     */
+    #[DataProvider('providerTimings')]
+    public function testExtractTableAndColumnConstraintsReadTheTimingAForeignKeyIsDeclaredWith(string $sql, array $expected): void
+    {
+        $create = (new PostgreSqlParser('pg-17.2'))->parse($sql)->find('CreateStmt')[0];
+        $key = [...TableConstraintBinder::extractTableConstraints($create, $sql)['foreignKeys'], ...TableConstraintBinder::extractColumnConstraints($create->find('columnDef')[0], 'o', $sql)['foreignKeys']][0];
+
+        self::assertSame($expected, [$key->deferrable, $key->initiallyDeferred]);
     }
 
     public function testExtractColumnConstraintsParsesInlineMetadata(): void

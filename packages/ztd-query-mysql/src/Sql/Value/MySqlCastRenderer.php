@@ -11,7 +11,8 @@ use ZtdQuery\Schema\ColumnTypeFamily;
 /**
  * MySQL implementation of CastRenderer.
  *
- * Maps ColumnDeclaration to MySQL CAST syntax (e.g. CAST(expr AS SIGNED), CAST(expr AS CHAR)).
+ * Maps ColumnDeclaration to MySQL CAST syntax (e.g. CAST(expr AS SIGNED), CAST(expr AS CHAR)). A YEAR column is cast
+ * to YEAR, so that a two-digit year reads as the year MySQL stores for it.
  */
 final class MySqlCastRenderer implements CastRenderer
 {
@@ -20,8 +21,8 @@ final class MySqlCastRenderer implements CastRenderer
      */
     public function renderCast(string $expression, ColumnDeclaration $type): string
     {
-        if ($type->family === ColumnTypeFamily::INTEGER && in_array(strtoupper($type->nativeType), ['YEAR', 'YEAR(4)'], true)) {
-            return "CAST(CAST($expression AS YEAR) AS SIGNED)";
+        if ((new YearColumn())->matches($type)) {
+            return "CAST($expression AS YEAR)";
         }
 
         $castType = (match ($type->family) {
@@ -47,6 +48,9 @@ final class MySqlCastRenderer implements CastRenderer
      */
     public function renderNullCast(ColumnDeclaration $type): string
     {
+        if ((new YearColumn())->matches($type)) {
+            return 'CAST(NULL AS YEAR)';
+        }
         $castType = (match ($type->family) {
             ColumnTypeFamily::INTEGER => 'SIGNED',
             ColumnTypeFamily::DECIMAL => (new CastTypeResolver())->extractDecimalCast($type->nativeType),
@@ -64,5 +68,4 @@ final class MySqlCastRenderer implements CastRenderer
 
         return "CAST(NULL AS $castType)";
     }
-
 }
