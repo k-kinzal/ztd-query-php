@@ -20,7 +20,7 @@ use ZtdQuery\Shadow\ShadowStore;
  * The rows are those {@see self::resultSelect()} returns: the table's rows, read before the change, as the changed
  * table holds them. MySQL copies them into the changed table and refuses the statement when one of them breaks what
  * the table now declares, so they are checked before anything is registered, and a refused statement leaves the
- * table as it was.
+ * table as it was. A temporary table stays temporary, under its new name as well.
  */
 final class AlterTableMutation implements ShadowMutation
 {
@@ -51,8 +51,9 @@ final class AlterTableMutation implements ShadowMutation
         }
         (new AlteredTableRows($this->registry, $this->targetTable, $this->sql))
             ->assertAccepted($this->registry->get($this->sourceTable), $this->definition, $rows, $store);
+        $temporary = $this->registry->isTemporary($this->sourceTable);
         $this->registry->markRemoved($this->sourceTable);
-        $this->registry->register($this->targetTable, $this->definition);
+        $this->registry->register($this->targetTable, $this->definition, $temporary);
         if ($this->sourceTable !== $this->targetTable) {
             $store->remove($this->sourceTable);
         }

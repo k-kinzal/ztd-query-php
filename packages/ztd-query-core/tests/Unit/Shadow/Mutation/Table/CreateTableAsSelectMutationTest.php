@@ -244,4 +244,22 @@ final class CreateTableAsSelectMutationTest extends TestCase
         self::assertSame(['display_name'], $definition->columns);
         self::assertSame('fixture_text', $definition->columnTypes['display_name']);
     }
+
+    public function testApplyRegistersATemporaryTableAsTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+
+        (new CreateTableAsSelectMutation('scratch', ['id'], $registry, new ColumnDeclaration(ColumnTypeFamily::TEXT, 'fixture_text'), false, true))->apply(new ShadowStore(), [['id' => 1]]);
+
+        self::assertTrue($registry->isTemporary('scratch'));
+    }
+
+    public function testApplyRegistersATableAsNotTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+
+        (new CreateTableAsSelectMutation('users_copy', ['id'], $registry, new ColumnDeclaration(ColumnTypeFamily::TEXT, 'fixture_text')))->apply(new ShadowStore(), [['id' => 1]]);
+
+        self::assertFalse($registry->isTemporary('users_copy'));
+    }
 }

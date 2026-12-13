@@ -43,7 +43,7 @@ final class MySqlPlatform implements Platform
     public function reflectSchema(ConnectionInterface $connection): TableDefinitionRegistry
     {
         $session = MySqlServerSession::of($connection);
-        $this->analyzer = new MySqlStatementAnalyzer($session->version, Mode::fromString($session->sqlMode), $session->database);
+        $this->analyzer = new MySqlStatementAnalyzer($session->version, Mode::fromString($session->sqlMode), $session->database, $session->sqlMode);
         $schemaParser = new MySqlSchemaParser($this->analyzer);
         $registry = new TableDefinitionRegistry();
         foreach ((new MySqlSchemaReflector($connection, $this->analyzer))->reflectAll() as $tableName => $createSql) {
