@@ -61,6 +61,10 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
 #[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 #[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Error\MySqlErrors::class)]
+#[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
+#[UsesClass(\ZtdQuery\Exception\NotNullViolationException::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class MySqlRewriterTest extends TestCase
 {
     public function testPartitionSelectionUsesRegisteredPartitionMetadata(): void
@@ -1916,7 +1920,7 @@ SQL);
 
         $rewriter = new MySqlRewriter($shadowStore, $registry);
 
-        self::expectException(UnsupportedSqlException::class);
+        self::expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $rewriter->rewrite('CREATE TABLE users (id INT, name VARCHAR(255))');
     }
 
@@ -2924,5 +2928,21 @@ SQL);
         $refusal = $rewriter->checkViolation('INSERT IGNORE INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0'), false);
 
         self::assertSame("Check constraint 't_chk_1' is violated.", $refusal->getMessage());
+    }
+
+    public function testRefusalWordsARefusalAsMySqlWordsTheSameError(): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+
+        $error = $rewriter->refusal(new \ZtdQuery\Exception\NotNullViolationException('INSERT INTO t VALUES (NULL)', 't', 'id'));
+
+        self::assertEquals(new \ZtdQuery\Exception\Database\DatabaseError('23000', 1048, "Column 'id' cannot be null"), $error);
+    }
+
+    public function testRaisedRefusalIsNullForEveryMessage(): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+
+        self::assertNull($rewriter->raisedRefusal("Unknown column 'x' in 'field list'"));
     }
 }

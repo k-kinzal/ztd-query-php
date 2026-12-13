@@ -6,7 +6,7 @@ namespace ZtdQuery\Shadow;
 
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
-use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\SqlRewriter;
@@ -36,6 +36,7 @@ final class ShadowApplication
      * @param TableDefinitionRegistry $registry Answers what a table declares
      * @param SqlRewriter $rewriter Rewriter whose own state moves on with a committed insert
      * @param CheckConstraintEnforcer|null $checks Refuses rows that break a CHECK constraint, or null when the dialect cannot tell
+     * @param ErrorDialect|null $errors Words a refusal the way the database words it, or null when nothing does
      */
     public function __construct(
         private readonly ShadowStore $shadowStore,
@@ -43,6 +44,7 @@ final class ShadowApplication
         private readonly TableDefinitionRegistry $registry,
         private readonly SqlRewriter $rewriter,
         private readonly ?CheckConstraintEnforcer $checks = null,
+        private readonly ?ErrorDialect $errors = null,
     ) {
     }
 
@@ -77,12 +79,7 @@ final class ShadowApplication
             $this->shadowStore->restore($snapshot);
             $this->registry->restore($definitions);
 
-            throw new DatabaseException(
-                $refusal->getMessage(),
-                $refusal instanceof CheckViolationException ? $refusal->getDriverErrorCode() : null,
-                0,
-                $refusal,
-            );
+            throw DatabaseException::refusing($refusal, $this->errors);
         } catch (DatabaseException $failure) {
             $this->shadowStore->restore($snapshot);
             $this->registry->restore($definitions);

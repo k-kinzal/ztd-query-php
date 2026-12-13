@@ -39,7 +39,9 @@ final class StatementExecutionTest extends TestCase
         $executor = new \ZtdQuery\QueryExecutor(new PdoConnection($native), new SqlitePlatform(), ZtdConfig::default());
         $query = new PreparedQuery($executor, 'SELECT value FROM items WHERE id = ?', static fn (string $sql): PDOStatement|false => $native->prepare($sql));
         $plan = $query->rewrite();
-        $execution = new StatementExecution($query->prepare($plan->sql()), $executor, $plan, $query);
+        $prepared = $query->prepare($plan->sql());
+        self::assertNotFalse($prepared);
+        $execution = new StatementExecution($prepared, $executor, $plan, $query);
         $execution->bindings()->parameter(1, static fn (PDOStatement $statement): bool => $statement->bindValue(1, 1, PDO::PARAM_INT));
         $executor->execStatement("INSERT INTO items VALUES (1, 'first')");
         self::assertTrue($execution->execute());
@@ -60,7 +62,9 @@ final class StatementExecutionTest extends TestCase
         $executor = new \ZtdQuery\QueryExecutor(new PdoConnection($native), new SqlitePlatform(), ZtdConfig::default());
         $query = new PreparedQuery($executor, 'INSERT INTO items VALUES (?, ?)', static fn (string $sql): PDOStatement|false => $native->prepare($sql));
         $plan = $query->rewrite();
-        $execution = new StatementExecution($query->prepare($plan->sql()), $executor, $plan, $query);
+        $prepared = $query->prepare($plan->sql());
+        self::assertNotFalse($prepared);
+        $execution = new StatementExecution($prepared, $executor, $plan, $query);
         self::assertTrue($execution->execute([1, 'value']));
         self::assertNotNull($execution->result());
         self::assertSame(1, $execution->result()->rowCount());
@@ -185,5 +189,37 @@ final class StatementExecutionTest extends TestCase
         $id = 9;
         self::assertTrue($execution->execute());
         self::assertSame(9, $execution->native()->fetchColumn());
+    }
+
+    public function testErrorsAnswersWhatTheStatementLastFailedWith(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+        $native->exec('CREATE TABLE items (id INTEGER PRIMARY KEY, value TEXT)');
+        $executor = new \ZtdQuery\QueryExecutor(new PdoConnection($native), new SqlitePlatform(), ZtdConfig::default());
+        $executor->execStatement("INSERT INTO items VALUES (1, 'first')");
+        $query = new PreparedQuery($executor, 'INSERT INTO items VALUES (?, ?)', static fn (string $sql): PDOStatement|false => $native->prepare($sql));
+        $plan = $query->rewrite();
+        $prepared = $query->prepare($plan->sql());
+        self::assertNotFalse($prepared);
+        $execution = new StatementExecution($prepared, $executor, $plan, $query, new \ZtdQuery\Adapter\Pdo\Session\Bindings(), new \ZtdQuery\Adapter\Pdo\Session\ErrorReporting($native, $executor));
+
+        self::assertFalse($execution->execute([1, 'again']));
+        self::assertSame(['23000', 19, 'UNIQUE constraint failed: items.id'], $execution->errors()->recorded());
+        self::assertTrue($execution->execute([2, 'second']));
+        self::assertSame(['00000', null, null], $execution->errors()->recorded());
+    }
+
+    public function testRowsRemainTheSameAcrossExecutions(): void
+    {
+        $native = new PDO('sqlite::memory:');
+        $executor = new \ZtdQuery\QueryExecutor(new PdoConnection($native), new SqlitePlatform(), ZtdConfig::default());
+        $statement = $native->prepare('SELECT 7 AS id');
+        self::assertNotFalse($statement);
+        $execution = new StatementExecution($statement, $executor, null);
+        $rows = $execution->rows();
+        $execution->execute();
+
+        self::assertSame($rows, $execution->rows());
+        self::assertSame(PDO::FETCH_NUM, $rows->resolveMode(PDO::FETCH_NUM, PDO::FETCH_BOTH, null));
     }
 }

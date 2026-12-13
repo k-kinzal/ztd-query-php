@@ -58,9 +58,9 @@ final class ForeignKeyIntegrity
             return;
         }
         $existing = $before !== null ? $this->dangling($before, $deferred) : [];
-        foreach ($dangling as $reference => [$count, $childTable, $constraintName, $referencedTable, $referencedColumns]) {
+        foreach ($dangling as $reference => [$count, $childTable, $constraintName, $referencedTable, $referencedColumns, $values]) {
             if ($count > ($existing[$reference][0] ?? 0)) {
-                throw ForeignKeyViolationException::of($sql, $childTable, $constraintName, $referencedTable, $referencedColumns);
+                throw ForeignKeyViolationException::of($sql, $childTable, $constraintName, $referencedTable, $referencedColumns, $values);
             }
         }
     }
@@ -71,8 +71,9 @@ final class ForeignKeyIntegrity
      * @param ShadowStore $store Shadow to look in
      * @param bool|null $deferred Which keys to count: those declared deferred, the others, or null for every key
      *
-     * @return array<string, array{int, string, string, string, list<string>}> The count, the child table, the constraint,
-     *     the parent table and the parent columns, by child table, constraint and referenced values
+     * @return array<string, array{int, string, string, string, list<string>, list<RowValue>}> The count, the child table,
+     *     the constraint, the parent table, the parent columns and the referenced values, by child table, constraint and
+     *     referenced values
      */
     public function dangling(ShadowStore $store, ?bool $deferred = null): array
     {
@@ -93,7 +94,7 @@ final class ForeignKeyIntegrity
                         continue;
                     }
                     $reference = serialize([$childTable, $constraintName, $values]);
-                    $dangling[$reference] ??= [0, $childTable, $constraintName, $foreignKey->referencedTable, $referencedColumns];
+                    $dangling[$reference] ??= [0, $childTable, $constraintName, $foreignKey->referencedTable, $referencedColumns, $values];
                     $dangling[$reference][0]++;
                 }
             }
