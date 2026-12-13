@@ -27,7 +27,17 @@ Each candidate shows its index, status, PHP type, value, and number of supportin
 vendor/bin/deliver 'App\answer#return' --path=src --format=json > report.json
 ```
 
-The top-level fields are `interrupted` and `candidates`. Check `interrupted` before treating the collection as complete.
+Query reports include `interrupted`, `candidates` and `exploration`. A completed search may have reached its requested witnesses or left a local dependency open. Inspect the [search policy](search.md) and retained reasons before inferring a property of every possible input.
+
+| Exploration field | Meaning |
+|-------------------|---------|
+| `coverage`, `scope`, `budget` | Requested coverage, invocation scope mode and logical limits. |
+| `policy`, `version` | Consumer policy identity, empty for a built-in search. |
+| `interruption` | Reason for a query-wide halt, or `null`. |
+| `reasons` | Distinct reasons for remaining dependencies, limits and search decisions. |
+| `boundaries` | Explicit cuts and stops, including the local group, source and remaining siblings. |
+| `witness_completions` | Number of finite demands that reached their value witnesses. |
+| `resolutions` | Applied dispatch decisions with their scopes, assumptions and requested input keys. |
 
 | Candidate field | Meaning |
 |-----------------|---------|
@@ -35,6 +45,7 @@ The top-level fields are `interrupted` and `candidates`. Check `interrupted` bef
 | `type_name` | Known PHP type, or `mixed`. |
 | `result` | Concrete JSON value, or an unresolved expression represented by `root` and `nodes`. |
 | `evidence` | Supporting derivations, each listed as nodes with identifiers, kinds, inputs, source locations, and attributes. |
+| `guards` | Compatible branch selections in the same order as `evidence`. Treat the keys as opaque identifiers within a query. |
 
 For a partial result, `root` indexes the starting node in `nodes`; each node's `operands` refers to other indexes in the same list. In evidence, `inputs` refers to node identifiers within that derivation.
 

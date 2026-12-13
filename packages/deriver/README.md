@@ -8,6 +8,8 @@
 
 Deriver finds candidate values of PHP expressions without executing application code. Results retain unresolved inputs and the evidence behind each candidate.
 
+Deriver starts at an observation and follows the dependencies that can contribute to it. Your application can supply source and entry facts, model framework calls and state, and decide when the search has enough evidence. For example, a catalog can keep a known SQL prefix and mark an unknown helper. A call graph can ask for all modeled implementations of the same call. A cache audit can ask for a single field of a returned array.
+
 Candidates describe value alternatives without proving that their control-flow conditions hold. For example, `return false ? 1 : 2` yields both `1` and `2`. Conditions and loop counts are not evaluated merely to select candidates. Applications can supply evaluators or evaluate and filter the returned candidates themselves. See [candidate dependencies](docs/queries.md#candidate-dependencies).
 
 ## Requirements
@@ -34,6 +36,7 @@ Options:
       --include=INCLUDE          Root-relative include wildcard; repeat to combine patterns. Defaults to **/*.php. (multiple values allowed)
       --exclude=EXCLUDE          Root-relative exclude wildcard; exclusions win. (multiple values allowed)
       --php-version=PHP-VERSION  Target PHP major.minor version; defaults to the library setting.
+      --coverage=COVERAGE        Search for value witnesses or retain all reachable origins within the budget. [default: "witnesses"]
       --format=FORMAT            Report format: text or json. Defaults to text.
   -h, --help                     Display help for the given command. When no command is given display help for the deliver command
   -q, --quiet                    Do not output any message
@@ -44,6 +47,24 @@ Options:
 ```
 
 See the [command line](docs/cli.md), [configuration](docs/configuration.md), [queries](docs/queries.md), and [reports](docs/reports.md).
+
+## PHP API
+
+Prepare a program once and reuse it for multiple observations. The same request can use different stopping conditions.
+
+```php
+use Deriver\Deriver;
+use Deriver\Deriver\Evaluator\Search\Coverage;
+use Deriver\Deriver\Evaluator\Search\Exploration;
+
+$program = Deriver::prepare(['src/Answer.php']);
+$values = $program->derive('App\answer#return');
+$origins = $program->derive('App\answer#return', new Exploration(Coverage::Origins));
+```
+
+- [Build an analysis profile](docs/profiles.md) to observe several inputs together, bind a framework call, supply entry facts or describe a state change.
+- [Choose what to explore](docs/search.md) to stop at a dependency or after an alternative, inspect the remaining work and filter the results.
+- [Define an evaluator](docs/evaluators.md) to replace an operation or refine branches using only the inputs you need.
 
 ## License
 
