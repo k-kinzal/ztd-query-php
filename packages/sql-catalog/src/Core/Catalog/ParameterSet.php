@@ -32,12 +32,16 @@ final class ParameterSet
     }
 
     /**
-     * The values written as a tuple.
+     * The values written as a tuple, ending in `…` when more values may be sent than are known.
      */
     public function display(): string
     {
         $written = array_map(static fn (?ValueDomain $value): string => $value === null ? '∅' : $value->display(), $this->values);
 
-        return '(' . implode(', ', $written) . ($this->complete ? '' : ', …') . ')';
+        if (!$this->complete) {
+            $written[] = '…';
+        }
+
+        return '(' . implode(', ', $written) . ')';
     }
 }

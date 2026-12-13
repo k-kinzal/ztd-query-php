@@ -9,6 +9,7 @@ use Deriver\Deriver\Evaluator\Call\State\InvalidationPolicy;
 use Deriver\Deriver\Evaluator\Call\State\StateSlot;
 use Deriver\Deriver\Evaluator\Declaration\DeclarationLookup;
 use Deriver\Deriver\Evaluator\Term;
+use Deriver\Deriver\MicroEvaluator;
 use SqlCatalog\Core\Analysis\Record;
 use SqlCatalog\Core\Extension\SinkCallKind;
 use SqlCatalog\Core\Extension\SinkRole;
@@ -32,13 +33,37 @@ final class SinkModels
     /**
      * @param list<SinkSpec> $sinks
      * @param array<string, list<string>> $ancestors Classes outside the analyzed source that a class extends, by class
+     * @param list<string> $classes The classes the analyzed source declares, including those without methods
      */
-    public function __construct(public readonly array $sinks, private readonly array $ancestors = [])
+    public function __construct(public readonly array $sinks, private readonly array $ancestors = [], private readonly array $classes = [])
     {
     }
 
     /**
-     * The plans of every sink, under each symbol it can be reached by.
+     * The evaluators of the prepare calls, under each symbol they can be reached by.
+     *
+     * @return list<MicroEvaluator>
+     */
+    public function prepares(DeclarationLookup $declarations): array
+    {
+        $evaluators = [];
+        foreach ($this->sinks as $sink) {
+            if ($sink->role !== SinkRole::Prepare) {
+                continue;
+            }
+            foreach ($this->symbols($sink, $declarations) as $symbol) {
+                $evaluators[strtolower($symbol)] ??= (new SinkCall($sink, $symbol))->evaluator();
+            }
+        }
+
+        return array_values($evaluators);
+    }
+
+    /**
+     * The plans of every sink but prepare calls, under each symbol it can be reached by.
+     *
+     * A modelled call gets a default plan that an extension's own plan for
+     * the same symbol takes precedence over.
      *
      * @return list<CallEvaluator>
      */
@@ -46,7 +71,7 @@ final class SinkModels
     {
         $evaluators = [];
         foreach ($this->sinks as $sink) {
-            if ($sink->role === SinkRole::Modelled) {
+            if ($sink->role === SinkRole::Prepare) {
                 continue;
             }
             foreach ($this->symbols($sink, $declarations) as $symbol) {
@@ -108,13 +133,16 @@ final class SinkModels
     }
 
     /**
-     * The classes declared in the analyzed source.
+     * The classes declared in the analyzed source: those given, and those with a method.
      *
      * @return list<string>
      */
     public function classes(DeclarationLookup $declarations): array
     {
         $classes = [];
+        foreach ($this->classes as $class) {
+            $classes[strtolower($class)] = $class;
+        }
         foreach ($declarations->symbols() as $symbol) {
             $separator = strpos($symbol, '::');
             if ($separator !== false) {
@@ -135,10 +163,7 @@ final class SinkModels
      */
     public function slots(): array
     {
-        return [
-            new StateSlot(Record::PREPARED, 'mixed', Term::constant(null), invalidation: InvalidationPolicy::Preserve),
-            new StateSlot(Record::BOUND, 'array', Term::array([]), invalidation: InvalidationPolicy::Preserve),
-        ];
+        return [new StateSlot(Record::BOUND, 'array', Term::array([]), invalidation: InvalidationPolicy::Preserve)];
     }
 
     /**
@@ -156,6 +181,20 @@ final class SinkModels
         }
 
         return array_values($names);
+    }
+
+    /**
+     * The sink a function with this name is, or null when none is.
+     */
+    public function functionSink(string $name): ?string
+    {
+        foreach ($this->sinks as $sink) {
+            if ($sink->callKind === SinkCallKind::FunctionCall && $sink->matchesName($name)) {
+                return $sink->id;
+            }
+        }
+
+        return null;
     }
 
     /**

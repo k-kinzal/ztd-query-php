@@ -74,7 +74,7 @@ final class Origins
         if ($term->kind === TermKind::Reference && str_starts_with($name, 'global:')) {
             return in_array(substr($name, 7), self::SUPERGLOBALS, true) ? Origin::External : Origin::Unresolved;
         }
-        if (in_array($term->kind, [TermKind::Call, TermKind::Operation, TermKind::Intrinsic], true) && in_array($this->functionName($term), self::INPUT_FUNCTIONS, true)) {
+        if (in_array($term->kind, [TermKind::Call, TermKind::Operation, TermKind::Intrinsic], true) && in_array(strtolower($this->functionName($term)), self::INPUT_FUNCTIONS, true)) {
             return Origin::External;
         }
         $reason = $term->attributes['reason'] ?? null;
@@ -115,17 +115,17 @@ final class Origins
     }
 
     /**
-     * The variable a value was read from, without its sigil, when it is one.
+     * The variable a value was read from, such as `$id`, when it is one.
      */
     public function variable(Term $term): ?string
     {
         $expression = $this->expression($term);
 
-        return $expression !== null && preg_match('/^\$([A-Za-z_][A-Za-z0-9_]*)$/', $expression) === 1 ? substr($expression, 1) : null;
+        return $expression !== null && preg_match('/^\$[A-Za-z_][A-Za-z0-9_]*$/', $expression) === 1 ? $expression : null;
     }
 
     /**
-     * The function a call or operation term stands for, in lower case and without a namespace separator prefix.
+     * The function a call or operation term stands for, as written and without a namespace separator prefix.
      */
     public function functionName(Term $term): string
     {
@@ -134,7 +134,7 @@ final class Origins
             $name = substr($name, 10);
         }
 
-        return strtolower(ltrim($name, '\\'));
+        return ltrim($name, '\\');
     }
 
     /**

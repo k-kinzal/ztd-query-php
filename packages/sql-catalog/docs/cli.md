@@ -15,8 +15,10 @@ src/UserRepository.php:23  SELECT  eea410b914be
   SELECT id FROM users WHERE status = :status
   resolved
   :status = 'active'|'banned'
+  values: ('active')
+  values: ('banned')
 
-Conditions are not evaluated; runtime reachability is not assessed.
+Runtime reachability is not assessed.
 1 statement(s), 1 fully resolved, 0 finding(s), 0 unreadable file(s).
 ```
 

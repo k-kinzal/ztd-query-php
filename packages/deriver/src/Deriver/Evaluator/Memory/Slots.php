@@ -124,13 +124,19 @@ final class Slots
 
     /**
      * Whether a call allocates, returns or receives an allocated receiver, or a plan write addresses it.
+     *
+     * A receiver is received when an argument holds it, directly, inside an array or
+     * captured by a closure, or when the closure being called captures it.
      */
     public function reaches(Frame $frame, Instruction $call, Term $receiver, int $depth): bool
     {
         $identity = new Identity();
         $key = $identity->key($receiver);
-        $holds = static function (Term $value) use (&$holds, $key, $identity): bool {
-            if (in_array($value->kind, [TermKind::Choice, TermKind::Alternative], true)) {
+        $holds = function (Term $value) use (&$holds, $key, $identity, $frame, $depth): bool {
+            if ($value->kind === TermKind::Closure) {
+                return array_filter($this->captured($frame, $value, $depth), $holds) !== [];
+            }
+            if (in_array($value->kind, [TermKind::Choice, TermKind::Alternative, TermKind::Array], true)) {
                 return array_filter($value->operands, $holds) !== [];
             }
             return $identity->key($value) === $key;
@@ -150,7 +156,29 @@ final class Slots
                 return true;
             }
         }
+        if ($call->operation === 'invoke' && isset($call->operands[0]) && $holds($this->engine->value($frame, $call->operands[0], $depth))) {
+            return true;
+        }
         return !str_starts_with($receiver->literal, $frame->identity . ':') && $holds($this->engine->value($frame, $call->result, $depth));
+    }
+
+    /**
+     * The values a closure captures, as they were when it was created.
+     *
+     * @return list<Term>
+     */
+    public function captured(Frame $frame, Term $closure, int $depth): array
+    {
+        $graph = is_string($closure->literal) ? $this->engine->context->index->graph($closure->literal) : null;
+        if ($graph === null || $graph->body->captures === []) {
+            return [];
+        }
+        $scope = (new Calls($this->engine))->captures(new Frame($graph, $frame->identity . ':captures:' . $closure->literal), $closure);
+        $values = [];
+        foreach ($scope->bindings as $binding) {
+            $values[] = $binding instanceof \Deriver\Deriver\Evaluator\Scope\Binding ? $binding->value($this->engine, 'mixed', $depth - 1) : $binding;
+        }
+        return $values;
     }
 
     /**
@@ -168,7 +196,7 @@ final class Slots
     public function through(Frame $frame, Instruction $call, Term $receiver, string $slot, int $depth): Term
     {
         [$block, $offset] = $frame->graph->positions[$call->result];
-        return (new Dispatch($this->engine))->apply($frame, $call, $depth, function (string $target, ?Term $callee) use ($frame, $call, $receiver, $slot, $depth, $block, $offset): Term {
+        return (new Dispatch($this->engine))->apply($frame, $call, $depth, function (string $target, ?Term $callee, ?Term $callable = null) use ($frame, $call, $receiver, $slot, $depth, $block, $offset): Term {
             $body = (new Bodies($this->engine))->select($frame, $call, $target, $depth, $callee);
             $graph = $body->implementation;
             if ($graph instanceof Term) {
@@ -186,6 +214,9 @@ final class Slots
                 return $this->before($frame, $receiver, $slot, $block, $offset, $depth - 1);
             }
             $bound = (new Calls($this->engine))->bind($frame, $call, $graph, $callee);
+            if ($callable?->kind === TermKind::Closure) {
+                $bound = (new Calls($this->engine))->captures($bound, $callable);
+            }
             $body->enter($this->engine->context);
             $values = [];
             foreach ($bound->graph->returns() as [$exit, $_]) {

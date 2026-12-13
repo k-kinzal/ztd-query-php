@@ -5,19 +5,23 @@ declare(strict_types=1);
 namespace SqlCatalog\Core\Analysis;
 
 use Deriver\Deriver;
+use Deriver\Deriver\BranchEvaluators;
 use Deriver\Deriver\Contributions;
 use Deriver\Deriver\DeriverConfig;
+use Deriver\Deriver\Evaluator\Declaration\DeclarationLookup;
 use Deriver\Deriver\Evaluator\Request\Observation\Observation;
 use Deriver\Deriver\Evaluator\Term;
 use Deriver\Deriver\Evaluator\TermKind;
 use Deriver\Deriver\Sources\Source;
 use Deriver\Deriver\Sources\Sources;
+use SqlCatalog\Core\Analysis\FunctionModel\ModelEvaluators;
 use SqlCatalog\Core\Analysis\FunctionModel\Registry;
 use SqlCatalog\Core\Analysis\Sink\SinkModels;
 use SqlCatalog\Core\Analysis\Term\Domains;
 use SqlCatalog\Core\Extension\Model\ModelContext;
 use SqlCatalog\Core\Extension\Model\ModelProviderInterface;
 use SqlCatalog\Core\Extension\Model\ModelSet;
+use SqlCatalog\Core\Php\ClassShape;
 use SqlCatalog\Core\Php\ProgramIndex;
 use SqlCatalog\Core\Sql\StatementKind;
 
@@ -72,19 +76,29 @@ final class SourceReader
         }
         $deriver = Deriver::prepare(new Sources(array_map(static fn (string $path, string $code): Source => new Source($path, $code), array_keys($sources), array_values($sources))));
         $models = $this->models($deriver);
-        $deriver = $deriver->withConfig($this->configuration($deriver, $models));
-        $sites = $this->sites($deriver, new SinkModels($this->sinks->sinks, $models->ancestors));
+        $deriver = $deriver->withConfig($this->configuration($deriver, $models, $sources));
+        $sites = $this->sites($deriver, $this->sinkModels($models));
         $functions = [];
         foreach ($sites as $site) {
             $functions[$site->source->path . ':' . $site->source->start] = SiteReader::function($site->callable);
         }
-        $reader = new SiteReader(new Domains($this->functions), $models->compilers, $this->budget, $this->kinds(), $functions);
+        $reader = new SiteReader(new Domains($this->functions, passes: max(0, $this->budget->maxLoopPasses)), $models->compilers, $this->budget, $this->kinds(), $functions);
         $records = [];
         foreach ($sites as $site) {
-            array_push($records, ...$reader->read($deriver, $site, $sources[$site->source->path] ?? '', $this->sinks->carriesText($site->target)));
+            array_push($records, ...$reader->read($deriver, $site, $sources[$site->source->path] ?? '', $this->sinks->carriesText($site->target), $this->sinks->functionSink($site->target)));
         }
 
         return $records;
+    }
+
+    /**
+     * The sinks with what the extensions and the declarations of the source tell about classes.
+     */
+    public function sinkModels(ModelSet $models): SinkModels
+    {
+        $classes = array_values(array_map(static fn (ClassShape $class): string => $class->name, $this->index->classes ?? []));
+
+        return new SinkModels($this->sinks->sinks, $models->ancestors, $classes);
     }
 
     /**
@@ -109,7 +123,7 @@ final class SourceReader
      */
     public function models(Deriver $deriver): ModelSet
     {
-        $context = new ModelContext($this->index ?? new ProgramIndex(), $deriver->declarations(), [], $this->dialect);
+        $context = new ModelContext($this->index ?? new ProgramIndex(), $deriver->declarations(), $this->dialect);
         $models = new ModelSet();
         foreach ($this->providers as $provider) {
             $models = $models->merge($provider->models($context));
@@ -120,24 +134,65 @@ final class SourceReader
 
     /**
      * The deriver configuration with every model installed.
+     *
+     * @param array<string, string> $sources Source text, read for `@var` tags on `global` statements
      */
-    public function configuration(Deriver $deriver, ModelSet $models): DeriverConfig
+    public function configuration(Deriver $deriver, ModelSet $models, array $sources = []): DeriverConfig
     {
-        $sinks = new SinkModels($this->sinks->sinks, $models->ancestors);
+        $sinks = $this->sinkModels($models);
         $environment = [];
-        foreach ($this->globals as $variable => $class) {
+        foreach ($this->globals + $this->documentedGlobals($deriver->declarations()) + $this->annotatedGlobals($sources) as $variable => $class) {
             $environment['$' . ltrim($variable, '$')] = new Term(TermKind::Object, 'sql-catalog:global:' . $variable, [], ['type' => $class, 'class' => $class]);
         }
 
         return new DeriverConfig(
-            evaluators: $models->evaluators,
+            evaluators: array_merge(BranchEvaluators::truth(), (new ModelEvaluators($this->functions))->evaluators(), $sinks->prepares($deriver->declarations()), $models->evaluators),
             extensions: new Contributions(
                 evaluators: array_merge($sinks->evaluators($deriver->declarations()), $models->calls),
                 stateSlots: array_merge($sinks->slots(), $models->slots),
                 environment: $environment,
+                providers: [new Implementations($this->index ?? new ProgramIndex())],
             ),
             correlatePredicates: true,
         );
+    }
+
+    /**
+     * The globals the source documents with an `@global Class $name` tag on a function or method.
+     *
+     * @return array<string, string>
+     */
+    public function documentedGlobals(DeclarationLookup $declarations): array
+    {
+        $globals = [];
+        foreach ($declarations->symbols() as $symbol) {
+            $comment = $declarations->signature($symbol)->docComment ?? '';
+            preg_match_all('/@global\s+\\\\?([A-Za-z_][A-Za-z0-9_\\\\]*)\s+\$([A-Za-z_][A-Za-z0-9_]*)/', $comment, $matches, PREG_SET_ORDER);
+            foreach ($matches as $match) {
+                $globals[$match[2]] ??= $match[1];
+            }
+        }
+
+        return $globals;
+    }
+
+    /**
+     * The globals the source documents with a `@var Class $name` or `@global Class $name` tag written just before `global $name;`.
+     *
+     * @param array<string, string> $sources Source text
+     * @return array<string, string>
+     */
+    public function annotatedGlobals(array $sources): array
+    {
+        $globals = [];
+        foreach ($sources as $code) {
+            preg_match_all('/\/\*\*?\s*@(?:var|global)\s+\\\\?([A-Za-z_][A-Za-z0-9_\\\\]*)\s+\$([A-Za-z_][A-Za-z0-9_]*)\s*\*\/\s*global\s[^;]*\$\2\b/', $code, $matches, PREG_SET_ORDER);
+            foreach ($matches as $match) {
+                $globals[$match[2]] ??= $match[1];
+            }
+        }
+
+        return $globals;
     }
 
     /**

@@ -25,10 +25,12 @@ final class ArrayTerm implements Term
     /**
      * @param list<ArrayEntry> $entries Elements in source order
      * @param bool $complete Whether every element of the runtime array is present
+     * @param Domain|null $rest What the elements not listed can be, when an incomplete array knows it
      */
     public function __construct(
         public readonly array $entries,
         public readonly bool $complete = true,
+        public readonly ?Domain $rest = null,
     ) {
     }
 
@@ -105,11 +107,12 @@ final class ArrayTerm implements Term
         foreach ($this->entries as $entry) {
             $values = $values === null ? $entry->value : $values->union($entry->value);
         }
-        if ($values === null || $this->complete) {
+        if ($this->complete) {
             return $values;
         }
+        $rest = $this->rest ?? Domain::opaque(TypeShape::unknown(), $origin, $expression);
 
-        return $values->union(Domain::opaque(TypeShape::unknown(), $origin, $expression));
+        return $values === null ? ($this->rest === null ? null : $rest) : $values->union($rest);
     }
 
     /**
@@ -144,6 +147,6 @@ final class ArrayTerm implements Term
             $parts[] = $entry->signature();
         }
 
-        return $this->signature = 'array:' . ($this->complete ? 'all' : 'some') . ':' . implode(',', $parts);
+        return $this->signature = 'array:' . ($this->complete ? 'all' : 'some') . ':' . implode(',', $parts) . ($this->rest === null ? '' : ':rest:' . $this->rest->signature());
     }
 }

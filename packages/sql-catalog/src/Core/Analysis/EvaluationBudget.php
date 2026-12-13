@@ -22,14 +22,14 @@ final class EvaluationBudget
     /**
      * @param int $maxSteps The instructions the deriver may follow for one call
      * @param int $maxDepth How far a value may be followed back to where it comes from
-     * @param int $maxLoopPasses How many times a loop is followed precisely before it is summarized
+     * @param int $maxLoopPasses How many passes of a loop that builds a statement are listed, beyond none
      * @param int $maxCandidates How many distinct values the deriver may return for one call
      * @param int $maxAlternatives How many combinations of branches are kept apart before their values are merged
      */
     public function __construct(
         public readonly int $maxSteps = 100000,
         public readonly int $maxDepth = 64,
-        public readonly int $maxLoopPasses = 16,
+        public readonly int $maxLoopPasses = 2,
         public readonly int $maxCandidates = 32,
         public readonly int $maxAlternatives = 64,
     ) {
@@ -40,6 +40,6 @@ final class EvaluationBudget
      */
     public function budget(): Budget
     {
-        return new Budget(transfers: max(1, $this->maxSteps), iterations: max(1, $this->maxLoopPasses), maxDepth: max(0, $this->maxDepth), maxCandidates: max(1, $this->maxCandidates));
+        return new Budget(transfers: max(1, $this->maxSteps), maxDepth: max(0, $this->maxDepth), maxCandidates: max(1, $this->maxCandidates));
     }
 }

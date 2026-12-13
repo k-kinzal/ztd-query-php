@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SqlCatalog\Core\Analysis\Sink;
 
+use Deriver\Deriver\Evaluation;
+use Deriver\Deriver\EvaluationOperation;
 use Deriver\Deriver\Evaluator\Call\CallDecision;
 use Deriver\Deriver\Evaluator\Call\CallDescription;
 use Deriver\Deriver\Evaluator\Call\CallDescriptor;
@@ -14,6 +16,7 @@ use Deriver\Deriver\Evaluator\Call\Plan\SemanticPlan;
 use Deriver\Deriver\Evaluator\Declaration\Parameter;
 use Deriver\Deriver\Evaluator\Declaration\Signature;
 use Deriver\Deriver\Evaluator\Term;
+use Deriver\Deriver\MicroEvaluator;
 use Override;
 use SqlCatalog\Core\Analysis\Record;
 use SqlCatalog\Core\Extension\SinkRole;
@@ -22,11 +25,14 @@ use SqlCatalog\Core\Extension\SinkSpec;
 /**
  * What a database call does, for the deriver: it returns a record of what it sends, stamped with where it is.
  *
- * A query returns a `statement` record. A prepare returns a new statement
- * object that keeps a `statement` record and the values bound to it; a bind
- * adds a value; a run returns an `execute` record with both. A formatting call
- * such as `wpdb::prepare()` returns a `compose` record. The arguments go into
- * separate fields, so the statement text never takes in a bound value.
+ * A query returns a `statement` record. A prepare returns a statement object
+ * holding a `statement` record, evaluated through `evaluator()`; a bind adds
+ * a value to the values the object keeps; a run returns an `execute` record
+ * with the object and its values. A formatting call
+ * such as `wpdb::prepare()` returns a `compose` record. A modelled call
+ * returns a `model` record with its arguments as the payload, unless the
+ * extension registers a plan of its own. The arguments go into separate
+ * fields, so the statement text never takes in a bound value.
  *
  * @visibility public
  *
@@ -42,6 +48,11 @@ final class SinkCall implements CallEvaluator
     public const VERSION = '1';
 
     /**
+     * The priority of the default plan of a modelled call, below that of a plan the extension registers.
+     */
+    public const FALLBACK_PRIORITY = -10;
+
+    /**
      * @param SinkSpec $sink The call modelled
      * @param string $symbol The function or `Class::method` it is registered for
      */
@@ -55,7 +66,9 @@ final class SinkCall implements CallEvaluator
     #[Override]
     public function descriptor(): CallDescriptor
     {
-        return new CallDescriptor('sql-catalog.' . $this->sink->id, self::VERSION, $this->symbol, $this->signature(), replaceSource: true);
+        $priority = $this->sink->role === SinkRole::Modelled ? self::FALLBACK_PRIORITY : 0;
+
+        return new CallDescriptor('sql-catalog.' . $this->sink->id . '.' . strtolower($this->symbol), self::VERSION, $this->symbol, $this->signature(), $priority, replaceSource: true);
     }
 
     /**
@@ -68,19 +81,28 @@ final class SinkCall implements CallEvaluator
         $at = Expression::literal($source === null ? Term::constant(null) : Record::at($source->path, $source->start, $source->line));
 
         return CallDecision::handled(match ($this->sink->role) {
-            SinkRole::Prepare => $this->prepare($at),
+            SinkRole::Prepare => new SemanticPlan([Action::returns($this->statement($at))]),
             SinkRole::Bind => $this->bind(),
             SinkRole::Execute => $this->execute($at),
             SinkRole::Compose => new SemanticPlan([Action::returns(Record::expression(Record::COMPOSE, ['sql' => $this->argument($this->sink->sqlParameter), 'values' => $this->values()]))]),
-            default => new SemanticPlan([Action::returns($this->statement($at))]),
+            SinkRole::Query => new SemanticPlan([Action::returns($this->statement($at))]),
+            SinkRole::Modelled => new SemanticPlan([Action::returns(Record::expression(Record::MODEL, [
+                'sink' => Expression::literal(Term::constant($this->sink->id)),
+                'at' => $at,
+                'model' => Expression::literal(Term::constant($this->sink->model)),
+                'payload' => Expression::parameter('arguments'),
+            ]))]),
         });
     }
 
     /**
-     * The parameters, named by position: `p0`, `p1`, and a variadic `rest` from `valuesFrom`.
+     * The parameters, named by position: `p0`, `p1`, and a variadic `rest` from `valuesFrom`; a modelled call takes every argument as `arguments`.
      */
     public function signature(): Signature
     {
+        if ($this->sink->role === SinkRole::Modelled) {
+            return new Signature([new Parameter('arguments', variadic: true)]);
+        }
         $used = array_filter([$this->sink->sqlParameter, $this->sink->valuesParameter, $this->sink->nameParameter, $this->sink->valueParameter], static fn (?int $index): bool => $index !== null);
         $count = max([...$used, -1]) + 1;
         $parameters = [];
@@ -108,18 +130,33 @@ final class SinkCall implements CallEvaluator
     }
 
     /**
-     * A new statement object keeping the statement it was prepared from.
+     * The statement object a prepare call returns, holding the `statement` record of its text.
+     *
+     * A prepare call is evaluated directly, rather than through a plan, so the
+     * object it returns carries the text itself and a later run reads the text
+     * from the object it is called on.
      */
-    public function prepare(Expression $at): SemanticPlan
+    public function prepare(Evaluation $call): ?Term
     {
-        $handle = Expression::parameter('@handle');
+        $position = $this->sink->sqlParameter ?? 0;
+        if (!in_array($position, $call->arguments, true)) {
+            return null;
+        }
+        $statement = Record::term(Record::STATEMENT, [
+            'sink' => Term::constant($this->sink->id),
+            'at' => Record::at($call->source->path, $call->source->start, $call->source->line),
+            'sql' => $call->input($position),
+        ]);
 
-        return new SemanticPlan([
-            Action::allocate('@handle', Expression::literal(Term::constant($this->sink->handleType ?? 'stdClass'))),
-            Action::write(Record::PREPARED, $this->statement($at), $handle),
-            Action::write(Record::BOUND, Expression::literal(Term::array([])), $handle),
-            Action::returns($handle),
-        ], writes: [Record::PREPARED, Record::BOUND]);
+        return Record::handle($this->sink->handleType ?? 'stdClass', $statement, $call->source->path, $call->source->start);
+    }
+
+    /**
+     * The evaluator of a prepare call.
+     */
+    public function evaluator(): MicroEvaluator
+    {
+        return new MicroEvaluator('sql-catalog.' . $this->sink->id . '.' . strtolower($this->symbol), self::VERSION, EvaluationOperation::Function, $this->symbol, $this->prepare(...));
     }
 
     /**
@@ -146,10 +183,10 @@ final class SinkCall implements CallEvaluator
         return new SemanticPlan([Action::returns(Record::expression(Record::EXECUTE, [
             'sink' => Expression::literal(Term::constant($this->sink->id)),
             'at' => $at,
-            'prepared' => Expression::state(Record::PREPARED),
+            'prepared' => Expression::receiver(),
             'values' => $this->argument($this->sink->valuesParameter),
             'bound' => Expression::state(Record::BOUND),
-        ]))], reads: [Record::PREPARED, Record::BOUND]);
+        ]))], reads: [Record::BOUND]);
     }
 
     /**

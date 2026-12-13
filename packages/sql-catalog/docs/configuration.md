@@ -78,5 +78,8 @@ Built-in models cover `sprintf`, `vsprintf`, `implode`, `join`, `str_repeat`, `s
 
 ```php
 $marks = implode(',', array_fill(0, count($ids), '?'));
-$db->prepare('SELECT * FROM users WHERE id IN (' . $marks . ')');
+$statement = $db->prepare('SELECT * FROM users WHERE id IN (' . $marks . ')');
+$statement->execute($ids);
 ```
+
+The values are listed as `(mixed $ids[…], …)`: elements of `$ids`, as many as there are.

@@ -18,16 +18,18 @@ use Deriver\Deriver\Evaluator\TermKind;
  *
  * - `statement`: text sent as it is, with `sql`, and `values` when the call
  *   also sends values.
- * - `execute`: a prepared statement run, with `prepared`, the `statement`
- *   record the prepare call kept, `values` passed to the run and `bound`,
- *   the values bound before it.
+ * - `execute`: a prepared statement run, with `prepared`, the statement
+ *   object the prepare call returned, `values` passed to the run and
+ *   `bound`, the values bound before it.
  * - `compose`: text a library formats values into, with `sql` and `values`.
  *   It is read where it ends up as part of a statement.
  * - `model`: a call an extension compiles, with `model`, the compiler key, and
  *   `payload`.
  *
  * Every record but `compose` carries `sink`, the sink that made it, and `at`,
- * where the call is: its file, byte offset and line.
+ * where the call is: its file, byte offset and line. A prepare call returns a
+ * statement object instead, which holds the `statement` record of the text it
+ * was prepared from.
  *
  * @visibility public
  *
@@ -64,9 +66,9 @@ final class Record
     public const MODEL = 'model';
 
     /**
-     * The state slot of a prepared statement holding the `statement` record of its prepare call.
+     * The identity prefix of a statement object a prepare call returns.
      */
-    public const PREPARED = 'sql-catalog.prepared';
+    public const HANDLE = 'sql-catalog:handle:';
 
     /**
      * The state slot of a prepared statement holding the values bound to it.
@@ -120,6 +122,26 @@ final class Record
     public static function at(string $path, int $start, int $line): Term
     {
         return Term::fromNative([$path, $start, $line]);
+    }
+
+    /**
+     * The statement object a prepare call returns, holding the statement it was prepared from.
+     */
+    public static function handle(string $class, Term $statement, string $path, int $start): Term
+    {
+        return new Term(TermKind::Object, self::HANDLE . $start . ':' . $path, ['prepared' => $statement], ['type' => $class, 'class' => $class]);
+    }
+
+    /**
+     * The `statement` record a statement object holds, or null when the value is not one.
+     */
+    public static function prepared(Term $handle): ?Term
+    {
+        if ($handle->kind !== TermKind::Object || !is_string($handle->literal) || !str_starts_with($handle->literal, self::HANDLE)) {
+            return null;
+        }
+
+        return $handle->operands['prepared'] ?? null;
     }
 
     /**

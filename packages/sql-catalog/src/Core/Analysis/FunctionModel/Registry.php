@@ -71,7 +71,15 @@ final class Registry
         return null;
     }
 
-
+    /**
+     * The functions that have a model, normalized.
+     *
+     * @return list<string>
+     */
+    public function names(): array
+    {
+        return array_keys($this->models);
+    }
 
     /**
      * A case-insensitive function name retaining its namespace.

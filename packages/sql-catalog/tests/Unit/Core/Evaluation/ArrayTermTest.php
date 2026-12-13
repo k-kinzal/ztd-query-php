@@ -98,6 +98,19 @@ final class ArrayTermTest extends TestCase
         self::assertEquals(new OpaqueTerm(TypeShape::unknown(), Origin::Loop, 'iterated value'), $values->terms[1]);
     }
 
+    public function testAnyValueOfAnArrayKnownOnlyInPartUsesTheRestItKnows(): void
+    {
+        $term = new ArrayTerm([new ArrayEntry(null, Domain::literal('users'))], false, Domain::literal('orders'));
+
+        self::assertSame('literal:string:orders|literal:string:users', $term->anyValue(Origin::Loop, 'iterated value')?->signature());
+        self::assertSame('literal:string:orders', (new ArrayTerm([], false, Domain::literal('orders')))->anyValue(Origin::Loop)?->signature());
+    }
+
+    public function testAnyValueOfACompleteArrayIgnoresARest(): void
+    {
+        self::assertSame('literal:string:users', (new ArrayTerm([new ArrayEntry(null, Domain::literal('users'))], true, Domain::literal('orders')))->anyValue(Origin::Unresolved)?->signature());
+    }
+
     public function testToPatternLeavesAGap(): void
     {
         self::assertSame('{$}', (new ArrayTerm([]))->toPattern()->display());
@@ -106,6 +119,15 @@ final class ArrayTermTest extends TestCase
     public function testTypeIsArray(): void
     {
         self::assertSame('array', (new ArrayTerm([]))->type()->display());
+    }
+
+    public function testSignatureRecordsTheRestOfTheArray(): void
+    {
+        $listed = [new ArrayEntry(null, Domain::literal(1))];
+
+        self::assertSame('array:some:_=>literal:int:1:rest:literal:int:2', (new ArrayTerm($listed, false, Domain::literal(2)))->signature());
+        self::assertSame('array:some:_=>literal:int:1', (new ArrayTerm($listed, false))->signature());
+        self::assertNotSame((new ArrayTerm($listed, false, Domain::literal(2)))->signature(), (new ArrayTerm($listed, false, Domain::literal(3)))->signature());
     }
 
     public function testSignatureRecordsWhetherEveryElementIsKnown(): void

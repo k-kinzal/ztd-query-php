@@ -18,28 +18,55 @@ final class Contexts
 
     /**
      * Projects the shared derivation graph to caller and binding relationships.
+     *
+     * The graph is walked with an explicit stack, so a long chain of evidence,
+     * such as a deep recursion, does not exhaust the PHP call stack.
      */
     public function project(Node $node): Node
     {
-        if (isset($this->memo[$node->id])) {
-            return $this->memo[$node->id];
+        $stack = [$node];
+        $expanded = [];
+        while ($stack !== []) {
+            $current = array_pop($stack);
+            if (isset($this->memo[$current->id])) {
+                continue;
+            }
+            if (!isset($expanded[$current->id])) {
+                $expanded[$current->id] = true;
+                $stack[] = $current;
+                foreach (array_reverse($current->inputs) as $input) {
+                    if (!isset($this->memo[$input->id])) {
+                        $stack[] = $input;
+                    }
+                }
+                continue;
+            }
+            $this->memo[$current->id] = $this->combine($current);
         }
+        return $this->memo[$node->id];
+    }
+
+    /**
+     * Projects one node whose inputs are already projected.
+     */
+    public function combine(Node $node): Node
+    {
         $inputs = [];
         foreach ($node->inputs as $input) {
-            $context = $this->project($input);
+            $context = $this->memo[$input->id];
             if ($context->kind !== EvidenceKind::ContextAny || $node->kind === EvidenceKind::Choice) {
                 $inputs[$context->id] = $context;
             }
         }
         if (in_array($node->kind, [EvidenceKind::Call, EvidenceKind::ArgumentBinding], true)) {
-            $context = new Node(EvidenceKind::ContextCall, $inputs, $node->source, $node->attributes);
-        } elseif ($inputs === []) {
-            $context = new Node(EvidenceKind::ContextAny);
-        } elseif (count($inputs) === 1) {
-            $context = reset($inputs);
-        } else {
-            $context = new Node($node->kind === EvidenceKind::Choice ? EvidenceKind::ContextOr : EvidenceKind::ContextAnd, $inputs);
+            return new Node(EvidenceKind::ContextCall, $inputs, $node->source, $node->attributes);
         }
-        return $this->memo[$node->id] = $context;
+        if ($inputs === []) {
+            return new Node(EvidenceKind::ContextAny);
+        }
+        if (count($inputs) === 1) {
+            return reset($inputs);
+        }
+        return new Node($node->kind === EvidenceKind::Choice ? EvidenceKind::ContextOr : EvidenceKind::ContextAnd, $inputs);
     }
 }

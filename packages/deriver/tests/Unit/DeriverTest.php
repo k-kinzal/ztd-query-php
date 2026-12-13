@@ -943,7 +943,7 @@ final class DeriverTest extends TestCase
     /**
      * @throws \phpmock\MockEnabledException
      */
-    public function testPrepareRejectsIncompleteDeclarations(): void
+    public function testPrepareAcceptsAClassWhoseTraitIsOutsideTheSources(): void
     {
         $workingDirectory = '/project';
         $filesystem = vfsStream::setup('project');
@@ -961,12 +961,11 @@ final class DeriverTest extends TestCase
         })->build()->enable();
         $source = $filesystem;
         $name = 'target.php';
-        $contents = '<?php class C { use MissingTrait; }';
+        $contents = '<?php class C { use MissingTrait; public function own() { return 1; } }';
         $url = $source->url() . '/' . $name;
         file_put_contents($url, $contents);
         $path = '/' . $source->path() . '/' . $name;
-        $this->expectException(InvalidInputException::class);
-        Deriver::prepare([$path]);
+        self::assertSame('C', Deriver::prepare([$path])->declarations()->class('C')?->name);
     }
     #[Override]
     protected function tearDown(): void

@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace SqlCatalog\Reporter\Html;
 
 use SqlCatalog\Core\Catalog\CatalogEntry;
+use SqlCatalog\Core\Catalog\ParameterSet;
 
 /**
  * The index the search box reads, written as a script beside the pages.
  *
  * Splitting a catalog across pages is what makes it readable and what makes a
- * statement hard to find, so the split comes with an index of every statement
- * and the page it is on. The index is a script rather than data fetched at
+ * statement hard to find, so the split comes with an index of every statement,
+ * the values it is executed with, and the page it is on. The index is a script rather than data fetched at
  * runtime, so the report still works opened from a file. The report's own
  * script ranks it and hands each hit to doc-ui's search box to show.
  *
@@ -49,9 +50,13 @@ final class SearchIndex
     }
 
     /**
-     * One statement as the search reads it: the text, where it is issued, what it names, and where it is written up.
+     * One statement as the search reads it: the text, where it is issued, what it names, the values it is executed with, and where it is written up.
      *
-     * @return array{q: string, w: string, f: string, t: string, u: string, k: string, r: string}
+     * The values are written the way the text report writes them, such as
+     * `(int $id, 'active')`, so a search for a PHP variable or a literal finds
+     * the statements it is sent with.
+     *
+     * @return array{q: string, w: string, f: string, t: string, v: string, u: string, k: string, r: string}
      */
     public function entryToArray(ReportSite $site, CatalogEntry $entry): array
     {
@@ -60,6 +65,7 @@ final class SearchIndex
             'w' => $entry->site->display(),
             'f' => $entry->site->function,
             't' => implode(' ', $entry->tables),
+            'v' => $this->text->truncate(implode(' ', array_map(static fn (ParameterSet $set): string => $set->display(), $entry->parameterSets)), self::LENGTH),
             'u' => $site->statementPage($entry->id),
             'k' => strtoupper($entry->kind->value),
             'r' => $entry->resolution()->value,

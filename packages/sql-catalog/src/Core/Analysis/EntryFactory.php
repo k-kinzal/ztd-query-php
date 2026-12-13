@@ -115,6 +115,12 @@ final class EntryFactory
         return array_values($merged);
     }
 
+    /**
+     * The records grouped by the call site they were read from, in the order the sites were first met.
+     *
+     * @param list<StatementRecord> $records
+     * @return array<string, list<StatementRecord>>
+     */
     public function groupBySite(array $records): array
     {
         $groups = [];

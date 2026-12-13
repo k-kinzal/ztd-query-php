@@ -50,30 +50,58 @@ final class Predicates
     }
 
     /**
-     * @param list<Domain> $bindings Appends one predicate and the values it binds.
+     * Appends one predicate and the values it binds.
+     *
+     * The predicate is kept twice: written with its boolean in `where`, and as
+     * it is in `whereParts` with the boolean in `whereBooleans`, so a scope's
+     * predicates can be regrouped later.
+     *
+     * @param list<Domain> $bindings
      */
     public function add(QueryState $state, Domain $sql, array $bindings, string $boolean = 'and'): QueryState
     {
         $prefix = $state->items('where') === [] ? '' : $boolean . ' ';
 
-        return $state->append('where', [Domain::literal($prefix)->concat($sql)])->append('whereBindings', $bindings);
+        return $state->append('where', [Domain::literal($prefix)->concat($sql)])
+            ->append('whereParts', [$sql])
+            ->append('whereBooleans', [Domain::literal($boolean)])
+            ->append('whereBindings', $bindings);
     }
 
     /**
-     * Groups existing disjunctions before a global scope adds its predicate.
+     * Groups the predicates a scope added, and those before it, the way Eloquent does once the scope has run.
+     *
+     * Each of the two runs of predicates that holds an `or` becomes one group
+     * in parentheses, joined with the boolean of its first predicate; a run
+     * without one stays as it is. The bound values keep their order.
+     *
+     * @param int $start How many predicates there were before the scope ran
      */
-    public function groupDisjunction(QueryState $state): QueryState
+    public function regroup(QueryState $state, int $start): QueryState
     {
-        foreach ($state->items('where') as $predicate) {
-            $text = $predicate->soleLiteral()?->value;
-            if (is_string($text) && str_starts_with($text, 'or ')) {
-                $group = Domain::literal('(')->concat($this->grammar->join($state->items('where'), ' '))->concat(Domain::literal(')'));
-
-                return $state->with('where', QueryState::list([$group]));
+        $parts = $state->items('whereParts');
+        $booleans = array_map(static fn (Domain $boolean): string => (string) $boolean->soleLiteral()?->value, $state->items('whereBooleans'));
+        if (count($parts) !== count($state->items('where')) || count($booleans) !== count($parts)) {
+            return $state->reject('Laravel predicates cannot be regrouped');
+        }
+        $grouped = $state->with('where', QueryState::list([]))->with('whereParts', QueryState::list([]))->with('whereBooleans', QueryState::list([]));
+        foreach ([[0, $start], [$start, count($parts)]] as [$from, $to]) {
+            $slice = array_slice($parts, $from, $to - $from);
+            $kinds = array_slice($booleans, $from, $to - $from);
+            if (!in_array('or', $kinds, true)) {
+                foreach ($slice as $index => $part) {
+                    $grouped = $this->add($grouped, $part, [], $kinds[$index]);
+                }
+                continue;
             }
+            $inner = new QueryState();
+            foreach ($slice as $index => $part) {
+                $inner = $this->add($inner, $part, [], $kinds[$index]);
+            }
+            $grouped = $this->add($grouped, Domain::literal('(')->concat($this->grammar->join($inner->items('where'), ' '))->concat(Domain::literal(')')), [], $kinds[0]);
         }
 
-        return $state;
+        return $grouped;
     }
 
     /**

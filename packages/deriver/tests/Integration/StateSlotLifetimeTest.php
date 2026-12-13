@@ -62,6 +62,22 @@ final class StateSlotLifetimeTest extends TestCase
             'function other($value) { return $value; } function run() { $box = new Box(); $box->add("a"); other(1); return $box->log(); }',
             [['a']],
         ];
+        yield 'a closure that captures the object contributes its writes when it is called' => [
+            'function run() { $box = new Box(); $f = function () use ($box) { $box->add("closure"); }; $f(); return $box->log(); }',
+            [['closure']],
+        ];
+        yield 'an object inside an array passed to code without source is left unknown' => [
+            'function run() { $box = new Box(); $box->add("a"); unknown([$box]); return $box->log(); }',
+            ['UNKNOWN_EFFECT'],
+        ];
+        yield 'a closure capturing the object passed to code without source leaves it unknown' => [
+            'function run() { $box = new Box(); $box->add("a"); unknown(fn () => $box->add("b")); return $box->log(); }',
+            ['UNKNOWN_EFFECT'],
+        ];
+        yield 'a closure that does not capture the object leaves its slot unchanged' => [
+            'function run() { $box = new Box(); $box->add("a"); unknown(fn () => 1); return $box->log(); }',
+            [['a']],
+        ];
         yield 'an unmodelled method in the factory leaves the slot unknown' => [
             'function make() { $box = new Box(); $box->unknown(); return $box; } function run() { $box = make(); $box->add("b"); return $box->log(); }',
             ['UNKNOWN_EFFECT'],

@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace SqlCatalog\Extension\Laravel;
 
+use Deriver\Deriver\Evaluator\Call\State\StateSlot;
+use Deriver\Deriver\Evaluator\Term;
 use Override;
 use SqlCatalog\Core\Extension\Model;
 use SqlCatalog\Core\Extension\SinkCallKind;
 use SqlCatalog\Core\Extension\SinkRole;
 use SqlCatalog\Core\Extension\SinkSpec;
 use SqlCatalog\Core\Sql\StatementKind;
-use SqlCatalog\Extension\Laravel;
 
 /**
  * Laravel's raw SQL calls and Query Builder/Eloquent execution boundaries.
@@ -91,17 +92,49 @@ final class LaravelExtension implements Model\ModelProviderInterface
     }
 
     /**
-     * Laravel semantics are contributed only when this extension is enabled.
+     * The deriver models of the facade, the connections, both builders and the source's Eloquent models, and the compiler of what their query runs record.
+     *
+     * The operations recorded on a builder are lost, and the query it runs is
+     * reported unknown, when the builder reaches code the analysis cannot
+     * follow, such as a method the models do not know or a function without
+     * source: that code may have changed the builder.
      */
+    #[Override]
     public function models(Model\ModelContext $context): Model\ModelSet
     {
-        $calls = new CallModel($context, $this->dialects);
+        $statements = array_values(array_filter($this->sinks(), static fn (SinkSpec $sink): bool => $sink->role === SinkRole::Query && $sink->callKind === SinkCallKind::Method));
+        $registrations = new Plan\Registrations($context->index, $this->dialects, $this->builderMethods(), $statements);
 
         return new Model\ModelSet(
-            calls: [$calls->evaluate(...)],
-            queries: ['laravel.builder' => new BuilderQueries($context->index, $this->dialects)],
-            classRelations: [$calls->matchesClass(...)],
+            calls: $registrations->evaluators($context->dialect),
+            slots: [
+                new StateSlot(Plan\BuilderPlans::OPS, 'array', Term::array([])),
+                new StateSlot(Plan\BuilderPlans::MODEL, 'mixed', Term::constant(null)),
+                new StateSlot(Plan\BuilderPlans::DEPTH, 'int', Term::constant(0)),
+            ],
+            compilers: [Plan\BuilderPlans::COMPILER => new BuilderCompiler($context->index, $this->dialects, $context->dialect)],
+            ancestors: $this->ancestors(),
         );
+    }
+
+    /**
+     * The framework classes that share the calls of the connection or of an Eloquent model, so a source class extending one is recognised.
+     *
+     * @return array<string, list<string>>
+     */
+    public function ancestors(): array
+    {
+        $ancestors = [];
+        foreach (Plan\Registrations::CONNECTIONS as $class) {
+            if ($class !== Plan\Registrations::CONNECTION) {
+                $ancestors[$class] = [Plan\Registrations::CONNECTION];
+            }
+        }
+        foreach (['Illuminate\\Foundation\\Auth\\User', 'Illuminate\\Database\\Eloquent\\Relations\\Pivot', 'Illuminate\\Database\\Eloquent\\Relations\\MorphPivot'] as $class) {
+            $ancestors[$class] = [ModelMetadata::MODEL];
+        }
+
+        return $ancestors;
     }
 
     /**

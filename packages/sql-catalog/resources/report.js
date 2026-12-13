@@ -4,7 +4,7 @@
  * The theme, the navigation on a phone, sorting a table, copying a statement,
  * the search box and its results all come from the bundled document-design
  * v1.2.1 script. What is here is the catalog's own: how a search over
- * statements is ranked and where each hit leads from the page it is read on,
+ * statements and the values they are executed with is ranked and where each hit leads from the page it is read on,
  * how a listing is narrowed by facts a page arrives with in its query string,
  * and how a table of tables, classes or files is narrowed by name.
  *
@@ -29,13 +29,15 @@
     if (item.t.toLowerCase().indexOf(query) !== -1) { return 2; }
     if (item.f.toLowerCase().indexOf(query) !== -1) { return 3; }
     if (item.w.toLowerCase().indexOf(query) !== -1) { return 4; }
+    if ((item.v || '').toLowerCase().indexOf(query) !== -1) { return 5; }
     return -1;
   }
 
-  function hit(item) {
+  function hit(item, matched) {
     var where = [];
     if (item.f !== '' && item.f !== '{main}') { where.push(item.f); }
     if (item.r !== 'resolved') { where.push(item.r); }
+    if (matched === 5) { where.push('values ' + item.v); }
     return { name: item.k + ' at ' + item.w, where: where.join(' · '), body: item.q, href: root + item.u };
   }
 
@@ -49,7 +51,7 @@
       if (s !== -1) { hits.push({ s: s, len: list[i].q.length, item: list[i] }); }
     }
     hits.sort(function (a, b) { return a.s - b.s || a.len - b.len; });
-    return hits.slice(0, 40).map(function (h) { return hit(h.item); });
+    return hits.slice(0, 40).map(function (h) { return hit(h.item, h.s); });
   };
 
   /* ---- Narrowing a listing of statements ---- */

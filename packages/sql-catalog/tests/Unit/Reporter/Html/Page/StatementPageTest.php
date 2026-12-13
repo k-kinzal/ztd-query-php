@@ -13,6 +13,7 @@ use SqlCatalog\Core\Catalog\Catalog;
 use SqlCatalog\Core\Catalog\CatalogEntry;
 use SqlCatalog\Core\Catalog\Finding;
 use SqlCatalog\Core\Catalog\FindingRule;
+use SqlCatalog\Core\Catalog\ParameterSet;
 use SqlCatalog\Core\Catalog\Placeholder;
 use SqlCatalog\Core\Catalog\Resolution;
 use SqlCatalog\Core\Catalog\Severity;
@@ -37,6 +38,7 @@ use SqlCatalog\Reporter\Html\SqlHighlighter;
 use SqlCatalog\Reporter\Html\StatementList;
 use SqlCatalog\Reporter\Html\StatementRow;
 use SqlCatalog\Reporter\Html\TableName;
+use SqlCatalog\Reporter\Html\Value\ValueCandidates;
 
 #[CoversClass(StatementPage::class)]
 #[UsesClass(CallSite::class)]
@@ -48,6 +50,7 @@ use SqlCatalog\Reporter\Html\TableName;
 #[UsesClass(FindingRule::class)]
 #[UsesClass(HtmlText::class)]
 #[UsesClass(Palette::class)]
+#[UsesClass(ParameterSet::class)]
 #[UsesClass(Placeholder::class)]
 #[UsesClass(ReportSite::class)]
 #[UsesClass(Resolution::class)]
@@ -62,6 +65,7 @@ use SqlCatalog\Reporter\Html\TableName;
 #[UsesClass(StatementRow::class)]
 #[UsesClass(TableName::class)]
 #[UsesClass(ValueDomain::class)]
+#[UsesClass(ValueCandidates::class)]
 #[UsesClass(LiteralText::class)]
 #[UsesClass(Origin::class)]
 #[UsesClass(TextHole::class)]
@@ -87,6 +91,23 @@ final class StatementPageTest extends TestCase
         self::assertStringContainsString('<h2 id="same-table-users">Also on <a class="chip chip-ghost" href="../tables/users.html">users</a><span class="count">1</span></h2>', $page);
     }
 
+    public function testRenderShowsTheValueCandidatesApartFromTheStatementAndBeforeTheFindings(): void
+    {
+        $entry = new CatalogEntry('a1', StatementKind::Select, TextPattern::fromText('SELECT id FROM users WHERE id = ?'), ['users'], [
+            new Placeholder('?', 0, null, new ValueDomain('int', [], false, ['parameter'], ['$id'])),
+        ], new CallSite('a.php', 3, 'f', 'pdo.prepare'), [Finding::of(FindingRule::DynamicSql, 'spliced')], parameterSets: [
+            new ParameterSet([new ValueDomain('int', [], false, ['parameter'], ['$id'])]),
+        ]);
+        $page = (new StatementPage(formatter: \SqlCatalog\Facade\Builtins::sqlFormatter()))->render(new ReportSite(new Catalog([$entry]), formatter: \SqlCatalog\Facade\Builtins::sqlFormatter()), $entry);
+
+        self::assertStringContainsString(
+            '</div><section><h2 id="value-candidates">Value candidates<span class="count">1</span></h2>',
+            $page,
+        );
+        self::assertStringContainsString('<td class="tight">1</td><td><code>int</code> from <code>$id</code> <span class="muted">parameter</span></td>', $page);
+        self::assertLessThan(strpos($page, '<h2 id="findings">'), strpos($page, '<h2 id="value-candidates">'));
+    }
+
     public function testRenderLeavesOutTheValuesWhenTheStatementTakesNone(): void
     {
         $entry = new CatalogEntry('a1', StatementKind::Select, TextPattern::fromText('SELECT 1'), [], [], new CallSite('a.php', 1, '{main}', 'pdo.query'), []);
@@ -94,6 +115,7 @@ final class StatementPageTest extends TestCase
 
         self::assertStringNotContainsString('class="split"', $page);
         self::assertStringNotContainsString('Bound values', $page);
+        self::assertStringNotContainsString('Value candidates', $page);
         self::assertStringNotContainsString('Also issued by', $page);
     }
 
@@ -195,6 +217,14 @@ final class StatementPageTest extends TestCase
     public function testOpenValueSaysSoWhenNothingIsKnownAboutWhereItCameFrom(): void
     {
         self::assertSame('not pinned down', (new StatementPage(formatter: \SqlCatalog\Facade\Builtins::sqlFormatter()))->openValue([]));
+    }
+
+    public function testOpenValueNamesTheExpressionsTheValueIsReadFrom(): void
+    {
+        self::assertSame(
+            'not pinned down: parameter, external, read from $id, $_GET[\'id\']',
+            (new StatementPage(formatter: \SqlCatalog\Facade\Builtins::sqlFormatter()))->openValue(['parameter', 'external'], ['$id', "\$_GET['id']"]),
+        );
     }
 
     public function testFindingsCarryTheirRuleAndSeverity(): void
@@ -339,8 +369,8 @@ final class StatementPageTest extends TestCase
                 . 'alternatives at this call may be unreachable.</li></ul></div><div class="split"><section><h2 id="facts">About this statement</h2><dl class="'
                 . 'facts"><div><dt>Resolution</dt><dd><span class="chip tone-danger">external-input</span> <span class="muted">The values were followed to runt'
                 . 'ime input, so the text cannot be fixed.</span></dd></div><div><dt>Search</dt><dd><span class="muted">closed: every dependency was followed t'
-                . 'o its end</span></dd></div><div><dt>Reachability</dt><dd><span class="muted">not assessed: both branches are retained, including constant co'
-                . 'nditions</span></dd></div><div><dt>Tables</dt><dd><a class="chip chip-ghost" href="../tables/posts.html">posts</a> </dd></div><div><dt>Kind<'
+                . 'o its end</span></dd></div><div><dt>Reachability</dt><dd><span class="muted">not assessed: a branch is dropped only when the source fixes its co'
+                . 'ndition</span></dd></div><div><dt>Tables</dt><dd><a class="chip chip-ghost" href="../tables/posts.html">posts</a> </dd></div><div><dt>Kind<'
                 . '/dt><dd><span class="chip tone-blue">SELECT</span></dd></div><div><dt>Identifier</dt><dd><code>a1</code> <span class="muted">stable across r'
                 . 'uns while the statement is unchanged</span></dd></div></dl></section><section><h2 id="values">Bound values</h2><div class="table-wrap"><tabl'
                 . 'e><thead><tr><th scope="col" class="tight">Parameter</th><th scope="col" class="tight">Type</th><th scope="col">Bound to</th></tr></thead><t'
@@ -454,7 +484,7 @@ $db-&gt;query($sql)</pre><div class="notice tone-warn"><ul><'
                 . 'li>The call was found but never examined, so nothing was read from it.</li></ul></div><section><h2 id="facts">About this statement</h2><dl class="fact'
                 . 's"><div><dt>Resolution</dt><dd><span class="chip tone-neutral">not-analyzed</span> <span class="muted">The call was found but never examined, so nothi'
                 . 'ng was read from it.</span></dd></div><div><dt>Search</dt><dd><span class="muted">left open: candidates or dependencies remain unknown</span></dd></d'
-                . 'iv><div><dt>Reachability</dt><dd><span class="muted">not assessed: both branches are retained, including constant conditions</span></dd></div><div><dt>Tables</dt><dd><span class="none">none named</span></dd></div><div><dt>Kind</dt><dd><span class="chip tone-slate">UNKNOWN</span></dd></div'
+                . 'iv><div><dt>Reachability</dt><dd><span class="muted">not assessed: a branch is dropped only when the source fixes its condition</span></dd></div><div><dt>Tables</dt><dd><span class="none">none named</span></dd></div><div><dt>Kind</dt><dd><span class="chip tone-slate">UNKNOWN</span></dd></div'
                 . '><div><dt>Identifier</dt><dd><code>c2</code> <span class="muted">stable across runs while the statement is unchanged</span></dd></div></dl></section><'
                 . 'h2 id="findings">Findings</h2><ul class="finding-list"><li><span class="chip tone-neutral">low</span><span><code>call-not-analyzed</code> unseen</span'
                 . '></li></ul>',

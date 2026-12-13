@@ -18,14 +18,16 @@ use SqlCatalog\Core\Evaluation\Domain;
 final class BindingSet
 {
     /**
-     * @param list<Domain> $positional The values bound by position, in order
+     * @param array<int, Domain> $positional The values bound by position, keyed by zero-based position
      * @param array<string, Domain> $named The values bound by name, keyed without a leading colon
      * @param bool $complete Whether every value sent is listed; false when the array of values is only partly known
+     * @param Domain|null $unlisted What a value not listed can be, read from an array of values that is not known
      */
     public function __construct(
         public readonly array $positional,
         public readonly array $named,
         public readonly bool $complete = true,
+        public readonly ?Domain $unlisted = null,
     ) {
     }
 
@@ -33,8 +35,9 @@ final class BindingSet
      * The values of a PHP array of bound values: integer keys by position, string keys by name.
      *
      * @param list<array{string|int|null, Domain}> $entries
+     * @param int $base The key of the first position: 0 for a list of values, 1 for `bindValue(1, ...)`
      */
-    public static function fromEntries(array $entries, bool $complete): self
+    public static function fromEntries(array $entries, bool $complete, int $base = 0, ?Domain $unlisted = null): self
     {
         $positional = [];
         $named = [];
@@ -43,14 +46,16 @@ final class BindingSet
                 $named[ltrim($key, ':')] = $value;
                 continue;
             }
-            $positional[] = $value;
+            $position = $key === null ? count($positional) : (int) $key - $base;
+            $positional[$position >= 0 ? $position : count($positional)] = $value;
         }
+        ksort($positional);
 
-        return new self($positional, $named, $complete);
+        return new self($positional, $named, $complete, $unlisted);
     }
 
     /**
-     * How many values are sent.
+     * How many values are listed.
      */
     public function count(): int
     {
@@ -63,10 +68,10 @@ final class BindingSet
     public function value(?string $name, int $position): ?Domain
     {
         if ($name === null) {
-            return $this->positional[$position] ?? null;
+            return $this->positional[$position] ?? $this->unlisted;
         }
 
-        return $this->named[$name] ?? (ctype_digit($name) ? $this->positional[((int) $name) - 1] ?? null : null);
+        return $this->named[$name] ?? (ctype_digit($name) ? $this->positional[((int) $name) - 1] ?? null : null) ?? $this->unlisted;
     }
 
     /**
@@ -74,9 +79,9 @@ final class BindingSet
      */
     public function signature(): string
     {
-        $parts = [$this->complete ? 'c' : 'o'];
-        foreach ($this->positional as $value) {
-            $parts[] = $value->signature();
+        $parts = [$this->complete ? 'c' : 'o', $this->unlisted?->signature() ?? ''];
+        foreach ($this->positional as $position => $value) {
+            $parts[] = $position . ':' . $value->signature();
         }
         $named = $this->named;
         ksort($named);

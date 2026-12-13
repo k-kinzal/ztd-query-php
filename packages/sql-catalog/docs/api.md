@@ -42,7 +42,7 @@ use SqlCatalog\Facade\AnalysisOptions;
 
 $options = new AnalysisOptions(
     extensions: ['pdo', 'laravel'],
-    budget: new EvaluationBudget(maxSteps: 50000, maxDepth: 6, maxLoopPasses: 2),
+    budget: new EvaluationBudget(maxSteps: 50000, maxLoopPasses: 3),
     dialect: 'mysql',
 );
 ```
@@ -72,7 +72,8 @@ $options = new AnalysisOptions(
 | `id`, `tables`, `correlated`, `through` | As in JSON. |
 | `kind` | A `StatementKind`. |
 | `site` | A `CallSite` with `file`, `line`, `function` and `sink`; `display()` gives `file:line`. |
-| `placeholders` | `list<Placeholder>`, each with `token`, `position`, `name` and `value`, a `ValueDomain` or `null`. `ValueDomain` has `type`, `values`, `exhaustive`, `origins` and `display()`. |
+| `placeholders` | `list<Placeholder>`, each with `token`, `position`, `name` and `value`, a `ValueDomain` or `null`: every value the placeholder can take. `ValueDomain` has `type`, `values`, `exhaustive`, `origins`, `expressions` and `display()`. |
+| `parameterSets` | `list<ParameterSet>`, the [values sent together](analysis.md#values). Each has `values`, one `ValueDomain` or `null` per placeholder in order, `complete`, `extra` (values beyond the placeholders) and `display()`. |
 | `findings` | `list<Finding>`, each with `rule` (`FindingRule`), `severity` (`Severity`) and `message`. |
 | `sql()` | The SQL, with `{$}` for unknown values. |
 | `isExact()`, `resolution()`, `searchClosed()` | See [resolution](analysis.md#resolution). |

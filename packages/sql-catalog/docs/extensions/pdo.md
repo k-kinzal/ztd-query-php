@@ -16,8 +16,9 @@ function findUser(PDO $db, int $id): array
 
 ```
 SELECT * FROM users WHERE id = :id AND role = :role
-:id = int
+:id = int $id
 :role = 'admin'
+values: (int $id, 'admin')
 ```
 
 ## Calls
@@ -31,7 +32,7 @@ SELECT * FROM users WHERE id = :id AND role = :role
 | `pdo.statement.bindValue` | `PDOStatement::bindValue($param, $value)` | One bound value. |
 | `pdo.statement.bindParam` | `PDOStatement::bindParam($param, $var)` | One bound value, read at the call. |
 
-A prepared statement is reported once, at `pdo.prepare`, with the values of every `execute()`, `bindValue()` and `bindParam()` on the statement it returns. Names match with or without the leading `:`. When the number of values differs from the number of placeholders, the statement has a `placeholder-count-mismatch` finding.
+A prepared statement is reported once, at `pdo.prepare`, with the values of every `execute()`, `bindValue()` and `bindParam()` on the statement it returns. Each `execute()` gives one [set of values](../analysis.md#values): the array passed to it, or the values bound before it when none is passed. Names match with or without the leading `:`. When the number of values differs from the number of placeholders, the statement has a `placeholder-count-mismatch` finding.
 
 ## Receivers
 

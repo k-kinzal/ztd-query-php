@@ -7,6 +7,7 @@ namespace SqlCatalog\Reporter\Text;
 use Override;
 use SqlCatalog\Core\Catalog\Catalog;
 use SqlCatalog\Core\Catalog\CatalogEntry;
+use SqlCatalog\Core\Catalog\ParameterSet;
 use SqlCatalog\Core\Reporter\CatalogArtifacts;
 use SqlCatalog\Core\Reporter\ReporterInterface;
 
@@ -56,7 +57,7 @@ final class TextReporter implements ReporterInterface
         foreach ($catalog->sorted()->problems() as $problem) {
             $lines[] = sprintf('! %s: %s', $problem->file, $problem->message);
         }
-        $lines[] = 'Conditions are not evaluated; runtime reachability is not assessed.';
+        $lines[] = 'Runtime reachability is not assessed.';
         $lines[] = $this->summaryLine($catalog);
 
         return CatalogArtifacts::one(self::FILE, implode("\n", $lines) . "\n");
@@ -78,11 +79,33 @@ final class TextReporter implements ReporterInterface
         foreach ($entry->placeholders as $placeholder) {
             $lines[] = sprintf('  %s = %s', $placeholder->token, $placeholder->value?->display() ?? '(unbound)');
         }
+        foreach ($entry->parameterSets as $set) {
+            $lines[] = '  ' . $this->valuesLine($set);
+        }
         foreach ($entry->findings as $finding) {
             $lines[] = sprintf('  [%s] %s %s', strtoupper($finding->severity->value), $finding->rule->value, $finding->message);
         }
 
         return $lines;
+    }
+
+    /**
+     * The line naming the values one execution of a statement sends together.
+     *
+     * The values are written as a tuple, one per placeholder, so they read as
+     * a candidate apart from the statement text they are bound to.
+     */
+    public function valuesLine(ParameterSet $set): string
+    {
+        $notes = [];
+        if (!$set->complete) {
+            $notes[] = 'partly known';
+        }
+        if ($set->extra > 0) {
+            $notes[] = sprintf('%d more beyond the placeholders', $set->extra);
+        }
+
+        return 'values: ' . $set->display() . ($notes === [] ? '' : '  [' . implode('; ', $notes) . ']');
     }
 
     /**

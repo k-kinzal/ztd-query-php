@@ -44,6 +44,8 @@ final class RecordReader
      */
     public function read(Term $term): array
     {
+        $term = Record::prepared($term) ?? $term;
+
         return match (Record::kindOf($term)) {
             Record::STATEMENT => [$this->statement($this->sink($term), Record::field($term, 'sql'), Record::field($term, 'values'))],
             Record::EXECUTE => [$this->execute($term)],
@@ -57,13 +59,17 @@ final class RecordReader
      *
      * @param array{string, int, int}|null $at Where the statement was prepared, when it was
      */
-    public function statement(string $sink, ?Term $sql, ?Term $values, ?array $at = null): Reading
+    public function statement(string $sink, ?Term $sql, ?Term $values, ?array $at = null, int $base = 0): Reading
     {
         $composed = [];
-        $text = $this->domains->text($sql ?? Term::constant(null), $composed);
-        $bindings = $this->absent($values) ? null : $this->bindings($this->domains->domain($values ?? Term::constant(null)));
+        $unlisted = null;
+        $text = $this->domains->text($sql ?? Term::constant(null), $composed, $unlisted);
+        $bindings = $this->absent($values) ? null : $this->bindings($this->domains->domain($values ?? Term::constant(null)), $base);
+        if ($unlisted !== null) {
+            return new Reading($sink, $text, new BindingSet($composed, [], false, $this->element($unlisted)), StatementRecord::STYLE_FORMAT, $at);
+        }
         if ($composed !== []) {
-            return new Reading($sink, $text, new BindingSet(array_merge($composed, $bindings->positional ?? []), $bindings->named ?? [], $bindings->complete ?? true), StatementRecord::STYLE_FORMAT, $at);
+            return new Reading($sink, $text, new BindingSet(array_merge($composed, array_values($bindings->positional ?? [])), $bindings->named ?? [], $bindings->complete ?? true), StatementRecord::STYLE_FORMAT, $at);
         }
 
         return new Reading($sink, $text, $bindings, StatementRecord::STYLE_SQL, $at);
@@ -77,16 +83,19 @@ final class RecordReader
      */
     public function execute(Term $record): Reading
     {
-        $prepared = Record::field($record, 'prepared') ?? Term::constant(null);
+        $handle = Record::field($record, 'prepared') ?? Term::constant(null);
+        $prepared = Record::prepared($handle) ?? $handle;
         $values = Record::field($record, 'values');
+        $base = 0;
         if ($this->absent($values)) {
             $values = Record::field($record, 'bound') ?? Term::array([]);
+            $base = 1;
         }
         if (Record::kindOf($prepared) !== Record::STATEMENT) {
-            return new Reading($this->sink($record), $this->domains->gap($prepared), $this->bindings($this->domains->domain($values ?? Term::array([]))));
+            return new Reading($this->sink($record), $this->domains->gap($prepared), $this->bindings($this->domains->domain($values ?? Term::array([])), $base));
         }
 
-        return $this->statement($this->sink($prepared), Record::field($prepared, 'sql'), $values, Record::site($prepared));
+        return $this->statement($this->sink($prepared), Record::field($prepared, 'sql'), $values, Record::site($prepared), $base);
     }
 
     /**
@@ -108,21 +117,27 @@ final class RecordReader
     }
 
     /**
-     * The values of an array of bound values; integer keys in key order, others by name.
+     * The values of an array of bound values: integer keys by position, others by name.
+     *
+     * @param int $base The key of the first position: 0 for a list of values, 1 for values bound one by one
      */
-    public function bindings(Domain $values): BindingSet
+    public function bindings(Domain $values, int $base = 0): BindingSet
     {
         $array = $values->soleArray();
         if ($array === null) {
-            return new BindingSet([], [], false);
+            return new BindingSet([], [], false, $this->element($values));
         }
         $entries = array_map(static fn (ArrayEntry $entry): array => [$entry->scalarKey(), $entry->value], $array->entries);
-        $numbered = array_filter($entries, static fn (array $entry): bool => is_int($entry[0]));
-        if (count($numbered) === count($entries)) {
-            usort($entries, static fn (array $left, array $right): int => $left[0] <=> $right[0]);
-        }
 
-        return BindingSet::fromEntries($entries, $array->complete);
+        return BindingSet::fromEntries($entries, $array->complete, $base, $array->complete ? null : $array->rest);
+    }
+
+    /**
+     * What one element of an array of values that is not known can be: unknown, from the same place as the array.
+     */
+    public function element(Domain $values): Domain
+    {
+        return $this->domains->elementOf($values);
     }
 
     /**

@@ -17,7 +17,8 @@ use SqlCatalog\Core\Catalog\Severity;
  * it. What the analyzer thinks of
  * the statement is shown only when it is not the ordinary case: a resolved
  * statement with nothing reported carries no state chips at all, so the ones
- * that do stand out.
+ * that do stand out. A statement executed with more than one combination of
+ * values says how many, since the text alone does not show it.
  *
  * @visibility root
  */
@@ -127,6 +128,13 @@ final class StatementRow
         $resolution = $entry->resolution();
         if ($resolution !== Resolution::Resolved) {
             $items[] = $this->text->chip($resolution->value, $this->palette->resolution($resolution), $resolution->describe());
+        }
+        if (count($entry->parameterSets) > 1) {
+            $items[] = $this->text->chip(
+                $this->text->plural(count($entry->parameterSets), 'value set'),
+                'chip-ghost',
+                'The statement is executed with different combinations of values; its page lists them',
+            );
         }
         if ($entry->findings !== [] && $entry->severity()->atLeast(Severity::Medium)) {
             $items[] = $this->text->chip($entry->severity()->value, $this->palette->severity($entry->severity()), 'The most serious finding on this statement');

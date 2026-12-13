@@ -294,4 +294,19 @@ final class SlotsTest extends TestCase
         self::assertSame([], (new Slots($e))->entry($f, $object, 'example.log', 64)->native());
         self::assertSame(TermKind::StateRead, (new Slots($e))->entry($f, new Term(TermKind::Parameter, 'box'), 'example.log', 64)->kind);
     }
+
+    public function testCapturedReadsTheValuesAClosureCapturedWhenItWasCreated(): void
+    {
+        $source = new Source('captures.php', '<?php function f() { $a = "x"; $g = function () use ($a) { return $a; }; $h = fn () => 1; return [$g, $h]; }');
+        $tree = (new Resolver())->resolve((new Parser(new ParserConfig('8.3')))->parse($source));
+        $context = new Context(new DefinitionIndex(new Index('captures', [$tree])), new EvaluatorConfig(), new Evaluators(), new Budget());
+        $graph = $context->index->graph('f');
+        self::assertNotNull($graph);
+        $engine = new Evaluator($context);
+        $frame = new Frame($graph, 'source:f');
+        $closures = array_values(array_map(static fn (\Deriver\Deriver\Lowerer\Graph\Instruction $instruction): Term => $engine->value($frame, $instruction->result, 64), array_filter($graph->definitions, static fn (\Deriver\Deriver\Lowerer\Graph\Instruction $instruction): bool => $instruction->operation === 'closure')));
+        self::assertCount(2, $closures);
+        self::assertSame([['x'], []], array_map(static fn (Term $closure): array => array_map(static fn (Term $value): mixed => $value->literal, (new Slots($engine))->captured($frame, $closure, 64)), $closures));
+        self::assertSame([], (new Slots($engine))->captured($frame, Term::constant('x'), 64));
+    }
 }

@@ -73,6 +73,7 @@ final class DoctrineExtensionTest extends TestCase
             'doctrine.prepare|method|Doctrine\DBAL\Connection|prepare|prepare|0|-|-|-|-|-/Doctrine\DBAL\Statement',
             'doctrine.statement.bindValue|method|Doctrine\DBAL\Statement|bindValue|bind|-|-|-|0|1|-/-',
             'doctrine.statement.executeQuery|method|Doctrine\DBAL\Statement|executeQuery|execute|-|0|-|-|-|-/-',
+            'doctrine.statement.executeStatement|method|Doctrine\DBAL\Statement|executeStatement|execute|-|0|-|-|-|-/-',
             'doctrine.executeQuery|method|Doctrine\DBAL\Connection|executeQuery|query|0|1|-|-|-|-/-',
             'doctrine.executeStatement|method|Doctrine\DBAL\Connection|executeStatement|query|0|1|-|-|-|-/-',
             'doctrine.executeCacheQuery|method|Doctrine\DBAL\Connection|executeCacheQuery|query|0|1|-|-|-|select/-',

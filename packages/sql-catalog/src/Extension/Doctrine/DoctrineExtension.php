@@ -67,13 +67,9 @@ final class DoctrineExtension implements ExtensionInterface
                 nameParameter: 0,
                 valueParameter: 1,
             ),
-            new SinkSpec(
-                'doctrine.statement.executeQuery',
-                SinkCallKind::Method,
-                self::STATEMENT,
-                'executeQuery',
-                SinkRole::Execute,
-                valuesParameter: 0,
+            ...array_map(
+                static fn (string $method): SinkSpec => new SinkSpec('doctrine.statement.' . $method, SinkCallKind::Method, self::STATEMENT, $method, SinkRole::Execute, valuesParameter: 0),
+                ['executeQuery', 'executeStatement'],
             ),
         ];
 

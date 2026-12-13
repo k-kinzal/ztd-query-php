@@ -16,14 +16,14 @@
             "additionalProperties": false,
             "required": ["conditions", "reachability"],
             "properties": {
-                "conditions": {"const": "not-evaluated"},
-                "reachability": {"const": "not-assessed"}
+                "conditions": {"const": "fixed-only", "description": "Only conditions the source fixes, such as a constant true or false, are evaluated, and the branch that cannot run is dropped. Every other condition keeps both branches."},
+                "reachability": {"const": "not-assessed", "description": "Whether a statement can run at all is not assessed."}
             }
         },
         "version": {
             "type": "integer",
-            "const": 2,
-            "description": "The format version. Version 2 explicitly disclaims condition evaluation and runtime reachability. A reader that does not know this number should not guess."
+            "const": 3,
+            "description": "The format version. Version 3 adds the values sent together with each statement (`parameterSets`) and the PHP expressions unresolved values are read from (`expressions`), and evaluates conditions the source fixes (`analysis.conditions` is `fixed-only`). A reader that does not know this number should not guess."
         },
         "summary": {
             "type": "object",
@@ -60,7 +60,7 @@
             "type": "object",
             "required": [
                 "id", "kind", "sql", "exact", "resolution", "searchClosed",
-                "correlated", "tables", "site", "through", "placeholders", "findings"
+                "correlated", "tables", "site", "through", "placeholders", "parameterSets", "findings"
             ],
             "additionalProperties": false,
             "properties": {
@@ -97,7 +97,7 @@
                 },
                 "correlated": {
                     "type": "boolean",
-                    "description": "Whether alternatives retained their structural pairing. Conditions are never used to select branches; runtime reachability is not assessed, even when this is true."
+                    "description": "Whether alternatives retained their structural pairing. Only a condition the source fixes drops a branch; runtime reachability is not assessed, even when this is true."
                 },
                 "tables": {
                     "type": "array",
@@ -125,6 +125,11 @@
                     "description": "The bind parameters, in the order they are written.",
                     "items": {"$ref": "#/$defs/placeholder"}
                 },
+                "parameterSets": {
+                    "type": "array",
+                    "description": "The value candidates: the values one execution of the statement sends together, one set per way of executing it that was found. Kept apart from the statement text, and from the placeholders, whose values are the union over every set.",
+                    "items": {"$ref": "#/$defs/parameterSet"}
+                },
                 "findings": {
                     "type": "array",
                     "description": "What is worth reporting about the statement.",
@@ -137,33 +142,50 @@
             "required": ["token", "position", "name", "value"],
             "additionalProperties": false,
             "properties": {
-                "token": {"type": "string", "description": "The parameter as written, such as ?, :id or $1."},
+                "token": {"type": "string", "description": "The parameter as written, such as ?, :id, $1 or %s."},
                 "position": {"type": "integer", "minimum": 0, "description": "The zero-based order of the parameter in the statement."},
                 "name": {"type": ["string", "null"], "description": "The parameter name, for parameters bound by name."},
                 "value": {
-                    "description": "What the parameter is bound to, or null when no binding was found.",
-                    "oneOf": [
-                        {"type": "null"},
-                        {
-                            "type": "object",
-                            "required": ["type", "values", "exhaustive", "origins"],
-                            "additionalProperties": false,
-                            "properties": {
-                                "type": {"type": "string", "description": "The static type, written the way PHP writes it."},
-                                "values": {
-                                    "type": "array",
-                                    "description": "The values the parameter can take, when they are all known.",
-                                    "items": {"type": ["string", "number", "boolean", "null"]}
-                                },
-                                "exhaustive": {"type": "boolean", "description": "Whether `values` is all of them. When false, only `type` is a statement about the value."},
-                                "origins": {
-                                    "type": "array",
-                                    "description": "Where the unresolved parts of the value come from.",
-                                    "items": {"$ref": "#/$defs/origin"}
-                                }
-                            }
-                        }
-                    ]
+                    "description": "What the parameter is bound to across every execution, or null when no binding was found.",
+                    "oneOf": [{"type": "null"}, {"$ref": "#/$defs/value"}]
+                }
+            }
+        },
+        "parameterSet": {
+            "type": "object",
+            "required": ["values", "complete", "extra"],
+            "additionalProperties": false,
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "description": "One value per placeholder, in the order of `placeholders`; null when nothing is bound to that placeholder.",
+                    "items": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/value"}]}
+                },
+                "complete": {"type": "boolean", "description": "Whether every value sent is known. False when the array of values is only partly known, so more values may be sent than are listed."},
+                "extra": {"type": "integer", "minimum": 0, "description": "How many values are sent beyond the placeholders."}
+            }
+        },
+        "value": {
+            "type": "object",
+            "required": ["type", "values", "exhaustive", "origins", "expressions"],
+            "additionalProperties": false,
+            "properties": {
+                "type": {"type": "string", "description": "The static type, written the way PHP writes it."},
+                "values": {
+                    "type": "array",
+                    "description": "The literal values it can take, when they are known.",
+                    "items": {"type": ["string", "number", "boolean", "null"]}
+                },
+                "exhaustive": {"type": "boolean", "description": "Whether `values` is all of them. When false, only `type` is a statement about the remaining values."},
+                "origins": {
+                    "type": "array",
+                    "description": "Where the unresolved parts of the value come from.",
+                    "items": {"$ref": "#/$defs/origin"}
+                },
+                "expressions": {
+                    "type": "array",
+                    "description": "The PHP expressions the unresolved parts of the value are read from, such as $id or $_GET['id'].",
+                    "items": {"type": "string"}
                 }
             }
         },

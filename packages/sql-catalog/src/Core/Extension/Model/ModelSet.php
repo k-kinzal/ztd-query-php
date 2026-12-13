@@ -45,7 +45,23 @@ final class ModelSet
             array_merge($this->calls, $other->calls),
             array_merge($this->slots, $other->slots),
             array_merge($this->compilers, $other->compilers),
-            array_merge_recursive($this->ancestors, $other->ancestors),
+            self::ancestorsOf($this->ancestors, $other->ancestors),
         );
+    }
+
+    /**
+     * The ancestors both sets know of each class.
+     *
+     * @param array<string, list<string>> $left
+     * @param array<string, list<string>> $right
+     * @return array<string, list<string>>
+     */
+    public static function ancestorsOf(array $left, array $right): array
+    {
+        foreach ($right as $class => $ancestors) {
+            $left[$class] = array_values(array_unique(array_merge($left[$class] ?? [], $ancestors)));
+        }
+
+        return $left;
     }
 }

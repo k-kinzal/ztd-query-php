@@ -8,6 +8,8 @@
 
 SQL Catalog reads PHP source and reports every statement the code can send to a database: the statement text, the tables it names, the values bound to its placeholders, and where in the source it is issued. Nothing runs, and no database is needed. A statement assembled from a value the analyzer cannot follow is reported as the shape it has, with the gap marked and traced back to where the value came from.
 
+Bound values are kept apart from the SQL: for each statement, the catalog lists the sets of values it is sent with, paired with the statement the same branches build. It covers PDO and mysqli by default, and Doctrine DBAL, Laravel and WordPress through [extensions](docs/extensions.md). The PHP is analyzed with [Deriver](../deriver/README.md).
+
 ## Requirements
 
 - PHP 8.1+

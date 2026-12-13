@@ -8,7 +8,6 @@ use Deriver\Deriver;
 use Deriver\Deriver\Candidate\Alternative;
 use Deriver\Deriver\Candidate\CandidateCollection;
 use Deriver\Deriver\Evaluator\Request\Observation\Observation;
-use Deriver\Deriver\Evaluator\Projection;
 use Deriver\Deriver\Evaluator\Request\ValueQuery;
 use Deriver\Deriver\Evaluator\Term;
 use Deriver\Deriver\Evaluator\TermKind;
@@ -31,6 +30,10 @@ use SqlCatalog\Core\Type\TypeShape;
  * sent does not repeat the inner call's statements.
  *
  * @visibility public
+ *
+ * @example Naming the function a call is written in
+ *     \SqlCatalog\Core\Analysis\SiteReader::function('script:app.php') // => '{main}'
+ *     \SqlCatalog\Core\Analysis\SiteReader::function('App\Users::find') // => 'App\Users::find'
  */
 final class SiteReader
 {
@@ -54,65 +57,52 @@ final class SiteReader
     }
 
     /**
-     * The statements a call sends, or an unread statement when the call might be a database call on something unidentified.
+     * The statements a call sends, or an unread statement when the call might be a database call nothing was read from.
+     *
+     * A method call is reported unread, under the sink `unmatched`, when what
+     * it is called on could not be identified or the search stopped before
+     * it did. A function call with a sink's name is reported unread under
+     * that sink when no statement was read from it.
      *
      * @param string $code The source text of the file the call is in
      * @param bool $carriesText Whether a method with this name sends statement text when it is a database call
+     * @param string|null $sink The sink a function with this name is, when the call is a function call
      * @return list<StatementRecord>
      */
-    public function read(Deriver $deriver, Observation $site, string $code, bool $carriesText): array
+    public function read(Deriver $deriver, Observation $site, string $code, bool $carriesText, ?string $sink = null): array
     {
         if ($site->returned === null) {
             return [];
         }
-        [$records, $unidentified, $prepared] = $this->derive($deriver, new ValueQuery($site->returned, budget: $this->budget->budget()), $site);
-        if ($prepared) {
-            [$records] = $this->derive($deriver, new ValueQuery($site->returned, Projection::stateSlot(Record::PREPARED), budget: $this->budget->budget()), $site);
+        [$records, $open] = $this->derive($deriver, new ValueQuery($site->returned, budget: $this->budget->budget()), $site);
+        if ($records !== []) {
+            return $records;
         }
-        if ($records === [] && $unidentified && $carriesText && $site->operation === 'invoke-method') {
-            return [$this->unread($site, $code)];
+        if ($site->operation === 'invoke' && $sink !== null) {
+            return [$this->unread($site, $code, $sink)];
         }
 
-        return $records;
+        return $open && $carriesText && $site->operation === 'invoke-method' ? [$this->unread($site, $code, CallSite::UNMATCHED)] : [];
     }
 
     /**
-     * The statements of one query, whether the call might be one on something unidentified, and whether it returned a prepared statement.
+     * The statements of one query, and whether the call may be a database call on something unidentified or not reached.
      *
-     * @return array{list<StatementRecord>, bool, bool}
+     * @return array{list<StatementRecord>, bool}
      */
     public function derive(Deriver $deriver, ValueQuery $query, Observation $site): array
     {
         $candidates = $deriver->derive($query);
         $truncated = $this->truncated($candidates);
         $records = [];
-        $unidentified = false;
-        $prepared = false;
+        $unidentified = $truncated;
         foreach ($candidates as $candidate) {
             $result = $candidate->result instanceof Term ? $candidate->result : Term::fromNative($candidate->result);
             array_push($records, ...$this->records($result, self::guards($candidate->evidence), $site, $truncated));
             $unidentified = $unidentified || $this->unidentified($result);
-            $prepared = $prepared || $this->prepared($result);
         }
 
-        return [$records, $unidentified, $prepared];
-    }
-
-    /**
-     * Whether a value is a statement object a modelled prepare call made.
-     */
-    public function prepared(Term $result): bool
-    {
-        if ($result->kind === TermKind::Object) {
-            return str_contains((string) $result->literal, ':evaluator:sql-catalog.');
-        }
-        foreach ($result->kind === TermKind::Choice || $result->kind === TermKind::Alternative ? $result->operands : [] as $operand) {
-            if ($this->prepared($operand)) {
-                return true;
-            }
-        }
-
-        return false;
+        return [$records, $unidentified];
     }
 
     /**
@@ -129,11 +119,13 @@ final class SiteReader
         $reader = new RecordReader($this->domains, $this->compilers);
         $records = [];
         foreach ($alternatives as [, $value]) {
-            if (!$this->madeHere($value, $site)) {
+            $value = Record::prepared($value) ?? $value;
+            if (!$this->madeHere($value, $site) || $this->contains($value, TermKind::Throwable)) {
                 continue;
             }
+            $cut = $truncated || $this->contains($value, TermKind::Recurrence);
             foreach ($reader->read($value) as $reading) {
-                array_push($records, ...$this->statements($reading, $site, $truncated, $combined));
+                array_push($records, ...$this->statements($reading, $site, $cut, $combined));
             }
         }
 
@@ -169,6 +161,24 @@ final class SiteReader
     }
 
     /**
+     * Whether a value holds a term of the kind: a throwable, when reading the value throws so the call is never made,
+     * or a recurrence, when a loop is listed only for its first passes.
+     */
+    public function contains(Term $value, TermKind $kind): bool
+    {
+        if ($value->kind === $kind) {
+            return true;
+        }
+        foreach ($value->operands as $operand) {
+            if ($this->contains($operand, $kind)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Whether a value is a record this call made, rather than one returned from a call inside it.
      */
     public function madeHere(Term $value, Observation $site): bool
@@ -198,15 +208,16 @@ final class SiteReader
     /**
      * A statement standing for a call nothing was read from, quoting the call.
      */
-    public function unread(Observation $site, string $code): StatementRecord
+    public function unread(Observation $site, string $code, string $sink): StatementRecord
     {
         $text = substr($code, $site->source->start, max(0, $site->source->end - $site->source->start));
         $pattern = TextPattern::fromHole(new TextHole(Origin::Unreached, TypeShape::unknown(), $text === '' ? null : $text));
 
         return new StatementRecord(
-            new CallSite($site->source->path, $site->source->line, self::function($site->callable), CallSite::UNMATCHED),
-            $site->source->path . ':' . $site->source->start,
+            new CallSite($site->source->path, $site->source->line, self::function($site->callable), $sink),
+            $site->source->path . ':' . $site->source->start . ':' . $sink,
             $pattern,
+            $this->kindOf($sink),
         );
     }
 
@@ -243,13 +254,21 @@ final class SiteReader
     }
 
     /**
-     * The branch selections a candidate was found under, or none when it was found under several.
+     * The branch selections every proof of a candidate was found under.
+     *
+     * A selection only some proofs make is left out, so the candidate is not
+     * narrowed to a branch it can also be found without.
      *
      * @param list<Alternative> $evidence
      * @return array<string, scalar|null>
      */
     public static function guards(array $evidence): array
     {
-        return count($evidence) === 1 ? $evidence[0]->guard : [];
+        $shared = null;
+        foreach ($evidence as $alternative) {
+            $shared = $shared === null ? $alternative->guard : array_intersect_key($shared, array_filter($alternative->guard, static fn (bool|float|int|string|null $value, string $key): bool => array_key_exists($key, $shared) && $shared[$key] === $value, ARRAY_FILTER_USE_BOTH));
+        }
+
+        return $shared ?? [];
     }
 }

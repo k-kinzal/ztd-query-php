@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use SqlCatalog\Core\Analysis\BuiltinCallModel;
+use SqlCatalog\Core\Analysis\FunctionModel\BuiltinCallModel;
 use SqlCatalog\Core\Analysis\FunctionModel\NamedModel;
 use SqlCatalog\Core\Analysis\FunctionModel\Registry;
 use SqlCatalog\Core\Evaluation\ArrayEntry;
