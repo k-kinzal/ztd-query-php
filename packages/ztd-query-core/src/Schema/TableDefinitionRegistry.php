@@ -25,6 +25,18 @@ final class TableDefinitionRegistry
     private array $temporary = [];
 
     /**
+     * The namespace the registry reads and writes, such as the current database of a MySQL session.
+     */
+    private ?string $namespace = null;
+
+    /**
+     * The tables of the other namespaces, keyed by namespace: the definitions, the removed ones and the temporary ones.
+     *
+     * @var array<string, array{array<string, TableDefinition>, array<string, TableDefinition>, array<string, true>}>
+     */
+    private array $namespaces = [];
+
+    /**
      * Register or replace a table definition.
      *
      * @param bool $temporary Whether the table is a temporary table; replacing a definition replaces this as well
@@ -102,13 +114,50 @@ final class TableDefinitionRegistry
     }
 
     /**
-     * Remove all registered tables.
+     * Remove all registered tables, in every namespace.
      */
     public function clear(): void
     {
         $this->definitions = [];
         $this->removedDefinitions = [];
         $this->temporary = [];
+        $this->namespaces = [];
+    }
+
+    /**
+     * Makes the tables of a namespace the ones the registry reads and writes.
+     *
+     * Tables are named within a namespace, so tables of the same name in two namespaces are distinct, as tables of
+     * the same name in two MySQL databases are. The tables of the other namespaces are kept. The registry starts
+     * in the null namespace.
+     */
+    public function useNamespace(?string $namespace): void
+    {
+        if ($namespace === $this->namespace) {
+            return;
+        }
+        $this->namespaces[(string) $this->namespace] = [$this->definitions, $this->removedDefinitions, $this->temporary];
+        [$this->definitions, $this->removedDefinitions, $this->temporary] = $this->namespaces[(string) $namespace] ?? [[], [], []];
+        unset($this->namespaces[(string) $namespace]);
+        $this->namespace = $namespace;
+    }
+
+    /**
+     * Returns the namespace the registry reads and writes.
+     */
+    public function namespace(): ?string
+    {
+        return $this->namespace;
+    }
+
+    /**
+     * Get all registered tables of a namespace, which need not be the one the registry reads and writes.
+     *
+     * @return array<string, TableDefinition>
+     */
+    public function getAllIn(?string $namespace): array
+    {
+        return $namespace === $this->namespace ? $this->definitions : ($this->namespaces[(string) $namespace][0] ?? []);
     }
 
     /**
@@ -122,15 +171,19 @@ final class TableDefinitionRegistry
     }
 
     /**
-     * Restore.
+     * Restore the tables of every namespace as the snapshot holds them.
+     *
+     * The registry keeps reading and writing the namespace it reads and writes now.
      *
      * @param self $snapshot
      */
     public function restore(self $snapshot): void
     {
-        $this->definitions = $snapshot->definitions;
-        $this->removedDefinitions = $snapshot->removedDefinitions;
-        $this->temporary = $snapshot->temporary;
+        $namespaces = $snapshot->namespaces;
+        $namespaces[(string) $snapshot->namespace] = [$snapshot->definitions, $snapshot->removedDefinitions, $snapshot->temporary];
+        [$this->definitions, $this->removedDefinitions, $this->temporary] = $namespaces[(string) $this->namespace] ?? [[], [], []];
+        unset($namespaces[(string) $this->namespace]);
+        $this->namespaces = $namespaces;
     }
 
     /**

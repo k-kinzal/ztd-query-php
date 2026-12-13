@@ -68,6 +68,31 @@ final class ConnectionExecutionTest extends TestCase
         }
     }
 
+    public function testCurrentDatabaseChangedMakesTheSessionReadTheTablesOfTheDatabaseSwitchedTo(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $other = 'switch_' . bin2hex(random_bytes(6));
+        $native->query("CREATE DATABASE `$other`");
+        try {
+            $execution = new ConnectionExecution($native);
+            $execution->currentDatabaseChanged();
+            $execution->executor()->execStatement('CREATE TABLE contacts (id INT PRIMARY KEY)');
+            $execution->executor()->execStatement('INSERT INTO contacts VALUES (1)');
+            $before = $execution->executor()->rewrite('SELECT * FROM contacts')->sql();
+            $native->select_db($other);
+            $execution->currentDatabaseChanged();
+            $after = $execution->executor()->rewrite('SELECT * FROM contacts')->sql();
+
+            self::assertStringStartsWith('WITH `contacts` AS', $before);
+            self::assertSame('SELECT * FROM contacts', $after);
+        } finally {
+            $native->query("DROP DATABASE IF EXISTS `$other`");
+            $native->close();
+        }
+    }
+
     public function testSimulatedAffectedRowsStartsWithoutAnOverride(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());

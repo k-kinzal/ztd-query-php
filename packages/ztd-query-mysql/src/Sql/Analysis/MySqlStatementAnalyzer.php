@@ -43,7 +43,9 @@ final class MySqlStatementAnalyzer
 
     private Semantics $semantics;
 
-    private ?string $database;
+    private ?string $database = null;
+
+    private ?string $release;
 
     private string $sqlMode;
 
@@ -54,16 +56,25 @@ final class MySqlStatementAnalyzer
      * The session's `sql_mode`, as the server reports it, is kept whole for what depends on more than how text is
      * read, such as whether a value that does not fit its column is refused.
      */
-    public function __construct(?string $serverVersion = null, ?Mode $mode = null, ?string $database = null, ?string $sqlMode = null)
+    public function __construct(?string $serverVersion = null, private ?Mode $mode = null, ?string $database = null, ?string $sqlMode = null)
     {
         $this->sqlMode = $sqlMode ?? $mode?->toString() ?? '';
-        $release = self::release($serverVersion);
+        $this->release = self::release($serverVersion);
+        $this->useDatabase($database);
+    }
+
+    /**
+     * Reads the statements that follow in another current database, or in none, as the session that switched to it
+     * does.
+     */
+    public function useDatabase(?string $database): void
+    {
         $database = $database === '' ? null : $database;
         $this->database = $database;
-        $key = ($release ?? '') . '|' . ($mode?->toString() ?? '') . '|' . ($database ?? '');
+        $key = ($this->release ?? '') . '|' . ($this->mode?->toString() ?? '') . '|' . ($database ?? '');
         $this->semantics = self::$shared[$key] ??= new Semantics(
-            $release,
-            $mode,
+            $this->release,
+            $this->mode,
             ParameterStyle::Named,
             $database === null ? null : new SearchPath($database),
         );
