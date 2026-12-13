@@ -194,6 +194,16 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
     }
 
     /**
+     * MySQL does not describe the row it refuses, so there is nothing to ask.
+     *
+     * {@inheritDoc}
+     */
+    public function failingRowQuery(string $tableName, array $columns): ?string
+    {
+        return null;
+    }
+
+    /**
      * Refuses a statement as MySQL refuses a row breaking a CHECK constraint: error 3819 naming the constraint.
      *
      * `IGNORE` leaves such a row out with a warning, which ZTD does not simulate, so the statement is refused as
@@ -201,7 +211,7 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
      *
      * {@inheritDoc}
      */
-    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException
     {
         $name = $check->name ?? $tableName;
         if (!$altered && $this->ignoresRows($sql)) {
