@@ -58,20 +58,32 @@ final class MySqlQueryGuard
             StatementKind::Explain => $this->explainsWrite($statement) ? null : QueryKind::READ,
             StatementKind::Admin => str_starts_with($root ?? '', 'show_') ? QueryKind::READ : null,
             StatementKind::Insert, StatementKind::Replace, StatementKind::Update, StatementKind::Delete => QueryKind::WRITE_SIMULATED,
+            StatementKind::Session => $root === 'use' ? QueryKind::READ : null,
             StatementKind::Ddl => $root === 'truncate_stmt' ? QueryKind::WRITE_SIMULATED : null,
             StatementKind::ObjectCommand => $root === 'load_stmt' ? QueryKind::WRITE_SIMULATED : null,
             StatementKind::CreateTable, StatementKind::DropTable, StatementKind::AlterTable => QueryKind::DDL_SIMULATED,
             StatementKind::Merge, StatementKind::CreateView, StatementKind::DropView, StatementKind::CreateIndex,
-            StatementKind::DropIndex, StatementKind::Transaction, StatementKind::Session, StatementKind::Script => null,
+            StatementKind::DropIndex, StatementKind::Transaction, StatementKind::Script => null,
         };
     }
 
     /**
-     * Answers whether the statement reads only the physical schema, and so runs as written.
+     * Answers whether the statement reads only the physical schema, or switches the current database, and so runs as
+     * written.
      */
     public function runsAsWritten(Statement $statement): bool
     {
-        return in_array($statement->kind(), [StatementKind::Explain, StatementKind::Admin], true);
+        return in_array($statement->kind(), [StatementKind::Explain, StatementKind::Admin], true) || $this->switchesDatabase($statement);
+    }
+
+    /**
+     * Answers whether the statement is `USE`, which switches the session's current database.
+     *
+     * It runs as written: the server switches the database, or refuses a database it does not have.
+     */
+    public function switchesDatabase(Statement $statement): bool
+    {
+        return self::root($statement)?->name === 'use';
     }
 
     /**

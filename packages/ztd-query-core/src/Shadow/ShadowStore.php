@@ -49,6 +49,18 @@ class ShadowStore
     private array $initializedTables = [];
 
     /**
+     * The namespace the store reads and writes, such as the current database of a MySQL session.
+     */
+    private ?string $namespace = null;
+
+    /**
+     * The tables of the other namespaces, keyed by namespace.
+     *
+     * @var array<string, array{array<string, RowSet>, array<string, string>}>
+     */
+    private array $namespaces = [];
+
+    /**
      * Replaces every shadow row of a table.
      *
      * The caller's row keys and values are retained unchanged.
@@ -112,12 +124,66 @@ class ShadowStore
     }
 
     /**
-     * Remove all shadow data.
+     * Remove all shadow data, in every namespace.
      */
     public function clear(): void
     {
         $this->fixtures = [];
         $this->initializedTables = [];
+        $this->namespaces = [];
+    }
+
+    /**
+     * Makes the tables of a namespace the ones the store reads and writes.
+     *
+     * Tables are named within a namespace, so tables of the same name in two namespaces are distinct, as tables of
+     * the same name in two MySQL databases are. The tables of the other namespaces are kept. The store starts in
+     * the null namespace.
+     *
+     * @example Keep the tables of two databases apart
+     *     $store = new \ZtdQuery\Shadow\ShadowStore();
+     *     $store->useNamespace('a');
+     *     $store->set('users', [['id' => 1]]);
+     *     $store->useNamespace('b');
+     *     $store->get('users') // => []
+     *     $store->useNamespace('a');
+     *     $store->get('users') // => [['id' => 1]]
+     */
+    public function useNamespace(?string $namespace): void
+    {
+        if ($namespace === $this->namespace) {
+            return;
+        }
+        $this->namespaces[(string) $this->namespace] = [$this->fixtures, $this->initializedTables];
+        [$this->fixtures, $this->initializedTables] = $this->namespaces[(string) $namespace] ?? [[], []];
+        unset($this->namespaces[(string) $namespace]);
+        $this->namespace = $namespace;
+    }
+
+    /**
+     * Returns the namespace the store reads and writes.
+     */
+    public function namespace(): ?string
+    {
+        return $this->namespace;
+    }
+
+    /**
+     * Get all stored shadow tables of a namespace, which need not be the one the store reads and writes.
+     *
+     * @return array<string, array<int, Row>>
+     */
+    public function getAllIn(?string $namespace): array
+    {
+        if ($namespace === $this->namespace) {
+            return $this->getAll();
+        }
+        $tables = [];
+        foreach ($this->namespaces[(string) $namespace][0] ?? [] as $name => $rows) {
+            $tables[$name] = $rows->rows;
+        }
+
+        return $tables;
     }
 
     /**
@@ -131,14 +197,19 @@ class ShadowStore
     }
 
     /**
-     * Restore.
+     * Restore the tables of every namespace as the snapshot holds them.
+     *
+     * The store keeps reading and writing the namespace it reads and writes now.
      *
      * @param self $snapshot
      */
     public function restore(self $snapshot): void
     {
-        $this->fixtures = $snapshot->fixtures;
-        $this->initializedTables = $snapshot->initializedTables;
+        $namespaces = $snapshot->namespaces;
+        $namespaces[(string) $snapshot->namespace] = [$snapshot->fixtures, $snapshot->initializedTables];
+        [$this->fixtures, $this->initializedTables] = $namespaces[(string) $this->namespace] ?? [[], []];
+        unset($namespaces[(string) $this->namespace]);
+        $this->namespaces = $namespaces;
     }
 
     /**

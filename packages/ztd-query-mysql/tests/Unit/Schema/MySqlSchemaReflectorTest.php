@@ -113,4 +113,27 @@ final class MySqlSchemaReflectorTest extends TestCase
         $reflector = new MySqlSchemaReflector($connection);
         self::assertSame([], $reflector->reflectAll());
     }
+
+    public function testCurrentDatabaseReadsTheSessionsCurrentDatabase(): void
+    {
+        $statement = self::createStub(StatementInterface::class);
+        $statement->method('fetchAll')->willReturn([['ztd_database' => 'tenant_b']]);
+        $connection = self::createMock(ConnectionInterface::class);
+        $connection->expects(self::once())->method('query')->with('SELECT DATABASE() AS ztd_database')->willReturn($statement);
+
+        self::assertSame('tenant_b', (new MySqlSchemaReflector($connection))->currentDatabase());
+    }
+
+    public function testCurrentDatabaseIsNullWithoutOneOrWhenItCannotBeRead(): void
+    {
+        $none = self::createStub(StatementInterface::class);
+        $none->method('fetchAll')->willReturn([['ztd_database' => null]]);
+        $connection = self::createStub(ConnectionInterface::class);
+        $connection->method('query')->willReturn($none);
+        self::assertNull((new MySqlSchemaReflector($connection))->currentDatabase());
+
+        $failing = self::createStub(ConnectionInterface::class);
+        $failing->method('query')->willReturn(false);
+        self::assertNull((new MySqlSchemaReflector($failing))->currentDatabase());
+    }
 }

@@ -44,6 +44,8 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
 #[CoversClass(MySqlRewriter::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector::class)]
 #[UsesClass(MySqlColumnTypeMapper::class)]
 #[UsesClass(MySqlLoadDataProjector::class)]
 #[UsesClass(MySqlSchemaParser::class)]
@@ -376,6 +378,73 @@ final class MySqlRewriterTest extends TestCase
         $this->expectException(UnknownSchemaException::class);
 
         $rewriter->rewrite('INSERT INTO other.users (id, v) VALUES (1, 2)');
+    }
+
+    public function testRewriteReadsTheTablesOfTheDatabaseUseSwitchedTo(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $connection = new \Tests\Fake\FakeMySqlServer('a', ['a' => ['contacts'], 'b' => ['contacts']]);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE contacts (id INT PRIMARY KEY, name VARCHAR(30) NOT NULL)');
+        self::assertNotNull($definition);
+        $registry->register('contacts', $definition);
+        $store->set('contacts', [['id' => 1, 'name' => 'tenant-a']]);
+        $rewriter = new MySqlRewriter($store, $registry, null, $analyzer, null, new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector($connection, $analyzer));
+
+        $use = $rewriter->rewrite('USE b');
+        $connection->database = 'b';
+        $inB = $rewriter->rewrite('SELECT name FROM contacts')->sql();
+        $rewriter->rewrite('USE a');
+        $connection->database = 'a';
+        $inA = $rewriter->rewrite('SELECT name FROM contacts')->sql();
+
+        self::assertSame(QueryKind::READ, $use->kind());
+        self::assertSame('USE b', $use->sql());
+        self::assertStringNotContainsString('tenant-a', $inB);
+        self::assertStringContainsString('tenant-a', $inA);
+    }
+
+    public function testCurrentDatabaseChangedMakesTheRewriterFollowADatabaseTheClientSwitchedOutsideSql(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $connection = new \Tests\Fake\FakeMySqlServer('a', ['b' => ['contacts']]);
+        $store = new ShadowStore();
+        $store->set('contacts', [['id' => 1, 'name' => 'tenant-a']]);
+        $rewriter = new MySqlRewriter($store, new TableDefinitionRegistry(), null, $analyzer, null, new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector($connection, $analyzer));
+
+        $connection->database = 'b';
+        $rewriter->currentDatabaseChanged();
+        $sql = $rewriter->rewrite('SELECT name FROM contacts')->sql();
+
+        self::assertSame('b', $analyzer->database());
+        self::assertStringNotContainsString('tenant-a', $sql);
+    }
+
+    public function testRewriteRefusesATableOfADatabaseTheSessionSwitchedFrom(): void
+    {
+        $analyzer = new \ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $connection = new \Tests\Fake\FakeMySqlServer('a', ['b' => ['contacts']]);
+        $store = new ShadowStore();
+        $store->set('contacts', [['id' => 1, 'name' => 'tenant-a']]);
+        $rewriter = new MySqlRewriter($store, new TableDefinitionRegistry(), null, $analyzer, null, new \ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector($connection, $analyzer));
+        $rewriter->rewrite('USE b');
+        $connection->database = 'b';
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('Table a.contacts of a database other than the current one');
+        $rewriter->rewrite('SELECT name FROM a.contacts');
+    }
+
+    public function testRewriteMultipleRefusesStatementsAfterUse(): void
+    {
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+        self::assertSame(2, $rewriter->rewriteMultiple('SELECT 1; USE b')->count());
+
+        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('USE followed by other statements in one multi-statement');
+        $rewriter->rewriteMultiple('USE b; SELECT 1');
     }
 
     public function testRegisteredViewIsKnownAndMaterialized(): void

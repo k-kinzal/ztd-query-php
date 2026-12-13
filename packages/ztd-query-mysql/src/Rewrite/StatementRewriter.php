@@ -16,6 +16,7 @@ use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\RemovedTables;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\VisibleColumnRule;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
@@ -63,6 +64,7 @@ final class StatementRewriter
         private ViewDefinitionSet $views,
         private ShadowIdentityAllocator $identities,
         private CastRenderer $castRenderer,
+        private ?SessionDatabase $database = null,
     ) {
     }
 
@@ -96,11 +98,13 @@ final class StatementRewriter
             throw new UnsupportedSqlException($originalSql, 'Statement type not supported');
         }
         if ($this->guard->runsAsWritten($statement)) {
+            $this->database?->ranAsWritten($statement);
             return new RewritePlan($stmtSql, QueryKind::READ);
         }
         if ($this->guard->loadsData($statement)) {
             return $this->rewriteStatement((new MySqlLoadDataProjector($this->registry, $this->analyzer->decoder()))->project($statement, $stmtSql), $originalSql);
         }
+        $this->database?->assertNoTableOfAnotherDatabase($statement, $originalSql);
         if ($kind === QueryKind::READ || $kind === QueryKind::WRITE_SIMULATED) {
             (new RemovedTables($this->registry, $this->shadowStore, $this->views, $this->analyzer->database()))->assertNoneNamed($statement, $originalSql);
         }

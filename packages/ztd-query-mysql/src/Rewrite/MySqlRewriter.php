@@ -11,7 +11,9 @@ use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
 use ZtdQuery\Platform\MySql\Rewrite\Error\MySqlErrors;
+use ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
@@ -47,9 +49,13 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
     private TableDefinitionRegistry $registry;
     private StatementRewriter $statements;
     private ShadowIdentityAllocator $identities;
+    private SessionDatabase $database;
 
     /**
      * Binds the session state the rewrites read and change, and the analyzer that reads the server's SQL.
+     *
+     * With a reflector of the session's connection, the session follows the server's current database: the tables of
+     * each database are kept apart, and a statement reads and writes those of the database current when it runs.
      *
      * @visibility public
      * @example Bind schema and shadow data
@@ -62,21 +68,36 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
         ?ViewDefinitionSet $views = null,
         ?MySqlStatementAnalyzer $analyzer = null,
         ?CastRenderer $castRenderer = null,
+        ?MySqlSchemaReflector $reflector = null,
     ) {
         $this->analyzer = $analyzer ?? new MySqlStatementAnalyzer();
         $this->registry = $registry;
         $castRenderer ??= new MySqlCastRenderer();
+        $views ??= new ViewDefinitionSet();
         $this->identities = new ShadowIdentityAllocator();
+        $this->database = new SessionDatabase($this->analyzer, $shadowStore, $registry, $views, $reflector);
         $this->statements = new StatementRewriter(
             $this->analyzer,
             new MySqlQueryGuard($this->analyzer),
             new MySqlMutationResolver($shadowStore, $registry, $this->analyzer, $castRenderer),
             $registry,
             $shadowStore,
-            $views ?? new ViewDefinitionSet(),
+            $views,
             $this->identities,
             $castRenderer,
+            $this->database,
         );
+    }
+
+    /**
+     * Records that the client may have switched the session's current database outside SQL, as
+     * `mysqli::select_db()` and `mysqli::change_user()` do.
+     *
+     * The rewriter asks the server for its current database before it reads the next statement.
+     */
+    public function currentDatabaseChanged(): void
+    {
+        $this->database->changed();
     }
 
     /**
@@ -105,6 +126,7 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
      */
     public function rewrite(string $sql): RewritePlan
     {
+        $this->database->follow();
         $statements = $this->analyzer->split($sql);
         if ($statements === []) {
             throw new UnsupportedSqlException($sql, 'Empty or unparseable');
@@ -129,12 +151,16 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
      */
     public function rewriteMultiple(string $sql): MultiRewritePlan
     {
+        $this->database->follow();
         $statements = $this->splitStatements($sql);
         if ($statements === []) {
             throw new UnsupportedSqlException($sql, 'Empty or unparseable');
         }
         $plans = [];
         foreach ($statements as $statement) {
+            if ($this->database->pending()) {
+                throw new UnsupportedSqlException($sql, 'USE followed by other statements in one multi-statement');
+            }
             $plans[] = $this->statements->rewriteStatement($statement, $statement);
         }
         return new MultiRewritePlan($plans);
