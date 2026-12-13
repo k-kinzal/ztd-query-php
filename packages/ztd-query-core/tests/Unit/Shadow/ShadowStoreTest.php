@@ -129,6 +129,26 @@ class ShadowStoreTest extends TestCase
         self::assertSame([['id' => 1, 'payload' => 'A']], $store->get('logs'));
     }
 
+    public function testDeleteRemovesOneRowForEachRowDeleted(): void
+    {
+        $store = new ShadowStore();
+        $store->set('logs', [['k' => null, 'v' => 'a'], ['k' => null, 'v' => 'a'], ['k' => null, 'v' => 'b']]);
+
+        $store->delete('logs', [['k' => null, 'v' => 'a']], ['k', 'v']);
+
+        self::assertSame([['k' => null, 'v' => 'a'], ['k' => null, 'v' => 'b']], $store->get('logs'));
+    }
+
+    public function testDeleteFromATableWithoutAKeyRemovesOneIdenticalRowForEachRowDeleted(): void
+    {
+        $store = new ShadowStore();
+        $store->set('logs', [['v' => 'a'], ['v' => 'a'], ['v' => 'b']]);
+
+        $store->delete('logs', [['v' => 'a']], []);
+
+        self::assertSame([['v' => 'a'], ['v' => 'b']], $store->get('logs'));
+    }
+
     public function testUpdateReplacesMatchingRow(): void
     {
         $store = new ShadowStore();
@@ -224,6 +244,40 @@ class ShadowStoreTest extends TestCase
 
         self::assertSame([['id' => 2, 'total' => 200]], $store->get('order'));
     }
+    public function testUpdateIdentifiedUpdatesRowsTheKeyCannotTellApartOnceEach(): void
+    {
+        $store = new ShadowStore();
+        $store->set('logs', [['k' => null, 'v' => 'a'], ['k' => null, 'v' => 'a'], ['k' => null, 'v' => 'b']]);
+
+        $store->updateIdentified(
+            'logs',
+            [
+                ['identity' => ['k' => null, 'v' => 'a'], 'row' => ['k' => null, 'v' => 'b']],
+                ['identity' => ['k' => null, 'v' => 'a'], 'row' => ['k' => null, 'v' => 'b']],
+            ],
+            ['k', 'v'],
+        );
+
+        self::assertSame([['k' => null, 'v' => 'b'], ['k' => null, 'v' => 'b'], ['k' => null, 'v' => 'b']], $store->get('logs'));
+    }
+
+    public function testUpdateIdentifiedFindsEachRowByTheKeyItHadBeforeTheStatement(): void
+    {
+        $store = new ShadowStore();
+        $store->set('order', [['id' => 1, 'total' => 100], ['id' => 2, 'total' => 200]]);
+
+        $store->updateIdentified(
+            'order',
+            [
+                ['identity' => ['id' => 1], 'row' => ['id' => 2, 'total' => 100]],
+                ['identity' => ['id' => 2], 'row' => ['id' => 1, 'total' => 200]],
+            ],
+            ['id'],
+        );
+
+        self::assertSame([['id' => 2, 'total' => 100], ['id' => 1, 'total' => 200]], $store->get('order'));
+    }
+
     public function testSnapshotPreservesOpaqueValuesAndSparseKeysThroughUpdates(): void
     {
         $payload = new stdClass();
@@ -239,4 +293,17 @@ class ShadowStoreTest extends TestCase
         self::assertSame($rows, $store->get('users'));
     }
 
+    public function testUpdateIdentifiedFindsEachRowByTheKeyItHadBeforeAnyUpdate(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b'], ['id' => 3, 'name' => 'c']]);
+
+        $store->updateIdentified('t', [
+            ['row' => ['id' => 2, 'name' => 'a'], 'identity' => ['id' => 1]],
+            ['row' => ['id' => 3, 'name' => 'b'], 'identity' => ['id' => 2]],
+            ['row' => ['id' => 4, 'name' => 'c'], 'identity' => ['id' => 3]],
+        ], ['id']);
+
+        self::assertSame([['id' => 2, 'name' => 'a'], ['id' => 3, 'name' => 'b'], ['id' => 4, 'name' => 'c']], $store->get('t'));
+    }
 }

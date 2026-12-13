@@ -10,7 +10,9 @@ use SqlSemantics\Schema\ForeignKeyConstraint;
 use SqlSemantics\Schema\ReferentialAction as DeclaredAction;
 use SqlSemantics\Schema\TableDeclaration;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteColumnTypeMapper;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
+use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\ReferentialAction;
@@ -26,7 +28,8 @@ final class DeclaredTable
     /**
      * Converts the table declaration of a CREATE TABLE statement, or returns null for one without columns.
      *
-     * Defaults and generated expressions keep the text the statement wrote, parentheses included.
+     * Defaults and generated expressions keep the text the statement wrote, parentheses included. The columns of a
+     * STRICT table are declared strict.
      */
     public function definition(TableDeclaration $declaration, Statement $statement): ?TableDefinition
     {
@@ -42,14 +45,15 @@ final class DeclaredTable
         $defaults = [];
         $generated = [];
         $columnUnique = [];
+        $strict = $this->isStrict($statement);
         foreach ($declaration->columns as $column) {
             $columns[] = $column->name;
             $declared = $column->type->declaredType;
             if ($declared !== null && $declared !== '') {
                 $types[$column->name] = $declared;
-                $typed[$column->name] = (new SqliteColumnTypeMapper())->map($declared);
+                $typed[$column->name] = $this->typed($declared, $strict);
             }
-            if ($column->nullability === Nullability::NonNull || in_array($column->name, $declaration->primaryKey, true)) {
+            if ($column->nullability === Nullability::NonNull || $this->primaryKeyRejectsNull($declaration, $column->name, $declared, $strict)) {
                 $notNull[] = $column->name;
             }
             if ($column->defaultSpan !== null) {
@@ -74,7 +78,18 @@ final class DeclaredTable
             $this->identityStrategies($declaration, $types),
             $generated,
             $this->foreignKeys($declaration->foreignKeys),
+            checkConstraints: (new CheckExpressions())->of($declaration, $statement),
         );
+    }
+
+    /**
+     * Maps a declared type to its column declaration, strict when the table is STRICT.
+     */
+    public function typed(string $declared, bool $strict): ColumnDeclaration
+    {
+        $mapped = (new SqliteColumnTypeMapper())->map($declared);
+
+        return $strict ? new ColumnDeclaration($mapped->family, $mapped->nativeType, true) : $mapped;
     }
 
     /**
@@ -102,6 +117,39 @@ final class DeclaredTable
         }
 
         return $constraints;
+    }
+
+    /**
+     * Tells whether a column of the primary key refuses null.
+     *
+     * SQLite lets a rowid table hold null in its primary key, a long-standing quirk it keeps for compatibility; only
+     * a `STRICT` table, a `WITHOUT ROWID` table and the rowid alias, a lone `INTEGER PRIMARY KEY`, refuse it.
+     */
+    public function primaryKeyRejectsNull(TableDeclaration $declaration, string $column, ?string $declared, bool $strict = false): bool
+    {
+        if (!in_array($column, $declaration->primaryKey, true)) {
+            return false;
+        }
+
+        return $strict
+            || $declaration->implicitColumns === []
+            || (count($declaration->primaryKey) === 1 && strcasecmp($declared ?? '', 'INTEGER') === 0);
+    }
+
+    /**
+     * Tells whether the statement declares a `STRICT` table.
+     */
+    public function isStrict(Statement $statement): bool
+    {
+        foreach ($statement->tree()->find('table_option') as $option) {
+            foreach ($option->tokens() as $token) {
+                if (strcasecmp($token->text, 'STRICT') === 0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

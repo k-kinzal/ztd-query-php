@@ -66,7 +66,8 @@ final class MutationRowIdentity
      * Splits a row into the row itself and the key it used to have.
      *
      * A key column the statement did not change carries no old value, so its
-     * current one is the old one too.
+     * current one is the old one too. Old values carried for columns that are
+     * not asked for are taken off the row as well.
      *
      * @param Row $row Row as the rewritten statement read it back
      * @param list<string> $primaryKeys Columns that identify one row
@@ -88,6 +89,6 @@ final class MutationRowIdentity
             }
         }
 
-        return ['row' => $row, 'identity' => $identity];
+        return ['row' => $this->strip($row), 'identity' => $identity];
     }
 }

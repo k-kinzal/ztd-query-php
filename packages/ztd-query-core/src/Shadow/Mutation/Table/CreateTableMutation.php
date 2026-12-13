@@ -9,10 +9,15 @@ use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\ShadowTableState;
 
 /**
  * Applies CREATE TABLE operation to the virtual schema.
  * This mutation registers a new table in the TableDefinitionRegistry.
+ *
+ * A created table starts empty. Rows the shadow holds under the name from
+ * writes to a table nothing declared are not the new table's rows, so they are
+ * cleared; rows a caller set up as the table's fixture are kept.
  */
 final class CreateTableMutation implements ShadowMutation
 {
@@ -61,6 +66,9 @@ final class CreateTableMutation implements ShadowMutation
             $this->registry->register($this->tableName, $this->definition);
         }
 
+        if ($store->state($this->tableName) === ShadowTableState::Materialized) {
+            $store->set($this->tableName, []);
+        }
         $store->ensure($this->tableName);
     }
 

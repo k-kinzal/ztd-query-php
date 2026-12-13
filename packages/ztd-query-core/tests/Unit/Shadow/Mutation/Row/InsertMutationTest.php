@@ -296,4 +296,29 @@ final class InsertMutationTest extends TestCase
             ['email' => 'alice@example.com', 'status' => 'inactive'],
         ], $store->get('users'));
     }
+
+    public function testApplyIgnoringOnlyTheConflictTargetStillRefusesARowThatRepeatsAnotherKey(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], ['code_UNIQUE' => ['code']]);
+        $mutation = new InsertMutation('t', ['id'], true, $definition, 'INSERT INTO t VALUES (1, \'Z\'), (2, \'A\') ON CONFLICT (id) DO NOTHING', true, CandidateKeySet::fromSchema(['id']));
+
+        $this->expectException(DuplicateKeyException::class);
+        $this->expectExceptionMessage("Duplicate entry ''A'' for key 'code_UNIQUE' in table 't'.");
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'Z'], ['id' => 2, 'code' => 'A']]);
+    }
+
+    public function testApplyIgnoringOnlyTheConflictTargetSkipsARowThatConflictsOnIt(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'code' => 'A']]);
+        $definition = new TableDefinition(['id', 'code'], [], ['id'], ['id', 'code'], ['code_UNIQUE' => ['code']]);
+        $mutation = new InsertMutation('t', ['id'], true, $definition, 'INSERT INTO t VALUES (1, \'A\'), (2, \'B\') ON CONFLICT (id) DO NOTHING', true, CandidateKeySet::fromSchema(['id']));
+
+        $mutation->apply($store, [['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']]);
+
+        self::assertSame([['id' => 1, 'code' => 'A'], ['id' => 2, 'code' => 'B']], $store->get('t'));
+    }
 }

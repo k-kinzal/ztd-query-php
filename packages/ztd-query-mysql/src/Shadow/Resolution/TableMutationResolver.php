@@ -13,15 +13,18 @@ use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Schema\Create\CheckConstraints;
 use ZtdQuery\Platform\MySql\Schema\Create\DeclaredTable;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlterActions;
+use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlteredChecks;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlteredTable;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\DropTablesMutation;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Schema\ColumnDeclaration as ColumnType;
 use ZtdQuery\Schema\ColumnTypeFamily;
+use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
@@ -54,7 +57,7 @@ final class TableMutationResolver
      *
      * @throws UnsupportedSqlException When the table exists and the statement does not say IF NOT EXISTS.
      * @throws UnknownSchemaException When the table LIKE copies does not exist.
-     * @throws InvalidStatementException When the table would have no column.
+     * @throws InvalidStatementException When the table would have no column, or two CHECK constraints share a name.
      */
     public function resolveCreateTable(Statement $statement, SchemaEffect $effect, string $sql): ShadowMutation
     {
@@ -72,7 +75,13 @@ final class TableMutationResolver
             if (!$this->registry->has($sourceName)) {
                 throw new UnknownSchemaException($sql, $sourceName, 'table');
             }
-            return new CreateTableLikeMutation($tableName, $sourceName, $this->registry, $effect->conditional);
+            return new CreateTableLikeMutation(
+                $tableName,
+                $sourceName,
+                $this->registry,
+                $effect->conditional,
+                static fn (TableDefinition $source): TableDefinition => $source->withCheckConstraints(CheckConstraints::copied($source->checkConstraints, $tableName)),
+            );
         }
         $declaration = $effect->declaration;
         $columns = array_map(static fn (ColumnDeclaration $column): string => $column->name, $declaration->columns ?? []);
@@ -85,7 +94,10 @@ final class TableMutationResolver
         if ($columns === []) {
             throw new InvalidStatementException($sql, 'no_visible_column', 'A table must have at least one visible column.');
         }
-        return new CreateTableMutation($tableName, (new MySqlSchemaParser($this->analyzer))->fromStatement($statement), $this->registry, $sql, $effect->conditional);
+        $definition = (new MySqlSchemaParser($this->analyzer))->fromStatement($statement);
+        (new AlteredChecks(new CheckConstraints($this->analyzer)))->distinct($definition->checkConstraints ?? [], $sql);
+
+        return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $effect->conditional);
     }
 
     /**
@@ -135,6 +147,8 @@ final class TableMutationResolver
      *
      * @throws UnknownSchemaException When the table does not exist.
      * @throws UnsupportedSqlException When the table was dropped, or an action is one ZTD does not simulate.
+     * @throws InvalidStatementException When a CHECK constraint names a column the statement drops or renames, or
+     *         two CHECK constraints share a name.
      */
     public function resolveAlterTable(Statement $statement, SchemaEffect $effect, AnalysisContext $context, string $sql): AlterTableMutation
     {
@@ -149,6 +163,14 @@ final class TableMutationResolver
         if ($altered === null || $definition === null) {
             throw new UnsupportedSqlException($sql, 'ALTER TABLE would remove every column');
         }
+        $checks = new AlteredChecks(new CheckConstraints($this->analyzer));
+        $definition = $definition->withCheckConstraints($checks->distinct(CheckConstraints::renamedWithTable($checks->afterColumnChanges(
+            $definition->checkConstraints,
+            $before->columns,
+            $effect->droppedColumns,
+            $effect->renamedColumns,
+            $sql,
+        ), $tableName, $targetName), $sql));
         return new AlterTableMutation(
             $sql,
             $tableName,

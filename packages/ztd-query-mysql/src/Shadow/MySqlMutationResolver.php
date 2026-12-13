@@ -56,7 +56,7 @@ final class MySqlMutationResolver
         $tables = new Resolution\TableMutationResolver($this->registry, $this->analyzer, $this->castRenderer);
         return match (true) {
             $write instanceof InsertClause => (new Resolution\InsertMutationResolver($this->registry))->resolveInsert($statement, $write, $sql),
-            $write instanceof UpdateClause => $rows->resolveUpdate($write->targets, $sql),
+            $write instanceof UpdateClause => $rows->resolveUpdate($write->targets, $sql, $this->ignores($statement)),
             $write instanceof DeleteClause => $rows->resolveDelete($write->targets, $sql),
             $statement->tree()->find('truncate_stmt') !== [] => $tables->resolveTruncate($statement, $sql),
             $effect === null => null,
@@ -65,5 +65,19 @@ final class MySqlMutationResolver
             $statement->kind() === StatementKind::AlterTable => $tables->resolveAlterTable($statement, $effect, $context ?? $this->analyzer->semantics()->context([]), $sql),
             default => null,
         };
+    }
+
+    /**
+     * Reports whether a write carries the `IGNORE` modifier, which turns the errors it would raise into warnings.
+     */
+    public function ignores(Statement $statement): bool
+    {
+        foreach ($statement->tree()->find('opt_ignore') as $modifier) {
+            if ($modifier->tokens() !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

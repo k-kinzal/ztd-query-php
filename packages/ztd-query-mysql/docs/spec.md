@@ -223,6 +223,25 @@ ZTD manages DDL virtually within SchemaRegistry. Physical database schema is nev
 Several actions in one statement apply in order, as MySQL applies them. A column that is renamed, redefined or added
 takes its value from the column it replaces, cast to its new type, or its default.
 
+The rows the table already holds are checked against what it declares afterwards, as MySQL checks them when it copies
+the table, and a statement they break is refused and leaves the table and its definition as they were:
+
+- A NULL in a column that has become NOT NULL (`MODIFY`, `CHANGE`, or `ADD PRIMARY KEY` over a nullable column) is
+  refused with `NotNullViolationException`, where MySQL refuses with error 1138 (`Invalid use of NULL value`). An
+  added NOT NULL column without a default holds MySQL's implicit default (0, the empty string, the first ENUM member,
+  the JSON null, midnight for a TIME, the zero timestamp for a TIMESTAMP); a DATE, DATETIME or spatial column has no
+  implicit default a strict server accepts, so adding one to a table that holds a row is refused too.
+- A row repeating another on a primary or unique key the table now has is refused with `DuplicateKeyException`,
+  where MySQL refuses with error 1062. Rows are checked in the order they are held, each for a NULL first, so a
+  statement breaking both is refused for whichever the first offending row breaks. A key with a NULL in it repeats
+  nothing.
+- A foreign key the statement adds is checked against the rows of the table it references, and a row referencing no
+  row is refused with `ForeignKeyViolationException`, where MySQL refuses with error 1452.
+
+ZTD checks as a strict `sql_mode` and `foreign_key_checks = 1` do; it does not model a non-strict mode, which fills
+the implicit default instead of refusing a NULL, nor `SET foreign_key_checks = 0`. Values are compared as PHP compares
+them, so two strings a case-insensitive collation treats as equal are not a repetition to ZTD.
+
 **Unsupported Operations:**
 - Plain, FULLTEXT and SPATIAL index operations (`ADD INDEX`, `ADD KEY`, `DROP INDEX` of an index that is not a unique key, `RENAME INDEX`)
 - `ORDER BY`, `CONVERT TO CHARACTER SET`, `ENGINE = ...` and other table options
@@ -414,6 +433,12 @@ ZTD manages both virtual schema (SchemaRegistry) and virtual data (ShadowStore).
 | DROP TABLE unknown_table | ZTD | `SchemaNotFoundException` |
 | ALTER TABLE unknown_table | ZTD | `SchemaNotFoundException` |
 
+An `INSERT` or `REPLACE` into a table the session does not know, in any form, is reported as `UnknownSchemaException` and handled as configured by `unknownSchemaBehavior`: passed through, MySQL refuses it itself (`42S02`, error 1146). ZTD never simulates rows into a table nothing declared.
+
+#### Dropped Table
+
+A table dropped in the session is gone for the session, whatever the physical database still holds under its name. A statement that reads or writes it (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, also through a join or a subquery) is refused whatever `unknownSchemaBehavior` says, as MySQL refuses a table that does not exist: `Table '<database>.<table>' doesn't exist` (SQLSTATE `42S02`, error 1146), or `No database selected` (`3D000`, error 1046) without a current database. The refusal is a `RemovedTableException`, which carries the SQLSTATE and the error code. A later `CREATE TABLE` of the name creates an empty table.
+
 **Design Decision:** ZTD requires all referenced tables to be registered in SchemaRegistry. If a table schema is not found, ZTD throws `SchemaNotFoundException` before query execution.
 
 **Example:**
@@ -504,8 +529,14 @@ ZTD converts INSERT/UPDATE/DELETE to SELECT queries (Result Select Query). Since
 |----------|-----------|----------|
 | Duplicate key in fixture data | ZTD | `DuplicateKeyException` |
 | INSERT conflicts with existing fixture | ZTD | `DuplicateKeyException` |
+| UPDATE moves a row onto a key another row holds | ZTD | `DuplicateKeyException` |
+| `ON DUPLICATE KEY UPDATE` moves the row onto a key another row holds | ZTD | `DuplicateKeyException` |
+| `UPDATE IGNORE` row that would repeat a key | ZTD | Row left unchanged, not counted |
+| `INSERT IGNORE ... ON DUPLICATE KEY UPDATE` update that would repeat a key | ZTD | Row left unchanged |
 
 **Design Decision:** ZTD checks for duplicates against existing fixture data before Result Select transformation. If a duplicate is found, transformation is aborted and an exception is thrown.
+
+An UPDATE is checked row by row, in the order the rows are read back, as InnoDB checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id + 1 ORDER BY id DESC` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
 
 **Example:**
 ```sql
@@ -541,16 +572,30 @@ INSERT INTO users (id, department_id) VALUES (1, 999)
 |----------|-----------|----------|
 | INSERT with NULL in NOT NULL column | ZTD | `NotNullViolationException` |
 | UPDATE setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
+| `ON DUPLICATE KEY UPDATE` setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
+
+With `IGNORE`, MySQL writes the column's implicit default in place of the NULL and warns; ZTD does not model the implicit default and keeps the NULL.
 
 **Design Decision:** ZTD validates NOT NULL constraints using SchemaRegistry metadata.
 
 #### CHECK Constraint (MySQL 8.0.16+)
 
-| Status | Behavior |
-|--------|----------|
-| Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception) |
+| Scenario | Detection | Behavior |
+|----------|-----------|----------|
+| INSERT, REPLACE, UPDATE or ON DUPLICATE KEY UPDATE writing a row that breaks a constraint | Database | Refused: `Check constraint '<name>' is violated.` (SQLSTATE `HY000`, error 3819) |
+| ALTER TABLE adding a constraint, or a column with one, that a row of the table breaks | Database | Refused with the same error |
+| A constraint whose condition is NULL for the row | Database | The row is kept, as MySQL keeps it |
+| A constraint declared `NOT ENFORCED` | - | Not evaluated, as MySQL does not evaluate it |
+| INSERT IGNORE or UPDATE IGNORE writing a row that breaks a constraint | ZTD | Refused as unsupported: MySQL leaves the row out with a warning, which ZTD does not simulate |
 
-**Design Decision:** CHECK constraint evaluation requires SQL expression interpretation, which is out of scope.
+**Design Decision:** ZTD does not interpret the condition itself. After a statement is simulated, ZTD asks the database whether the rows the table now holds keep its enforced constraints, with one query over the shadowed table. MySQL evaluates the constraints in the order of their names, ignoring case, and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
+
+The constraints are read from `CREATE TABLE`, `ALTER TABLE` and, for a table the session did not create, from the physical table. An unnamed constraint gets the name MySQL gives it: `<table>_chk_<n>`, numbered from 1 in declaration order by `CREATE TABLE`, and after the highest number the table holds by `ALTER TABLE`. As in MySQL:
+
+- `CREATE TABLE ... LIKE` copies the constraints and renames each `<new table>_chk_<n>`, in the order of their names.
+- A statement giving two constraints of a table the same name is refused: `Duplicate check constraint name '<name>'.` (error 3822).
+- Dropping a column drops a constraint that names only that column. Dropping or renaming a column any other constraint names is refused: `Check constraint '<name>' uses column '<column>', hence column cannot be dropped or renamed.` (error 3959).
+- `ALTER TABLE ... RENAME TO` renames each constraint whose name begins with `<old table>_chk_`, in the same case, to begin with `<new table>_chk_`.
 
 ### Data Type Errors
 
@@ -580,6 +625,16 @@ SELECT
 -- '123' is successfully converted to 123
 -- 'not_a_number' would cause: PDOException: Truncated incorrect INTEGER value
 ```
+
+An UPDATE, and the assignments of ON DUPLICATE KEY UPDATE, cast what they assign in the same way, so `UPDATE t SET i = 1.6`
+on an INT column stores 2, and an assignment that reads a column assigned before it reads the converted value. An
+UPDATE that leaves a row as it was once converted, such as `UPDATE t SET y = 26` on a row whose YEAR column holds 2026,
+changes no row.
+
+A YEAR column is cast to YEAR: a two-digit year is the year MySQL stores for it (`26` is 2026, `75` is 1975, the
+integer `0` is 0000 and the string `'0'` is 2000). The shadow rows of a table with a YEAR column read as a YEAR column:
+it compares with a two-digit year as MySQL does (`WHERE y = 26` matches 2026), and the driver returns it as MySQL
+returns a YEAR column (`'2026'`, `'0000'`).
 
 ### Syntax Errors
 

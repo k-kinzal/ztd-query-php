@@ -40,8 +40,12 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(MysqliStatementPropertyReader::class)]
 #[UsesClass(MysqliResultProcessor::class)]
 #[UsesClass(MysqliResultStatement::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 #[UsesClass(MysqliResultColumnExtractor::class)]
 #[UsesClass(ZtdMysqliException::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Session\MultiQueryExecution::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection::class)]
 final class ZtdMysqliStatementTest extends TestCase
 {
     #[DataProvider('providerReadPlans')]
@@ -121,7 +125,7 @@ final class ZtdMysqliStatementTest extends TestCase
         }
     }
 
-    public function testGet_resultConsumesTheCachedNativeResultOnce(): void
+    public function testGet_resultAnswersFalseAfterASimulatedWriteAsNativeDoesForAWrite(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
         $endpoint = $container->getData(Endpoint::class);
@@ -134,8 +138,8 @@ final class ZtdMysqliStatementTest extends TestCase
             self::assertInstanceOf(mysqli_stmt::class, $native);
             $statement = new ZtdMysqliStatement($native, $executor, new RewritePlan('SELECT 7 AS id', QueryKind::WRITE_SIMULATED, new InsertMutation('items')));
             self::assertTrue($statement->execute());
-            self::assertInstanceOf(mysqli_result::class, $statement->get_result());
             self::assertFalse($statement->get_result());
+            self::assertSame([['id' => 7]], $store->get('items'));
         } finally {
             $connection->close();
         }
@@ -453,7 +457,9 @@ final class ZtdMysqliStatementTest extends TestCase
         try {
             $connection->set_charset('utf8mb4');
             $store = new ShadowStore();
-            $executor = \Tests\Fake\QueryExecutorBuilder::create(self::createStub(SqlRewriter::class), $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
+            $rewriter = self::createStub(SqlRewriter::class);
+            $rewriter->method('rewrite')->willReturn(new RewritePlan('SELECT 42 AS value', QueryKind::READ));
+            $executor = \Tests\Fake\QueryExecutorBuilder::create($rewriter, $store, new ResultSelectRunner(), ZtdConfig::default(), self::createStub(ConnectionInterface::class), resultColumnTypeResolver: new MySqlResultColumnTypeResolver());
             $native = $connection->prepare('SELECT 1');
             self::assertInstanceOf(mysqli_stmt::class, $native);
             $statement = new ZtdMysqliStatement($native, $executor, null);
@@ -537,4 +543,27 @@ final class ZtdMysqliStatementTest extends TestCase
         }
     }
 
+    public function testPrepareRewritesTheStatementForTheSession(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $connection = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $connection->set_charset('utf8mb4');
+        $connection->query('CREATE TABLE items (id INT PRIMARY KEY)');
+        try {
+            $executor = (new \ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution($connection))->executor();
+            $statement = new ZtdMysqliStatement($connection->stmt_init(), $executor, null);
+            self::assertTrue($statement->prepare('INSERT INTO items VALUES (7)'));
+            self::assertTrue($statement->execute());
+            self::assertSame(1, $statement->ztdAffectedRows());
+            self::assertTrue($statement->prepare('SELECT id FROM items'));
+            self::assertTrue($statement->execute());
+            $result = $statement->get_result();
+            self::assertInstanceOf(mysqli_result::class, $result);
+            self::assertSame([['id' => 7]], $result->fetch_all(MYSQLI_ASSOC));
+        } finally {
+            $connection->query('DROP TABLE items');
+            $connection->close();
+        }
+    }
 }

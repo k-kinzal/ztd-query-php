@@ -10,9 +10,13 @@ use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\UpsertClause;
 use SqlSemantics\Platform\MySql\Statement;
 use SqlSemantics\Span;
+use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
+use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
+use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Shadow\Mutation\UpsertMutationRow;
 
 /**
@@ -35,20 +39,27 @@ final class UpsertProjection
     private MySqlIdentifierQuoter $quoter;
 
     /**
-     * Binds the statement the assignments are read from.
+     * Binds the statement the assignments are read from and the renderer of casts.
      */
-    public function __construct(private Statement $statement, private SourceText $source, private StatementTokens $tokens)
-    {
+    public function __construct(
+        private Statement $statement,
+        private SourceText $source,
+        private StatementTokens $tokens,
+        private CastRenderer $castRenderer = new MySqlCastRenderer(),
+    ) {
         $this->quoter = new MySqlIdentifierQuoter();
     }
 
     /**
      * Returns the incoming rows with what each would change, when the table has a key to collide on.
      *
+     * An assigned value is converted to the type of the column it is assigned, as MySQL stores it.
+     *
      * @param list<string> $tableColumns
      * @param list<list<string>> $candidateKeys
+     * @param array<string, ColumnDeclaration> $columnTypes Types by column, as the table holds them
      */
-    public function of(WriteSelect $incoming, InsertClause $insert, UpsertClause $upsert, string $table, array $tableColumns, array $candidateKeys): WriteSelect
+    public function of(WriteSelect $incoming, InsertClause $insert, UpsertClause $upsert, string $table, array $tableColumns, array $candidateKeys, array $columnTypes = []): WriteSelect
     {
         if ($upsert->assignments === [] || $candidateKeys === []) {
             return $incoming;
@@ -63,19 +74,49 @@ final class UpsertProjection
         $codec = new UpsertMutationRow();
         $assigned = [];
         foreach ($upsert->assignments as $index => $assignment) {
-            $value = $assignment->isDefault ? 'DEFAULT(' . $existingAlias . '.' . $this->quoter->quote($assignment->column) . ')' : $this->bound($assignment->valueSpan, $insert, $upsert, $assigned);
-            $assigned[strtolower($assignment->column)] = $value;
-            $selects[] = '(SELECT ' . $value . ' ' . $existing . ') AS ' . $this->quoter->quote($codec->valueColumn($index));
+            $value = $assignment->isDefault ? 'DEFAULT(' . $existingAlias . '.' . $this->quoter->quote($assignment->column) . ')' : $this->bound($assignment->valueSpan, $insert, $upsert, $assigned, $columnTypes);
+            $type = $this->typeOf($assignment->column, $columnTypes);
+            $assigned[strtolower($assignment->column)] = $type === null ? $value : $this->castRenderer->renderCast($value, $type);
+            $stored = $type === null ? $value : (new ColumnStorage($this->castRenderer))->render($value, $type);
+            $selects[] = '(SELECT ' . $stored . ' ' . $existing . ') AS ' . $this->quoter->quote($codec->valueColumn($index));
         }
         return new WriteSelect('SELECT ' . implode(', ', $selects) . ' FROM (' . $incoming->select . ') AS ' . $incomingAlias, $incoming->ctes);
+    }
+
+    /**
+     * Returns a column of the incoming row, read as the column's type.
+     *
+     * @param array<string, ColumnDeclaration> $columnTypes
+     */
+    public function incoming(string $column, array $columnTypes): string
+    {
+        $read = $this->quoter->quote(self::INCOMING) . '.' . $this->quoter->quote($column);
+        $type = $this->typeOf($column, $columnTypes);
+        return $type === null ? $read : (new ColumnStorage($this->castRenderer))->read($read, $type);
+    }
+
+    /**
+     * Returns the type of a column, named as an assignment names it, or null when the table does not say.
+     *
+     * @param array<string, ColumnDeclaration> $columnTypes
+     */
+    public function typeOf(string $column, array $columnTypes): ?ColumnDeclaration
+    {
+        foreach ($columnTypes as $name => $type) {
+            if (strcasecmp($name, $column) === 0) {
+                return $type;
+            }
+        }
+        return null;
     }
 
     /**
      * Returns an assignment's expression reading the existing and the incoming row.
      *
      * @param array<string, string> $assigned Expressions of the columns assigned before, by lowercased name
+     * @param array<string, ColumnDeclaration> $columnTypes Types by column, as the table holds them
      */
-    public function bound(Span $span, InsertClause $insert, UpsertClause $upsert, array $assigned): string
+    public function bound(Span $span, InsertClause $insert, UpsertClause $upsert, array $assigned, array $columnTypes = []): string
     {
         $edits = [];
         $incoming = [];
@@ -85,14 +126,14 @@ final class UpsertProjection
             if ($first instanceof Token && $first->name === 'VALUES' && $span->contains($nodeSpan)) {
                 $column = $this->statement->columnReferencesIn($nodeSpan)[0] ?? null;
                 $incoming[] = $nodeSpan;
-                $edits[] = [$nodeSpan, $this->quoter->quote(self::INCOMING) . '.' . $this->quoter->quote($column->column->name ?? $column->name ?? '')];
+                $edits[] = [$nodeSpan, $this->incoming($column->column->name ?? $column->name ?? '', $columnTypes)];
             }
         }
         foreach ($this->statement->columnReferencesIn($span) as $column) {
             if ($column->scopeId !== $insert->scopeId || $this->inside($column->span, $incoming)) {
                 continue;
             }
-            $edit = $this->edit($column, $insert, $upsert, $assigned);
+            $edit = $this->edit($column, $insert, $upsert, $assigned, $columnTypes);
             if ($edit !== null) {
                 $edits[] = [$column->span, $edit];
             }
@@ -104,15 +145,16 @@ final class UpsertProjection
      * Returns what a column reference in an assignment is read as, or null to leave it as written.
      *
      * @param array<string, string> $assigned
+     * @param array<string, ColumnDeclaration> $columnTypes
      */
-    public function edit(ColumnReference $column, InsertClause $insert, UpsertClause $upsert, array $assigned): ?string
+    public function edit(ColumnReference $column, InsertClause $insert, UpsertClause $upsert, array $assigned, array $columnTypes = []): ?string
     {
         $name = $column->column->name ?? $column->name;
         $alias = $upsert->rowAlias;
         $readsIncoming = ($alias !== null && $column->qualifier !== null && strcasecmp($column->qualifier, $alias) === 0)
             || ($column->qualifier === null && $this->isAliasColumn($column->name, $upsert));
         if ($readsIncoming) {
-            return $this->quoter->quote(self::INCOMING) . '.' . $this->quoter->quote($name);
+            return $this->incoming($name, $columnTypes);
         }
         if ($column->qualifier !== null && strcasecmp($column->qualifier, $insert->target->name->name) !== 0) {
             return null;

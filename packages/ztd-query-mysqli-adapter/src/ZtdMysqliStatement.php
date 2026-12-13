@@ -40,7 +40,7 @@ use ZtdQuery\Rewrite\RewritePlan;
  *     $ztd->query('SELECT name FROM contacts')->fetch_all(MYSQLI_ASSOC) // => [['name' => 'Alice']]
  *     $native->query('SELECT name FROM contacts')->fetch_all(MYSQLI_ASSOC) // => []
  *     $native->query('DROP TABLE contacts');
- *     $container->stop();
+ *     $native->close();
  */
 final class ZtdMysqliStatement extends MysqliStatementBindingBridge
 {
@@ -258,11 +258,15 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
 
     /**
      * {@inheritDoc}
+     *
+     * The statement is prepared with the SQL ZTD rewrites it to, as ZtdMysqli::prepare() does.
+     *
+     * @throws ZtdMysqliException When ZTD cannot rewrite the statement.
      */
     #[Override]
     public function prepare(string $query): bool
     {
-        return $this->execution->native()->prepare($query);
+        return $this->execution->prepare($query);
     }
 
     /**

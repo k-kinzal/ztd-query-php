@@ -4,18 +4,24 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite;
 
+use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
+use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
 use ZtdQuery\Platform\MySql\Sql\Transaction\MySqlTransactionStatementParser;
 use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
+use ZtdQuery\Rewrite\CheckConstraintDialect;
+use ZtdQuery\Rewrite\FirstBrokenCheckSelect;
 use ZtdQuery\Rewrite\MultiRewritePlan;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Rewrite\SqlRewriter;
+use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\ShadowStore;
@@ -32,7 +38,7 @@ use ZtdQuery\Sql\TransactionStatement;
  *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
-final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter
+final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect
 {
     private MySqlStatementAnalyzer $analyzer;
     private StatementRewriter $statements;
@@ -168,5 +174,55 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter
     public function emptyResultSelect(): string
     {
         return 'SELECT 1 FROM DUAL WHERE FALSE';
+    }
+    /**
+     * Asks MySQL which CHECK constraint of a table the session's rows break first.
+     *
+     * MySQL evaluates the constraints of a table in the order of their names, ignoring case.
+     *
+     * {@inheritDoc}
+     */
+    public function checkQuery(string $tableName, array $checks): string
+    {
+        uksort($checks, static function (int $a, int $b) use ($checks): int {
+            $order = strcasecmp($checks[$a]->name ?? '', $checks[$b]->name ?? '');
+
+            return $order !== 0 ? $order : $a <=> $b;
+        });
+
+        return $this->rewrite((new FirstBrokenCheckSelect())->select((new MySqlIdentifierQuoter())->quote($tableName), $checks))->sql();
+    }
+
+    /**
+     * Refuses a statement as MySQL refuses a row breaking a CHECK constraint: error 3819 naming the constraint.
+     *
+     * `IGNORE` leaves such a row out with a warning, which ZTD does not simulate, so the statement is refused as
+     * unsupported instead.
+     *
+     * {@inheritDoc}
+     */
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    {
+        $name = $check->name ?? $tableName;
+        if (!$altered && $this->ignoresRows($sql)) {
+            return new UnsupportedSqlException($sql, 'IGNORE leaving out a row that breaks a CHECK constraint');
+        }
+
+        return new CheckViolationException($sql, $tableName, $name, sprintf("Check constraint '%s' is violated.", $name), 'HY000', 3819);
+    }
+
+    /**
+     * Answers whether a write leaves out the rows that break a constraint, with `IGNORE`.
+     */
+    public function ignoresRows(string $sql): bool
+    {
+        $statement = $this->analyzer->analyze($sql);
+        foreach ($statement === null ? [] : $statement->tree()->find('opt_ignore') as $modifier) {
+            if ($modifier->tokens() !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

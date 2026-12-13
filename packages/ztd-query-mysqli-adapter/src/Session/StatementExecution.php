@@ -7,6 +7,7 @@ namespace ZtdQuery\Adapter\Mysqli\Session;
 use mysqli_result;
 use mysqli_stmt;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
+use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\ExecuteResult;
 use ZtdQuery\QueryExecutor;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -20,12 +21,11 @@ final class StatementExecution
 {
     private ?ExecuteResult $result = null;
 
-    private mysqli_result|false|null $cachedMysqliResult = null;
 
     /**
      * Retain the native statement and its shadow execution plan.
      */
-    public function __construct(private readonly mysqli_stmt $delegate, private readonly QueryExecutor $executor, private readonly ?RewritePlan $plan)
+    public function __construct(private readonly mysqli_stmt $delegate, private readonly QueryExecutor $executor, private ?RewritePlan $plan)
     {
     }
 
@@ -83,8 +83,11 @@ final class StatementExecution
         if (!$this->delegate->execute($params)) {
             return false;
         }
-        $this->cachedMysqliResult = $this->delegate->get_result();
-        $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $this->cachedMysqliResult, $this->delegate->affected_rows);
+        $native = $this->delegate->get_result();
+        $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $native, $this->delegate->affected_rows);
+        if ($native instanceof mysqli_result) {
+            $native->free();
+        }
         return $this->result->isSuccess();
     }
 
@@ -93,13 +96,6 @@ final class StatementExecution
      */
     public function getResult(): mysqli_result|false
     {
-        if ($this->cachedMysqliResult !== null) {
-            $result = $this->cachedMysqliResult;
-            $this->cachedMysqliResult = null;
-
-            return $result;
-        }
-
         if ($this->result !== null && !$this->result->isPassthrough()) {
             if (!$this->result->hasResultSet()) {
                 return false;
@@ -121,6 +117,31 @@ final class StatementExecution
         }
 
         return $this->delegate->fetch();
+    }
+
+    /**
+     * Prepare a statement, as mysqli_stmt::prepare() does, with the SQL ZTD rewrites it to.
+     *
+     * @throws ZtdMysqliException When ZTD cannot rewrite the statement.
+     */
+    public function prepare(string $query): bool
+    {
+        $this->result = null;
+        $this->plan = null;
+        if (!$this->executor->session()->isEnabled()) {
+            return $this->delegate->prepare($query);
+        }
+        try {
+            $plan = $this->executor->rewrite($query);
+        } catch (DatabaseException $e) {
+            throw new ZtdMysqliException($e->getMessage(), 0, $e);
+        }
+        if (!$this->delegate->prepare($plan->sql())) {
+            return false;
+        }
+        $this->plan = $plan;
+
+        return true;
     }
 
     /**

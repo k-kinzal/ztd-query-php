@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Sqlite;
 
 use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
@@ -63,9 +64,10 @@ final class AlterTableTest extends TestCase
         self::assertNotFalse($physicalTarget);
         self::assertFalse($physicalTarget->fetchColumn());
 
-        $oldTable = $ztdPdo->query('SELECT * FROM source_table');
-        self::assertNotFalse($oldTable);
-        self::assertSame([], $oldTable->fetchAll());
+        $this->expectException(PDOException::class);
+        $this->expectExceptionMessage('no such table: source_table');
+
+        $ztdPdo->query('SELECT * FROM source_table');
     }
 
     public function testRenameAndDropColumnMigrateStoredRows(): void

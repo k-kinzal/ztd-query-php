@@ -58,6 +58,30 @@ final class CreateTableMutationTest extends TestCase
         self::assertSame([], $store->get('users'));
     }
 
+    public function testApplyClearsRowsWrittenBeforeTheTableWasDeclared(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $store = new ShadowStore();
+        $store->insert('users', [['id' => 3]]);
+
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        (new CreateTableMutation('users', $definition, $registry, 'fixture statement'))->apply($store, []);
+
+        self::assertSame([], $store->get('users'));
+    }
+
+    public function testApplyKeepsFixtureRowsSetUpForTheTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 3]]);
+
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        (new CreateTableMutation('users', $definition, $registry, 'fixture statement'))->apply($store, []);
+
+        self::assertSame([['id' => 3]], $store->get('users'));
+    }
+
     public function testTableNameReturnsTableName(): void
     {
         $registry = new TableDefinitionRegistry();

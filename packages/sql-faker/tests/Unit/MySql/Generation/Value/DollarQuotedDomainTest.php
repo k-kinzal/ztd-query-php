@@ -43,8 +43,16 @@ final class DollarQuotedDomainTest extends TestCase
     public function testMatchClosesAtTheDelimiterAfterTheTagAndOnlyRejectsNulBytesInsideTheBody(): void
     {
         $domain = new DollarQuotedDomain(new CharacterDomain(['a'], 0, 3), new CharacterDomain(['x'], 0, 3));
-        self::assertSame([4], $domain->match('$$$$'));
         self::assertSame([5], $domain->match("\$\$x\$\$\0"));
         self::assertSame([11], $domain->match("\$aaa\$x\$aaa\$\0"));
+    }
+
+    public function testMatchRefusesAnEmptyBody(): void
+    {
+        $domain = new DollarQuotedDomain(new CharacterDomain(['a'], 0, 3), new CharacterDomain(['x'], 0, 3));
+        self::assertSame([], $domain->match('$$$$'));
+        self::assertSame([], $domain->match('$a$$a$'));
+        self::assertSame([], $domain->match('$a$$a$x$a$'));
+        self::assertSame([7], $domain->match('$a$ $a$'));
     }
 }

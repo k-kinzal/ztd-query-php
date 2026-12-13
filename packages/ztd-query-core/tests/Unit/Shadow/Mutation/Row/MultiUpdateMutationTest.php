@@ -7,9 +7,12 @@ namespace Tests\Unit\Shadow\Mutation\Row;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationRow;
 use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationTarget;
 use ZtdQuery\Shadow\Mutation\Row\MultiUpdateMutation;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\ShadowStore;
 
 #[UsesClass(ShadowStore::class)]
@@ -18,6 +21,14 @@ use ZtdQuery\Shadow\ShadowStore;
 #[CoversClass(MultiUpdateMutation::class)]
 #[UsesClass(\ZtdQuery\Shadow\Row\RowMatch::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
+#[UsesClass(\ZtdQuery\Shadow\Mutation\Row\RowUpdates::class)]
+#[UsesClass(UpdateConflictAction::class)]
+#[UsesClass(TableDefinition::class)]
+#[UsesClass(DuplicateKeyException::class)]
+#[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
+#[UsesClass(\ZtdQuery\Schema\Key\CandidateKeySet::class)]
+#[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
+#[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyConflict::class)]
 final class MultiUpdateMutationTest extends TestCase
 {
     public function testApplyUpdatesMultipleTables(): void
@@ -132,5 +143,32 @@ final class MultiUpdateMutationTest extends TestCase
         ]);
 
         self::assertSame([['id' => 1, 'name' => 'Alice']], $store->get('users'));
+    }
+
+    public function testApplyChecksEachTableAgainstWhatItDeclares(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'email' => 'a'], ['id' => 2, 'email' => 'b']]);
+        $mutation = new MultiUpdateMutation([
+            new MultiTableMutationTarget('users', ['id', 'email'], ['id'], new TableDefinition(['id', 'email'], [], ['id'], ['id'], ['email_UNIQUE' => ['email']])),
+        ], 'UPDATE users u JOIN orders o SET u.email = \'a\'');
+
+        $this->expectException(DuplicateKeyException::class);
+        $this->expectExceptionMessage("Duplicate entry ''a'' for key 'email_UNIQUE' in table 'users'.");
+
+        $mutation->apply($store, [['__ztd_multi_0_value_0' => 2, '__ztd_multi_0_value_1' => 'a', '__ztd_multi_0_identity_0' => 2]]);
+    }
+
+    public function testApplyWithIgnoreDuplicatesLeavesARowThatRepeatsAKeyAsItWas(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'email' => 'a'], ['id' => 2, 'email' => 'b']]);
+        $mutation = new MultiUpdateMutation([
+            new MultiTableMutationTarget('users', ['id', 'email'], ['id'], new TableDefinition(['id', 'email'], [], ['id'], ['id'], ['email_UNIQUE' => ['email']])),
+        ], 'UPDATE IGNORE users u JOIN orders o SET u.email = \'a\'', UpdateConflictAction::IgnoreDuplicates);
+
+        $mutation->apply($store, [['__ztd_multi_0_value_0' => 2, '__ztd_multi_0_value_1' => 'a', '__ztd_multi_0_identity_0' => 2]]);
+
+        self::assertSame([['id' => 1, 'email' => 'a'], ['id' => 2, 'email' => 'b']], $store->get('users'));
     }
 }

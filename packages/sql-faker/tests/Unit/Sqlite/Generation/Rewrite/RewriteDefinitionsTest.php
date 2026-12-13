@@ -26,6 +26,7 @@ use SqlFaker\Sqlite\Generation\Rewrite\RewriteDefinitions;
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\TableOptionRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\WindowFrameRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\WithoutRowidRule::class)]
+#[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\IndexedColumnRule::class)]
 #[UsesClass(\SqlFaker\Grammar\Model\NonTerminal::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\Expression\ExpressionGroupingRule::class)]
 #[UsesClass(\SqlFaker\Sqlite\Generation\Rewrite\CompoundSelectRule::class)]

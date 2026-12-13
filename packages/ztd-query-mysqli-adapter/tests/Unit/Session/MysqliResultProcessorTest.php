@@ -31,6 +31,7 @@ use ZtdQuery\Shadow\ShadowStore;
 
 #[CoversClass(MysqliResultProcessor::class)]
 #[UsesClass(MysqliResultStatement::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 #[UsesClass(MysqliResultColumnExtractor::class)]
 #[UsesClass(ZtdMysqliException::class)]
 #[Large]
@@ -62,7 +63,7 @@ final class MysqliResultProcessorTest extends TestCase
             $processed = (new MysqliResultProcessor())->process($executor, $plan, $result, 1);
             self::assertTrue($processed->isSuccess());
             self::assertSame(1, $processed->rowCount());
-            self::assertSame([['id' => '7']], $store->get('items'));
+            self::assertSame([['id' => 7]], $store->get('items'));
         } finally {
             $connection->close();
         }

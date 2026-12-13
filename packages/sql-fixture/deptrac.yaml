@@ -51,17 +51,22 @@ deptrac:
     - name: SqlParser
       collectors:
         - type: classLike
-          value: '^PhpMyAdmin\\SqlParser\\.*'
+          value: '^SqlParser\\.*'
+    - name: SqlSemantics
+      collectors:
+        - type: classLike
+          value: '^SqlSemantics\\.*'
   ruleset:
     Schema: []
     TypeMapping: [Schema, Faker]
     Hydration: []
     Plan: []
     Generation: [Schema, Plan, TypeMapping, Hydration, Faker]
-    MySql: [Schema, TypeMapping, Faker, SqlParser]
+    MySql: [Schema, TypeMapping, Faker, SqlParser, SqlSemantics, Version]
     PostgreSql: [Schema, TypeMapping, Faker]
     Sqlite: [Schema, TypeMapping, Faker]
     Provider: [Schema, TypeMapping, Hydration, Plan, Generation, MySql, PostgreSql, Sqlite, Faker, Version]
     Version: []
     Faker: []
     SqlParser: []
+    SqlSemantics: [SqlParser]

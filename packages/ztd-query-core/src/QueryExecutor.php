@@ -10,12 +10,15 @@ use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Connection\StatementInterface;
 use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CopyTarget;
+use ZtdQuery\Rewrite\CheckConstraintDialect;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\SqlRewriter;
+use ZtdQuery\Shadow\CheckConstraintEnforcer;
 use ZtdQuery\Shadow\Mutation\MutationImpact;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ReferentialIntegrityEnforcer;
@@ -62,6 +65,9 @@ final class QueryExecutor
             new ReferentialIntegrityEnforcer($this->session->registry()),
             $this->session->registry(),
             $this->rewriter,
+            $this->rewriter instanceof CheckConstraintDialect
+                ? new CheckConstraintEnforcer($this->session->store(), $this->session->registry(), $this->rewriter, $connection)
+                : null,
         );
         $this->refusals = new RewriteRefusal($config);
     }
@@ -166,8 +172,11 @@ final class QueryExecutor
      * Applies the configured refusal policy to unsupported SQL and unknown schemas.
      * A statement the platform refuses as invalid is refused whatever the policy:
      * ignoring it would let a write the database cannot carry out pass unnoticed.
+     * So is a statement naming a table the session dropped, with the database's
+     * own message and error code: letting it through would reach the physical
+     * table the session dropped.
      *
-     * @throws DatabaseException When config is Exception mode and rewrite fails, or the platform refuses the statement as invalid.
+     * @throws DatabaseException When config is Exception mode and rewrite fails, or the platform refuses the statement as invalid or as naming a dropped table.
      */
     public function rewrite(string $sql): RewritePlan
     {
@@ -175,6 +184,8 @@ final class QueryExecutor
             return $this->rewriter->rewrite($sql);
         } catch (InvalidStatementException $e) {
             throw new DatabaseException($e->getMessage(), null, 0, $e);
+        } catch (RemovedTableException $e) {
+            throw new DatabaseException($e->getMessage(), $e->getDriverErrorCode(), 0, $e);
         } catch (UnsupportedSqlException $e) {
             return $this->refusals->forUnsupported($e, $sql);
         } catch (UnknownSchemaException $e) {

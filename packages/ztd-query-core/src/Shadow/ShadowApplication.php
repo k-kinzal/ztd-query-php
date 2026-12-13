@@ -6,6 +6,7 @@ namespace ZtdQuery\Shadow;
 
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
+use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\SqlRewriter;
@@ -33,12 +34,14 @@ final class ShadowApplication
      * @param ReferentialIntegrityEnforcer $referentialIntegrity Carries the consequences outward
      * @param TableDefinitionRegistry $registry Answers what a table declares
      * @param SqlRewriter $rewriter Rewriter whose own state moves on with a committed insert
+     * @param CheckConstraintEnforcer|null $checks Refuses rows that break a CHECK constraint, or null when the dialect cannot tell
      */
     public function __construct(
         private readonly ShadowStore $shadowStore,
         private readonly ReferentialIntegrityEnforcer $referentialIntegrity,
         private readonly TableDefinitionRegistry $registry,
         private readonly SqlRewriter $rewriter,
+        private readonly ?CheckConstraintEnforcer $checks = null,
     ) {
     }
 
@@ -57,6 +60,7 @@ final class ShadowApplication
     {
         $before = $this->shadowStore->get($mutation->tableName());
         $snapshot = $this->shadowStore->snapshot();
+        $definitions = $this->registry->snapshot();
         try {
             if ($mutation instanceof ResultSetMutation) {
                 $mutation->applyResultSet($this->shadowStore, $resultSet);
@@ -70,10 +74,22 @@ final class ShadowApplication
                 $resultSet->rows,
                 $sql,
             );
+            $this->checks?->enforce($snapshot, $definitions, $sql);
         } catch (SimulationException $refusal) {
             $this->shadowStore->restore($snapshot);
+            $this->registry->restore($definitions);
 
-            throw new DatabaseException($refusal->getMessage(), null, 0, $refusal);
+            throw new DatabaseException(
+                $refusal->getMessage(),
+                $refusal instanceof CheckViolationException ? $refusal->getDriverErrorCode() : null,
+                0,
+                $refusal,
+            );
+        } catch (DatabaseException $failure) {
+            $this->shadowStore->restore($snapshot);
+            $this->registry->restore($definitions);
+
+            throw $failure;
         }
 
         $impact = new MutationImpact(

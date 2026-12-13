@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Exception\Constraint;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\Constraint\CheckViolationException;
+
+#[CoversClass(CheckViolationException::class)]
+final class CheckViolationExceptionTest extends TestCase
+{
+    public function testGetMessageReturnsTheDatabaseMessage(): void
+    {
+        $refusal = new CheckViolationException('INSERT INTO t VALUES (-1)', 't', 't_chk_1', "Check constraint 't_chk_1' is violated.", 'HY000', 3819);
+
+        self::assertSame("Check constraint 't_chk_1' is violated.", $refusal->getMessage());
+    }
+
+    public function testGetSqlReturnsTheRefusedStatement(): void
+    {
+        $refusal = new CheckViolationException('INSERT INTO t VALUES (-1)', 't', 't_chk_1', "Check constraint 't_chk_1' is violated.", 'HY000', 3819);
+
+        self::assertSame('INSERT INTO t VALUES (-1)', $refusal->getSql());
+    }
+
+    public function testGetTableNameReturnsTheTable(): void
+    {
+        $refusal = new CheckViolationException('INSERT INTO t VALUES (-1)', 't', 't_chk_1', "Check constraint 't_chk_1' is violated.", 'HY000', 3819);
+
+        self::assertSame('t', $refusal->getTableName());
+    }
+
+    public function testGetConstraintReturnsTheConstraint(): void
+    {
+        $refusal = new CheckViolationException('INSERT INTO t VALUES (-1)', 't', 't_chk_1', "Check constraint 't_chk_1' is violated.", 'HY000', 3819);
+
+        self::assertSame('t_chk_1', $refusal->getConstraint());
+    }
+
+    public function testGetSqlStateReturnsTheSqlState(): void
+    {
+        $refusal = new CheckViolationException('INSERT INTO t VALUES (-1)', 't', 't_chk_1', "Check constraint 't_chk_1' is violated.", 'HY000', 3819);
+
+        self::assertSame('HY000', $refusal->getSqlState());
+    }
+
+    public function testGetDriverErrorCodeReturnsTheCode(): void
+    {
+        $refusal = new CheckViolationException('INSERT INTO t VALUES (-1)', 't', 't_chk_1', "Check constraint 't_chk_1' is violated.", 'HY000', 3819);
+
+        self::assertSame(3819, $refusal->getDriverErrorCode());
+    }
+
+    public function testGetDriverErrorCodeIsNullWhenTheDatabaseReportsNone(): void
+    {
+        $refusal = new CheckViolationException('UPDATE t SET a = -1', 't', 't_a_check', 'new row for relation "t" violates check constraint "t_a_check"', '23514');
+
+        self::assertNull($refusal->getDriverErrorCode());
+    }
+}

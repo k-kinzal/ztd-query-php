@@ -6,7 +6,9 @@ namespace Tests\Unit\Rewrite;
 
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Rewrite\SqliteQueryGuard;
@@ -45,7 +47,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\TableMutationResolver::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Context\TableContextBuilder::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\CastTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueExpressionRenderer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\Affinity::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\StoredRow::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueLiteralRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\StatementRewriter::class)]
 #[UsesClass(SqliteCastRenderer::class)]
@@ -82,6 +86,10 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\TableDeclarations::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\TokenDecoder::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Transaction\TransactionCommand::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions::class)]
+#[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void
@@ -265,7 +273,7 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         $rewriterStore = $store;
         $rewriterRegistry = $registry;
         $sql = (new SqliteRewriter($rewriterStore, $rewriterRegistry, new SqliteSchemaParser()))->rewrite('SELECT total FROM orders')->sql();
-        self::assertStringContainsString('(qty * 2) AS "total"', $sql);
+        self::assertStringContainsString('ELSE +(qty * 2) END AS "total"', $sql);
     }
 
     public function testRegisteredViewIsKnownAndMaterialized(): void
@@ -450,7 +458,7 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         $rewriterRegistry = $registry;
         $rewriter = new SqliteRewriter($rewriterStore, $rewriterRegistry, new SqliteSchemaParser());
         $plan = $rewriter->rewrite("INSERT INTO users (name) VALUES ('Alice')");
-        self::assertStringContainsString('CAST(1 AS INTEGER) AS "id"', $plan->sql());
+        self::assertStringContainsString('SELECT 1 AS "id"', $plan->sql());
     }
 
     public function testRewriteMultiple(): void
@@ -567,17 +575,48 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         self::assertStringContainsString('SELECT "id", "name", 7 AS "age" FROM "people"', $plan->sql());
     }
 
-    public function testRemovedTableIsShadowedInsteadOfFallingThrough(): void
+    #[TestWith(['SELECT id, name FROM people', 'people'])]
+    #[TestWith(['SELECT id, name FROM PEOPLE', 'PEOPLE'])]
+    #[TestWith(['SELECT id, name FROM main.people', 'main.people'])]
+    #[TestWith(["INSERT INTO people (id, name) VALUES (1, 'a')", 'people'])]
+    #[TestWith(['INSERT INTO pets SELECT id FROM people', 'people'])]
+    #[TestWith(["UPDATE people SET name = 'b'", 'people'])]
+    #[TestWith(['DELETE FROM people', 'people'])]
+    public function testRemovedTableIsRefusedAsSqliteRefusesAMissingTable(string $sql, string $named): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('people', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
+        $registry->register('pets', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
+        $registry->markRemoved('people');
+        $rewriter = new SqliteRewriter(new ShadowStore(), $registry, new SqliteSchemaParser());
+
+        $this->expectException(RemovedTableException::class);
+        $this->expectExceptionMessage('no such table: ' . $named);
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testRemovedTableInASessionThatKnowsNothingElseIsRefused(): void
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('people', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
         $registry->markRemoved('people');
-        $rewriterStore = new ShadowStore();
-        $rewriterRegistry = $registry;
-        $rewriter = new SqliteRewriter($rewriterStore, $rewriterRegistry, new SqliteSchemaParser());
-        $plan = $rewriter->rewrite('SELECT id, name FROM people');
-        self::assertStringContainsString('WITH "people" AS', $plan->sql());
-        self::assertStringContainsString('WHERE 0', $plan->sql());
+        $rewriter = new SqliteRewriter(new ShadowStore(), $registry, new SqliteSchemaParser());
+
+        $this->expectException(RemovedTableException::class);
+        $this->expectExceptionMessage('no such table: people');
+
+        $rewriter->rewrite('SELECT id, name FROM people');
+    }
+
+    public function testInsertInASessionThatKnowsNoRelationIsAnUnknownTable(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: nosuch');
+
+        $rewriter->rewrite("INSERT INTO nosuch (id, name) VALUES (1, 'Alice')");
     }
 
     public function testRewriteMultipleEmptyThrows(): void
@@ -1117,7 +1156,59 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         $first = $rewriter->rewrite("INSERT INTO users(name) VALUES ('Alice')");
         $rewriter->commitRewriteState();
         $second = $rewriter->rewrite("INSERT INTO users(name) VALUES ('Bob')");
-        self::assertStringContainsString('CAST(1 AS INTEGER) AS "id"', $first->sql());
-        self::assertStringContainsString('CAST(2 AS INTEGER) AS "id"', $second->sql());
+        self::assertStringContainsString('SELECT 1 AS "id"', $first->sql());
+        self::assertStringContainsString('SELECT 2 AS "id"', $second->sql());
+    }
+    public function testCheckQueryAnswersTheFirstBrokenConstraintOverTheShadowedRows(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['qty'], ['qty' => 'INTEGER'], [], [], []));
+        $store = new ShadowStore();
+        $store->set('t', [['qty' => 5], ['qty' => 20]]);
+        $rewriter = new SqliteRewriter($store, $registry, new SqliteSchemaParser());
+        $query = $rewriter->checkQuery('t', [3 => new \ZtdQuery\Schema\CheckConstraint('a', 'qty > 0'), 7 => new \ZtdQuery\Schema\CheckConstraint('b', 'qty < 9')]);
+        $statement = (new PDO('sqlite::memory:'))->query($query);
+        self::assertNotFalse($statement);
+        self::assertSame(7, (int) $statement->fetchColumn());
+    }
+
+    public function testCheckViolationRefusesAWriteWithTheNameOrTheCondition(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $named = $rewriter->checkViolation('INSERT INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('positive', 'qty > 0'), false);
+        $unnamed = $rewriter->checkViolation('INSERT INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint(null, 'qty > 0'), false);
+        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $named);
+        self::assertSame('CHECK constraint failed: positive', $named->getMessage());
+        self::assertSame('23000', $named->getSqlState());
+        self::assertSame(19, $named->getDriverErrorCode());
+        self::assertSame('CHECK constraint failed: qty > 0', $unnamed->getMessage());
+    }
+
+    public function testCheckViolationRefusesAnAddedColumnWithoutTheName(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $refusal = $rewriter->checkViolation('ALTER TABLE t ADD COLUMN q INT DEFAULT -1 CHECK (q > 0)', 't', new \ZtdQuery\Schema\CheckConstraint(null, 'q > 0'), true);
+        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $refusal);
+        self::assertSame('CHECK constraint failed', $refusal->getMessage());
+        self::assertSame('HY000', $refusal->getSqlState());
+        self::assertSame(1, $refusal->getDriverErrorCode());
+    }
+
+    public function testCheckViolationRefusesOrIgnoreAsUnsupported(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $refusal = $rewriter->checkViolation('INSERT OR IGNORE INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint(null, 'qty > 0'), false);
+        self::assertInstanceOf(UnsupportedSqlException::class, $refusal);
+    }
+
+    #[TestWith(['INSERT OR IGNORE INTO t VALUES (1)', true])]
+    #[TestWith(['UPDATE OR IGNORE t SET a = 1', true])]
+    #[TestWith(['INSERT OR REPLACE INTO t VALUES (1)', false])]
+    #[TestWith(['INSERT INTO t VALUES (1)', false])]
+    #[TestWith(['NOT SQL', false])]
+    public function testIgnoresRowsAnswersWhetherTheWriteSaysOrIgnore(string $sql, bool $expected): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        self::assertSame($expected, $rewriter->ignoresRows($sql));
     }
 }

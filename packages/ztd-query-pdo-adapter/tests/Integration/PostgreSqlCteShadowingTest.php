@@ -733,7 +733,10 @@ final class PostgreSqlCteShadowingTest extends TestCase
 
             $insert = $ztdPdo->prepare(sprintf('INSERT INTO %s (id, enabled, quantity) VALUES (?, ?, ?)', $table));
             self::assertNotFalse($insert);
-            self::assertTrue($insert->execute([1, false, 9223372036854775807]));
+            $insert->bindValue(1, 1, PDO::PARAM_INT);
+            $insert->bindValue(2, false, PDO::PARAM_BOOL);
+            $insert->bindValue(3, 9223372036854775807, PDO::PARAM_INT);
+            self::assertTrue($insert->execute());
 
             $result = $ztdPdo->query(sprintf('SELECT enabled::int, quantity::text FROM %s', $table));
             self::assertNotFalse($result);

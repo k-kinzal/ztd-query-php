@@ -15,6 +15,9 @@ use SqlFaker\MySql\Grammar\MySqlGrammar;
 use SqlFaker\MySql\MySqlProvider;
 use SqlFixture\Provider\FixtureGenerator;
 use SqlFixture\Provider\PlatformFactory;
+use SqlFixture\Schema\Exception\InvalidSqlException;
+use SqlFixture\Schema\SchemaParserInterface;
+use SqlSemantics\Platform\MySql\Contract\SemanticException;
 
 /**
  * Mutates SQL structure and lexical choices, then checks schema acceptance and the generated row contract.
@@ -24,6 +27,7 @@ final class CreateTableTarget
     private readonly Generator $faker;
     private readonly MySqlProvider $sqlProvider;
     private readonly PlanBuilder $planner;
+    private readonly SchemaParserInterface $parser;
 
     /**
      * @var GenerationPlan<bool>
@@ -38,6 +42,7 @@ final class CreateTableTarget
         $this->faker = Factory::create();
         $this->sqlProvider = new MySqlProvider($this->faker, $grammarVersion);
         $this->planner = $this->sqlProvider->planner();
+        $this->parser = PlatformFactory::createSchemaParser(PlatformFactory::DRIVER_MYSQL, $grammarVersion);
         $this->constraints = GenerationPlan::constrained('create_table_stmt', self::columnListPatterns($grammarVersion))
             ->requiringNonEmpty()
             ->withExpansionBudget($maxExpansions);
@@ -70,13 +75,24 @@ final class CreateTableTarget
     /**
      * Accepted schemas must generate exactly their writable columns, including explicit overrides.
      *
+     * A statement rejected for a semantic diagnostic, such as a column defined twice, is one the
+     * server refuses too, and is not a finding. A statement the grammar of the release cannot read is.
+     *
      * @throws Error When generated fixture columns differ from the parsed schema
+     * @throws InvalidSqlException When the grammar of the release cannot read the statement
      */
     public function __invoke(string $input): void
     {
         $plan = (new BytePlanCompiler())->compile($input, $this->planner, $this->constraints);
         $sql = $this->sqlProvider->generate($plan);
-        $schema = PlatformFactory::createSchemaParser(PlatformFactory::DRIVER_MYSQL, $this->grammarVersion)->parse($sql);
+        try {
+            $schema = $this->parser->parse($sql);
+        } catch (InvalidSqlException $e) {
+            if ($e->getPrevious() instanceof SemanticException) {
+                return;
+            }
+            throw $e;
+        }
         $this->faker->seed(crc32(str_pad($input, 4, "\0")));
         $generator = new FixtureGenerator($this->faker);
         $row = $generator->generate($schema);

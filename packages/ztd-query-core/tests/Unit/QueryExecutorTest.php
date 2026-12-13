@@ -18,6 +18,7 @@ use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Exception\ForeignKeyViolationException;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\MissingPrimaryKeyException;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Platform\CopySupport;
 use ZtdQuery\Platform\CopyTarget;
 use ZtdQuery\Platform\MissingResultColumnTypeResolver;
@@ -43,6 +44,7 @@ use ZtdQuery\Sql\TransactionStatement;
 
 #[CoversClass(QueryExecutor::class)]
 #[UsesClass(InvalidStatementException::class)]
+#[UsesClass(RemovedTableException::class)]
 #[UsesClass(\ZtdQuery\Schema\ColumnDeclaration::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(ZtdConfig::class)]
@@ -64,6 +66,9 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(ForeignKeyViolationException::class)]
 #[UsesClass(ReferentialIntegrityEnforcer::class)]
 #[UsesClass(MissingPrimaryKeyException::class)]
+#[UsesClass(\ZtdQuery\Shadow\CheckConstraintEnforcer::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 #[UsesClass(CopyTarget::class)]
 #[UsesClass(MissingResultColumnTypeResolver::class)]
 #[UsesClass(TransactionStatement::class)]
@@ -232,6 +237,33 @@ final class QueryExecutorTest extends TestCase
             self::assertSame(0, $exception->getCode());
             self::assertInstanceOf(MissingPrimaryKeyException::class, $exception->getPrevious());
         }
+    }
+
+    public function testARowBreakingACheckIsRefusedWhenTheDialectCanTell(): void
+    {
+        $shadowStore = new ShadowStore();
+        $shadowStore->set('stock', [['id' => 1, 'qty' => 5]]);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('stock', new TableDefinition(['id', 'qty'], [], ['id'], ['id'], [], checkConstraints: [new \ZtdQuery\Schema\CheckConstraint('stock_chk_1', 'qty >= 0')]));
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\CheckingRewriter(new FakeSqlRewriter($shadowStore, $registry)),
+            $shadowStore,
+            new ResultSelectRunner(),
+            ZtdConfig::default(),
+            new FakeConnection(['PROBE stock 0' => [['broken' => 0]]]),
+            $registry,
+        );
+        $plan = new RewritePlan('SELECT 1 AS id, -1 AS qty', QueryKind::WRITE_SIMULATED, new UpdateMutation('stock', ['id']));
+
+        try {
+            $executor->processExecutedStatement($plan, new FakeStatement([['id' => 1, 'qty' => -1]]));
+            self::fail('Expected a database exception.');
+        } catch (DatabaseException $exception) {
+            self::assertSame('broken stock_chk_1', $exception->getMessage());
+            self::assertSame(3819, $exception->getDriverErrorCode());
+        }
+
+        self::assertSame([['id' => 1, 'qty' => 5]], $shadowStore->get('stock'));
     }
 
     public function testForeignKeyFailureRestoresShadowState(): void
@@ -523,6 +555,27 @@ final class QueryExecutorTest extends TestCase
         } catch (DatabaseException $exception) {
             self::assertSame($rejection, $exception->getPrevious());
             self::assertSame($rejection->getMessage(), $exception->getMessage());
+        }
+    }
+
+    public function testRewriteRejectsADroppedTableWithTheDatabaseErrorWhateverTheUnknownSchemaPolicy(): void
+    {
+        $rejection = new RemovedTableException('SELECT * FROM items', 'items', "Table 'app.items' doesn't exist", '42S02', 1146);
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new \Tests\Fake\ExceptionThrowingRewriter($rejection),
+            new ShadowStore(),
+            new ResultSelectRunner(),
+            new ZtdConfig(UnsupportedSqlBehavior::Ignore, UnknownSchemaBehavior::Passthrough),
+            new FakeConnection(),
+        );
+
+        try {
+            $executor->rewrite('SELECT * FROM items');
+            self::fail('The dropped table was read.');
+        } catch (DatabaseException $exception) {
+            self::assertSame($rejection, $exception->getPrevious());
+            self::assertSame("Table 'app.items' doesn't exist", $exception->getMessage());
+            self::assertSame(1146, $exception->getDriverErrorCode());
         }
     }
 

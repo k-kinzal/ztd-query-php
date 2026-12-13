@@ -15,10 +15,12 @@ use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(ZtdMysqli::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Session\MultiQueryExecution::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\ZtdMysqliStatement::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Session\StatementExecution::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliResultStatement::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliResultColumnExtractor::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\Native\MysqliStatementBindingBridge::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\ZtdQuery\Adapter\Mysqli\ZtdMysqliException::class)]
@@ -52,11 +54,11 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $updatedUsers);
             self::assertInstanceOf(mysqli_result::class, $updatedOrders);
             self::assertSame(
-                [['id' => 1, 'name' => 'Alice'], ['id' => 2, 'name' => 'Updated']],
+                [['id' => '1', 'name' => 'Alice'], ['id' => '2', 'name' => 'Updated']],
                 $updatedUsers->fetch_all(MYSQLI_ASSOC),
             );
             self::assertSame(
-                [['order_id' => 10, 'status' => 'pending'], ['order_id' => 20, 'status' => 'done']],
+                [['order_id' => '10', 'status' => 'pending'], ['order_id' => '20', 'status' => 'done']],
                 $updatedOrders->fetch_all(MYSQLI_ASSOC),
             );
 
@@ -68,8 +70,8 @@ final class MysqliCteShadowingTest extends TestCase
             $remainingOrders = $ztdMysqli->query("SELECT order_id FROM `{$orders}` ORDER BY order_id");
             self::assertInstanceOf(mysqli_result::class, $remainingUsers);
             self::assertInstanceOf(mysqli_result::class, $remainingOrders);
-            self::assertSame([['id' => 1]], $remainingUsers->fetch_all(MYSQLI_ASSOC));
-            self::assertSame([['order_id' => 10]], $remainingOrders->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '1']], $remainingUsers->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['order_id' => '10']], $remainingOrders->fetch_all(MYSQLI_ASSOC));
 
             $physicalUsers = $rawMysqli->query("SELECT * FROM `{$users}`");
             $physicalOrders = $rawMysqli->query("SELECT * FROM `{$orders}`");
@@ -102,7 +104,7 @@ final class MysqliCteShadowingTest extends TestCase
 
             $rows = $ztdMysqli->query(sprintf('SELECT * FROM `%s` WHERE id = 1', $table));
             self::assertInstanceOf(mysqli_result::class, $rows);
-            self::assertSame([['id' => 1, 'name' => 'replaced']], $rows->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '1', 'name' => 'replaced']], $rows->fetch_all(MYSQLI_ASSOC));
         } finally {
             $rawMysqli->query("DROP TABLE `{$table}`");
             $rawMysqli->close();
@@ -128,7 +130,7 @@ final class MysqliCteShadowingTest extends TestCase
 
             $rows = $ztdMysqli->query(sprintf('SELECT * FROM `%s` WHERE id = 1', $table));
             self::assertInstanceOf(mysqli_result::class, $rows);
-            self::assertSame([['id' => 1, 'name' => 'updated']], $rows->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '1', 'name' => 'updated']], $rows->fetch_all(MYSQLI_ASSOC));
         } finally {
             $rawMysqli->query("DROP TABLE `{$table}`");
             $rawMysqli->close();
@@ -238,14 +240,14 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertInstanceOf(mysqli_result::class, $updated);
             self::assertInstanceOf(mysqli_result::class, $remaining);
             self::assertSame([
-                ['id' => 1, 'score' => 0],
-                ['id' => 2, 'score' => 60],
-                ['id' => 3, 'score' => 0],
-                ['id' => 4, 'score' => 45],
+                ['id' => '1', 'score' => '0'],
+                ['id' => '2', 'score' => '60'],
+                ['id' => '3', 'score' => '0'],
+                ['id' => '4', 'score' => '45'],
             ], $updated->fetch_all(MYSQLI_ASSOC));
             self::assertSame([
-                ['id' => 2, 'score' => 60],
-                ['id' => 4, 'score' => 45],
+                ['id' => '2', 'score' => '60'],
+                ['id' => '4', 'score' => '45'],
             ], $remaining->fetch_all(MYSQLI_ASSOC));
 
             $physicalUpdates = $rawMysqli->query(sprintf('SELECT * FROM `%s`', $updates));
@@ -278,7 +280,7 @@ final class MysqliCteShadowingTest extends TestCase
 
             $result = $ztdMysqli->query(sprintf('SELECT * FROM `%s`', $child));
             self::assertInstanceOf(mysqli_result::class, $result);
-            self::assertSame([['id' => 10, 'parent_id' => 1, 'label' => 'Child']], $result->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '10', 'parent_id' => '1', 'label' => 'Child']], $result->fetch_all(MYSQLI_ASSOC));
 
             $physical = $rawMysqli->query(sprintf('SELECT * FROM `%s`', $child));
             self::assertInstanceOf(mysqli_result::class, $physical);
@@ -366,8 +368,8 @@ final class MysqliCteShadowingTest extends TestCase
             $committed = $ztdMysqli->query(sprintf('SELECT * FROM `%s` ORDER BY id', $table));
             self::assertInstanceOf(mysqli_result::class, $committed);
             self::assertSame([
-                ['id' => 1, 'name' => 'one'],
-                ['id' => 2, 'name' => 'two'],
+                ['id' => '1', 'name' => 'one'],
+                ['id' => '2', 'name' => 'two'],
             ], $committed->fetch_all(MYSQLI_ASSOC));
 
             $ztdMysqli->begin_transaction();
@@ -376,8 +378,8 @@ final class MysqliCteShadowingTest extends TestCase
             $rolledBack = $ztdMysqli->query(sprintf('SELECT * FROM `%s` ORDER BY id', $table));
             self::assertInstanceOf(mysqli_result::class, $rolledBack);
             self::assertSame([
-                ['id' => 1, 'name' => 'one'],
-                ['id' => 2, 'name' => 'two'],
+                ['id' => '1', 'name' => 'one'],
+                ['id' => '2', 'name' => 'two'],
             ], $rolledBack->fetch_all(MYSQLI_ASSOC));
         } finally {
             $rawMysqli->query("DROP TABLE `{$table}`");
@@ -402,11 +404,11 @@ final class MysqliCteShadowingTest extends TestCase
                 $table,
             ));
             self::assertInstanceOf(mysqli_result::class, $recursive);
-            self::assertSame([['id' => 1], ['id' => 2], ['id' => 3]], $recursive->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '1'], ['id' => '2'], ['id' => '3']], $recursive->fetch_all(MYSQLI_ASSOC));
 
             $owned = $ztdMysqli->query(sprintf('WITH `%1$s` AS (SELECT 9 AS id, NULL AS parent_id) SELECT id FROM `%1$s`', $table));
             self::assertInstanceOf(mysqli_result::class, $owned);
-            self::assertSame([['id' => 9]], $owned->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '9']], $owned->fetch_all(MYSQLI_ASSOC));
         } finally {
             $rawMysqli->query("DROP TABLE `{$table}`");
             $rawMysqli->close();
@@ -430,7 +432,7 @@ final class MysqliCteShadowingTest extends TestCase
 
             $result = $ztdMysqli->query(sprintf('SELECT * FROM `%s`', $table));
             self::assertInstanceOf(mysqli_result::class, $result);
-            self::assertSame([['id' => 2, 'value' => 'changed']], $result->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '2', 'value' => 'changed']], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
             $rawMysqli->query("DROP TABLE `{$table}`");
             $rawMysqli->close();
@@ -454,9 +456,9 @@ final class MysqliCteShadowingTest extends TestCase
             $result = $ztdMysqli->query(sprintf('SELECT * FROM `%s` ORDER BY id', $table));
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([
-                ['id' => 1, 'left_value' => 'a1', 'right_value' => 'b1'],
-                ['id' => 2, 'left_value' => 'a2', 'right_value' => 'b2'],
-                ['id' => 30, 'left_value' => 'b3', 'right_value' => 'b3'],
+                ['id' => '1', 'left_value' => 'a1', 'right_value' => 'b1'],
+                ['id' => '2', 'left_value' => 'a2', 'right_value' => 'b2'],
+                ['id' => '30', 'left_value' => 'b3', 'right_value' => 'b3'],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
             $rawMysqli->query("DROP TABLE `{$table}`");
@@ -537,11 +539,11 @@ final class MysqliCteShadowingTest extends TestCase
             $result = $ztdMysqli->query(sprintf('SELECT id, active FROM `%s` ORDER BY id', $table));
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([
-                ['id' => 1, 'active' => 0],
-                ['id' => 2, 'active' => 0],
-                ['id' => 3, 'active' => 1],
-                ['id' => 4, 'active' => 1],
-                ['id' => 5, 'active' => 0],
+                ['id' => '1', 'active' => '0'],
+                ['id' => '2', 'active' => '0'],
+                ['id' => '3', 'active' => '1'],
+                ['id' => '4', 'active' => '1'],
+                ['id' => '5', 'active' => '0'],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
             $rawMysqli->query("DROP TABLE `{$table}`");
@@ -569,9 +571,9 @@ final class MysqliCteShadowingTest extends TestCase
             $result = $ztdMysqli->query(sprintf('SELECT * FROM `%s` ORDER BY id', $table));
             self::assertInstanceOf(mysqli_result::class, $result);
             self::assertSame([
-                ['id' => 4, 'customer_id' => 2, 'amount' => '200.00', 'status' => 'completed'],
-                ['id' => 5, 'customer_id' => 3, 'amount' => '10.00', 'status' => 'completed'],
-                ['id' => 6, 'customer_id' => 3, 'amount' => '15.00', 'status' => 'completed'],
+                ['id' => '4', 'customer_id' => '2', 'amount' => '200.00', 'status' => 'completed'],
+                ['id' => '5', 'customer_id' => '3', 'amount' => '10.00', 'status' => 'completed'],
+                ['id' => '6', 'customer_id' => '3', 'amount' => '15.00', 'status' => 'completed'],
             ], $result->fetch_all(MYSQLI_ASSOC));
         } finally {
             $rawMysqli->query("DROP TABLE `{$table}`");
@@ -1167,11 +1169,11 @@ final class MysqliCteShadowingTest extends TestCase
 
             $selected = $ztdMysqli->query('SELECT id FROM events PARTITION (p2024) ORDER BY id');
             self::assertInstanceOf(mysqli_result::class, $selected);
-            self::assertSame([['id' => 2], ['id' => 3]], $selected->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '2'], ['id' => '3']], $selected->fetch_all(MYSQLI_ASSOC));
 
             $combined = $ztdMysqli->query('SELECT e.id FROM events PARTITION (p2023, pmax) e ORDER BY e.id');
             self::assertInstanceOf(mysqli_result::class, $combined);
-            self::assertSame([['id' => 1], ['id' => 4]], $combined->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '1'], ['id' => '4']], $combined->fetch_all(MYSQLI_ASSOC));
 
             $physical = $rawMysqli->query('SELECT COUNT(*) AS total FROM events');
             self::assertInstanceOf(mysqli_result::class, $physical);
@@ -1189,12 +1191,18 @@ final class MysqliCteShadowingTest extends TestCase
         $native->set_charset('utf8mb4');
         $native->query('CREATE TABLE years (id INT PRIMARY KEY, value YEAR)');
         try {
+            self::assertTrue($native->query("INSERT INTO years VALUES (1, 78), (2, 69), (3, 0), (4, '0')"));
+            self::assertTrue($native->query('INSERT INTO years (id, value) SELECT 5, 93'));
+            $stored = $native->query('SELECT value FROM years ORDER BY id');
+            self::assertInstanceOf(mysqli_result::class, $stored);
+            $expected = $stored->fetch_all(MYSQLI_ASSOC);
+            self::assertTrue($native->query('DELETE FROM years'));
             $ztd = ZtdMysqli::fromMysqli($native);
             self::assertNotFalse($ztd->query("INSERT INTO years VALUES (1, 78), (2, 69), (3, 0), (4, '0')"));
             self::assertNotFalse($ztd->query('INSERT INTO years (id, value) SELECT 5, 93'));
             $result = $ztd->query('SELECT value FROM years ORDER BY id');
             self::assertInstanceOf(mysqli_result::class, $result);
-            self::assertSame([['value' => 1978], ['value' => 2069], ['value' => 0], ['value' => 2000], ['value' => 1993]], $result->fetch_all(MYSQLI_ASSOC));
+            self::assertSame($expected, $result->fetch_all(MYSQLI_ASSOC));
             $physical = $native->query('SELECT * FROM years');
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));
@@ -1217,7 +1225,7 @@ final class MysqliCteShadowingTest extends TestCase
             self::assertNotFalse($ztd->query('INSERT INTO users VALUES (42)'));
             $simulated = $ztd->query('SELECT * FROM users');
             self::assertInstanceOf(mysqli_result::class, $simulated);
-            self::assertSame([['id' => 42]], $simulated->fetch_all(MYSQLI_ASSOC));
+            self::assertSame([['id' => '42']], $simulated->fetch_all(MYSQLI_ASSOC));
             $physical = $native->query('SELECT * FROM users');
             self::assertInstanceOf(mysqli_result::class, $physical);
             self::assertSame([], $physical->fetch_all(MYSQLI_ASSOC));

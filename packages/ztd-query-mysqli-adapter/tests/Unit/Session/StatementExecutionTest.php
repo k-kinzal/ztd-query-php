@@ -26,6 +26,7 @@ use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 #[Large]
 #[UsesClass(MysqliConnection::class)]
 #[UsesClass(MysqliResultStatement::class)]
+#[UsesClass(\ZtdQuery\Adapter\Mysqli\Driver\MysqliBinaryProtocolCoercion::class)]
 #[UsesClass(MysqliResultColumnExtractor::class)]
 #[UsesClass(MysqliResultProcessor::class)]
 #[UsesClass(ZtdMysqliException::class)]
@@ -145,6 +146,29 @@ final class StatementExecutionTest extends TestCase
         }
     }
 
+    public function testGetResultAnswersFalseAfterASimulatedWrite(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
+        try {
+            $executor = (new ConnectionExecution($native))->executor();
+            $plan = $executor->rewrite('INSERT INTO items VALUES (1)');
+            $statement = $native->prepare($plan->sql());
+            self::assertInstanceOf(mysqli_stmt::class, $statement);
+            $execution = new StatementExecution($statement, $executor, $plan);
+
+            self::assertTrue($execution->execute());
+            self::assertFalse($execution->getResult());
+            self::assertSame([['id' => 1]], $executor->session()->store()->get('items'));
+        } finally {
+            $native->query('DROP TABLE items');
+            $native->close();
+        }
+    }
+
     public function testFetchReturnsNullForAWritingStatement(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
@@ -191,4 +215,73 @@ final class StatementExecutionTest extends TestCase
         }
     }
 
+    public function testPrepareRewritesTheStatementForTheSession(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
+        try {
+            $executor = (new ConnectionExecution($native))->executor();
+            $execution = new StatementExecution($native->stmt_init(), $executor, null);
+
+            self::assertTrue($execution->prepare('INSERT INTO items VALUES (7)'));
+            self::assertTrue($execution->execute());
+            self::assertSame(1, $execution->affectedRows());
+            self::assertTrue($execution->prepare('SELECT id FROM items'));
+            self::assertTrue($execution->execute());
+            $result = $execution->getResult();
+            self::assertInstanceOf(mysqli_result::class, $result);
+            self::assertSame([['id' => 7]], $result->fetch_all(MYSQLI_ASSOC));
+            $physical = $native->query('SELECT COUNT(*) FROM items');
+            self::assertInstanceOf(mysqli_result::class, $physical);
+            self::assertSame(['0'], $physical->fetch_row());
+        } finally {
+            $native->query('DROP TABLE items');
+            $native->close();
+        }
+    }
+
+    public function testPrepareUsesTheStatementAsWrittenWhenZtdIsDisabled(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
+        try {
+            $executor = (new ConnectionExecution($native))->executor();
+            $execution = new StatementExecution($native->stmt_init(), $executor, null);
+
+            $executor->session()->disable();
+            self::assertTrue($execution->prepare('INSERT INTO items VALUES (7)'));
+            self::assertTrue($execution->execute());
+            $physical = $native->query('SELECT id FROM items');
+            self::assertInstanceOf(mysqli_result::class, $physical);
+            self::assertSame([['id' => '7']], $physical->fetch_all(MYSQLI_ASSOC));
+        } finally {
+            $native->query('DROP TABLE items');
+            $native->close();
+        }
+    }
+
+    public function testPrepareWrapsRewriteRefusals(): void
+    {
+        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
+        $endpoint = $container->getData(Endpoint::class);
+        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
+        $native->set_charset('utf8mb4');
+        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
+        try {
+            $executor = (new ConnectionExecution($native))->executor();
+            $execution = new StatementExecution($native->stmt_init(), $executor, null);
+
+            $this->expectException(ZtdMysqliException::class);
+            $execution->prepare('INSERT INTO items VALUES (7, 8)');
+        } finally {
+            $native->query('DROP TABLE items');
+            $native->close();
+        }
+    }
 }

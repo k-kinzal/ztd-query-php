@@ -11,6 +11,7 @@ use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\MutationRowIdentity;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\ShadowStore;
 
@@ -23,6 +24,11 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
 #[UsesClass(\ZtdQuery\Shadow\Row\RowMatch::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
+#[UsesClass(\ZtdQuery\Shadow\Mutation\Row\RowUpdates::class)]
+#[UsesClass(UpdateConflictAction::class)]
+#[UsesClass(\ZtdQuery\Schema\Key\CandidateKeySet::class)]
+#[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
+#[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyConflict::class)]
 final class UpdateMutationTest extends TestCase
 {
     public function testTableNameApplyReplacesRowsByPrimaryKey(): void
@@ -168,4 +174,30 @@ final class UpdateMutationTest extends TestCase
         self::assertSame([['id' => 1]], $store->get('users'));
     }
 
+    public function testValidateRefusesARowMovedOntoTheKeyOfAnotherRow(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b']]);
+        $mutation = new UpdateMutation('users', ['id'], new TableDefinition(['id', 'name'], [], ['id'], ['id'], []), 'UPDATE users SET id = 1 WHERE id = 2', true);
+
+        $this->expectException(DuplicateKeyException::class);
+        $this->expectExceptionMessage("Duplicate entry '1' for key 'PRIMARY' in table 'users'.");
+
+        $mutation->apply($store, [['id' => 1, 'name' => 'b', '__ztd_original_id' => 2]]);
+    }
+
+    public function testWrittenRowsLeavesOutTheRowsTheStatementLeftAsTheyWere(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b']]);
+        $mutation = new UpdateMutation('users', ['id'], new TableDefinition(['id', 'name'], [], ['id'], ['id'], []), 'UPDATE IGNORE users SET id = 2', true, UpdateConflictAction::IgnoreDuplicates);
+        $rows = [['id' => 2, 'name' => 'a', '__ztd_original_id' => 1], ['id' => 2, 'name' => 'b', '__ztd_original_id' => 2]];
+
+        self::assertSame($rows, $mutation->writtenRows($rows));
+
+        $mutation->apply($store, $rows);
+
+        self::assertSame([1 => ['id' => 2, 'name' => 'b', '__ztd_original_id' => 2]], $mutation->writtenRows($rows));
+        self::assertSame([['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b']], $store->get('users'));
+    }
 }

@@ -43,6 +43,9 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(MySqlCastRenderer::class)]
 #[UsesClass(MySqlIdentifierQuoter::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Schema\Create\CheckConstraints::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlteredChecks::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 final class TableMutationResolverTest extends TestCase
 {
     public function testResolveCreateTableDeclaresTheTable(): void
@@ -115,10 +118,13 @@ final class TableMutationResolverTest extends TestCase
         $effect = $statement->schemaEffects()[0] ?? null;
         self::assertNotNull($effect);
 
-        self::assertEquals(
-            new CreateTableLikeMutation('users_copy', 'users', $registry),
-            (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql),
-        );
+        $mutation = (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
+        self::assertInstanceOf(CreateTableLikeMutation::class, $mutation);
+        $mutation->apply(new ShadowStore(), []);
+
+        self::assertSame('users_copy', $mutation->tableName());
+        self::assertSame($definition->columns, $registry->get('users_copy')->columns ?? null);
+        self::assertSame($definition->primaryKeys, $registry->get('users_copy')->primaryKeys ?? null);
     }
 
     public function testResolveCreateTableLikeRejectsAnUnknownSource(): void
@@ -447,5 +453,101 @@ final class TableMutationResolverTest extends TestCase
         self::expectExceptionMessage('ALTER TABLE would remove every column');
 
         (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+    }
+
+    public function testResolveAlterTableNumbersAnAddedCheckAfterTheHighestNumberTheTableHolds(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (a INT, b INT, CONSTRAINT t_chk_2 CHECK (a > 0), CHECK (b > 0))');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE t ADD CHECK (a < 100)';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        $mutation = (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+        $mutation->apply(new ShadowStore(), []);
+
+        self::assertSame(['t_chk_2', 't_chk_1', 't_chk_3'], array_map(static fn (\ZtdQuery\Schema\CheckConstraint $check): ?string => $check->name, $registry->get('t')->checkConstraints ?? []));
+    }
+
+    public function testResolveAlterTableRefusesRenamingAColumnACheckReads(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (a INT CHECK (a > 0))');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE t RENAME COLUMN a TO b';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(InvalidStatementException::class);
+        self::expectExceptionMessage("Check constraint 't_chk_1' uses column 'a', hence column cannot be dropped or renamed.");
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
+    }
+
+    public function testResolveCreateTableRefusesAGeneratedCheckNameADeclaredOneTakes(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $sql = 'CREATE TABLE t (a INT CHECK (a > 0), CONSTRAINT t_chk_1 CHECK (a < 9))';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        self::expectException(InvalidStatementException::class);
+        self::expectExceptionMessage("Duplicate check constraint name 't_chk_1'.");
+
+        (new TableMutationResolver(new TableDefinitionRegistry(), $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
+    }
+
+    public function testResolveCreateTableLikeRenamesTheCopiedChecksAfterTheNewTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (a INT CHECK (a > 0), CONSTRAINT named CHECK (a < 9))');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $sql = 'CREATE TABLE t2 LIKE t';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql)->apply(new ShadowStore(), []);
+
+        self::assertSame(['t2_chk_1', 't2_chk_2'], array_map(static fn (\ZtdQuery\Schema\CheckConstraint $check): ?string => $check->name, $registry->get('t2')->checkConstraints ?? []));
+        self::assertSame(['a < 9', 'a > 0'], array_map(static fn (\ZtdQuery\Schema\CheckConstraint $check): string => $check->expression, $registry->get('t2')->checkConstraints ?? []));
+    }
+
+    public function testResolveAlterTableRenamesTheGeneratedCheckNamesWithTheTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (a INT CHECK (a > 0), CONSTRAINT kept CHECK (a < 9))');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+        $sql = 'ALTER TABLE t RENAME TO u';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql)->apply(new ShadowStore(), []);
+
+        self::assertSame(['u_chk_1', 'kept'], array_map(static fn (\ZtdQuery\Schema\CheckConstraint $check): ?string => $check->name, $registry->get('u')->checkConstraints ?? []));
     }
 }

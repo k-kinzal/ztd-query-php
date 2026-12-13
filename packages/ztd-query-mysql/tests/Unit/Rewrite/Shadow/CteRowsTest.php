@@ -16,6 +16,7 @@ use ZtdQuery\Platform\MySql\Rewrite\Shadow\CteRows;
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\CastTypeResolver::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
+#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\YearColumn::class)]
 #[CoversClass(CteRows::class)]
 final class CteRowsTest extends TestCase
 {
@@ -24,6 +25,26 @@ final class CteRowsTest extends TestCase
         $rows = new CteRows(new \ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer(), new \ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector(), new \ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter(), new \ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer());
         self::assertSame('`t` AS (SELECT CAST(1 AS SIGNED) AS `id` UNION ALL SELECT NULL AS `id`)', $rows->generateCte('t', [['id' => 1], ['id' => null]], ['id'], [], []));
         self::assertSame('`t` AS (SELECT CAST(1 AS SIGNED) AS `id`)', $rows->generateCte('t', [['id' => 1]], [], [], []));
+    }
+
+    public function testGenerateCteJoinsTheRowsOfATableHoldingAYearToAnEmptySelect(): void
+    {
+        $rows = new CteRows(new \ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer(), new \ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector(), new \ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter(), new \ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer());
+        $types = ['id' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'INT'), 'y' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'YEAR')];
+        $empty = 'SELECT CAST(NULL AS SIGNED) AS `id`, CAST(NULL AS YEAR) AS `y` FROM DUAL WHERE 0';
+
+        self::assertSame('`t` AS (SELECT CAST(\'1\' AS SIGNED) AS `id`, CAST(0 AS YEAR) AS `y` UNION ALL ' . $empty . ')', $rows->generateCte('t', [['id' => 1, 'y' => '0000']], ['id', 'y'], $types, []));
+        self::assertSame('`t` AS (' . $empty . ' UNION ALL ' . $empty . ')', $rows->generateCte('t', [], ['id', 'y'], $types, []));
+    }
+
+    public function testTyped(): void
+    {
+        $rows = new CteRows(new \ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer(), new \ZtdQuery\Platform\MySql\Rewrite\GeneratedColumn\MySqlGeneratedColumnProjector(), new \ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter(), new \ZtdQuery\Platform\MySql\Sql\Value\MySqlValueRenderer());
+        $year = ['y' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'year(4)')];
+
+        self::assertSame('SELECT 1 UNION ALL SELECT CAST(NULL AS YEAR) AS `y` FROM DUAL WHERE 0', $rows->typed('SELECT 1', ['y'], $year));
+        self::assertSame('SELECT 1', $rows->typed('SELECT 1', ['y'], ['y' => new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'INT')]));
+        self::assertSame('SELECT 1', $rows->typed('SELECT 1', ['y'], []));
     }
 
     public function testGenerateCteRejectsUnknownEmptyColumns(): void

@@ -23,6 +23,10 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
 #[UsesClass(MySqlRewriter::class)]
 #[UsesClass(MySqlSchemaParser::class)]
+#[UsesClass(\ZtdQuery\Shadow\Mutation\Table\AlteredTableRows::class)]
+#[UsesClass(\ZtdQuery\Exception\DuplicateKeyException::class)]
+#[UsesClass(\ZtdQuery\Exception\NotNullViolationException::class)]
+#[UsesClass(\ZtdQuery\Exception\ForeignKeyViolationException::class)]
 final class AlterTableMutationTest extends TestCase
 {
     public function testApplyAddColumnAddsNewColumn(): void
@@ -1946,5 +1950,85 @@ final class AlterTableMutationTest extends TestCase
         );
 
         self::assertSame('SELECT `id` AS `id` FROM `users`', $mutation->resultSelect());
+    }
+
+    public function testApplyRefusesAddPrimaryKeyOverDuplicatesAndLeavesTheTableAsItWas(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE c (id INT NOT NULL, name VARCHAR(10))');
+        self::assertNotNull($definition);
+        $registry->register('c', $definition);
+        $store = new ShadowStore();
+        $rows = [['id' => 1, 'name' => 'a'], ['id' => 1, 'name' => 'b']];
+        $store->set('c', $rows);
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite('ALTER TABLE c ADD PRIMARY KEY (id)')->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        try {
+            $mutation->apply($store, $rows);
+            self::fail('ADD PRIMARY KEY over duplicates was accepted');
+        } catch (\ZtdQuery\Exception\DuplicateKeyException $refusal) {
+            self::assertSame("Duplicate entry '1' for key 'PRIMARY' in table 'c'.", $refusal->getMessage());
+        }
+
+        self::assertSame($definition, $registry->get('c'));
+        self::assertFalse($registry->isRemoved('c'));
+        self::assertSame($rows, $store->get('c'));
+    }
+
+    public function testApplyRefusesModifyToNotNullOverANull(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE c (id INT PRIMARY KEY, email VARCHAR(100))');
+        self::assertNotNull($definition);
+        $registry->register('c', $definition);
+        $store = new ShadowStore();
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite('ALTER TABLE c MODIFY COLUMN email VARCHAR(100) NOT NULL')->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $this->expectException(\ZtdQuery\Exception\NotNullViolationException::class);
+
+        $mutation->apply($store, [['id' => 1, 'email' => null]]);
+    }
+
+    public function testApplyRefusesAddForeignKeyOverAnOrphan(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $parser = new MySqlSchemaParser();
+        $parent = $parser->parse('CREATE TABLE p (id INT PRIMARY KEY)');
+        $child = $parser->parse('CREATE TABLE ch (id INT PRIMARY KEY, parent_id INT)');
+        self::assertNotNull($parent);
+        self::assertNotNull($child);
+        $registry->register('p', $parent);
+        $registry->register('ch', $child);
+        $store = new ShadowStore();
+        $store->set('p', [['id' => 1]]);
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite('ALTER TABLE ch ADD FOREIGN KEY (parent_id) REFERENCES p(id)')->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $this->expectException(\ZtdQuery\Exception\ForeignKeyViolationException::class);
+
+        $mutation->apply($store, [['id' => 1, 'parent_id' => 99]]);
+    }
+
+    public function testApplyAcceptsAddForeignKeyOverRowsThatReferenceExistingParents(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $parser = new MySqlSchemaParser();
+        $parent = $parser->parse('CREATE TABLE p (id INT PRIMARY KEY)');
+        $child = $parser->parse('CREATE TABLE ch (id INT PRIMARY KEY, parent_id INT)');
+        self::assertNotNull($parent);
+        self::assertNotNull($child);
+        $registry->register('p', $parent);
+        $registry->register('ch', $child);
+        $store = new ShadowStore();
+        $store->set('p', [['id' => 1]]);
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite('ALTER TABLE ch ADD FOREIGN KEY (parent_id) REFERENCES p(id)')->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $mutation->apply($store, [['id' => 1, 'parent_id' => 1], ['id' => 2, 'parent_id' => null]]);
+
+        self::assertSame(['ch_ibfk_1'], array_keys($registry->get('ch')->foreignKeys ?? []));
+        self::assertSame([['id' => 1, 'parent_id' => 1], ['id' => 2, 'parent_id' => null]], $store->get('ch'));
     }
 }
