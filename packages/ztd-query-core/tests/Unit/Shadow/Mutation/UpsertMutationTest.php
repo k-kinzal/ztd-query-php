@@ -7,6 +7,8 @@ namespace Tests\Unit\Shadow\Mutation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeRowChecks;
+use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
@@ -45,6 +47,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(NotNullViolationException::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
 #[UsesClass(RowAffectedTwiceException::class)]
+#[UsesClass(CheckViolationException::class)]
 final class UpsertMutationTest extends TestCase
 {
     public function testApplyInsertsNewRowWhenNoDuplicate(): void
@@ -673,5 +676,55 @@ final class UpsertMutationTest extends TestCase
         $mutation->apply($store, [['id' => 1, 'code' => 'x'], ['id' => 1, 'code' => 'y']]);
 
         self::assertSame([['id' => 1, 'code' => 'y']], $store->get('t'));
+    }
+
+    public function testCheckRowsWithRefusesTheProposedRowEvenWhenItConflictsAndTheUpdateWouldKeepEveryCheck(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'visits' => 1]]);
+        $mutation = new UpsertMutation('users', ['id'], ['visits'], ['visits' => UpsertExpression::literal(7)]);
+        $checks = new FakeRowChecks([['id' => 1, 'visits' => -1]]);
+        $mutation->checkRowsWith($checks);
+
+        $this->expectExceptionMessage('broken c');
+
+        $mutation->apply($store, [['id' => 1, 'visits' => -1]]);
+    }
+
+    public function testCheckRowsWithRefusesTheRowAnUpdateProduces(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'visits' => 1]]);
+        $mutation = new UpsertMutation('users', ['id'], ['visits'], ['visits' => UpsertExpression::literal(-7)]);
+        $checks = new FakeRowChecks([['id' => 1, 'visits' => -7]]);
+        $mutation->checkRowsWith($checks);
+
+        try {
+            $mutation->apply($store, [['id' => 1, 'visits' => 1]]);
+            self::fail('The updated row breaking the check was written.');
+        } catch (CheckViolationException $refusal) {
+            self::assertSame('broken c', $refusal->getMessage());
+        }
+
+        self::assertSame([['users', [['id' => 1, 'visits' => 1]]]], $checks->prepared);
+        self::assertSame([['id' => 1, 'visits' => 1], ['id' => 1, 'visits' => -7]], $checks->asked);
+    }
+
+    public function testAssertKeepsChecksKeepsARowWhenNothingAsks(): void
+    {
+        (new UpsertMutation('users', ['id']))->assertKeepsChecks(['id' => 1]);
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    public function testPrepareChecksAsksAboutTheRowsTheStatementProposes(): void
+    {
+        $mutation = new UpsertMutation('users', ['id'], ['visits']);
+        $checks = new FakeRowChecks();
+        $mutation->checkRowsWith($checks);
+
+        $mutation->prepareChecks([['id' => 1, 'visits' => 1], ['id' => 2, 'visits' => 2]]);
+
+        self::assertSame([['users', [['id' => 1, 'visits' => 1], ['id' => 2, 'visits' => 2]]]], $checks->prepared);
     }
 }
