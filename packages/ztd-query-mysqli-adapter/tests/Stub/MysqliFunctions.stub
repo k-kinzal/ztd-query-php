@@ -9,3 +9,15 @@ function mysqli_fetch_all(mysqli_result $result, int $mode = MYSQLI_NUM): array 
 
 /** @return array<string, int|string> */
 function mysqli_get_connection_stats(mysqli $mysql): array {}
+
+/**
+ * The arrays are replaced with the links that are ready, in error, or rejected.
+ *
+ * @param array<mixed, mixed>|null $read
+ * @param array<mixed, mixed>|null $error
+ * @param array<mixed, mixed> $reject
+ * @param-out array<int, mysqli>|null $read
+ * @param-out array<int, mysqli>|null $error
+ * @param-out array<int, mysqli> $reject
+ */
+function mysqli_poll(?array &$read, ?array &$error, array &$reject, int $seconds, int $microseconds = 0): int|false {}
