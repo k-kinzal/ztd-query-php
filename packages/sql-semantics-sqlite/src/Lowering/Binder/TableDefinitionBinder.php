@@ -104,6 +104,10 @@ final class TableDefinitionBinder
                 continue;
             }
             $inline = TableConstraintBinder::extractInlineConstraints(NameCodec::extractName($nm), $cargList, $sql);
+            $last = array_key_last($foreignKeys);
+            if ($inline['earlierDeferral'] !== null && $last !== null) {
+                $foreignKeys[$last] = TableConstraintBinder::deferred($foreignKeys[$last], ...$inline['earlierDeferral']);
+            }
             $unique = array_merge($unique, $inline['unique']);
             $foreignKeys = array_merge($foreignKeys, $inline['foreignKeys']);
             $checks = array_merge($checks, $inline['checks']);

@@ -30,7 +30,7 @@ final class NativeParityTest extends TestCase
      * fuzz findings #499 #517 #531 #541 #554 #575 #582 #592 #602 #613 #622 #633 #647 #667 #680 #692 #707 #723 #738
      * #756 #772 #788 #798 #808 #820 #831 #853 #866 #879 #891 #905 #912 #923 #932 #942 #954 #966 #978 #991 #1004
      * #1014 #1025 #1037 #1049 #1061 #1073 #1085 #1098 #1122 #1146 #1173 #1187 #1205 #1215 #1229 #1240 #1253 #1283
-     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484 #1539.
+     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484 #1539 #1542.
      *
      * @return iterable<string, array{string}>
      */
@@ -68,6 +68,18 @@ final class NativeParityTest extends TestCase
         yield 'ALTER COLUMN SET DEFAULT' => ['ALTER TABLE items ALTER COLUMN value SET DEFAULT 3'];
         yield 'RENAME COLUMN affects no row' => ['ALTER TABLE items RENAME COLUMN label TO title'];
         yield 'DROP COLUMN affects no row' => ['ALTER TABLE items DROP COLUMN label'];
+        yield '#1542 CREATE TABLE ... LIKE of the table itself' => ['CREATE TABLE items LIKE items'];
+        yield '#1542 CREATE TABLE IF NOT EXISTS ... LIKE of the table itself' => ['CREATE TABLE IF NOT EXISTS items LIKE items'];
+        yield '#1542 CREATE TABLE ... LIKE of an unknown table itself' => ['CREATE TABLE nosuch LIKE nosuch'];
+        yield '#1542 CREATE TABLE ... LIKE of an unknown table onto one that exists' => ['CREATE TABLE items LIKE nosuch'];
+        yield '#1542 recursive CTE without a UNION as the target of a DELETE' => ['WITH RECURSIVE items AS (TABLE items) DELETE FROM items'];
+        yield '#1542 recursive CTE without a UNION of an unknown name as the target of a DELETE' => ['WITH RECURSIVE _x AS (TABLE _x) DELETE FROM _x'];
+        yield '#1542 recursive CTE without a UNION as the target of an UPDATE' => ['WITH RECURSIVE items AS (SELECT * FROM items) UPDATE items SET value = 1'];
+        yield '#1542 recursive CTE without a UNION joined to an UPDATE' => ['WITH RECURSIVE r AS (SELECT id FROM r) UPDATE items JOIN r ON 1 SET items.value = 1'];
+        yield '#1542 recursive CTE without a UNION read by INSERT ... SELECT' => ['INSERT INTO items WITH RECURSIVE r AS (SELECT id, value, label FROM r) SELECT * FROM r'];
+        yield '#1542 recursive CTE reading itself first as the target of a DELETE' => ['WITH RECURSIVE r AS (SELECT id FROM r UNION ALL SELECT 1) DELETE FROM r'];
+        yield '#1542 recursive CTE without a UNION and a DELETE of an unknown table' => ['WITH RECURSIVE r AS (SELECT id FROM r) DELETE FROM nosuch WHERE id IN (SELECT id FROM r)'];
+        yield '#1542 recursive CTE without a UNION the DELETE never reads' => ['WITH RECURSIVE r AS (SELECT id FROM r) DELETE FROM items WHERE id = 1'];
     }
 
     /**

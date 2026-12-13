@@ -7,6 +7,8 @@ namespace Tests\Unit\Shadow\Mutation\Row;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeRowChecks;
+use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
@@ -20,6 +22,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[CoversClass(ReplaceMutation::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
+#[UsesClass(CheckViolationException::class)]
 final class ReplaceMutationTest extends TestCase
 {
     public function testApplyReplacesExistingRowByPrimaryKey(): void
@@ -151,5 +154,22 @@ final class ReplaceMutationTest extends TestCase
 
         $rows = $store->get('users');
         self::assertCount(2, $rows);
+    }
+
+    public function testCheckRowsWithRefusesARowThatBreaksACheckBeforeItReplacesAnything(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1]]);
+        $mutation = new ReplaceMutation('t', ['id']);
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => -1]]));
+
+        try {
+            $mutation->apply($store, [['id' => 2, 'a' => 2], ['id' => 1, 'a' => -1]]);
+            self::fail('The row breaking the check was written.');
+        } catch (CheckViolationException $refusal) {
+            self::assertSame('broken c', $refusal->getMessage());
+        }
+
+        self::assertSame([['id' => 1, 'a' => 1]], $store->get('t'));
     }
 }

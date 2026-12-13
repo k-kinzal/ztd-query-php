@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Shadow;
 
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -1139,5 +1140,151 @@ final class ReferentialIntegrityEnforcerTest extends TestCase
             ['id' => 10, 'parent_code' => 'aa'],
             ['id' => 20, 'parent_code' => 'bb'],
         ], $after->get('children'));
+    }
+
+    public function testSynchronizeDoesNothingWhileTheSessionDoesNotCheckForeignKeys(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], onDelete: ReferentialAction::Cascade)],
+        ));
+        $store = new ShadowStore();
+        $store->set('parents', [['id' => 1]]);
+        $store->set('children', [['id' => 10, 'parent_id' => 1]]);
+        $before = $store->snapshot();
+        $mutation = new InsertMutation('children');
+        $mutation->apply($store, [['id' => 11, 'parent_id' => 99]]);
+        $asked = 0;
+        $enforcer = new ReferentialIntegrityEnforcer($registry, static function () use (&$asked): bool {
+            $asked++;
+
+            return false;
+        });
+
+        $enforcer->synchronize($before, $store, $mutation, [['id' => 11, 'parent_id' => 99]], 'INSERT');
+
+        self::assertSame(1, $asked);
+        self::assertSame([['id' => 10, 'parent_id' => 1], ['id' => 11, 'parent_id' => 99]], $store->get('children'));
+    }
+
+    public function testSynchronizeChecksWhileTheSessionChecksForeignKeys(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'])],
+        ));
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $store->set('children', []);
+        $before = $store->snapshot();
+        $mutation = new InsertMutation('children');
+        $mutation->apply($store, [['id' => 11, 'parent_id' => 99]]);
+
+        $this->expectException(ForeignKeyViolationException::class);
+
+        (new ReferentialIntegrityEnforcer($registry, static fn (): bool => true))
+            ->synchronize($before, $store, $mutation, [['id' => 11, 'parent_id' => 99]], 'INSERT');
+    }
+
+    public function testDeclaresForeignKeysAsksWhetherAnyTableDeclaresOne(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $enforcer = new ReferentialIntegrityEnforcer($registry, static fn (): bool => throw new LogicException('not asked'));
+
+        self::assertFalse($enforcer->declaresForeignKeys());
+
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'])],
+        ));
+
+        self::assertTrue($enforcer->declaresForeignKeys());
+    }
+
+    public function testSynchronizeAsksNothingWhereNoTableDeclaresAForeignKey(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $before = $store->snapshot();
+        $mutation = new InsertMutation('parents');
+        $mutation->apply($store, [['id' => 1]]);
+
+        (new ReferentialIntegrityEnforcer($registry, static fn (): bool => throw new LogicException('not asked')))
+            ->synchronize($before, $store, $mutation, [['id' => 1]], 'INSERT');
+
+        self::assertSame([['id' => 1]], $store->get('parents'));
+    }
+
+    public function testSynchronizeLeavesADeferredKeyDanglingWhileDeferring(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], deferred: true)],
+        ));
+        $store = new ShadowStore();
+        $store->set('parents', [['id' => 1]]);
+        $store->set('children', [['id' => 10, 'parent_id' => 1]]);
+        $before = $store->snapshot();
+        $mutation = new DeleteMutation('parents', ['id']);
+        $mutation->apply($store, [['id' => 1]]);
+
+        (new ReferentialIntegrityEnforcer($registry, null, static fn (): bool => true))
+            ->synchronize($before, $store, $mutation, [['id' => 1]], 'DELETE');
+        $this->expectException(ForeignKeyViolationException::class);
+
+        self::assertSame([[], [['id' => 10, 'parent_id' => 1]]], [$store->get('parents'), $store->get('children')]);
+        (new ReferentialIntegrityEnforcer($registry, null, static fn (): bool => false))
+            ->synchronize($before, $store, $mutation, [['id' => 1]], 'DELETE');
+    }
+
+    public function testAssertDeferredHoldRefusesWhatTheTransactionLeftDanglingAndNothingElse(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], deferred: true)],
+        ));
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $store->set('children', [['id' => 10, 'parent_id' => 98]]);
+        $start = $store->snapshot();
+        $enforcer = new ReferentialIntegrityEnforcer($registry);
+
+        $enforcer->assertDeferredHold($start, $store, 'COMMIT');
+        $store->insert('children', [['id' => 11, 'parent_id' => 99]]);
+        (new ReferentialIntegrityEnforcer($registry, static fn (): bool => false))->assertDeferredHold($start, $store, 'COMMIT');
+        $this->expectException(ForeignKeyViolationException::class);
+
+        $enforcer->assertDeferredHold($start, $store, 'COMMIT');
     }
 }

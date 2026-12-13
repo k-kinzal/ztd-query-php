@@ -158,4 +158,21 @@ final class ConnectionExecutionTest extends TestCase
         self::assertSame("SELECT meta ?? 'a', meta ??| b", (new ConnectionExecution($native, null, new StubPlatform($rewriter, compiler: new PgSqlPdoParameterBindingCompiler())))->literal("SELECT meta ? 'a', meta ?| b"));
         self::assertSame("SELECT meta ? 'a'", (new ConnectionExecution($native, null, new StubPlatform($rewriter)))->literal("SELECT meta ? 'a'"));
     }
+
+    public function testAssertCommittableRefusesACommitWhileADeferredKeyDangles(): void
+    {
+        $native = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $native->exec('PRAGMA foreign_keys = ON');
+        $native->exec('CREATE TABLE orders (id INTEGER PRIMARY KEY)');
+        $native->exec('CREATE TABLE items (id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id) DEFERRABLE INITIALLY DEFERRED)');
+        $execution = new ConnectionExecution($native);
+        self::assertTrue($execution->beginTransaction());
+        self::assertSame(1, $execution->executor()->execStatement('INSERT INTO items VALUES (1, 9)'));
+
+        $execution->assertCommittable(\ZtdQuery\Sql\TransactionStatement::savepoint('a'));
+        $this->expectException(ZtdPdoException::class);
+        $this->expectExceptionMessage("referenced row not found in 'orders.id'");
+
+        $execution->commit();
+    }
 }
