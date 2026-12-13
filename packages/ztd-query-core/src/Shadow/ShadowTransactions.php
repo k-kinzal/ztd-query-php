@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Shadow;
 
 use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Sql\TransactionEnd;
 use ZtdQuery\Sql\TransactionStatement;
 use ZtdQuery\Sql\TransactionTarget;
 
@@ -76,7 +77,7 @@ final class ShadowTransactions implements TransactionTarget
      */
     public function committedBy(TransactionStatement $statement): bool
     {
-        $end = new TransactionEnd($this);
+        $end = new TransactionEnd($this->isOpen(), $this->positionOf(...));
         $statement->apply($end);
 
         return $end->commits();

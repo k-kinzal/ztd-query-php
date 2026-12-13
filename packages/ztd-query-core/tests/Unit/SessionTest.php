@@ -25,7 +25,7 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeySet::class)]
 #[UsesClass(\ZtdQuery\Shadow\ShadowSavepoint::class)]
 #[UsesClass(TransactionStatement::class)]
-#[UsesClass(\ZtdQuery\Shadow\TransactionEnd::class)]
+#[UsesClass(\ZtdQuery\Sql\TransactionEnd::class)]
 final class SessionTest extends TestCase
 {
     public function testStoreRegistryViewsAndTableDefinitionBelongToOneSession(): void

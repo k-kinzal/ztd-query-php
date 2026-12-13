@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace ZtdQuery\Shadow;
+namespace ZtdQuery\Sql;
 
-use ZtdQuery\Sql\TransactionTarget;
+use Closure;
 
 /**
  * Takes a transaction statement without carrying it out, to tell whether it would commit the open transaction.
@@ -18,9 +18,11 @@ final class TransactionEnd implements TransactionTarget
     private bool $commits = false;
 
     /**
-     * @param ShadowTransactions $transactions Transactions the statement would be carried out against
+     * @param bool $open Whether a transaction is open
+     * @param Closure(string): (int|null) $positionOf Answers where a named savepoint is, 0 for the one that began the
+     *     transaction, or null when none is declared under the name
      */
-    public function __construct(private readonly ShadowTransactions $transactions)
+    public function __construct(private readonly bool $open, private readonly Closure $positionOf)
     {
     }
 
@@ -45,7 +47,7 @@ final class TransactionEnd implements TransactionTarget
      */
     public function commit(): void
     {
-        $this->commits = $this->transactions->isOpen();
+        $this->commits = $this->open;
     }
 
     /**
@@ -83,6 +85,6 @@ final class TransactionEnd implements TransactionTarget
      */
     public function release(string $name): void
     {
-        $this->commits = $this->transactions->positionOf($name) === 0;
+        $this->commits = ($this->positionOf)($name) === 0;
     }
 }

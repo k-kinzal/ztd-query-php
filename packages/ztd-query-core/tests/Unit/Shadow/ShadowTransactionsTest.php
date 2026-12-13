@@ -19,7 +19,7 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(TableDefinitionRegistry::class)]
 #[UsesClass(\ZtdQuery\Shadow\ShadowSavepoint::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
-#[UsesClass(\ZtdQuery\Shadow\TransactionEnd::class)]
+#[UsesClass(\ZtdQuery\Sql\TransactionEnd::class)]
 #[UsesClass(TransactionStatement::class)]
 final class ShadowTransactionsTest extends TestCase
 {
