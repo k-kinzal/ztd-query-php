@@ -70,6 +70,8 @@
 <p>To read the statements as another release does, pass the dialect and the version tag:</p>
 <pre class="code"><code><span class="tok-var">$provider</span> = <span class="tok-kw">new</span> <span class="tok-id">FixtureProvider</span>(<span class="tok-var">$faker</span>, <span class="tok-id">dialect</span>: <span class="tok-str">&#039;mysql&#039;</span>, <span class="tok-id">version</span>: <span class="tok-str">&#039;mysql-8.0.44&#039;</span>);
 <span class="tok-var">$provider</span>-&gt;<span class="tok-id">getVersion</span>(); <span class="tok-com">// &#039;mysql-8.0.44&#039;</span></code></pre>
+<p>Each statement is analyzed with <a href="https://github.com/k-kinzal/ztd-query-php/blob/main/packages/sql-semantics/README.md">SQL Semantics</a>, using the grammar of the selected release:</p>
+<ul><li>A statement the release cannot parse throws <code>InvalidSqlException</code>. So does a statement the server refuses because a column is defined twice or a key names a column the table lacks.</li><li>Names are read as the server stores them. PostgreSQL folds unquoted names to lowercase, so <code>CREATE TABLE Users (ID int)</code> defines the table <code>users</code> with the column <code>id</code>.</li><li>Generated rows leave out the columns the server fills: <code>AUTO_INCREMENT</code> columns in MySQL, serial and identity columns in PostgreSQL, and the <code>INTEGER PRIMARY KEY</code> that aliases the rowid in SQLite. They also leave out generated columns.</li></ul>
 <p><code>DatabaseFixtureProvider</code> detects the release of the connected server:</p>
 <pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">SqlFixture\Provider\DatabaseFixtureProvider</span>;
 
