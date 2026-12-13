@@ -23,4 +23,5 @@ enum DiagnosticCode: string
     case DuplicateAlias = 'duplicate_alias';
     case GeneratedColumnWrite = 'generated_column_write';
     case NonUpdatableTarget = 'non_updatable_target';
+    case InvalidRecursion = 'invalid_recursion';
 }

@@ -774,4 +774,42 @@ final class QueryExecutorTest extends TestCase
         $this->expectException(DatabaseException::class);
         new QueryExecutor(new FakeConnection(), $platform);
     }
+
+    public function testAssertCommittableRefusesACommitWhileADeferredKeyDanglesAndKeepsTheTransaction(): void
+    {
+        $store = new ShadowStore();
+        $store->set('parents', []);
+        $store->set('children', []);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(['id', 'parent_id'], ['id' => 'INT', 'parent_id' => 'INT'], ['id'], ['id'], [], foreignKeys: [
+            'fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], deferred: true),
+        ]));
+        $session = new \ZtdQuery\Session($store, $registry);
+        $platform = new \Tests\Fake\SwitchedForeignKeysPlatform(new FakeSqlRewriter($store, $registry));
+        $platform->enforced = true;
+        $executor = new QueryExecutor(new FakeConnection(), $platform, ZtdConfig::default(), $session);
+        $executor->assertCommittable();
+        $session->beginTransaction();
+        $executor->processExecutedStatement(new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, new InsertMutation('children')), new FakeStatement([['id' => 1, 'parent_id' => 99]]));
+
+        $executor->assertCommittable(TransactionStatement::savepoint('a'));
+        $refusal = \Tests\Fake\Attempt::of(static fn () => $executor->assertCommittable(TransactionStatement::commit()));
+
+        self::assertInstanceOf(DatabaseException::class, $refusal);
+        self::assertInstanceOf(ForeignKeyViolationException::class, $refusal->getPrevious());
+        self::assertSame([true, [['id' => 1, 'parent_id' => 99]]], [$session->inTransaction(), $store->get('children')]);
+        $store->insert('parents', [['id' => 99]]);
+        $executor->assertCommittable();
+    }
+
+    public function testRefusedCommitRollsBackOnlyWhereThePlatformsTransactionsAbort(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new FakeSqlRewriter($store, $registry);
+
+        self::assertFalse((new QueryExecutor(new FakeConnection(), new \Tests\Fake\SwitchedForeignKeysPlatform($rewriter), ZtdConfig::default()))->refusedCommitRollsBack());
+        self::assertTrue((new QueryExecutor(new FakeConnection(), new \Tests\Fake\AbortingPlatform($rewriter), ZtdConfig::default()))->refusedCommitRollsBack());
+    }
 }

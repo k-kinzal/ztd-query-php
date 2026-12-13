@@ -15,6 +15,7 @@ use ZtdQuery\Platform;
 use ZtdQuery\Platform\SqlPlaceholderEscaper;
 use ZtdQuery\QueryExecutor;
 use ZtdQuery\Rewrite\RewritePlan;
+use ZtdQuery\Sql\TransactionStatement;
 
 /**
  * Coordinates native connection execution with its shadow session.
@@ -115,6 +116,7 @@ final class ConnectionExecution
             $read = $this->escaper !== null && PdoConnection::emulatesPrepares($this->pdo) ? $this->literal($query) : $query;
             $transactionStatement = $this->executor->transactionStatement($read);
             if ($transactionStatement !== null) {
+                $this->assertCommittable($transactionStatement);
                 $statement = $this->pdo->query($query, $fetchMode, ...$fetchModeArgs);
                 if ($statement !== false) {
                     $this->executor->session()->applyTransactionStatement($transactionStatement);
@@ -169,6 +171,7 @@ final class ConnectionExecution
         $read = $this->literal($statement);
         $transactionStatement = $this->executor->transactionStatement($read);
         if ($transactionStatement !== null) {
+            $this->assertCommittable($transactionStatement);
             $result = $this->pdo->exec($statement);
             if ($result !== false) {
                 $this->executor->session()->applyTransactionStatement($transactionStatement);
@@ -199,9 +202,12 @@ final class ConnectionExecution
 
     /**
      * Commit the shadow transaction after the native commit succeeds.
+     *
+     * @throws ZtdPdoException When a foreign key checked at the commit does not hold.
      */
     public function commit(): bool
     {
+        $this->assertCommittable();
         $result = $this->pdo->commit();
         if ($result) {
             $this->executor->session()->commitTransaction();
@@ -221,6 +227,33 @@ final class ConnectionExecution
         }
 
         return $result;
+    }
+
+    /**
+     * Refuses a commit the database would refuse, before the connection commits.
+     *
+     * Where the database ends a transaction whose commit it refuses, the session's transaction has already been
+     * rolled back, and the connection's is rolled back too, so that both end as the database's would.
+     *
+     * @param TransactionStatement|null $statement Statement that would commit, or null for commit()
+     *
+     * @throws ZtdPdoException When a foreign key checked at the commit does not hold.
+     */
+    public function assertCommittable(?TransactionStatement $statement = null): void
+    {
+        if (!$this->executor->session()->isEnabled()) {
+            return;
+        }
+
+        try {
+            $this->executor->assertCommittable($statement);
+        } catch (DatabaseException $refusal) {
+            if ($this->executor->refusedCommitRollsBack()) {
+                $statement === null ? $this->pdo->rollBack() : $this->pdo->exec('ROLLBACK');
+            }
+
+            throw new ZtdPdoException($refusal->getMessage(), 0, $refusal);
+        }
     }
 
     /**
