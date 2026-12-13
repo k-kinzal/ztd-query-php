@@ -148,7 +148,9 @@ class ZtdMysqli extends mysqli
      * Get the key the last simulated insert generated, as LAST_INSERT_ID() answers it.
      *
      * The first AUTO_INCREMENT value the last simulated insert that generated one was given, or 0 when none has; a
-     * key the statement gave itself does not count.
+     * key the statement gave itself does not count, and a later statement that generates none leaves it as it was.
+     * This is the SQL function's rule, not that of mysqli_insert_id() (PDO::lastInsertId() on MySQL), which also
+     * reports a key the statement gave itself and 0 after an UPDATE.
      * The insert_id property is the one the server reported for the SQL ZTD ran, which for a simulated write is
      * the statement that read its rows back.
      */
