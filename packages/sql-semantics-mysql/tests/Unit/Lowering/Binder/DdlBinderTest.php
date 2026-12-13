@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
@@ -18,6 +19,7 @@ use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\Platform\MySql\Semantics;
 use SqlSemantics\QualifiedName;
+use SqlSemantics\Schema\Catalog;
 use SqlSemantics\Schema\SchemaEffectKind;
 use SqlSemantics\Span;
 
@@ -190,6 +192,23 @@ final class DdlBinderTest extends TestCase
         $binder->checkDuplicateDeclaredColumns($distinct, new Span(0, 10));
 
         self::assertSame(["Duplicate column name 'A'."], array_map(static fn ($diagnostic): string => $diagnostic->message, $builder->diagnostics));
+    }
+
+    #[TestWith([null, 'users', null, 'users', true])]
+    #[TestWith(['shop', 'users', null, 'users', true])]
+    #[TestWith([null, 'users', 'shop', 'users', true])]
+    #[TestWith(['other', 'users', 'other', 'users', true])]
+    #[TestWith(['other', 'users', null, 'users', false])]
+    #[TestWith([null, 'copy', null, 'users', false])]
+    #[TestWith([null, 'Users', null, 'users', false])]
+    public function testCheckLikeSourceReportsACopyOfTheTableItCreates(?string $targetDatabase, string $target, ?string $sourceDatabase, string $source, bool $reported): void
+    {
+        $builder = new StatementAnalysisBuilder();
+        $binder = new DdlBinder($builder, new SelectBinder($builder));
+
+        $binder->checkLikeSource(new QualifiedName($targetDatabase, $target), new QualifiedName($sourceDatabase, $source), new Span(0, 5), new Scope(new Catalog([], [], false, false, 'shop')));
+
+        self::assertSame($reported ? [[DiagnosticCode::DuplicateAlias, "Not unique table/alias: '{$source}'."]] : [], array_map(static fn ($diagnostic): array => [$diagnostic->code, $diagnostic->message], $builder->diagnostics));
     }
 
     public function testBindTableExpressionsBindsChecksGeneratedColumnsAndReferences(): void

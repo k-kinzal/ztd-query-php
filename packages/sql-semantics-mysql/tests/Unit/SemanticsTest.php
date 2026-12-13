@@ -458,6 +458,82 @@ final class SemanticsTest extends TestCase
         self::assertSame($codes, array_map(static fn ($d) => $d->code, $unknown->diagnostics()));
     }
 
+    /**
+     * @param list<string> $messages
+     */
+    #[TestWith(['WITH RECURSIVE r AS (TABLE r) SELECT * FROM r', ["Recursive Common Table Expression 'r' should contain a UNION."]])]
+    #[TestWith(['WITH RECURSIVE r AS ((SELECT id FROM r)) SELECT * FROM r', ["Recursive Common Table Expression 'r' should contain a UNION."]])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT users.nosuch FROM r JOIN users) SELECT * FROM r', ["Recursive Common Table Expression 'r' should contain a UNION.", "Unknown column 'users.nosuch'."]])]
+    #[TestWith(['WITH RECURSIVE users AS (TABLE users) DELETE FROM users', ["Recursive Common Table Expression 'users' should contain a UNION.", 'The target table users of the DELETE is not updatable.']])]
+    #[TestWith(["WITH RECURSIVE users AS (SELECT * FROM users) UPDATE users SET name = 'x'", ["Recursive Common Table Expression 'users' should contain a UNION.", 'The target table users of the UPDATE is not updatable.']])]
+    #[TestWith(['INSERT INTO users WITH RECURSIVE r AS (SELECT id, name FROM r) SELECT * FROM r', ["Recursive Common Table Expression 'r' should contain a UNION."]])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT id FROM r UNION ALL SELECT 1) SELECT * FROM r', ["Recursive Common Table Expression 'r' should have one or more non-recursive query blocks followed by one or more recursive ones."]])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT id FROM r UNION ALL SELECT id FROM r) SELECT * FROM r', ["Recursive Common Table Expression 'r' should have one or more non-recursive query blocks followed by one or more recursive ones."]])]
+    public function testInspectReportsARecursiveCteMySqlCannotEvaluateBeforeTheErrorsInIt(string $sql, array $messages): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(10))');
+
+        $stmt = $semantics->inspect($sql, [$ddl]);
+
+        self::assertSame($messages, array_map(static fn ($d) => $d->message, $stmt->diagnostics()));
+        self::assertSame(DiagnosticCode::InvalidRecursion, $stmt->diagnostics()[0]->code);
+        self::assertSame(DiagnosticSeverity::Error, $stmt->diagnostics()[0]->severity);
+    }
+
+    #[TestWith(['WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL SELECT id + 1 FROM r WHERE id < 3) SELECT * FROM r'])]
+    #[TestWith(['WITH RECURSIVE r AS ((SELECT 1 AS id UNION ALL SELECT 2) UNION ALL SELECT id + 2 FROM r WHERE id < 3) SELECT * FROM r'])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT 1 AS id) SELECT * FROM r'])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT * FROM (SELECT id FROM r) d) SELECT * FROM r'])]
+    #[TestWith(['WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL SELECT r.id FROM r, r AS r2) SELECT * FROM r'])]
+    #[TestWith(['WITH users AS (TABLE users) SELECT * FROM users'])]
+    public function testInspectLeavesRecursiveCtesItDoesNotRejectToTheServer(string $sql): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(10))');
+
+        self::assertSame([], $semantics->inspect($sql, [$ddl])->diagnostics());
+    }
+
+    public function testAnalyzeKeepsARecursiveCteTheStatementNeverReadsAsAWarning(): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(10))');
+
+        $stmt = $semantics->analyze('WITH RECURSIVE r AS (SELECT id FROM r) DELETE FROM users', [$ddl]);
+
+        self::assertSame([[DiagnosticCode::InvalidRecursion, DiagnosticSeverity::Warning]], array_map(static fn ($d) => [$d->code, $d->severity], $stmt->diagnostics()));
+    }
+
+    #[TestWith(['CREATE TABLE users LIKE users', 'users'])]
+    #[TestWith(['CREATE TABLE IF NOT EXISTS users LIKE users', 'users'])]
+    #[TestWith(['CREATE TEMPORARY TABLE users LIKE users', 'users'])]
+    #[TestWith(['CREATE TABLE nosuch LIKE nosuch', 'nosuch'])]
+    #[TestWith(['CREATE TABLE shop.users LIKE users', 'users'])]
+    #[TestWith(['CREATE TABLE users LIKE shop.users', 'users'])]
+    #[TestWith(['CREATE TABLE other.users LIKE other.users', 'users'])]
+    public function testInspectReportsACreateTableLikeOfItself(string $sql, string $table): void
+    {
+        $semantics = new Semantics('8.0.44', null, ParameterStyle::Native, new SearchPath('shop'));
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(10))');
+
+        $stmt = $semantics->inspect($sql, [$ddl]);
+
+        self::assertSame([[DiagnosticCode::DuplicateAlias, "Not unique table/alias: '{$table}'."]], array_map(static fn ($d) => [$d->code, $d->message], $stmt->diagnostics()));
+    }
+
+    #[TestWith(['CREATE TABLE copy LIKE users'])]
+    #[TestWith(['CREATE TABLE other.users LIKE users'])]
+    #[TestWith(['CREATE TABLE users LIKE other.users'])]
+    #[TestWith(['CREATE TABLE Users LIKE users'])]
+    public function testInspectAcceptsACreateTableLikeOfAnotherTable(string $sql): void
+    {
+        $semantics = new Semantics('8.0.44', null, ParameterStyle::Native, new SearchPath('shop'));
+        $ddl = $semantics->analyze('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(10))');
+
+        self::assertSame([], $semantics->inspect($sql, [$ddl])->diagnostics());
+    }
+
     public function testAnalyzeDowngradesDiagnosticsOfCtesTheStatementNeverReads(): void
     {
         $semantics = new Semantics('8.0.44');

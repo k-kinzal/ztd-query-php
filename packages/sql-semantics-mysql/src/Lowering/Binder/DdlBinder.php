@@ -16,6 +16,7 @@ use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\AlterTableBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\KeyColumnBinder;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\SchemaEffect;
 use SqlSemantics\Schema\SchemaEffectKind;
@@ -103,6 +104,7 @@ final class DdlBinder
                 $likeName = NameCodec::qualifiedTableName($allTableIdents[1]);
                 $likeLookup = $scope->catalog->resolve($likeName);
                 $this->builder->addTable(new TableReference(NameCodec::spanOf($allTableIdents[1]), $likeName, null, $likeLookup->kind, $likeLookup->declaration, null, false, $scope->scopeId));
+                $this->checkLikeSource($qname, $likeName, NameCodec::spanOf($allTableIdents[1]), $scope);
                 if ($likeLookup->declaration !== null) {
                     $like = $likeLookup->declaration;
                     $decl = new TableDeclaration($qname, $kind, $like->columns, $like->complete, $span, $like->implicitColumns, $like->primaryKey, $like->uniqueConstraints, $like->foreignKeys, $like->checkConstraints);
@@ -113,6 +115,20 @@ final class DdlBinder
             $decl = new TableDeclaration($qname, $kind, [], false, $span, [], [], [], [], [], $querySpan);
         }
         $this->builder->addSchemaEffect(new SchemaEffect($span, SchemaEffectKind::CreateTable, $qname, $decl, $conditional));
+    }
+
+    /**
+     * Reports a `CREATE TABLE ... LIKE` that copies the table it creates.
+     *
+     * MySQL rejects it with error 1066 ("Not unique table/alias") before it opens either table, so whether the table
+     * exists does not matter. A name without a database is in the current one.
+     */
+    public function checkLikeSource(QualifiedName $target, QualifiedName $source, Span $span, Scope $scope): void
+    {
+        $database = $scope->catalog->defaultSchema;
+        if ($target->name === $source->name && ($target->schema ?? $database) === ($source->schema ?? $database)) {
+            $this->builder->addError(DiagnosticCode::DuplicateAlias, sprintf("Not unique table/alias: '%s'.", $source->name), $span);
+        }
     }
 
     /**
@@ -294,7 +310,7 @@ final class DdlBinder
     /**
      * Resolves a DDL-referenced table against the catalog and records its `TableReference`.
      */
-    public function recordTableLookup(Node $tableIdent, \SqlSemantics\QualifiedName $qname, Scope $scope, bool $conditional = false): void
+    public function recordTableLookup(Node $tableIdent, QualifiedName $qname, Scope $scope, bool $conditional = false): void
     {
         $lookup = $scope->catalog->resolve($qname);
         $span = NameCodec::spanOf($tableIdent);
