@@ -195,8 +195,27 @@
 <span class="src-line" id="L157"><a class="ln" href="#L157">157</a></span>
 <span class="src-line" id="L158"><a class="ln" href="#L158">158</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([[<span class="tok-num">2</span>, <span class="tok-str">&#039;children&#039;</span>, <span class="tok-str">&#039;fk&#039;</span>, <span class="tok-str">&#039;parents&#039;</span>, [<span class="tok-str">&#039;id&#039;</span>]]], <span class="tok-id">array_values</span>(<span class="tok-var">$dangling</span>));</span>
 <span class="src-line" id="L159"><a class="ln" href="#L159">159</a>    }</span>
-<span class="src-line" id="L160"><a class="ln" href="#L160">160</a>}</span>
-<span class="src-line" id="L161"><a class="ln" href="#L161">161</a></span>
+<span class="src-line" id="L160"><a class="ln" href="#L160">160</a></span>
+<span class="src-line" id="L161"><a class="ln" href="#L161">161</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testAssertHoldsChecksOnlyTheKeysWhoseTimingItIsAskedAbout</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L162"><a class="ln" href="#L162">162</a>    {</span>
+<span class="src-line" id="L163"><a class="ln" href="#L163">163</a>        <span class="tok-var">$registry</span> = <span class="tok-kw">new</span> <span class="tok-id">TableDefinitionRegistry</span>();</span>
+<span class="src-line" id="L164"><a class="ln" href="#L164">164</a>        <span class="tok-var">$registry</span>-&gt;<span class="tok-id">register</span>(<span class="tok-str">&#039;children&#039;</span>, <span class="tok-kw">new</span> <span class="tok-id">TableDefinition</span>([<span class="tok-str">&#039;id&#039;</span>, <span class="tok-str">&#039;parent_id&#039;</span>], [], [<span class="tok-str">&#039;id&#039;</span>], [], [], <span class="tok-id">foreignKeys</span>: [</span>
+<span class="src-line" id="L165"><a class="ln" href="#L165">165</a>            <span class="tok-str">&#039;fk&#039;</span> =&gt; <span class="tok-kw">new</span> <span class="tok-id">ForeignKeyDefinition</span>([<span class="tok-str">&#039;parent_id&#039;</span>], <span class="tok-str">&#039;parents&#039;</span>, [<span class="tok-str">&#039;id&#039;</span>], <span class="tok-id">deferred</span>: <span class="tok-id">true</span>),</span>
+<span class="src-line" id="L166"><a class="ln" href="#L166">166</a>        ]));</span>
+<span class="src-line" id="L167"><a class="ln" href="#L167">167</a>        <span class="tok-var">$store</span> = <span class="tok-kw">new</span> <span class="tok-id">ShadowStore</span>();</span>
+<span class="src-line" id="L168"><a class="ln" href="#L168">168</a>        <span class="tok-var">$store</span>-&gt;<span class="tok-id">set</span>(<span class="tok-str">&#039;parents&#039;</span>, []);</span>
+<span class="src-line" id="L169"><a class="ln" href="#L169">169</a>        <span class="tok-var">$store</span>-&gt;<span class="tok-id">set</span>(<span class="tok-str">&#039;children&#039;</span>, []);</span>
+<span class="src-line" id="L170"><a class="ln" href="#L170">170</a>        <span class="tok-var">$before</span> = <span class="tok-var">$store</span>-&gt;<span class="tok-id">snapshot</span>();</span>
+<span class="src-line" id="L171"><a class="ln" href="#L171">171</a>        <span class="tok-var">$store</span>-&gt;<span class="tok-id">insert</span>(<span class="tok-str">&#039;children&#039;</span>, [[<span class="tok-str">&#039;id&#039;</span> =&gt; <span class="tok-num">10</span>, <span class="tok-str">&#039;parent_id&#039;</span> =&gt; <span class="tok-num">99</span>]]);</span>
+<span class="src-line" id="L172"><a class="ln" href="#L172">172</a>        <span class="tok-var">$integrity</span> = <span class="tok-kw">new</span> <span class="tok-id">ForeignKeyIntegrity</span>(<span class="tok-var">$registry</span>, <span class="tok-kw">new</span> <span class="tok-id">ForeignKeyEnds</span>(<span class="tok-var">$registry</span>));</span>
+<span class="src-line" id="L173"><a class="ln" href="#L173">173</a></span>
+<span class="src-line" id="L174"><a class="ln" href="#L174">174</a>        <span class="tok-var">$integrity</span>-&gt;<span class="tok-id">assertHolds</span>(<span class="tok-var">$store</span>, <span class="tok-str">&#039;INSERT&#039;</span>, <span class="tok-var">$before</span>, <span class="tok-id">false</span>);</span>
+<span class="src-line" id="L175"><a class="ln" href="#L175">175</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">expectException</span>(<span class="tok-id">ForeignKeyViolationException</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L176"><a class="ln" href="#L176">176</a></span>
+<span class="src-line" id="L177"><a class="ln" href="#L177">177</a>        <span class="tok-var">$integrity</span>-&gt;<span class="tok-id">assertHolds</span>(<span class="tok-var">$store</span>, <span class="tok-str">&#039;COMMIT&#039;</span>, <span class="tok-var">$before</span>, <span class="tok-id">true</span>);</span>
+<span class="src-line" id="L178"><a class="ln" href="#L178">178</a>    }</span>
+<span class="src-line" id="L179"><a class="ln" href="#L179">179</a>}</span>
+<span class="src-line" id="L180"><a class="ln" href="#L180">180</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

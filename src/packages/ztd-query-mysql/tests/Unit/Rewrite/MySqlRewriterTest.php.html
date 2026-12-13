@@ -2889,27 +2889,16 @@
 <span class="src-line" id="L2851"><a class="ln" href="#L2851">2851</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-num">3819</span>, <span class="tok-var">$refusal</span>-&gt;<span class="tok-id">getDriverErrorCode</span>());</span>
 <span class="src-line" id="L2852"><a class="ln" href="#L2852">2852</a>    }</span>
 <span class="src-line" id="L2853"><a class="ln" href="#L2853">2853</a></span>
-<span class="src-line" id="L2854"><a class="ln" href="#L2854">2854</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testCheckViolationRefusesIgnoreAsUnsupportedButNotAnAlteredTable</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L2854"><a class="ln" href="#L2854">2854</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testCheckViolationNamesTheConstraintAnIgnoringStatementBreaks</span>(): <span class="tok-id">void</span></span>
 <span class="src-line" id="L2855"><a class="ln" href="#L2855">2855</a>    {</span>
 <span class="src-line" id="L2856"><a class="ln" href="#L2856">2856</a>        <span class="tok-var">$rewriter</span> = <span class="tok-kw">new</span> <span class="tok-id">MySqlRewriter</span>(<span class="tok-kw">new</span> <span class="tok-id">ShadowStore</span>(), <span class="tok-kw">new</span> <span class="tok-id">TableDefinitionRegistry</span>());</span>
-<span class="src-line" id="L2857"><a class="ln" href="#L2857">2857</a>        <span class="tok-var">$check</span> = <span class="tok-kw">new</span> <span class="tok-id">\ZtdQuery\Schema\CheckConstraint</span>(<span class="tok-str">&#039;t_chk_1&#039;</span>, <span class="tok-str">&#039;qty &gt; 0&#039;</span>);</span>
-<span class="src-line" id="L2858"><a class="ln" href="#L2858">2858</a></span>
-<span class="src-line" id="L2859"><a class="ln" href="#L2859">2859</a>        <span class="tok-id">self</span>::<span class="tok-id">assertInstanceOf</span>(<span class="tok-id">UnsupportedSqlException</span>::<span class="tok-kw">class</span>, <span class="tok-var">$rewriter</span>-&gt;<span class="tok-id">checkViolation</span>(<span class="tok-str">&#039;INSERT IGNORE INTO t VALUES (-1)&#039;</span>, <span class="tok-str">&#039;t&#039;</span>, <span class="tok-var">$check</span>, <span class="tok-id">false</span>));</span>
-<span class="src-line" id="L2860"><a class="ln" href="#L2860">2860</a>        <span class="tok-id">self</span>::<span class="tok-id">assertInstanceOf</span>(<span class="tok-id">\ZtdQuery\Exception\Constraint\CheckViolationException</span>::<span class="tok-kw">class</span>, <span class="tok-var">$rewriter</span>-&gt;<span class="tok-id">checkViolation</span>(<span class="tok-str">&#039;ALTER IGNORE TABLE t ADD CHECK (qty &gt; 0)&#039;</span>, <span class="tok-str">&#039;t&#039;</span>, <span class="tok-var">$check</span>, <span class="tok-id">true</span>));</span>
+<span class="src-line" id="L2857"><a class="ln" href="#L2857">2857</a></span>
+<span class="src-line" id="L2858"><a class="ln" href="#L2858">2858</a>        <span class="tok-var">$refusal</span> = <span class="tok-var">$rewriter</span>-&gt;<span class="tok-id">checkViolation</span>(<span class="tok-str">&#039;INSERT IGNORE INTO t VALUES (-1)&#039;</span>, <span class="tok-str">&#039;t&#039;</span>, <span class="tok-kw">new</span> <span class="tok-id">\ZtdQuery\Schema\CheckConstraint</span>(<span class="tok-str">&#039;t_chk_1&#039;</span>, <span class="tok-str">&#039;qty &gt; 0&#039;</span>), <span class="tok-id">false</span>);</span>
+<span class="src-line" id="L2859"><a class="ln" href="#L2859">2859</a></span>
+<span class="src-line" id="L2860"><a class="ln" href="#L2860">2860</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&quot;Check constraint &#039;t_chk_1&#039; is violated.&quot;</span>, <span class="tok-var">$refusal</span>-&gt;<span class="tok-id">getMessage</span>());</span>
 <span class="src-line" id="L2861"><a class="ln" href="#L2861">2861</a>    }</span>
-<span class="src-line" id="L2862"><a class="ln" href="#L2862">2862</a></span>
-<span class="src-line" id="L2863"><a class="ln" href="#L2863">2863</a>    #[<span class="tok-id">TestWith</span>([<span class="tok-str">&#039;INSERT IGNORE INTO t VALUES (1)&#039;</span>, <span class="tok-id">true</span>])]</span>
-<span class="src-line" id="L2864"><a class="ln" href="#L2864">2864</a>    #[<span class="tok-id">TestWith</span>([<span class="tok-str">&#039;UPDATE IGNORE t SET a = 1&#039;</span>, <span class="tok-id">true</span>])]</span>
-<span class="src-line" id="L2865"><a class="ln" href="#L2865">2865</a>    #[<span class="tok-id">TestWith</span>([<span class="tok-str">&#039;INSERT INTO t VALUES (1)&#039;</span>, <span class="tok-id">false</span>])]</span>
-<span class="src-line" id="L2866"><a class="ln" href="#L2866">2866</a>    #[<span class="tok-id">TestWith</span>([<span class="tok-str">&#039;NOT SQL&#039;</span>, <span class="tok-id">false</span>])]</span>
-<span class="src-line" id="L2867"><a class="ln" href="#L2867">2867</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testIgnoresRowsAnswersWhetherTheWriteSaysIgnore</span>(<span class="tok-id">string</span> <span class="tok-var">$sql</span>, <span class="tok-id">bool</span> <span class="tok-var">$expected</span>): <span class="tok-id">void</span></span>
-<span class="src-line" id="L2868"><a class="ln" href="#L2868">2868</a>    {</span>
-<span class="src-line" id="L2869"><a class="ln" href="#L2869">2869</a>        <span class="tok-var">$rewriter</span> = <span class="tok-kw">new</span> <span class="tok-id">MySqlRewriter</span>(<span class="tok-kw">new</span> <span class="tok-id">ShadowStore</span>(), <span class="tok-kw">new</span> <span class="tok-id">TableDefinitionRegistry</span>());</span>
-<span class="src-line" id="L2870"><a class="ln" href="#L2870">2870</a></span>
-<span class="src-line" id="L2871"><a class="ln" href="#L2871">2871</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-var">$expected</span>, <span class="tok-var">$rewriter</span>-&gt;<span class="tok-id">ignoresRows</span>(<span class="tok-var">$sql</span>));</span>
-<span class="src-line" id="L2872"><a class="ln" href="#L2872">2872</a>    }</span>
-<span class="src-line" id="L2873"><a class="ln" href="#L2873">2873</a>}</span>
-<span class="src-line" id="L2874"><a class="ln" href="#L2874">2874</a></span>
+<span class="src-line" id="L2862"><a class="ln" href="#L2862">2862</a>}</span>
+<span class="src-line" id="L2863"><a class="ln" href="#L2863">2863</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

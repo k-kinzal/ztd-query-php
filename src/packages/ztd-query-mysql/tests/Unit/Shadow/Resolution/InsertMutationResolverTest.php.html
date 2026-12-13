@@ -92,7 +92,7 @@
 <span class="src-line" id="L54"><a class="ln" href="#L54">54</a>        );</span>
 <span class="src-line" id="L55"><a class="ln" href="#L55">55</a>    }</span>
 <span class="src-line" id="L56"><a class="ln" href="#L56">56</a></span>
-<span class="src-line" id="L57"><a class="ln" href="#L57">57</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testResolveInsertIgnoreSkipsRowsThatCollideOnTheKeys</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L57"><a class="ln" href="#L57">57</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testResolveInsertIgnoreLeavesOutRowsThatCollideOnTheKeysOrBreakACheck</span>(): <span class="tok-id">void</span></span>
 <span class="src-line" id="L58"><a class="ln" href="#L58">58</a>    {</span>
 <span class="src-line" id="L59"><a class="ln" href="#L59">59</a>        <span class="tok-var">$analyzer</span> = <span class="tok-kw">new</span> <span class="tok-id">MySqlStatementAnalyzer</span>();</span>
 <span class="src-line" id="L60"><a class="ln" href="#L60">60</a>        <span class="tok-var">$registry</span> = <span class="tok-kw">new</span> <span class="tok-id">TableDefinitionRegistry</span>();</span>
@@ -107,7 +107,7 @@
 <span class="src-line" id="L69"><a class="ln" href="#L69">69</a>        <span class="tok-id">self</span>::<span class="tok-id">assertInstanceOf</span>(<span class="tok-id">InsertClause</span>::<span class="tok-kw">class</span>, <span class="tok-var">$insert</span>);</span>
 <span class="src-line" id="L70"><a class="ln" href="#L70">70</a></span>
 <span class="src-line" id="L71"><a class="ln" href="#L71">71</a>        <span class="tok-id">self</span>::<span class="tok-id">assertEquals</span>(</span>
-<span class="src-line" id="L72"><a class="ln" href="#L72">72</a>            <span class="tok-kw">new</span> <span class="tok-id">InsertMutation</span>(<span class="tok-str">&#039;users&#039;</span>, [<span class="tok-str">&#039;id&#039;</span>], <span class="tok-id">true</span>, <span class="tok-var">$definition</span>, <span class="tok-var">$sql</span>, <span class="tok-id">false</span>, <span class="tok-var">$definition</span>-&gt;<span class="tok-id">candidateKeys</span>()),</span>
+<span class="src-line" id="L72"><a class="ln" href="#L72">72</a>            <span class="tok-kw">new</span> <span class="tok-id">InsertMutation</span>(<span class="tok-str">&#039;users&#039;</span>, [<span class="tok-str">&#039;id&#039;</span>], <span class="tok-id">true</span>, <span class="tok-var">$definition</span>, <span class="tok-var">$sql</span>, <span class="tok-id">false</span>, <span class="tok-var">$definition</span>-&gt;<span class="tok-id">candidateKeys</span>(), <span class="tok-id">leavesOutBrokenRows</span>: <span class="tok-id">true</span>),</span>
 <span class="src-line" id="L73"><a class="ln" href="#L73">73</a>            (<span class="tok-kw">new</span> <span class="tok-id">InsertMutationResolver</span>(<span class="tok-var">$registry</span>))-&gt;<span class="tok-id">resolveInsert</span>(<span class="tok-var">$statement</span>, <span class="tok-var">$insert</span>, <span class="tok-var">$sql</span>),</span>
 <span class="src-line" id="L74"><a class="ln" href="#L74">74</a>        );</span>
 <span class="src-line" id="L75"><a class="ln" href="#L75">75</a>    }</span>
