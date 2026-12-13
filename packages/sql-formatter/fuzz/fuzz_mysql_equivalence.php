@@ -42,6 +42,7 @@ use Container\MySql90Container;
 use Container\MySql91Container;
 use Faker\Factory;
 use Fuzz\Target\MySqlEquivalence;
+use Fuzz\Target\MySqlFuzzUser;
 use SqlFaker\Generation\Choice\BytePlanCompiler;
 use SqlFaker\Generation\Coverage\GrammarCoverage;
 use SqlFaker\Generation\Plan\GenerationPlan;
@@ -101,8 +102,7 @@ $provider = new MySqlProvider(Factory::create(), $grammarVersion, $coverage);
 $planner = $provider->planner();
 $constraints = GenerationPlan::fromRule($root)->requiringNonEmpty();
 $target = new MySqlEquivalence(
-    "mysql:host={$host};port={$port};charset=utf8mb4",
-    $endpoint->password,
+    (new MySqlFuzzUser("mysql:host={$host};port={$port};charset=utf8mb4", $endpoint->password))->connect(...),
     new Formatter(new MySqlParser($grammarVersion), new FormatOptions($style)),
     $style,
     $grammarVersion,

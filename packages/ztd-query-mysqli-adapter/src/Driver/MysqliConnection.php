@@ -17,14 +17,17 @@ use ZtdQuery\Connection\StatementInterface;
  */
 final class MysqliConnection implements ConnectionInterface
 {
-    private mysqli $mysqli;
+    private MysqliLink $link;
 
     /**
      * Adapt an existing native connection for the ZTD session.
+     *
+     * The connection may be a ZtdMysqli, whose query() applies ZTD, so the
+     * session's own statements are sent with mysqli_query().
      */
-    public function __construct(mysqli $mysqli)
+    public function __construct(mysqli|MysqliLink $mysqli)
     {
-        $this->mysqli = $mysqli;
+        $this->link = $mysqli instanceof MysqliLink ? $mysqli : new MysqliLink($mysqli);
     }
 
     /**
@@ -34,24 +37,25 @@ final class MysqliConnection implements ConnectionInterface
      */
     public function query(string $sql): StatementInterface|false
     {
-        $result = $this->mysqli->query($sql);
+        $mysqli = $this->link->connection();
+        $result = mysqli_query($mysqli, $sql);
 
         if ($result === false) {
-            if ($this->mysqli->errno !== 0) {
+            if ($mysqli->errno !== 0) {
                 throw new DatabaseException(
-                    $this->mysqli->error,
-                    $this->mysqli->errno,
-                    $this->mysqli->errno
+                    $mysqli->error,
+                    $mysqli->errno,
+                    $mysqli->errno
                 );
             }
             return false;
         }
 
         if ($result === true) {
-            return new MysqliResultStatement(null, (int) $this->mysqli->affected_rows);
+            return new MysqliResultStatement(null, (int) $mysqli->affected_rows);
         }
 
-        return new MysqliResultStatement($result, (int) $this->mysqli->affected_rows);
+        return new MysqliResultStatement($result, (int) $mysqli->affected_rows);
     }
 
 }

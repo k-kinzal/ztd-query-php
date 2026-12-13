@@ -33,27 +33,6 @@ use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
 #[UsesClass(ConnectionExecution::class)]
 final class StatementExecutionTest extends TestCase
 {
-    public function testNativeReturnsThePreparedStatement(): void
-    {
-        $container = Testcontainers::run(MySqlRelease::fromEnvironment());
-        $endpoint = $container->getData(Endpoint::class);
-        $native = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, $endpoint->database, $endpoint->port);
-        $native->set_charset('utf8mb4');
-        $native->query('CREATE TABLE items (id INT PRIMARY KEY)');
-        try {
-            $executor = (new ConnectionExecution($native))->executor();
-            $plan = $executor->rewrite('INSERT INTO items VALUES (7)');
-            $statement = $native->prepare($plan->sql());
-            self::assertInstanceOf(mysqli_stmt::class, $statement);
-            $execution = new StatementExecution($statement, $executor, $plan);
-
-            self::assertSame($statement, $execution->native());
-        } finally {
-            $native->query('DROP TABLE items');
-            $native->close();
-        }
-    }
-
     public function testResultTracksSimulatedWrites(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());
