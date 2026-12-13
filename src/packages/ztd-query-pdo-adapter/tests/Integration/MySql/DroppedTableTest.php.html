@@ -102,8 +102,8 @@
 <span class="src-line" id="L64"><a class="ln" href="#L64">64</a>            <span class="tok-var">$raw</span>-&gt;<span class="tok-id">exec</span>(<span class="tok-id">sprintf</span>(<span class="tok-str">&#039;DROP DATABASE IF EXISTS `%s`&#039;</span>, <span class="tok-var">$database</span>));</span>
 <span class="src-line" id="L65"><a class="ln" href="#L65">65</a>        }</span>
 <span class="src-line" id="L66"><a class="ln" href="#L66">66</a></span>
-<span class="src-line" id="L67"><a class="ln" href="#L67">67</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-id">sprintf</span>(<span class="tok-str">&quot;Table &#039;%s.users&#039; doesn&#039;t exist&quot;</span>, <span class="tok-var">$database</span>), <span class="tok-var">$refusal</span>);</span>
-<span class="src-line" id="L68"><a class="ln" href="#L68">68</a>        <span class="tok-id">self</span>::<span class="tok-id">assertStringContainsString</span>(<span class="tok-var">$refusal</span>, <span class="tok-var">$native</span>);</span>
+<span class="src-line" id="L67"><a class="ln" href="#L67">67</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-id">sprintf</span>(<span class="tok-str">&quot;SQLSTATE[42S02]: Base table or view not found: 1146 Table &#039;%s.users&#039; doesn&#039;t exist&quot;</span>, <span class="tok-var">$database</span>), <span class="tok-var">$refusal</span>);</span>
+<span class="src-line" id="L68"><a class="ln" href="#L68">68</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-var">$native</span>, <span class="tok-var">$refusal</span>);</span>
 <span class="src-line" id="L69"><a class="ln" href="#L69">69</a>    }</span>
 <span class="src-line" id="L70"><a class="ln" href="#L70">70</a></span>
 <span class="src-line" id="L71"><a class="ln" href="#L71">71</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testATableCreatedAgainAfterItWasDroppedStartsEmpty</span>(): <span class="tok-id">void</span></span>

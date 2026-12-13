@@ -66,13 +66,13 @@
 <span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">AnalyzedSql</span></span>
 <span class="src-line" id="L29"><a class="ln" href="#L29">29</a>{</span>
 <span class="src-line" id="L30"><a class="ln" href="#L30">30</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L31"><a class="ln" href="#L31">31</a><span class="tok-com">     * Returns the analysis of one statement without a session.</span></span>
+<span class="src-line" id="L31"><a class="ln" href="#L31">31</a><span class="tok-com">     * Returns the analysis of one statement without a session, read with a grammar release, the latest when null.</span></span>
 <span class="src-line" id="L32"><a class="ln" href="#L32">32</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L33"><a class="ln" href="#L33">33</a><span class="tok-com">     * @throws LogicException When the SQL is not one PostgreSQL statement.</span></span>
 <span class="src-line" id="L34"><a class="ln" href="#L34">34</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">statement</span>(<span class="tok-id">string</span> <span class="tok-var">$sql</span>): <span class="tok-id">Statement</span></span>
+<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">statement</span>(<span class="tok-id">string</span> <span class="tok-var">$sql</span>, ?<span class="tok-id">string</span> <span class="tok-var">$grammarVersion</span> = <span class="tok-id">null</span>): <span class="tok-id">Statement</span></span>
 <span class="src-line" id="L36"><a class="ln" href="#L36">36</a>    {</span>
-<span class="src-line" id="L37"><a class="ln" href="#L37">37</a>        <span class="tok-kw">return</span> (<span class="tok-kw">new</span> <span class="tok-id">PgSqlStatementAnalyzer</span>())-&gt;<span class="tok-id">analyze</span>(<span class="tok-var">$sql</span>) ?? <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">LogicException</span>(<span class="tok-str">&#039;Not one PostgreSQL statement: &#039;</span> . <span class="tok-var">$sql</span>);</span>
+<span class="src-line" id="L37"><a class="ln" href="#L37">37</a>        <span class="tok-kw">return</span> (<span class="tok-kw">new</span> <span class="tok-id">PgSqlStatementAnalyzer</span>(<span class="tok-var">$grammarVersion</span>))-&gt;<span class="tok-id">analyze</span>(<span class="tok-var">$sql</span>) ?? <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">LogicException</span>(<span class="tok-str">&#039;Not one PostgreSQL statement: &#039;</span> . <span class="tok-var">$sql</span>);</span>
 <span class="src-line" id="L38"><a class="ln" href="#L38">38</a>    }</span>
 <span class="src-line" id="L39"><a class="ln" href="#L39">39</a></span>
 <span class="src-line" id="L40"><a class="ln" href="#L40">40</a>    <span class="tok-com">/**</span></span>

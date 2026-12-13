@@ -94,8 +94,35 @@
 <span class="src-line" id="L56"><a class="ln" href="#L56">56</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">errorInfo</span> = <span class="tok-var">$cause</span>-&gt;<span class="tok-id">errorInfo</span>;</span>
 <span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        }</span>
 <span class="src-line" id="L58"><a class="ln" href="#L58">58</a>    }</span>
-<span class="src-line" id="L59"><a class="ln" href="#L59">59</a>}</span>
-<span class="src-line" id="L60"><a class="ln" href="#L60">60</a></span>
+<span class="src-line" id="L59"><a class="ln" href="#L59">59</a></span>
+<span class="src-line" id="L60"><a class="ln" href="#L60">60</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L61"><a class="ln" href="#L61">61</a><span class="tok-com">     * Raises a failure the way PDO raises an error of the database: the SQLSTATE as the code, and the</span></span>
+<span class="src-line" id="L62"><a class="ln" href="#L62">62</a><span class="tok-com">     * SQLSTATE, the driver&#039;s error code and the database&#039;s message as the error information.</span></span>
+<span class="src-line" id="L63"><a class="ln" href="#L63">63</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L64"><a class="ln" href="#L64">64</a><span class="tok-com">     * @param string $message The message, as PDO words it, such as `SQLSTATE[23000]: Integrity constraint violation: 19 ...`</span></span>
+<span class="src-line" id="L65"><a class="ln" href="#L65">65</a><span class="tok-com">     * @param array{0: string, 1: int|null, 2: string|null} $errorInfo The SQLSTATE, the driver&#039;s error code and its message</span></span>
+<span class="src-line" id="L66"><a class="ln" href="#L66">66</a><span class="tok-com">     * @param Throwable|null $previous What the failure came from</span></span>
+<span class="src-line" id="L67"><a class="ln" href="#L67">67</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L68"><a class="ln" href="#L68">68</a><span class="tok-com">     * @return self The failure, as PDO would have raised it</span></span>
+<span class="src-line" id="L69"><a class="ln" href="#L69">69</a><span class="tok-com">     * @visibility public</span></span>
+<span class="src-line" id="L70"><a class="ln" href="#L70">70</a><span class="tok-com">     * @example Raise a repeated key as SQLite reports it</span></span>
+<span class="src-line" id="L71"><a class="ln" href="#L71">71</a><span class="tok-com">     *     $error = \ZtdQuery\Adapter\Pdo\ZtdPdoException::reported(</span></span>
+<span class="src-line" id="L72"><a class="ln" href="#L72">72</a><span class="tok-com">     *         &#039;SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: t.id&#039;,</span></span>
+<span class="src-line" id="L73"><a class="ln" href="#L73">73</a><span class="tok-com">     *         [&#039;23000&#039;, 19, &#039;UNIQUE constraint failed: t.id&#039;],</span></span>
+<span class="src-line" id="L74"><a class="ln" href="#L74">74</a><span class="tok-com">     *     );</span></span>
+<span class="src-line" id="L75"><a class="ln" href="#L75">75</a><span class="tok-com">     *     $error-&gt;getCode() // =&gt; &#039;23000&#039;</span></span>
+<span class="src-line" id="L76"><a class="ln" href="#L76">76</a><span class="tok-com">     *     $error-&gt;errorInfo // =&gt; [&#039;23000&#039;, 19, &#039;UNIQUE constraint failed: t.id&#039;]</span></span>
+<span class="src-line" id="L77"><a class="ln" href="#L77">77</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L78"><a class="ln" href="#L78">78</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">reported</span>(<span class="tok-id">string</span> <span class="tok-var">$message</span>, <span class="tok-kw">array</span> <span class="tok-var">$errorInfo</span>, ?<span class="tok-id">Throwable</span> <span class="tok-var">$previous</span> = <span class="tok-id">null</span>): <span class="tok-id">self</span></span>
+<span class="src-line" id="L79"><a class="ln" href="#L79">79</a>    {</span>
+<span class="src-line" id="L80"><a class="ln" href="#L80">80</a>        <span class="tok-var">$exception</span> = <span class="tok-kw">new</span> <span class="tok-id">self</span>(<span class="tok-var">$message</span>, <span class="tok-num">0</span>, <span class="tok-var">$previous</span>);</span>
+<span class="src-line" id="L81"><a class="ln" href="#L81">81</a>        <span class="tok-var">$exception</span>-&gt;<span class="tok-id">code</span> = <span class="tok-var">$errorInfo</span>[<span class="tok-num">0</span>];</span>
+<span class="src-line" id="L82"><a class="ln" href="#L82">82</a>        <span class="tok-var">$exception</span>-&gt;<span class="tok-id">errorInfo</span> = <span class="tok-var">$errorInfo</span>;</span>
+<span class="src-line" id="L83"><a class="ln" href="#L83">83</a></span>
+<span class="src-line" id="L84"><a class="ln" href="#L84">84</a>        <span class="tok-kw">return</span> <span class="tok-var">$exception</span>;</span>
+<span class="src-line" id="L85"><a class="ln" href="#L85">85</a>    }</span>
+<span class="src-line" id="L86"><a class="ln" href="#L86">86</a>}</span>
+<span class="src-line" id="L87"><a class="ln" href="#L87">87</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

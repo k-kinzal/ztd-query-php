@@ -87,7 +87,7 @@
 <span class="src-line" id="L49"><a class="ln" href="#L49">49</a>    {</span>
 <span class="src-line" id="L50"><a class="ln" href="#L50">50</a>        <span class="tok-var">$columnName</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">nullColumn</span>(<span class="tok-var">$row</span>);</span>
 <span class="src-line" id="L51"><a class="ln" href="#L51">51</a>        <span class="tok-kw">if</span> (<span class="tok-var">$columnName</span> !== <span class="tok-id">null</span>) {</span>
-<span class="src-line" id="L52"><a class="ln" href="#L52">52</a>            <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">NotNullViolationException</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">tableName</span>, <span class="tok-var">$columnName</span>);</span>
+<span class="src-line" id="L52"><a class="ln" href="#L52">52</a>            <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">NotNullViolationException</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">tableName</span>, <span class="tok-var">$columnName</span>, <span class="tok-var">$row</span>);</span>
 <span class="src-line" id="L53"><a class="ln" href="#L53">53</a>        }</span>
 <span class="src-line" id="L54"><a class="ln" href="#L54">54</a>    }</span>
 <span class="src-line" id="L55"><a class="ln" href="#L55">55</a></span>

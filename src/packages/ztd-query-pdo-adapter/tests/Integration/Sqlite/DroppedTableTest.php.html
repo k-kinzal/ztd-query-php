@@ -91,8 +91,8 @@
 <span class="src-line" id="L53"><a class="ln" href="#L53">53</a></span>
 <span class="src-line" id="L54"><a class="ln" href="#L54">54</a>        <span class="tok-var">$refusal</span> = <span class="tok-id">Failure</span>::<span class="tok-id">of</span>(<span class="tok-var">$ztd</span>, <span class="tok-var">$sql</span>);</span>
 <span class="src-line" id="L55"><a class="ln" href="#L55">55</a></span>
-<span class="src-line" id="L56"><a class="ln" href="#L56">56</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&#039;no such table: users&#039;</span>, <span class="tok-var">$refusal</span>);</span>
-<span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        <span class="tok-id">self</span>::<span class="tok-id">assertStringContainsString</span>(<span class="tok-var">$refusal</span>, <span class="tok-id">Failure</span>::<span class="tok-id">of</span>(<span class="tok-var">$native</span>, <span class="tok-var">$sql</span>));</span>
+<span class="src-line" id="L56"><a class="ln" href="#L56">56</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&#039;SQLSTATE[HY000]: General error: 1 no such table: users&#039;</span>, <span class="tok-var">$refusal</span>);</span>
+<span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-id">Failure</span>::<span class="tok-id">of</span>(<span class="tok-var">$native</span>, <span class="tok-var">$sql</span>), <span class="tok-var">$refusal</span>);</span>
 <span class="src-line" id="L58"><a class="ln" href="#L58">58</a>    }</span>
 <span class="src-line" id="L59"><a class="ln" href="#L59">59</a></span>
 <span class="src-line" id="L60"><a class="ln" href="#L60">60</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testATableCreatedAgainAfterItWasDroppedStartsEmpty</span>(): <span class="tok-id">void</span></span>

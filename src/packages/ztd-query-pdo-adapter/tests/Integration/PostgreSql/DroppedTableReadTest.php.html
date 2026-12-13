@@ -100,7 +100,7 @@
 <span class="src-line" id="L62"><a class="ln" href="#L62">62</a>            <span class="tok-var">$raw</span>-&gt;<span class="tok-id">exec</span>(<span class="tok-id">sprintf</span>(<span class="tok-str">&#039;DROP SCHEMA IF EXISTS &quot;%s&quot; CASCADE&#039;</span>, <span class="tok-var">$schema</span>));</span>
 <span class="src-line" id="L63"><a class="ln" href="#L63">63</a>        }</span>
 <span class="src-line" id="L64"><a class="ln" href="#L64">64</a></span>
-<span class="src-line" id="L65"><a class="ln" href="#L65">65</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&#039;relation &quot;users&quot; does not exist&#039;</span>, <span class="tok-var">$refusal</span>);</span>
+<span class="src-line" id="L65"><a class="ln" href="#L65">65</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&#039;SQLSTATE[42P01]: Undefined table: 7 ERROR:  relation &quot;users&quot; does not exist&#039;</span>, <span class="tok-var">$refusal</span>);</span>
 <span class="src-line" id="L66"><a class="ln" href="#L66">66</a>        <span class="tok-id">self</span>::<span class="tok-id">assertStringContainsString</span>(<span class="tok-var">$refusal</span>, <span class="tok-var">$native</span>);</span>
 <span class="src-line" id="L67"><a class="ln" href="#L67">67</a>    }</span>
 <span class="src-line" id="L68"><a class="ln" href="#L68">68</a></span>

@@ -676,8 +676,33 @@
 <span class="src-line" id="L638"><a class="ln" href="#L638">638</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-str">&#039;id&#039;</span> =&gt; <span class="tok-num">7</span>, <span class="tok-str">&#039;name&#039;</span> =&gt; <span class="tok-str">&#039;Ada&#039;</span>], <span class="tok-id">get_object_vars</span>(<span class="tok-var">$row</span>));</span>
 <span class="src-line" id="L639"><a class="ln" href="#L639">639</a>        <span class="tok-id">self</span>::<span class="tok-id">assertFalse</span>(<span class="tok-var">$statement</span>-&gt;<span class="tok-id">fetchObject</span>());</span>
 <span class="src-line" id="L640"><a class="ln" href="#L640">640</a>    }</span>
-<span class="src-line" id="L641"><a class="ln" href="#L641">641</a>}</span>
-<span class="src-line" id="L642"><a class="ln" href="#L642">642</a></span>
+<span class="src-line" id="L641"><a class="ln" href="#L641">641</a></span>
+<span class="src-line" id="L642"><a class="ln" href="#L642">642</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testExecutionAnswersTheExecutionBehindTheStatement</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L643"><a class="ln" href="#L643">643</a>    {</span>
+<span class="src-line" id="L644"><a class="ln" href="#L644">644</a>        <span class="tok-var">$native</span> = <span class="tok-kw">new</span> <span class="tok-id">PDO</span>(<span class="tok-str">&#039;sqlite::memory:&#039;</span>);</span>
+<span class="src-line" id="L645"><a class="ln" href="#L645">645</a>        <span class="tok-var">$inner</span> = <span class="tok-var">$native</span>-&gt;<span class="tok-id">prepare</span>(<span class="tok-str">&#039;SELECT 1 AS id&#039;</span>);</span>
+<span class="src-line" id="L646"><a class="ln" href="#L646">646</a>        <span class="tok-id">self</span>::<span class="tok-id">assertNotFalse</span>(<span class="tok-var">$inner</span>);</span>
+<span class="src-line" id="L647"><a class="ln" href="#L647">647</a>        <span class="tok-var">$executor</span> = <span class="tok-kw">new</span> <span class="tok-id">QueryExecutor</span>(<span class="tok-kw">new</span> <span class="tok-id">\ZtdQuery\Adapter\Pdo\Driver\PdoConnection</span>(<span class="tok-var">$native</span>), <span class="tok-kw">new</span> <span class="tok-id">\ZtdQuery\Platform\Sqlite\SqlitePlatform</span>(), <span class="tok-id">ZtdConfig</span>::<span class="tok-kw">default</span>());</span>
+<span class="src-line" id="L648"><a class="ln" href="#L648">648</a>        <span class="tok-var">$statement</span> = <span class="tok-kw">new</span> <span class="tok-id">ZtdPdoStatement</span>(<span class="tok-var">$inner</span>, <span class="tok-var">$executor</span>, <span class="tok-id">null</span>);</span>
+<span class="src-line" id="L649"><a class="ln" href="#L649">649</a></span>
+<span class="src-line" id="L650"><a class="ln" href="#L650">650</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-var">$inner</span>, <span class="tok-var">$statement</span>-&gt;<span class="tok-id">execution</span>()-&gt;<span class="tok-id">native</span>());</span>
+<span class="src-line" id="L651"><a class="ln" href="#L651">651</a>    }</span>
+<span class="src-line" id="L652"><a class="ln" href="#L652">652</a></span>
+<span class="src-line" id="L653"><a class="ln" href="#L653">653</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testErrorInfoAnswersWhatTheDatabaseReportsForAWriteZtdRefuses</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L654"><a class="ln" href="#L654">654</a>    {</span>
+<span class="src-line" id="L655"><a class="ln" href="#L655">655</a>        <span class="tok-var">$native</span> = <span class="tok-kw">new</span> <span class="tok-id">PDO</span>(<span class="tok-str">&#039;sqlite::memory:&#039;</span>, <span class="tok-id">null</span>, <span class="tok-id">null</span>, [<span class="tok-id">PDO</span>::<span class="tok-id">ATTR_ERRMODE</span> =&gt; <span class="tok-id">PDO</span>::<span class="tok-id">ERRMODE_SILENT</span>]);</span>
+<span class="src-line" id="L656"><a class="ln" href="#L656">656</a>        <span class="tok-var">$native</span>-&gt;<span class="tok-id">exec</span>(<span class="tok-str">&#039;CREATE TABLE users (id INTEGER PRIMARY KEY)&#039;</span>);</span>
+<span class="src-line" id="L657"><a class="ln" href="#L657">657</a>        <span class="tok-var">$pdo</span> = <span class="tok-id">ZtdPdo</span>::<span class="tok-id">fromPdo</span>(<span class="tok-var">$native</span>);</span>
+<span class="src-line" id="L658"><a class="ln" href="#L658">658</a>        <span class="tok-var">$pdo</span>-&gt;<span class="tok-id">exec</span>(<span class="tok-str">&#039;INSERT INTO users VALUES (1)&#039;</span>);</span>
+<span class="src-line" id="L659"><a class="ln" href="#L659">659</a>        <span class="tok-var">$statement</span> = <span class="tok-var">$pdo</span>-&gt;<span class="tok-id">prepare</span>(<span class="tok-str">&#039;INSERT INTO users VALUES (?)&#039;</span>);</span>
+<span class="src-line" id="L660"><a class="ln" href="#L660">660</a>        <span class="tok-id">self</span>::<span class="tok-id">assertNotFalse</span>(<span class="tok-var">$statement</span>);</span>
+<span class="src-line" id="L661"><a class="ln" href="#L661">661</a></span>
+<span class="src-line" id="L662"><a class="ln" href="#L662">662</a>        <span class="tok-id">self</span>::<span class="tok-id">assertFalse</span>(<span class="tok-var">$statement</span>-&gt;<span class="tok-id">execute</span>([<span class="tok-num">1</span>]));</span>
+<span class="src-line" id="L663"><a class="ln" href="#L663">663</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-str">&#039;23000&#039;</span>, <span class="tok-var">$statement</span>-&gt;<span class="tok-id">errorCode</span>());</span>
+<span class="src-line" id="L664"><a class="ln" href="#L664">664</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-str">&#039;23000&#039;</span>, <span class="tok-num">19</span>, <span class="tok-str">&#039;UNIQUE constraint failed: users.id&#039;</span>], <span class="tok-var">$statement</span>-&gt;<span class="tok-id">errorInfo</span>());</span>
+<span class="src-line" id="L665"><a class="ln" href="#L665">665</a>    }</span>
+<span class="src-line" id="L666"><a class="ln" href="#L666">666</a>}</span>
+<span class="src-line" id="L667"><a class="ln" href="#L667">667</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

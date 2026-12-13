@@ -181,8 +181,51 @@
 <span class="src-line" id="L143"><a class="ln" href="#L143">143</a></span>
 <span class="src-line" id="L144"><a class="ln" href="#L144">144</a>        <span class="tok-id">self</span>::<span class="tok-id">assertNotSame</span>(<span class="tok-var">$release</span>, <span class="tok-var">$commit</span>);</span>
 <span class="src-line" id="L145"><a class="ln" href="#L145">145</a>    }</span>
-<span class="src-line" id="L146"><a class="ln" href="#L146">146</a>}</span>
-<span class="src-line" id="L147"><a class="ln" href="#L147">147</a></span>
+<span class="src-line" id="L146"><a class="ln" href="#L146">146</a></span>
+<span class="src-line" id="L147"><a class="ln" href="#L147">147</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L148"><a class="ln" href="#L148">148</a><span class="tok-com">     * A driver warning given instead of an answer is the answer, and the connection is replaced (#1386).</span></span>
+<span class="src-line" id="L149"><a class="ln" href="#L149">149</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L150"><a class="ln" href="#L150">150</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testDriverWarningInsteadOfAnAnswerIsTheAnswer</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L151"><a class="ln" href="#L151">151</a>    {</span>
+<span class="src-line" id="L152"><a class="ln" href="#L152">152</a>        <span class="tok-var">$server</span> = <span class="tok-kw">new</span> <span class="tok-id">SimulatedMySqlServer</span>();</span>
+<span class="src-line" id="L153"><a class="ln" href="#L153">153</a>        <span class="tok-var">$target</span> = <span class="tok-kw">new</span> <span class="tok-id">MySqlEquivalence</span>(<span class="tok-var">$server</span>-&gt;<span class="tok-id">connect</span>(...), <span class="tok-kw">new</span> <span class="tok-id">Formatter</span>(<span class="tok-kw">new</span> <span class="tok-id">MySqlParser</span>(<span class="tok-str">&#039;mysql-9.1.0&#039;</span>), <span class="tok-kw">new</span> <span class="tok-id">FormatOptions</span>(<span class="tok-id">Style</span>::<span class="tok-id">Expanded</span>)), <span class="tok-id">Style</span>::<span class="tok-id">Expanded</span>, <span class="tok-str">&#039;mysql-9.1.0&#039;</span>);</span>
+<span class="src-line" id="L154"><a class="ln" href="#L154">154</a></span>
+<span class="src-line" id="L155"><a class="ln" href="#L155">155</a>        <span class="tok-var">$warned</span> = <span class="tok-var">$target</span>-&gt;<span class="tok-id">execute</span>(<span class="tok-str">&#039;SET PERSIST TRANSACTION READ ONLY&#039;</span>);</span>
+<span class="src-line" id="L156"><a class="ln" href="#L156">156</a>        <span class="tok-var">$next</span> = <span class="tok-var">$target</span>-&gt;<span class="tok-id">execute</span>(<span class="tok-str">&#039;SELECT 1&#039;</span>);</span>
+<span class="src-line" id="L157"><a class="ln" href="#L157">157</a></span>
+<span class="src-line" id="L158"><a class="ln" href="#L158">158</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-str">&#039;protocol&#039;</span>, <span class="tok-str">&#039;PDO::query(): SQLSTATE[HY000]: General error: 1 near &quot;NOT&quot;: syntax error&#039;</span>], <span class="tok-var">$warned</span>);</span>
+<span class="src-line" id="L159"><a class="ln" href="#L159">159</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-str">&#039;ok&#039;</span>, [[<span class="tok-num">1</span>]]], <span class="tok-var">$next</span>);</span>
+<span class="src-line" id="L160"><a class="ln" href="#L160">160</a>        <span class="tok-id">self</span>::<span class="tok-id">assertCount</span>(<span class="tok-num">2</span>, <span class="tok-var">$server</span>-&gt;<span class="tok-id">connections</span>);</span>
+<span class="src-line" id="L161"><a class="ln" href="#L161">161</a>    }</span>
+<span class="src-line" id="L162"><a class="ln" href="#L162">162</a></span>
+<span class="src-line" id="L163"><a class="ln" href="#L163">163</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L164"><a class="ln" href="#L164">164</a><span class="tok-com">     * The original and the formatted text of a statement the driver warns about answer alike (#1386, #1430, #1431).</span></span>
+<span class="src-line" id="L165"><a class="ln" href="#L165">165</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L166"><a class="ln" href="#L166">166</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testVerifyFindsNoDifferenceForADriverWarning</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L167"><a class="ln" href="#L167">167</a>    {</span>
+<span class="src-line" id="L168"><a class="ln" href="#L168">168</a>        <span class="tok-var">$server</span> = <span class="tok-kw">new</span> <span class="tok-id">SimulatedMySqlServer</span>();</span>
+<span class="src-line" id="L169"><a class="ln" href="#L169">169</a>        <span class="tok-var">$target</span> = <span class="tok-kw">new</span> <span class="tok-id">MySqlEquivalence</span>(<span class="tok-var">$server</span>-&gt;<span class="tok-id">connect</span>(...), <span class="tok-kw">new</span> <span class="tok-id">Formatter</span>(<span class="tok-kw">new</span> <span class="tok-id">MySqlParser</span>(<span class="tok-str">&#039;mysql-9.1.0&#039;</span>), <span class="tok-kw">new</span> <span class="tok-id">FormatOptions</span>(<span class="tok-id">Style</span>::<span class="tok-id">Tabular</span>)), <span class="tok-id">Style</span>::<span class="tok-id">Tabular</span>, <span class="tok-str">&#039;mysql-9.1.0&#039;</span>);</span>
+<span class="src-line" id="L170"><a class="ln" href="#L170">170</a></span>
+<span class="src-line" id="L171"><a class="ln" href="#L171">171</a>        <span class="tok-var">$target</span>-&gt;<span class="tok-id">verify</span>(<span class="tok-str">&#039;SET PERSIST TRANSACTION READ ONLY&#039;</span>, <span class="tok-str">&#039;input&#039;</span>);</span>
+<span class="src-line" id="L172"><a class="ln" href="#L172">172</a></span>
+<span class="src-line" id="L173"><a class="ln" href="#L173">173</a>        <span class="tok-id">self</span>::<span class="tok-id">assertCount</span>(<span class="tok-num">3</span>, <span class="tok-var">$server</span>-&gt;<span class="tok-id">connections</span>);</span>
+<span class="src-line" id="L174"><a class="ln" href="#L174">174</a>    }</span>
+<span class="src-line" id="L175"><a class="ln" href="#L175">175</a></span>
+<span class="src-line" id="L176"><a class="ln" href="#L176">176</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L177"><a class="ln" href="#L177">177</a><span class="tok-com">     * A driver warning raised next to an answer leaves the answer and the connection as they are.</span></span>
+<span class="src-line" id="L178"><a class="ln" href="#L178">178</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L179"><a class="ln" href="#L179">179</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testDriverWarningNextToAnAnswerKeepsTheAnswer</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L180"><a class="ln" href="#L180">180</a>    {</span>
+<span class="src-line" id="L181"><a class="ln" href="#L181">181</a>        <span class="tok-var">$server</span> = <span class="tok-kw">new</span> <span class="tok-id">SimulatedMySqlServer</span>();</span>
+<span class="src-line" id="L182"><a class="ln" href="#L182">182</a>        <span class="tok-var">$target</span> = <span class="tok-kw">new</span> <span class="tok-id">MySqlEquivalence</span>(<span class="tok-var">$server</span>-&gt;<span class="tok-id">connect</span>(...), <span class="tok-kw">new</span> <span class="tok-id">Formatter</span>(<span class="tok-kw">new</span> <span class="tok-id">MySqlParser</span>(<span class="tok-str">&#039;mysql-9.1.0&#039;</span>), <span class="tok-kw">new</span> <span class="tok-id">FormatOptions</span>(<span class="tok-id">Style</span>::<span class="tok-id">Expanded</span>)), <span class="tok-id">Style</span>::<span class="tok-id">Expanded</span>, <span class="tok-str">&#039;mysql-9.1.0&#039;</span>);</span>
+<span class="src-line" id="L183"><a class="ln" href="#L183">183</a></span>
+<span class="src-line" id="L184"><a class="ln" href="#L184">184</a>        <span class="tok-var">$answer</span> = <span class="tok-var">$target</span>-&gt;<span class="tok-id">execute</span>(<span class="tok-str">&#039;WARN THEN ANSWER&#039;</span>);</span>
+<span class="src-line" id="L185"><a class="ln" href="#L185">185</a></span>
+<span class="src-line" id="L186"><a class="ln" href="#L186">186</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-str">&#039;ok&#039;</span>, <span class="tok-num">0</span>], <span class="tok-var">$answer</span>);</span>
+<span class="src-line" id="L187"><a class="ln" href="#L187">187</a>        <span class="tok-id">self</span>::<span class="tok-id">assertCount</span>(<span class="tok-num">1</span>, <span class="tok-var">$server</span>-&gt;<span class="tok-id">connections</span>);</span>
+<span class="src-line" id="L188"><a class="ln" href="#L188">188</a>    }</span>
+<span class="src-line" id="L189"><a class="ln" href="#L189">189</a>}</span>
+<span class="src-line" id="L190"><a class="ln" href="#L190">190</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
