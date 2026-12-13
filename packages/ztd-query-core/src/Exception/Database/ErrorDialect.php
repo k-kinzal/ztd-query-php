@@ -2,9 +2,8 @@
 
 declare(strict_types=1);
 
-namespace ZtdQuery\Platform;
+namespace ZtdQuery\Exception\Database;
 
-use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\SimulationException;
 
 /**

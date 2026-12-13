@@ -113,7 +113,7 @@ final class AddColumnResolver
         $row = ' || substr(typeof(' . (new AlteredTableProjection($this->registry))->quote($first) . '), 1, 0)';
 
         return '(CASE WHEN (SELECT foreign_keys FROM pragma_foreign_keys) THEN '
-            . (new ColumnStorage())->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row)
+            . (new ColumnStorage())->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row, 'HY000', 1)
             . " ELSE $value END)";
     }
 

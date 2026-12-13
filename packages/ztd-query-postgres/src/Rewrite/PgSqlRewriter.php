@@ -6,12 +6,12 @@ namespace ZtdQuery\Platform\Postgres\Rewrite;
 
 use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
-use ZtdQuery\Platform\ErrorDialect;
 use ZtdQuery\Platform\Postgres\Rewrite\Error\PgSqlErrors;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PdoPlaceholders;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;

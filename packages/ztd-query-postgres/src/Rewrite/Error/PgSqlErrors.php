@@ -11,13 +11,13 @@ use ZtdQuery\Exception\ColumnAlreadyExistsException;
 use ZtdQuery\Exception\ColumnNotFoundException;
 use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
 use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\ForeignKeyViolationException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Exception\UnsupportedSqlException;
-use ZtdQuery\Platform\ErrorDialect;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 
 /**

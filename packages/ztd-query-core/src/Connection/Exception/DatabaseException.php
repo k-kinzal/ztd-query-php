@@ -7,8 +7,8 @@ namespace ZtdQuery\Connection\Exception;
 use RuntimeException;
 use Throwable;
 use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\SimulationException;
-use ZtdQuery\Platform\ErrorDialect;
 
 /**
  * Database exception that wraps driver-specific errors.

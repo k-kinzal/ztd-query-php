@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Tests\Fake;
 
 use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\SimulationException;
-use ZtdQuery\Platform\ErrorDialect;
 
 /**
  * Words a repeated key as MySQL error 1062, and reads a refusal out of a message that starts with `ZTD:`.
