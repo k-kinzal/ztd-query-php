@@ -7,6 +7,8 @@ namespace ZtdQuery\Shadow\Mutation\Row;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\DataMutation;
 use ZtdQuery\Shadow\Mutation\MutationRowIdentity;
+use ZtdQuery\Shadow\Mutation\RowCheckedMutation;
+use ZtdQuery\Shadow\Mutation\RowChecks;
 use ZtdQuery\Shadow\ShadowStore;
 
 /**
@@ -14,7 +16,7 @@ use ZtdQuery\Shadow\ShadowStore;
  *
  * @phpstan-import-type Row from TableDefinition
  */
-final class UpdateMutation implements DataMutation
+final class UpdateMutation implements DataMutation, RowCheckedMutation
 {
     /**
      * Target table to update.
@@ -61,6 +63,11 @@ final class UpdateMutation implements DataMutation
     private ?array $written = null;
 
     /**
+     * Answers whether a row keeps the CHECK constraints of the table, or null when nothing asks.
+     */
+    private ?RowChecks $checks = null;
+
+    /**
      * @param string $tableName Target table.
      * @param list<string> $primaryKeys Primary key columns.
      * @param TableDefinition|null $tableDefinition Table definition for constraint validation.
@@ -86,6 +93,14 @@ final class UpdateMutation implements DataMutation
 
     /**
      * {@inheritDoc}
+     */
+    public function checkRowsWith(RowChecks $checks): void
+    {
+        $this->checks = $checks;
+    }
+
+    /**
+     * {@inheritDoc}
      *
      * Each row is checked as it is written, against the table as the rows
      * before it left it; see {@see RowUpdates}.
@@ -104,6 +119,7 @@ final class UpdateMutation implements DataMutation
             $this->validateConstraints ? $this->tableDefinition : null,
             $this->sql,
             $this->onConflict,
+            checks: $this->checks,
         ))->apply($store, $updates);
     }
 
