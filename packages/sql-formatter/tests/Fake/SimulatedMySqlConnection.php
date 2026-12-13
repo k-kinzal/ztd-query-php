@@ -21,6 +21,9 @@ use PDOStatement;
  * - `KILL CONNECTION_ID()` fails with 1317 and closes the connection.
  * - `LOSE THE CONNECTION` fails with 2013 and closes the connection.
  * - `SELEC 1` fails with the 1064 parse error, quoting the text.
+ * - `SET PERSIST TRANSACTION READ ONLY` raises a driver warning and answers nothing, as
+ *   mysqlnd does when MySQL answers its prepare with an OK packet.
+ * - `WARN THEN ANSWER` raises a driver warning and still answers a count of 0.
  * - `SELECT 1` answers one row, any other `SELECT` one row holding its own length in bytes,
  *   and any other statement a count of 0.
  */
@@ -77,7 +80,7 @@ final class SimulatedMySqlConnection extends PDO
      * @param mixed ...$fetchModeArgs Ignored
      */
     #[Override]
-    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement
+    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
     {
         $this->receive($query);
         $statement = strtoupper(preg_replace('/\s+/', ' ', trim($query)) ?? $query);
@@ -93,6 +96,10 @@ final class SimulatedMySqlConnection extends PDO
         } elseif ($statement === 'LOSE THE CONNECTION') {
             $this->closed = true;
             throw self::failure('HY000', 2013, 'Lost connection to MySQL server during query');
+        } elseif ($statement === 'SET PERSIST TRANSACTION READ ONLY') {
+            return $this->warn();
+        } elseif ($statement === 'WARN THEN ANSWER') {
+            $this->warn();
         } elseif ($statement === 'SELEC 1') {
             throw self::failure('42000', 1064, "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'SELEC 1' at line 1");
         }
@@ -106,6 +113,23 @@ final class SimulatedMySqlConnection extends PDO
             throw self::failure('HY000', 0, "SQLite refused {$sql}");
         }
         return $answer;
+    }
+
+    /**
+     * Raises a genuine PDO warning, the way a driver reports a reply it cannot read, and answers nothing.
+     */
+    public function warn(): false
+    {
+        $this->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_WARNING);
+        try {
+            $answer = parent::query('NOT A STATEMENT');
+        } finally {
+            $this->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        }
+        if ($answer !== false) {
+            throw self::failure('HY000', 0, 'SQLite answered a statement it should refuse');
+        }
+        return false;
     }
 
     /**

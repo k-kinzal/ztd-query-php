@@ -143,4 +143,47 @@ final class MySqlEquivalenceTest extends TestCase
 
         self::assertNotSame($release, $commit);
     }
+
+    /**
+     * A driver warning given instead of an answer is the answer, and the connection is replaced (#1386).
+     */
+    public function testDriverWarningInsteadOfAnAnswerIsTheAnswer(): void
+    {
+        $server = new SimulatedMySqlServer();
+        $target = new MySqlEquivalence($server->connect(...), new Formatter(new MySqlParser('mysql-9.1.0'), new FormatOptions(Style::Expanded)), Style::Expanded, 'mysql-9.1.0');
+
+        $warned = $target->execute('SET PERSIST TRANSACTION READ ONLY');
+        $next = $target->execute('SELECT 1');
+
+        self::assertSame(['protocol', 'PDO::query(): SQLSTATE[HY000]: General error: 1 near "NOT": syntax error'], $warned);
+        self::assertSame(['ok', [[1]]], $next);
+        self::assertCount(2, $server->connections);
+    }
+
+    /**
+     * The original and the formatted text of a statement the driver warns about answer alike (#1386, #1430, #1431).
+     */
+    public function testVerifyFindsNoDifferenceForADriverWarning(): void
+    {
+        $server = new SimulatedMySqlServer();
+        $target = new MySqlEquivalence($server->connect(...), new Formatter(new MySqlParser('mysql-9.1.0'), new FormatOptions(Style::Tabular)), Style::Tabular, 'mysql-9.1.0');
+
+        $target->verify('SET PERSIST TRANSACTION READ ONLY', 'input');
+
+        self::assertCount(3, $server->connections);
+    }
+
+    /**
+     * A driver warning raised next to an answer leaves the answer and the connection as they are.
+     */
+    public function testDriverWarningNextToAnAnswerKeepsTheAnswer(): void
+    {
+        $server = new SimulatedMySqlServer();
+        $target = new MySqlEquivalence($server->connect(...), new Formatter(new MySqlParser('mysql-9.1.0'), new FormatOptions(Style::Expanded)), Style::Expanded, 'mysql-9.1.0');
+
+        $answer = $target->execute('WARN THEN ANSWER');
+
+        self::assertSame(['ok', 0], $answer);
+        self::assertCount(1, $server->connections);
+    }
 }
