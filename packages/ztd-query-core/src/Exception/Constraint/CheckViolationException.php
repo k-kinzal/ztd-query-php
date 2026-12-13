@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Exception\Constraint;
 
+use Override;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\SimulationException;
 
 /**
@@ -81,5 +83,21 @@ final class CheckViolationException extends SimulationException
     public function getDriverErrorCode(): ?int
     {
         return $this->driverErrorCode;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * A message the platform wrote with a `DETAIL` line, as PostgreSQL describes the failing row, carries the
+     * line as the detail.
+     *
+     * @return DatabaseError The SQLSTATE, error code and message the platform supplied
+     */
+    #[Override]
+    public function databaseError(): DatabaseError
+    {
+        $parts = explode("\nDETAIL:  ", $this->getMessage(), 2);
+
+        return new DatabaseError($this->sqlState, $this->driverErrorCode, $parts[0], $parts[1] ?? null);
     }
 }

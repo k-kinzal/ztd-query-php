@@ -550,6 +550,21 @@ final class ZtdMysqliTest extends TestCase
         }
     }
 
+    public function testLastInsertIdAnswersTheKeyTheLastSimulatedInsertGenerated(): void
+    {
+        $connection = \Tests\Fake\MysqliServer::connect();
+        try {
+            $ztd = ZtdMysqli::fromMysqli($connection);
+            self::assertSame(0, $ztd->lastInsertId());
+            $ztd->query('CREATE TABLE numbered (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(5))');
+            $ztd->query("INSERT INTO numbered (name) VALUES ('a'), ('b')");
+
+            self::assertSame(1, $ztd->lastInsertId());
+        } finally {
+            $connection->close();
+        }
+    }
+
     public function testBegin_transactionCreatesAShadowRollbackScope(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());

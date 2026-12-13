@@ -9,6 +9,7 @@ use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Statement;
 use SqlSemantics\StatementKind;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Platform\MySql\Shadow\Resolution\MutationTableLookup;
 use ZtdQuery\Schema\TableDefinitionRegistry;
@@ -67,7 +68,7 @@ final class VisibleColumnRule
             return;
         }
 
-        throw new InvalidStatementException($sql, 'no_visible_column', 'A table must have at least one visible column.');
+        throw new InvalidStatementException($sql, 'no_visible_column', 'A table must have at least one visible column.', new DatabaseError('HY000', 4028, 'A table must have at least one visible column.'));
     }
 
     /**

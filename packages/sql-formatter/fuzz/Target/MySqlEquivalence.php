@@ -24,8 +24,11 @@ use SqlParser\Lexer\SourceException;
  * connection, or changes the fuzz user's own password, is followed by a fresh user and
  * connection. The connection is checked right after every statement, so losing it is
  * part of the answer of the statement that caused it, such as `COMMIT RELEASE` or `KILL
- * CONNECTION_ID()`, and never of the statement that runs next. A mismatch is confirmed by
- * running the original once more, so a statement that reads the clock is not reported.
+ * CONNECTION_ID()`, and never of the statement that runs next. A warning the driver raises
+ * is never a finding by itself: when the statement gives no answer but a warning, such as
+ * the malformed prepare response MySQL sends an unprivileged user for `SET PERSIST`, the
+ * warning is its answer and the connection is replaced. A mismatch is confirmed by running
+ * the original once more, so a statement that reads the clock is not reported.
  */
 final class MySqlEquivalence
 {
@@ -100,41 +103,55 @@ final class MySqlEquivalence
      * no longer answers right after the statement, the answer is "lost" with the error that
      * showed it and the statement's own answer, and the connection is replaced. A connection
      * found lost before the database is recreated is replaced without a trace, because no
-     * statement of this execution lost it.
+     * statement of this execution lost it. Warnings the driver raises are caught: when the
+     * statement gives no answer, the answer is "protocol" with the first warning it raised,
+     * without the process id, and the connection is replaced; otherwise the answer stands.
      *
      * @phpstan-impure
      *
-     * @return array{string, mixed}|array{string, int, string}|array{string, int, array{string, mixed}|array{string, int, string}} ["ok", rows or count], ["error", code, message], ["lost", code] when the statement lost the connection, or ["lost", code, answer] when the connection was gone after it answered
+     * @return array{string, mixed}|array{string, int, string}|array{string, int, array{string, mixed}|array{string, int, string}} ["ok", rows or count], ["error", code, message], ["lost", code] when the statement lost the connection, ["lost", code, answer] when the connection was gone after it answered, or ["protocol", warning] when the driver warned instead of answering
      */
     public function execute(string $sql): array
     {
-        $this->restore();
+        $warnings = new DriverWarnings();
+        $warnings->listen();
         try {
-            $this->pdo->exec('DROP DATABASE IF EXISTS ' . self::USER);
-            $this->pdo->exec('CREATE DATABASE ' . self::USER);
-            $this->pdo->exec('USE ' . self::USER);
-            $statement = $this->pdo->query($sql);
-            if ($statement === false) {
-                fwrite(STDERR, "PDO::query returned false without throwing.\n");
-                exit(2);
+            $this->restore();
+            $warnings->forget();
+            try {
+                $this->pdo->exec('DROP DATABASE IF EXISTS ' . self::USER);
+                $this->pdo->exec('CREATE DATABASE ' . self::USER);
+                $this->pdo->exec('USE ' . self::USER);
+                $statement = $this->pdo->query($sql);
+                if ($statement === false) {
+                    $warning = $warnings->first();
+                    if ($warning === null) {
+                        fwrite(STDERR, "PDO::query returned false without throwing or warning.\n");
+                        exit(2);
+                    }
+                    $this->pdo = ($this->connect)();
+                    return ['protocol', $warning];
+                }
+                $rows = $statement->columnCount() > 0 ? $statement->fetchAll(PDO::FETCH_NUM) : $statement->rowCount();
+                $statement->closeCursor();
+                $answer = ['ok', $rows];
+            } catch (PDOException $rejection) {
+                $code = $rejection->errorInfo[1] ?? 0;
+                $code = is_int($code) ? $code : 0;
+                if (in_array($code, self::CONNECTION_ERRORS, true)) {
+                    $this->pdo = ($this->connect)();
+                    return ['lost', $code];
+                }
+                $message = $rejection->errorInfo[2] ?? null;
+                $message = is_string($message) ? $message : $rejection->getMessage();
+                $message = preg_replace("/ near '.*' at line \\d+$/s", '', $message) ?? $message;
+                $answer = ['error', $code, $message];
             }
-            $rows = $statement->columnCount() > 0 ? $statement->fetchAll(PDO::FETCH_NUM) : $statement->rowCount();
-            $statement->closeCursor();
-            $answer = ['ok', $rows];
-        } catch (PDOException $rejection) {
-            $code = $rejection->errorInfo[1] ?? 0;
-            $code = is_int($code) ? $code : 0;
-            if (in_array($code, self::CONNECTION_ERRORS, true)) {
-                $this->pdo = ($this->connect)();
-                return ['lost', $code];
-            }
-            $message = $rejection->errorInfo[2] ?? null;
-            $message = is_string($message) ? $message : $rejection->getMessage();
-            $message = preg_replace("/ near '.*' at line \\d+$/s", '', $message) ?? $message;
-            $answer = ['error', $code, $message];
+            $lost = $this->restore();
+            return $lost === null ? $answer : ['lost', $lost, $answer];
+        } finally {
+            $warnings->stop();
         }
-        $lost = $this->restore();
-        return $lost === null ? $answer : ['lost', $lost, $answer];
     }
 
     /**

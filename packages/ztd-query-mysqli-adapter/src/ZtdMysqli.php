@@ -14,7 +14,9 @@ use ReflectionClass;
 use ReturnTypeWillChange;
 use SensitiveParameter;
 use ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution;
+use ZtdQuery\Adapter\Mysqli\Session\LastInsertId;
 use ZtdQuery\Adapter\Mysqli\Session\MultiQueryExecution;
+use ZtdQuery\Adapter\Mysqli\Session\MysqliRefusal;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Platform;
 
@@ -106,10 +108,13 @@ class ZtdMysqli extends mysqli
 
     /**
      * Enable ZTD mode for this connection.
+     *
+     * The session follows a current database the connection switched to while ZTD was disabled.
      */
     public function enableZtd(): void
     {
         $this->execution->executor()->session()->enable();
+        $this->execution->currentDatabaseChanged();
     }
 
     /**
@@ -140,9 +145,24 @@ class ZtdMysqli extends mysqli
     }
 
     /**
+     * Get the key the last simulated insert generated, as LAST_INSERT_ID() answers it.
+     *
+     * The first AUTO_INCREMENT value the last simulated insert that generated one was given, or 0 when none has; a
+     * key the statement gave itself does not count.
+     * The insert_id property is the one the server reported for the SQL ZTD ran, which for a simulated write is
+     * the statement that read its rows back.
+     */
+    public function lastInsertId(): int
+    {
+        return LastInsertId::of($this->execution->native());
+    }
+
+    /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
@@ -159,27 +179,38 @@ class ZtdMysqli extends mysqli
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function query(string $query, int $resultMode = MYSQLI_STORE_RESULT): mysqli_result|bool
     {
         $this->multiQuery->stop();
-
-        return $this->execution->query($query, $resultMode);
+        try {
+            return $this->execution->query($query, $resultMode);
+        } catch (ZtdMysqliException $refusal) {
+            return (new MysqliRefusal($this->execution->native()))->fail($refusal, 'query');
+        }
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdMysqliException When ZTD-specific exception occurs (wraps DatabaseException).
+     * A statement ZTD refuses with a MySQL error fails as MySQL fails it, in the mysqli_report() mode.
+     *
+     * @throws ZtdMysqliException When ZTD refuses the statement with no MySQL error.
      * @throws mysqli_sql_exception When native execution fails.
      */
     #[Override]
     public function real_query(string $query): bool
     {
-        return $this->execution->realQuery($query);
+        try {
+            return $this->execution->realQuery($query);
+        } catch (ZtdMysqliException $refusal) {
+            return (new MysqliRefusal($this->execution->native()))->fail($refusal, 'real_query');
+        }
     }
 
     /**
@@ -195,6 +226,8 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function multi_query(string $query): bool
     {
+        $this->execution->reads()->takeResultColumns();
+
         return $this->multiQuery->multiQuery($query);
     }
 
@@ -251,7 +284,10 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function select_db(string $database): bool
     {
-        return mysqli_select_db($this->execution->native(), $database);
+        $selected = mysqli_select_db($this->execution->native(), $database);
+        $this->execution->currentDatabaseChanged();
+
+        return $selected;
     }
 
     /**
@@ -307,7 +343,10 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function change_user(string $username, #[SensitiveParameter] string $password, ?string $database): bool
     {
-        return mysqli_change_user($this->execution->native(), $username, $password, $database);
+        $changed = mysqli_change_user($this->execution->native(), $username, $password, $database);
+        $this->execution->currentDatabaseChanged();
+
+        return $changed;
     }
 
     /**
@@ -550,7 +589,7 @@ class ZtdMysqli extends mysqli
     public function store_result(int $mode = 0): mysqli_result|false
     {
         unset($mode);
-        return mysqli_store_result($this->execution->native());
+        return $this->execution->reads()->result(MYSQLI_STORE_RESULT);
     }
 
     /**
@@ -568,7 +607,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function use_result(): mysqli_result|false
     {
-        return mysqli_use_result($this->execution->native());
+        return $this->execution->reads()->result(MYSQLI_USE_RESULT);
     }
 
     /**

@@ -61,7 +61,7 @@ final class MySqlMutationResolver
             $statement->tree()->find('truncate_stmt') !== [] => $tables->resolveTruncate($statement, $sql),
             $effect === null => null,
             $statement->kind() === StatementKind::CreateTable => $tables->resolveCreateTable($statement, $effect, $sql),
-            $statement->kind() === StatementKind::DropTable => $tables->resolveDropTable($statement->schemaEffects(), $sql),
+            $statement->kind() === StatementKind::DropTable => $tables->resolveDropTable($statement, $sql),
             $statement->kind() === StatementKind::AlterTable => $tables->resolveAlterTable($statement, $effect, $context ?? $this->analyzer->semantics()->context([]), $sql),
             default => null,
         };

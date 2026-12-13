@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Exception;
 
+use Override;
+use ZtdQuery\Exception\Database\DatabaseError;
+
 /**
  * Refuses a statement naming a table the session has dropped.
  *
@@ -72,5 +75,16 @@ final class RemovedTableException extends SimulationException
     public function getDriverErrorCode(): ?int
     {
         return $this->driverErrorCode;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @return DatabaseError The SQLSTATE, error code and message the platform supplied
+     */
+    #[Override]
+    public function databaseError(): DatabaseError
+    {
+        return new DatabaseError($this->sqlState, $this->driverErrorCode, $this->getMessage());
     }
 }

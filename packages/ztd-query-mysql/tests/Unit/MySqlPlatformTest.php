@@ -37,6 +37,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\ScalarExpression::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Sql\Value\StringCoercion::class)]
 #[CoversClass(MySqlPlatform::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase::class)]
 #[UsesClass(MySqlMutationResolver::class)]
 #[UsesClass(MySqlCastRenderer::class)]
 #[UsesClass(MySqlIdentifierQuoter::class)]
@@ -119,6 +120,35 @@ final class MySqlPlatformTest extends TestCase
             ->sql();
 
         self::assertStringStartsWith('WITH `users` AS', $sql);
+    }
+
+    public function testCurrentDatabaseChangedMakesTheSessionFollowTheServersCurrentDatabase(): void
+    {
+        $current = 'a';
+        $connection = self::createStub(ConnectionInterface::class);
+        $connection->method('query')->willReturnCallback(static function (string $sql) use (&$current): StatementInterface {
+            $rows = match (true) {
+                str_starts_with($sql, 'SELECT VERSION()') => [['ztd_version' => '8.0.44', 'ztd_sql_mode' => '', 'ztd_database' => $current]],
+                $sql === 'SELECT DATABASE() AS ztd_database' => [['ztd_database' => $current]],
+                default => [],
+            };
+            $statement = self::createStub(StatementInterface::class);
+            $statement->method('fetchAll')->willReturn($rows);
+
+            return $statement;
+        });
+        $platform = new MySqlPlatform();
+        $platform->currentDatabaseChanged();
+        $registry = $platform->reflectSchema($connection);
+        $store = new ShadowStore();
+        $store->set('contacts', [['id' => 1, 'name' => 'tenant-a']]);
+        $rewriter = $platform->createRewriter($store, $registry, new ViewDefinitionSet());
+
+        $current = 'b';
+        $platform->currentDatabaseChanged();
+        $rewriter->rewrite('SELECT 1');
+
+        self::assertSame([], $store->get('contacts'));
     }
 
     public function testCopySupportDescribesTheDialect(): void

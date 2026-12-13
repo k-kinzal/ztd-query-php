@@ -43,22 +43,38 @@ final class MySqlStatementAnalyzer
 
     private Semantics $semantics;
 
-    private ?string $database;
+    private ?string $database = null;
+
+    private ?string $release;
+
+    private string $sqlMode;
 
     /**
      * Reads statements with the grammar of the given server release, session mode and current database.
      *
      * The release is a server version such as `8.0.36`; without one, the default grammar of SQL Semantics is used.
+     * The session's `sql_mode`, as the server reports it, is kept whole for what depends on more than how text is
+     * read, such as whether a value that does not fit its column is refused.
      */
-    public function __construct(?string $serverVersion = null, ?Mode $mode = null, ?string $database = null)
+    public function __construct(?string $serverVersion = null, private ?Mode $mode = null, ?string $database = null, ?string $sqlMode = null)
     {
-        $release = self::release($serverVersion);
+        $this->sqlMode = $sqlMode ?? $mode?->toString() ?? '';
+        $this->release = self::release($serverVersion);
+        $this->useDatabase($database);
+    }
+
+    /**
+     * Reads the statements that follow in another current database, or in none, as the session that switched to it
+     * does.
+     */
+    public function useDatabase(?string $database): void
+    {
         $database = $database === '' ? null : $database;
         $this->database = $database;
-        $key = ($release ?? '') . '|' . ($mode?->toString() ?? '') . '|' . ($database ?? '');
+        $key = ($this->release ?? '') . '|' . ($this->mode?->toString() ?? '') . '|' . ($database ?? '');
         $this->semantics = self::$shared[$key] ??= new Semantics(
-            $release,
-            $mode,
+            $this->release,
+            $this->mode,
             ParameterStyle::Named,
             $database === null ? null : new SearchPath($database),
         );
@@ -70,6 +86,15 @@ final class MySqlStatementAnalyzer
     public function database(): ?string
     {
         return $this->database;
+    }
+
+    /**
+     * Returns the session's `sql_mode`, as the server reported it, or the mode statements are read with when the
+     * server did not say.
+     */
+    public function sqlMode(): string
+    {
+        return $this->sqlMode;
     }
 
     /**

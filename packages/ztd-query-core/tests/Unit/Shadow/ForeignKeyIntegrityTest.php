@@ -155,7 +155,7 @@ final class ForeignKeyIntegrityTest extends TestCase
 
         $dangling = (new ForeignKeyIntegrity($registry, new ForeignKeyEnds($registry)))->dangling($store);
 
-        self::assertSame([[2, 'children', 'fk', 'parents', ['id']]], array_values($dangling));
+        self::assertSame([[2, 'children', 'fk', 'parents', ['id'], [99]]], array_values($dangling));
     }
 
     public function testAssertHoldsChecksOnlyTheKeysWhoseTimingItIsAskedAbout(): void

@@ -16,6 +16,35 @@ final class ViewDefinitionSet
     private array $definitions = [];
 
     /**
+     * The namespace the set reads and writes, such as the current database of a MySQL session.
+     */
+    private ?string $namespace = null;
+
+    /**
+     * The views of the other namespaces, keyed by namespace.
+     *
+     * @var array<string, array<string, ViewDefinition>>
+     */
+    private array $namespaces = [];
+
+    /**
+     * Makes the views of a namespace the ones the set reads and writes.
+     *
+     * Views are named within a namespace, as the views of a MySQL database are. The views of the other namespaces
+     * are kept. The set starts in the null namespace.
+     */
+    public function useNamespace(?string $namespace): void
+    {
+        if ($namespace === $this->namespace) {
+            return;
+        }
+        $this->namespaces[(string) $this->namespace] = $this->definitions;
+        $this->definitions = $this->namespaces[(string) $namespace] ?? [];
+        unset($this->namespaces[(string) $namespace]);
+        $this->namespace = $namespace;
+    }
+
+    /**
      * Register.
      *
      * @param string $viewName

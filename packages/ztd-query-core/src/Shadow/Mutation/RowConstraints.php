@@ -49,7 +49,7 @@ final class RowConstraints
     {
         $columnName = $this->nullColumn($row);
         if ($columnName !== null) {
-            throw new NotNullViolationException($this->sql, $this->tableName, $columnName);
+            throw new NotNullViolationException($this->sql, $this->tableName, $columnName, $row);
         }
     }
 

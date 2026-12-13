@@ -57,6 +57,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
 #[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 #[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Error\PgSqlErrors::class)]
+#[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void
@@ -1517,5 +1520,47 @@ final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
         self::assertSame('new row for relation "t" violates check constraint "t_qty_check"', $refusal->getMessage());
         self::assertSame('23514', $refusal->getSqlState());
         self::assertNull($refusal->getDriverErrorCode());
+    }
+
+    public function testRefusalWordsARefusalAsPostgreSqlWordsTheSameError(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $error = $rewriter->refusal(new \ZtdQuery\Exception\TableAlreadyExistsException('CREATE TABLE t (id INT)', 't'));
+
+        self::assertEquals(new \ZtdQuery\Exception\Database\DatabaseError('42P07', null, 'relation "t" already exists'), $error);
+    }
+
+    public function testRaisedRefusalIsNullForEveryMessage(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        self::assertNull($rewriter->raisedRefusal('column "x" does not exist'));
+    }
+
+    public function testCheckViolationDescribesTheRowAsPostgreSqlDoes(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $refusal = $rewriter->checkViolation('INSERT', 't', new \ZtdQuery\Schema\CheckConstraint('c', 'qty > 0'), false, ['2', null, 't', str_repeat('a', 64), str_repeat('é', 33)]);
+
+        self::assertSame(
+            "new row for relation \"t\" violates check constraint \"c\"\nDETAIL:  Failing row contains (2, null, t, " . str_repeat('a', 64) . ', ' . str_repeat('é', 32) . '...).',
+            $refusal->getMessage(),
+        );
+    }
+
+    public function testFailingRowQueryWritesEachColumnWithItsOutputFunctionAgainstTheSessionRow(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['id', 'qty'], ['id' => 'INTEGER', 'qty' => 'INTEGER'], [], [], []));
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 2, 'qty' => -1]]);
+        $rewriter = new PgSqlRewriter($store, $registry, new PgSqlSchemaParser());
+
+        $query = $rewriter->failingRowQuery('t', ['id', 'qty']);
+
+        self::assertStringContainsString("SELECT CASE WHEN num_nulls(\"id\") = 1 THEN NULL ELSE format('%s', \"id\") END AS v0, CASE WHEN num_nulls(\"qty\") = 1 THEN NULL ELSE format('%s', \"qty\") END AS v1 FROM \"t\"", $query);
+        self::assertStringContainsString('CAST(-1 AS INTEGER) AS "qty"', $query);
     }
 }
