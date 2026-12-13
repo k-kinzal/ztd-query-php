@@ -37,7 +37,7 @@ jobs:
           extensions: mbstring, mysqli, pdo_mysql, pcntl, dom, xml, xmlwriter, gd
           coverage: pcov
           ini-values: memory_limit=1G
-          tools: infection:0.35.4
+          tools: infection:0.35.16
       - name: Validate the Composer manifest
         run: composer validate --strict --no-check-publish
       - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # 4.0.0
