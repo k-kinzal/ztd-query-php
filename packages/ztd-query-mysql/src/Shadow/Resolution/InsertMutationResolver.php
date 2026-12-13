@@ -58,6 +58,7 @@ final class InsertMutationResolver
             sql: $sql,
             validateConstraints: !$insert->ignore,
             candidateKeys: $definition?->candidateKeys(),
+            leavesOutBrokenRows: $insert->ignore,
         );
     }
 

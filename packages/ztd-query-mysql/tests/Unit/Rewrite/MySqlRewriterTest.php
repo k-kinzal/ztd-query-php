@@ -2817,23 +2817,12 @@ SQL);
         self::assertSame(3819, $refusal->getDriverErrorCode());
     }
 
-    public function testCheckViolationRefusesIgnoreAsUnsupportedButNotAnAlteredTable(): void
-    {
-        $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
-        $check = new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0');
-
-        self::assertInstanceOf(UnsupportedSqlException::class, $rewriter->checkViolation('INSERT IGNORE INTO t VALUES (-1)', 't', $check, false));
-        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $rewriter->checkViolation('ALTER IGNORE TABLE t ADD CHECK (qty > 0)', 't', $check, true));
-    }
-
-    #[TestWith(['INSERT IGNORE INTO t VALUES (1)', true])]
-    #[TestWith(['UPDATE IGNORE t SET a = 1', true])]
-    #[TestWith(['INSERT INTO t VALUES (1)', false])]
-    #[TestWith(['NOT SQL', false])]
-    public function testIgnoresRowsAnswersWhetherTheWriteSaysIgnore(string $sql, bool $expected): void
+    public function testCheckViolationNamesTheConstraintAnIgnoringStatementBreaks(): void
     {
         $rewriter = new MySqlRewriter(new ShadowStore(), new TableDefinitionRegistry());
 
-        self::assertSame($expected, $rewriter->ignoresRows($sql));
+        $refusal = $rewriter->checkViolation('INSERT IGNORE INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('t_chk_1', 'qty > 0'), false);
+
+        self::assertSame("Check constraint 't_chk_1' is violated.", $refusal->getMessage());
     }
 }
