@@ -66,6 +66,10 @@ $origins = $program->derive('App\answer#return', new Exploration(Coverage::Origi
 - [Choose what to explore](docs/search.md) to stop at a dependency or after an alternative, inspect the remaining work and filter the results.
 - [Define an evaluator](docs/evaluators.md) to replace an operation or refine branches using only the inputs you need.
 
+## PHP manual coverage
+
+The [manual inventory](requirements/manual/README.md) tracks which syntax and function entries have linked specifications. You can verify the pinned excerpts offline in a source checkout. The inventory revision is independent of the PHP version you select for analysis.
+
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+Deriver is available under the [MIT License](LICENSE). The PHP Documentation Group licenses the PHP Manual excerpts in the source repository under [CC BY 3.0 or later](https://www.php.net/manual/en/copyright.php).
