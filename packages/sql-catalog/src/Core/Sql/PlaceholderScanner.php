@@ -49,6 +49,26 @@ final class PlaceholderScanner
     }
 
     /**
+     * The placeholders of SQL whose values a library formats in, such as `%d` and `%1$s`, in order.
+     *
+     * @return list<PlaceholderRef>
+     */
+    public function scanFormat(TextPattern $pattern): array
+    {
+        $placeholders = [];
+        preg_match_all('/%%|%(?:(\d+)\$)?[-+ 0\'.\d]*[dsfFi]/', $pattern->render(self::HOLE_MARKER), $matches, PREG_SET_ORDER);
+        foreach ($matches as $match) {
+            if ($match[0] === '%%') {
+                continue;
+            }
+            $number = $match[1] ?? '';
+            $placeholders[] = new PlaceholderRef($match[0], count($placeholders), $number === '' ? null : $number);
+        }
+
+        return $placeholders;
+    }
+
+    /**
      * The name a parameter binds by, or null when it binds by position.
      */
     public function nameOf(string $token): ?string

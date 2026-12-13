@@ -10,6 +10,7 @@
     "require": {
         "php": "^8.1",
         "ext-json": "*",
+        "k-kinzal/deriver": "dev-main",
         "k-kinzal/sql-formatter": "dev-main",
         "k-kinzal/sql-parser": "dev-main",
         "nikic/php-parser": "^5.0",
@@ -42,6 +43,15 @@
             "name": "php-ai-toolkit",
             "type": "vcs",
             "url": "https://github.com/k-kinzal/php-ai-toolkit.git"
+        },
+        {
+            "type": "path",
+            "url": "../deriver",
+            "options": {
+                "versions": {
+                    "k-kinzal/deriver": "dev-main"
+                }
+            }
         },
         {
             "type": "path",

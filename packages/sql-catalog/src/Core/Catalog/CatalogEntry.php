@@ -26,6 +26,7 @@ final class CatalogEntry
      * @param list<string> $through The path taken to this reading, from the body the walk started in, outermost first
      * @param bool $truncated Whether a bound — on loop passes, callers or ways in — cut the search short of every way the statement can be
      * @param bool $siteClosed Whether every sibling candidate at this call site has closed dependencies
+     * @param list<ParameterSet> $parameterSets The values sent together, one set per way of executing the statement found
      */
     public function __construct(
         public readonly string $id,
@@ -39,6 +40,7 @@ final class CatalogEntry
         public readonly array $through = [],
         public readonly bool $truncated = false,
         public readonly bool $siteClosed = true,
+        public readonly array $parameterSets = [],
     ) {
     }
 

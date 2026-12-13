@@ -7,6 +7,7 @@ namespace SqlCatalog\Core\Catalog;
 use SqlCatalog\Core\Evaluation\Domain;
 use SqlCatalog\Core\Evaluation\LiteralTerm;
 use SqlCatalog\Core\Evaluation\OpaqueTerm;
+use SqlCatalog\Core\Evaluation\PatternTerm;
 use SqlCatalog\Core\Text\Origin;
 
 /**
@@ -26,12 +27,14 @@ final class ValueDomain
      * @param list<string|int|float|bool|null> $values The values it can take, when they are known
      * @param bool $exhaustive Whether the listed values are all of them
      * @param list<string> $origins Where unresolved parts of the value come from
+     * @param list<string> $expressions The PHP expressions unresolved parts are read from, such as `$id`
      */
     public function __construct(
         public readonly string $type,
         public readonly array $values,
         public readonly bool $exhaustive,
         public readonly array $origins,
+        public readonly array $expressions = [],
     ) {
     }
 
@@ -42,6 +45,7 @@ final class ValueDomain
     {
         $values = [];
         $origins = [];
+        $expressions = [];
         $exhaustive = !$domain->widened;
 
         foreach ($domain->terms as $term) {
@@ -51,13 +55,18 @@ final class ValueDomain
             }
             $exhaustive = false;
             $origins[] = $term instanceof OpaqueTerm ? $term->origin->value : Origin::Unresolved->value;
+            $expression = $term instanceof OpaqueTerm ? $term->expression : ($term instanceof PatternTerm ? $term->pattern->display() : null);
+            if ($expression !== null) {
+                $expressions[] = $expression;
+            }
         }
 
         return new self(
             $domain->type()->display(),
-            $exhaustive ? $values : [],
+            array_values(array_unique($values, SORT_REGULAR)),
             $exhaustive,
             array_values(array_unique($origins)),
+            array_values(array_unique($expressions)),
         );
     }
 
@@ -97,12 +106,12 @@ final class ValueDomain
      */
     public function display(): string
     {
-        if (!$this->isResolved()) {
-            return $this->type;
-        }
         $written = [];
         foreach ($this->values as $value) {
             $written[] = is_string($value) ? "'" . $value . "'" : var_export($value, true);
+        }
+        if (!$this->exhaustive) {
+            $written[] = $this->expressions === [] ? $this->type : $this->type . ' ' . implode('|', $this->expressions);
         }
 
         return implode('|', $written);
