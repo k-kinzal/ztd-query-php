@@ -68,7 +68,7 @@ $origins = $program->derive('App\answer#return', new Exploration(Coverage::Origi
 
 ## PHP manual coverage
 
-The [manual inventory](requirements/manual/README.md) tracks which syntax and function entries have linked specifications. You can verify the pinned excerpts offline in a source checkout. The inventory revision is independent of the PHP version you select for analysis.
+The manual inventory tracks which PHP syntax and function entries have linked specifications. Its revision is independent of the PHP version you select for analysis. You can [verify the pinned excerpts offline](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/deriver/requirements/manual/README.md) in a source checkout.
 
 ## License
 
