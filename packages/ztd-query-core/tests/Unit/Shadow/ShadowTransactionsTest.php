@@ -199,7 +199,7 @@ final class ShadowTransactionsTest extends TestCase
         self::assertSame([['id' => 1]], $transactions->start()?->get('items'));
     }
 
-    public function testCommittedByIsTrueForWhatEndsTheTransactionKeepingItsWork(): void
+    public function testOutcomeOfTellsWhatEndsTheTransactionKeepingItsWork(): void
     {
         $transactions = new ShadowTransactions(new ShadowStore());
         $transactions->savepoint('outer');
@@ -208,12 +208,12 @@ final class ShadowTransactionsTest extends TestCase
         self::assertSame(
             [true, true, false, false, false, false],
             [
-                $transactions->committedBy(TransactionStatement::commit()),
-                $transactions->committedBy(TransactionStatement::release('outer')),
-                $transactions->committedBy(TransactionStatement::release('inner')),
-                $transactions->committedBy(TransactionStatement::rollback()),
-                $transactions->committedBy(TransactionStatement::rollbackTo('outer')),
-                $transactions->committedBy(TransactionStatement::savepoint('third')),
+                $transactions->outcomeOf(TransactionStatement::commit())->commits(),
+                $transactions->outcomeOf(TransactionStatement::release('outer'))->commits(),
+                $transactions->outcomeOf(TransactionStatement::release('inner'))->commits(),
+                $transactions->outcomeOf(TransactionStatement::rollback())->commits(),
+                $transactions->outcomeOf(TransactionStatement::rollbackTo('outer'))->commits(),
+                $transactions->outcomeOf(TransactionStatement::savepoint('third'))->commits(),
             ],
         );
         self::assertSame(1, $transactions->positionOf('inner'));

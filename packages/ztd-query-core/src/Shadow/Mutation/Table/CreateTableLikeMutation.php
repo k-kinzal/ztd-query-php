@@ -23,6 +23,7 @@ final class CreateTableLikeMutation implements ShadowMutation
     private bool $ifNotExists;
     /** @var (Closure(TableDefinition): TableDefinition)|null */
     private ?Closure $copy;
+    private bool $temporary;
 
     /**
      * Binds the instance to what it will work from.
@@ -33,19 +34,23 @@ final class CreateTableLikeMutation implements ShadowMutation
      * @param bool $ifNotExists
      * @param (Closure(TableDefinition): TableDefinition)|null $copy Turns the definition of the source table into
      *        the definition of the new one, for a dialect that does not copy everything; null copies it as it is
+     * @param bool $temporary Whether the statement creates a temporary table; a copy of a temporary table is not
+     *        one unless the statement says so
      */
     public function __construct(
         string $tableName,
         string $sourceTableName,
         TableDefinitionRegistry $registry,
         bool $ifNotExists = false,
-        ?Closure $copy = null
+        ?Closure $copy = null,
+        bool $temporary = false
     ) {
         $this->tableName = $tableName;
         $this->sourceTableName = $sourceTableName;
         $this->registry = $registry;
         $this->ifNotExists = $ifNotExists;
         $this->copy = $copy;
+        $this->temporary = $temporary;
     }
 
     /**
@@ -67,7 +72,7 @@ final class CreateTableLikeMutation implements ShadowMutation
             throw new RuntimeException("Source table '{$this->sourceTableName}' does not exist.");
         }
 
-        $this->registry->register($this->tableName, $this->copy === null ? $sourceDefinition : ($this->copy)($sourceDefinition));
+        $this->registry->register($this->tableName, $this->copy === null ? $sourceDefinition : ($this->copy)($sourceDefinition), $this->temporary);
         $store->ensure($this->tableName);
     }
 

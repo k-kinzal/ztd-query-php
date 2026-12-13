@@ -75,8 +75,16 @@ final class CheckingRewriter implements SqlRewriter, CheckConstraintDialect
     /**
      * {@inheritDoc}
      */
-    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    public function failingRowQuery(string $tableName, array $columns): ?string
     {
-        return $this->dialect->checkViolation($sql, $tableName, $check, $altered);
+        return $this->dialect->failingRowQuery($tableName, $columns);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException
+    {
+        return $this->dialect->checkViolation($sql, $tableName, $check, $altered, $failingRow);
     }
 }

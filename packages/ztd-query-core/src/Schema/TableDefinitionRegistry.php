@@ -18,12 +18,34 @@ final class TableDefinitionRegistry
     private array $removedDefinitions = [];
 
     /**
-     * Register or replace a table definition.
+     * The tables the session created as temporary tables, which only a statement that drops temporary tables drops.
+     *
+     * @var array<string, true>
      */
-    public function register(string $tableName, TableDefinition $definition): void
+    private array $temporary = [];
+
+    /**
+     * Register or replace a table definition.
+     *
+     * @param bool $temporary Whether the table is a temporary table; replacing a definition replaces this as well
+     */
+    public function register(string $tableName, TableDefinition $definition, bool $temporary = false): void
     {
         $this->definitions[$tableName] = $definition;
         unset($this->removedDefinitions[$tableName]);
+        if ($temporary) {
+            $this->temporary[$tableName] = true;
+        } else {
+            unset($this->temporary[$tableName]);
+        }
+    }
+
+    /**
+     * Reports whether the table is registered as a temporary table.
+     */
+    public function isTemporary(string $tableName): bool
+    {
+        return isset($this->temporary[$tableName]);
     }
 
     /**
@@ -86,6 +108,7 @@ final class TableDefinitionRegistry
     {
         $this->definitions = [];
         $this->removedDefinitions = [];
+        $this->temporary = [];
     }
 
     /**
@@ -107,6 +130,7 @@ final class TableDefinitionRegistry
     {
         $this->definitions = $snapshot->definitions;
         $this->removedDefinitions = $snapshot->removedDefinitions;
+        $this->temporary = $snapshot->temporary;
     }
 
     /**
@@ -116,6 +140,7 @@ final class TableDefinitionRegistry
     {
         unset($this->definitions[$tableName]);
         unset($this->removedDefinitions[$tableName]);
+        unset($this->temporary[$tableName]);
     }
 
     /**
@@ -132,5 +157,6 @@ final class TableDefinitionRegistry
 
         $this->removedDefinitions[$tableName] = $definition;
         unset($this->definitions[$tableName]);
+        unset($this->temporary[$tableName]);
     }
 }
