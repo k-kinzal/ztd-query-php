@@ -325,9 +325,10 @@ them, so two strings a case-insensitive collation treats as equal are not a repe
 | Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception/passthrough) |
 
 **Unsupported Statements:**
-- `USE ...` - Database switch
 - `SET NAMES/CHARACTER SET ...` - Charset setting
 - `SET [GLOBAL/SESSION] ...` - Variable setting
+
+`USE ...` runs on the server as written. The session keeps the tables of each database apart and, from the next statement, reads and writes those of the database the server switched to.
 
 ### Maintenance / Locking / Cache / Server Admin
 

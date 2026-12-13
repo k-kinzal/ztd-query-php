@@ -73,6 +73,20 @@ final class ConnectionExecution
     }
 
     /**
+     * Records that the connection's current database may have changed outside the statements the session reads.
+     *
+     * The session asks the server for its current database before it reads the next statement, and from then on
+     * reads and writes the tables of that database. A session not created yet reads it when it is.
+     */
+    public function currentDatabaseChanged(): void
+    {
+        $platform = $this->executor?->platform();
+        if ($platform instanceof MySqlPlatform) {
+            $platform->currentDatabaseChanged();
+        }
+    }
+
+    /**
      * Return the simulated count when native affected_rows must be overridden.
      */
     public function simulatedAffectedRows(): ?int

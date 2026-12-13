@@ -106,10 +106,13 @@ class ZtdMysqli extends mysqli
 
     /**
      * Enable ZTD mode for this connection.
+     *
+     * The session follows a current database the connection switched to while ZTD was disabled.
      */
     public function enableZtd(): void
     {
         $this->execution->executor()->session()->enable();
+        $this->execution->currentDatabaseChanged();
     }
 
     /**
@@ -253,7 +256,10 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function select_db(string $database): bool
     {
-        return mysqli_select_db($this->execution->native(), $database);
+        $selected = mysqli_select_db($this->execution->native(), $database);
+        $this->execution->currentDatabaseChanged();
+
+        return $selected;
     }
 
     /**
@@ -309,7 +315,10 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function change_user(string $username, #[SensitiveParameter] string $password, ?string $database): bool
     {
-        return mysqli_change_user($this->execution->native(), $username, $password, $database);
+        $changed = mysqli_change_user($this->execution->native(), $username, $password, $database);
+        $this->execution->currentDatabaseChanged();
+
+        return $changed;
     }
 
     /**

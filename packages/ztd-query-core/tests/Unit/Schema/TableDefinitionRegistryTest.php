@@ -182,6 +182,89 @@ final class TableDefinitionRegistryTest extends TestCase
         self::assertTrue($registry->isRemoved('order'));
     }
 
+    public function testUseNamespaceKeepsTheTablesOfEachNamespaceApart(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $a = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $b = new TableDefinition(['code'], ['code' => 'TEXT'], [], [], []);
+        $registry->register('contacts', $a);
+
+        $registry->useNamespace('b');
+        self::assertSame('b', $registry->namespace());
+        self::assertFalse($registry->has('contacts'));
+        $registry->register('contacts', $b);
+        $registry->markRemoved('contacts');
+        self::assertSame(['contacts' => $a], $registry->getAllIn(null));
+        self::assertSame([], $registry->getAllIn('c'));
+
+        $registry->useNamespace(null);
+        self::assertSame($a, $registry->get('contacts'));
+        self::assertSame([], $registry->getAllRemoved());
+        self::assertSame([], $registry->getAllIn('b'));
+        self::assertSame(['contacts' => $a], $registry->getAllIn(null));
+        $registry->useNamespace(null);
+        self::assertNull($registry->namespace());
+
+        $registry->useNamespace('b');
+        self::assertTrue($registry->isRemoved('contacts'));
+    }
+
+    public function testRestoreRestoresEveryNamespaceAndKeepsTheCurrentOne(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $a = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $b = new TableDefinition(['code'], ['code' => 'TEXT'], [], [], []);
+        $registry->register('contacts', $a);
+        $snapshot = $registry->snapshot();
+        $registry->useNamespace('b');
+        $registry->register('contacts', $b);
+        $registry->useNamespace(null);
+        $registry->unregister('contacts');
+        $registry->useNamespace('b');
+
+        $registry->restore($snapshot);
+
+        self::assertSame('b', $registry->namespace());
+        self::assertFalse($registry->has('contacts'));
+        $registry->useNamespace(null);
+        self::assertSame($a, $registry->get('contacts'));
+        $registry->clear();
+        self::assertSame([], $registry->getAllIn('b'));
+    }
+
+    public function testNamespaceAnswersTheNamespaceTheRegistryReadsAndWrites(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        self::assertNull($registry->namespace());
+        $registry->useNamespace('b');
+        self::assertSame('b', $registry->namespace());
+    }
+
+    public function testGetAllInAnswersTheTablesOfAnyNamespace(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('contacts', $definition);
+        $registry->useNamespace('b');
+
+        self::assertSame(['contacts' => $definition], $registry->getAllIn(null));
+        self::assertSame([], $registry->getAllIn('b'));
+    }
+
+    public function testUseNamespaceKeepsWhichTablesOfEachNamespaceAreTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+        $registry->useNamespace('b');
+        $registry->register('t', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+        $inB = $registry->isTemporary('t');
+
+        $registry->useNamespace(null);
+
+        self::assertFalse($inB);
+        self::assertTrue($registry->isTemporary('t'));
+    }
+
     public function testIsTemporaryAnswersWhetherTheTableWasRegisteredAsTemporary(): void
     {
         $registry = new TableDefinitionRegistry();

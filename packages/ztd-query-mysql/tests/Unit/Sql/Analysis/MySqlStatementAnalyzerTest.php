@@ -163,6 +163,22 @@ final class MySqlStatementAnalyzerTest extends TestCase
         self::assertSame($expected, (new MySqlStatementAnalyzer())->hasTokens($piece));
     }
 
+    public function testUseDatabaseReadsTheStatementsThatFollowInAnotherDatabase(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer('8.0.44', null, 'a');
+        $shared = $analyzer->semantics();
+
+        $analyzer->useDatabase('b');
+        self::assertSame('b', $analyzer->database());
+        self::assertNotSame($shared, $analyzer->semantics());
+
+        $analyzer->useDatabase('');
+        self::assertNull($analyzer->database());
+
+        $analyzer->useDatabase('a');
+        self::assertSame($shared, $analyzer->semantics());
+    }
+
     public function testSqlModeIsTheSessionsModeAsTheServerSpellsIt(): void
     {
         self::assertSame('STRICT_TRANS_TABLES,NO_ZERO_DATE', (new MySqlStatementAnalyzer(null, Mode::fromString('STRICT_TRANS_TABLES'), null, 'STRICT_TRANS_TABLES,NO_ZERO_DATE'))->sqlMode());
