@@ -203,9 +203,13 @@
         ],
         "loc-guard": "loc-guard --config=loc.yaml",
         "phpstan": "phpstan analyse --memory-limit=1G",
-        "test": "@php -d memory_limit=512M vendor/bin/paratest --processes=auto --passthru-php='-d memory_limit=512M'",
+        "test": [
+            "@php -d memory_limit=512M vendor/bin/paratest --processes=auto --passthru-php='-d memory_limit=512M'",
+            "@test:fuzz"
+        ],
         "test:coverage": "@php -d memory_limit=1G vendor/bin/paratest --processes=auto --testsuite unit --coverage-xml build/coverage-xml --log-junit build/junit.xml",
         "test:unit": "@php -d memory_limit=512M vendor/bin/phpunit --testsuite unit",
+        "test:fuzz": "@php -d memory_limit=512M vendor/bin/phpunit tests/Fuzz",
         "tree-guard": "tree-guard --config=tree.yaml"
     },
     "scripts-descriptions": {
@@ -227,7 +231,8 @@
         "lint": "Run every static check: autoload, formatting, PHPStan, PHP compatibility, size and tree guards, and layer dependencies.",
         "loc-guard": "Check file size limits.",
         "phpstan": "Run PHPStan.",
-        "test": "Run all test suites in parallel.",
+        "test": "Run all test suites in parallel, then the tests of the fuzz targets.",
+        "test:fuzz": "Run the tests of the fuzz targets, which use simulated database servers.",
         "test:coverage": "Run the unit tests in parallel and write the coverage and JUnit reports to build/.",
         "test:unit": "Run the unit tests.",
         "tree-guard": "Check the directory structure rules."
