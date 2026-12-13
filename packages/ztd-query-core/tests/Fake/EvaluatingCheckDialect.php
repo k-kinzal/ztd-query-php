@@ -17,9 +17,10 @@ use ZtdQuery\Shadow\ShadowStore;
 final class EvaluatingCheckDialect implements CheckConstraintDialect
 {
     /**
-     * Binds the rows the conditions are evaluated against and the connection that answers.
+     * Binds the rows the conditions are evaluated against and the connection that answers, and whether a refusal
+     * describes the row it refuses.
      */
-    public function __construct(private readonly ShadowStore $store, private readonly FakeConnection $connection)
+    public function __construct(private readonly ShadowStore $store, private readonly FakeConnection $connection, private readonly bool $describesRows = false)
     {
     }
 
@@ -46,9 +47,31 @@ final class EvaluatingCheckDialect implements CheckConstraintDialect
     /**
      * {@inheritDoc}
      */
-    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    public function failingRowQuery(string $tableName, array $columns): ?string
     {
-        return new CheckViolationException($sql, $tableName, $check->name ?? '', ($altered ? 'altered ' : 'broken ') . ($check->name ?? ''), 'HY000', 3819);
+        if (!$this->describesRows) {
+            return null;
+        }
+        $row = array_values($this->store->get($tableName))[0] ?? [];
+        $values = [];
+        foreach ($columns as $index => $column) {
+            $value = $row[$column] ?? null;
+            $values['v' . $index] = is_scalar($value) ? (string) $value : null;
+        }
+        $sql = 'DESCRIBE ' . $tableName . ' ' . json_encode($row);
+        $this->connection->addResult($sql, [$values]);
+
+        return $sql;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException
+    {
+        $described = $failingRow === null ? '' : ' (' . implode(', ', array_map(static fn (?string $value): string => $value ?? 'null', $failingRow)) . ')';
+
+        return new CheckViolationException($sql, $tableName, $check->name ?? '', ($altered ? 'altered ' : 'broken ') . ($check->name ?? '') . $described, 'HY000', 3819);
     }
 
     /**

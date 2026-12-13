@@ -109,4 +109,25 @@ final class CheckConstraintEnforcer
 
         return is_int($value) || (is_string($value) && is_numeric($value)) || is_float($value) ? (int) $value : null;
     }
+
+    /**
+     * Runs a query and answers the values of its first row, as text or NULL.
+     *
+     * @return list<string|null> The values, in the order of the columns
+     *
+     * @throws DatabaseException When the database cannot answer
+     */
+    public function values(string $query): array
+    {
+        $statement = $this->connection->query($query);
+        if ($statement === false) {
+            throw new DatabaseException('The database could not describe the refused row.');
+        }
+        $values = [];
+        foreach ($statement->fetchAll()[0] ?? [] as $value) {
+            $values[] = $value === null || is_string($value) ? $value : (is_scalar($value) ? (string) $value : null);
+        }
+
+        return $values;
+    }
 }

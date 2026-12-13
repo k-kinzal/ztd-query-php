@@ -69,4 +69,14 @@ final class CheckViolationExceptionTest extends TestCase
 
         self::assertEquals(new DatabaseError('HY000', 3819, "Check constraint 't_chk_1' is violated."), $exception->databaseError());
     }
+
+    public function testDatabaseErrorCarriesTheDetailLineAsTheDetail(): void
+    {
+        $exception = new CheckViolationException('INSERT INTO t VALUES (0)', 't', 'c', "new row for relation \"t\" violates check constraint \"c\"\nDETAIL:  Failing row contains (0).", '23514');
+
+        self::assertEquals(
+            new DatabaseError('23514', null, 'new row for relation "t" violates check constraint "c"', 'Failing row contains (0).'),
+            $exception->databaseError(),
+        );
+    }
 }
