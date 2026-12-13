@@ -46,6 +46,14 @@ final class RewritePlanTest extends TestCase
         self::assertSame([], (new RewritePlan('SELECT 1', QueryKind::READ))->resultColumns());
     }
 
+    public function testGeneratedKeyAnswersTheFirstKeyTheStatementGeneratesAndNoneByDefault(): void
+    {
+        $plan = new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 7);
+
+        self::assertSame(7, $plan->generatedKey());
+        self::assertNull((new RewritePlan('SELECT 1', QueryKind::READ))->generatedKey());
+    }
+
     public function testMutationPlanWithoutMutation(): void
     {
         $plan = new RewritePlan('SELECT 1', QueryKind::READ);

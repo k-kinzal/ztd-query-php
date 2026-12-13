@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Adapter\Mysqli\Session;
 
+use mysqli;
 use mysqli_result;
 use mysqli_stmt;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqliException;
@@ -25,9 +26,10 @@ final class StatementExecution
      * Retain the statement, the session it runs against, and the plan of the SQL it was prepared with.
      *
      * The statement may be a subclass that overrides its methods, so it is driven
-     * through the native mysqli_stmt_* functions.
+     * through the native mysqli_stmt_* functions. Given the connection the statement
+     * belongs to, an execution sets its LAST_INSERT_ID() to the session's first.
      */
-    public function __construct(private readonly mysqli_stmt $statement, private readonly QueryExecutor $executor, private ?RewritePlan $plan = null)
+    public function __construct(private readonly mysqli_stmt $statement, private readonly QueryExecutor $executor, private ?RewritePlan $plan = null, private readonly ?mysqli $connection = null)
     {
     }
 
@@ -66,6 +68,9 @@ final class StatementExecution
         if ($this->plan !== null && !$this->executor->shouldExecute($this->plan)) {
             return false;
         }
+        if ($this->plan !== null && $this->connection !== null) {
+            LastInsertId::apply($this->connection);
+        }
         if ($this->plan === null || !$this->executor->needsPostProcessing($this->plan)) {
             return mysqli_stmt_execute($this->statement, $params);
         }
@@ -74,6 +79,9 @@ final class StatementExecution
         }
         $native = mysqli_stmt_get_result($this->statement);
         $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $native, mysqli_stmt_affected_rows($this->statement));
+        if ($this->connection !== null) {
+            LastInsertId::remember($this->connection, $this->plan, $this->result->rowCount());
+        }
         if ($native instanceof mysqli_result) {
             $native->free();
         }

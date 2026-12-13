@@ -290,6 +290,24 @@ final class MySqlRewriterTest extends TestCase
         self::assertEquals([new ResultColumnOrigin(null, 't', 'v'), null], $plan->resultColumns());
     }
 
+    /**
+     * @param int|null $expected
+     */
+    #[TestWith(['INSERT INTO t (v) VALUES (5), (6)', 1])]
+    #[TestWith(['INSERT INTO t (id, v) VALUES (9, 5)', null])]
+    #[TestWith(['INSERT INTO t (v) SELECT 1', 1])]
+    #[TestWith(['UPDATE t SET v = 1', null])]
+    public function testRewriteTellsTheFirstKeyAnInsertGenerates(string $sql, ?int $expected): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        self::assertSame($expected, $rewriter->rewrite($sql)->generatedKey());
+    }
+
     public function testRewriteRefusesAnAssignmentOfAColumnTheWrittenTableDoesNotHave(): void
     {
         $registry = new TableDefinitionRegistry();

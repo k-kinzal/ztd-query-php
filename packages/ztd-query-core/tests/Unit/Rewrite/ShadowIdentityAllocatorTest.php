@@ -220,6 +220,33 @@ final class ShadowIdentityAllocatorTest extends TestCase
         self::assertSame(['id' => 1], $allocator->allocateMissing('order', $strategies, [], []));
     }
 
+    public function testFirstGeneratedAnswersTheFirstValueTheProjectionHandedOut(): void
+    {
+        $allocator = new ShadowIdentityAllocator();
+        $strategies = ['id' => IdentityGenerationStrategy::Sequence];
+        $allocator->beginProjection();
+        $none = $allocator->firstGenerated();
+        $allocator->allocateMissing('order', $strategies, ['id'], []);
+        $provided = $allocator->firstGenerated();
+        $allocator->allocateMissing('order', $strategies, [], []);
+        $allocator->allocateMissing('order', $strategies, [], []);
+
+        self::assertSame([null, null, 1], [$none, $provided, $allocator->firstGenerated()]);
+    }
+
+    public function testFirstGeneratedAnswersTheStartOfTheRowsAQueryNumbersAndForgetsItWithTheNextProjection(): void
+    {
+        $allocator = new ShadowIdentityAllocator();
+        $strategies = ['id' => IdentityGenerationStrategy::MaxValue];
+        $allocator->beginProjection();
+        $allocator->allocateSelectStarts('order', $strategies, [], [['id' => 3]]);
+        $started = $allocator->firstGenerated();
+
+        $allocator->beginProjection();
+
+        self::assertSame([4, null], [$started, $allocator->firstGenerated()]);
+    }
+
     public function testAllocateMissingLeavesAColumnTheStatementWroteAlone(): void
     {
         $allocator = new ShadowIdentityAllocator();
