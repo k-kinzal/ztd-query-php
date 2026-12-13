@@ -6,9 +6,11 @@ namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Platform\MySql\Statement;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\StatementRewriter;
@@ -174,6 +176,36 @@ final class StatementRewriterTest extends TestCase
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
         self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
         self::assertStringEndsWith('SELECT `id` AS `id` FROM `users`', $plan->sql());
+    }
+
+    #[TestWith(['8.0.44', 'unknown_column', "Key column 'x' doesn't exist in table."])]
+    #[TestWith(['8.4.7', 'unknown_column', "Key column 'x' doesn't exist in table."])]
+    #[TestWith(['8.1.0', 'no_visible_column', 'A table must have at least one visible column.'])]
+    #[TestWith(['9.0.1', 'no_visible_column', 'A table must have at least one visible column.'])]
+    #[TestWith(['9.1.0', 'no_visible_column', 'A table must have at least one visible column.'])]
+    public function testRewriteStatementRefusesACreateTableWithoutAColumnAsTheServerReleaseDoes(string $version, string $reason, string $message): void
+    {
+        $analyzer = new MySqlStatementAnalyzer($version);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $sql = 'CREATE TABLE t (FOREIGN KEY (x) REFERENCES t ON DELETE RESTRICT)';
+
+        $this->expectExceptionObject(new InvalidStatementException($sql, $reason, $message));
+
+        $rewriter->rewriteStatement($sql, $sql);
     }
 
     public function testShadowed(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Adapter\Pdo\Session;
 
 use Closure;
+use PDOException;
 use PDOStatement as NativePdoStatement;
 use ZtdQuery\Adapter\Pdo\Driver\PdoStatement;
 use ZtdQuery\Adapter\Pdo\ZtdPdoException;
@@ -51,33 +52,50 @@ final class StatementExecution implements StatementInterface
     /**
      * {@inheritDoc}
      *
-     * @throws ZtdPdoException When shadow post-processing fails.
+     * In a transaction PostgreSQL has aborted, the statement is refused, and a statement that fails aborts the
+     * transaction where the database does.
+     *
+     * @throws ZtdPdoException When shadow post-processing fails, or the transaction is aborted.
+     * @throws PDOException When the connection fails the statement.
+     * @throws DatabaseException When the session rejects the query.
      */
     public function execute(?array $params = null): bool
     {
-        $this->result = null;
-        if ($this->prepared !== null) {
-            $this->plan = $this->prepared->rewrite();
-            $compiler = $this->executor->platform()->parameterBindingCompiler();
-            $compiled = $compiler?->compile($this->plan->sql(), $params)
-                ?? ['sql' => $this->plan->sql(), 'params' => $params];
-            $this->statement = $this->prepared->prepare($compiled['sql']);
-            $params = $compiled['params'];
-            $this->bindings->apply($this->statement, $this->bindings->placeholders($compiler, $this->plan->sql()));
+        try {
+            $this->executor->assertNotAborted();
+        } catch (DatabaseException $exception) {
+            throw new ZtdPdoException($exception->getMessage(), 0, $exception);
         }
-        if ($this->plan !== null && !$this->executor->shouldExecute($this->plan)) {
-            return false;
+
+        try {
+            $this->result = null;
+            if ($this->prepared !== null) {
+                $this->plan = $this->prepared->rewrite();
+                $compiler = $this->executor->platform()->parameterBindingCompiler();
+                $compiled = $compiler?->compile($this->plan->sql(), $params)
+                    ?? ['sql' => $this->plan->sql(), 'params' => $params];
+                $this->statement = $this->prepared->prepare($compiled['sql']);
+                $params = $compiled['params'];
+                $this->bindings->apply($this->statement, $this->bindings->placeholders($compiler, $this->plan->sql()));
+            }
+            if ($this->plan !== null && !$this->executor->shouldExecute($this->plan)) {
+                return false;
+            }
+            $success = $this->prepared === null
+                ? $this->statement->execute($params)
+                : (new ParameterBinder())->execute($this->statement, $params);
+            if (!$success) {
+                $this->executor->abortTransaction();
+
+                return false;
+            }
+
+            return $this->plan === null || !$this->executor->needsPostProcessing($this->plan) || $this->postProcess($this->plan);
+        } catch (PDOException|DatabaseException $failure) {
+            $this->executor->abortTransaction();
+
+            throw $failure;
         }
-        $success = $this->prepared === null
-            ? $this->statement->execute($params)
-            : (new ParameterBinder())->execute($this->statement, $params);
-        if (!$success) {
-            return false;
-        }
-        if ($this->plan !== null && $this->executor->needsPostProcessing($this->plan)) {
-            return $this->postProcess($this->plan);
-        }
-        return true;
     }
 
     /**

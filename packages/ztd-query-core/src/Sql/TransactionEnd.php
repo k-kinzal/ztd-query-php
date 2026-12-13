@@ -7,15 +7,21 @@ namespace ZtdQuery\Sql;
 use Closure;
 
 /**
- * Takes a transaction statement without carrying it out, to tell whether it would commit the open transaction.
+ * Takes a transaction statement without carrying it out, to tell what it would do to the open transaction.
  *
  * A statement hands itself to a target rather than saying what it is, so the
  * question is asked the same way: it is handed this target, which changes
- * nothing and only notes whether what it was asked to do commits.
+ * nothing and only notes whether what it was asked to do commits, whether it
+ * may run once a statement in the transaction has failed, and whether it
+ * recovers the transaction from that failure.
  */
 final class TransactionEnd implements TransactionTarget
 {
     private bool $commits = false;
+
+    private bool $permittedAfterFailure = false;
+
+    private bool $recovers = false;
 
     /**
      * @param bool $open Whether a transaction is open
@@ -35,6 +41,25 @@ final class TransactionEnd implements TransactionTarget
     }
 
     /**
+     * Reports whether the statement may run in a transaction a failed statement has aborted.
+     *
+     * Only what ends the transaction or goes back to a savepoint may: COMMIT, which then rolls back, ROLLBACK and
+     * ROLLBACK TO SAVEPOINT.
+     */
+    public function permittedAfterFailure(): bool
+    {
+        return $this->permittedAfterFailure;
+    }
+
+    /**
+     * Reports whether the statement undoes the failure: a ROLLBACK, or a ROLLBACK TO a savepoint that is declared.
+     */
+    public function recovers(): bool
+    {
+        return $this->recovers;
+    }
+
+    /**
      * Notes that a BEGIN commits nothing.
      */
     public function begin(): void
@@ -43,19 +68,22 @@ final class TransactionEnd implements TransactionTarget
     }
 
     /**
-     * Notes that a COMMIT commits the open transaction, if one is open.
+     * Notes that a COMMIT commits the open transaction, if one is open, and may run after a failure.
      */
     public function commit(): void
     {
         $this->commits = $this->open;
+        $this->permittedAfterFailure = true;
     }
 
     /**
-     * Notes that a ROLLBACK commits nothing.
+     * Notes that a ROLLBACK commits nothing, may run after a failure, and recovers from it.
      */
     public function rollBack(): void
     {
         $this->commits = false;
+        $this->permittedAfterFailure = true;
+        $this->recovers = true;
     }
 
     /**
@@ -69,13 +97,16 @@ final class TransactionEnd implements TransactionTarget
     }
 
     /**
-     * Notes that rolling back to a savepoint commits nothing.
+     * Notes that rolling back to a savepoint commits nothing, may run after a failure, and recovers from it when the
+     * savepoint is declared.
      *
      * @param string $name Savepoint it would go back to
      */
     public function rollBackTo(string $name): void
     {
         $this->commits = false;
+        $this->permittedAfterFailure = true;
+        $this->recovers = ($this->positionOf)($name) !== null;
     }
 
     /**
