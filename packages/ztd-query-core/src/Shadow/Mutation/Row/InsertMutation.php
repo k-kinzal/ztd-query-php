@@ -83,6 +83,7 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
      * @param CandidateKeySet|null $candidateKeys Candidate keys used for duplicate detection.
      * @param UpsertExpression|null $conflictPredicate Condition that controls candidate-key eligibility.
      * @param bool $leavesOutBrokenRows Whether a row that breaks a constraint the statement checks is left out instead of refused (MySQL IGNORE, SQLite OR IGNORE).
+     * @param list<string> $omittedColumns NOT NULL columns without a default that the statement leaves out or writes DEFAULT to; a NULL in one is refused as omitted, after the NULLs the statement writes.
      */
     public function __construct(
         string $tableName,
@@ -94,6 +95,7 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
         ?CandidateKeySet $candidateKeys = null,
         ?UpsertExpression $conflictPredicate = null,
         private readonly bool $leavesOutBrokenRows = false,
+        private readonly array $omittedColumns = [],
     ) {
         $this->tableName = $tableName;
         $this->ignore = $ignore;
@@ -164,9 +166,14 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
      */
     public function refusal(array $row, ?CandidateKeyConflict $conflict, array $existingRows): ?SimulationException
     {
-        $nullColumn = $this->validateConstraints ? $this->constraints->nullColumn($row) : null;
+        $omitted = array_fill_keys($this->omittedColumns, true);
+        $nullColumn = $this->validateConstraints ? $this->constraints->nullColumn(array_diff_key($row, $omitted)) : null;
         if ($nullColumn !== null) {
             return new NotNullViolationException($this->sql, $this->tableName, $nullColumn, $row);
+        }
+        $leftOut = $this->validateConstraints ? $this->constraints->nullColumn(array_intersect_key($row, $omitted)) : null;
+        if ($leftOut !== null) {
+            return new NotNullViolationException($this->sql, $this->tableName, $leftOut, $row, omitted: true);
         }
         $refusal = $this->checks?->refusal($this->tableName, $row);
         if ($refusal !== null) {

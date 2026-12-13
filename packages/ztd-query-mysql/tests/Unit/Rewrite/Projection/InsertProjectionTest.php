@@ -430,4 +430,20 @@ final class InsertProjectionTest extends TestCase
         self::assertStringContainsString('ROW_NUMBER() OVER () AS `__ztd_row` FROM `__ztd_insert_source`', $select);
         self::assertStringStartsWith('SELECT CAST(COALESCE(`__ztd_keys_given_id`, `__ztd_keys_none_id` + GREATEST(0, ', $select);
     }
+
+    public function testMissingFillsANotNullColumnWithItsImplicitDefaultOnlyWhereMySqlDoes(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(10) NOT NULL, note VARCHAR(10), seq INT AS (id + 1) NOT NULL)');
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze('SELECT 1');
+        self::assertNotNull($statement);
+        $relations = new ShadowRelations(['people' => TableContextBuilder::contextFromDefinition($definition, [])]);
+        $filling = new InsertProjection($relations, new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement), null, true, true);
+        $refusing = new InsertProjection($relations, new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        self::assertSame(
+            ["''", 'NULL', 'NULL', 'NULL', 'NULL'],
+            [$filling->missing('people', 'name'), $filling->missing('people', 'note'), $filling->missing('people', 'seq'), $filling->missing('other', 'name'), $refusing->missing('people', 'name')],
+        );
+    }
 }

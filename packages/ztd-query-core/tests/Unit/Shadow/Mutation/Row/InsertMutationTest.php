@@ -426,4 +426,18 @@ final class InsertMutationTest extends TestCase
 
         self::assertNull($mutation->refusal(['id' => 1], $conflict, [['id' => 1]]));
     }
+
+    public function testRefusalRefusesANullTheStatementWritesBeforeOneInAColumnItLeftOut(): void
+    {
+        $definition = new TableDefinition(['id', 'name', 'score'], [], ['id'], ['id', 'name', 'score'], []);
+        $mutation = new InsertMutation('t', tableDefinition: $definition, sql: 'INSERT', validateConstraints: true, omittedColumns: ['name']);
+
+        $written = $mutation->refusal(['id' => 1, 'name' => null, 'score' => null], null, []);
+        $leftOut = $mutation->refusal(['id' => 1, 'name' => null, 'score' => 5], null, []);
+
+        self::assertInstanceOf(NotNullViolationException::class, $written);
+        self::assertSame(['score', false], [$written->getColumnName(), $written->isOmitted()]);
+        self::assertInstanceOf(NotNullViolationException::class, $leftOut);
+        self::assertSame(['name', true], [$leftOut->getColumnName(), $leftOut->isOmitted()]);
+    }
 }

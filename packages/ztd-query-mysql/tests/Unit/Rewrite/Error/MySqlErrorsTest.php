@@ -44,6 +44,13 @@ final class MySqlErrorsTest extends TestCase
         self::assertEquals(new DatabaseError('23000', 1062, "Duplicate entry '10-x' for key 'pa.uk'"), $error);
     }
 
+    public function testRefusalWordsANullInAColumnTheStatementLeftOutAsError1364(): void
+    {
+        $error = (new MySqlErrors(new TableDefinitionRegistry()))->refusal(new NotNullViolationException('INSERT', 't', 'name', omitted: true));
+
+        self::assertEquals(new DatabaseError('HY000', 1364, "Field 'name' doesn't have a default value"), $error);
+    }
+
     public function testRefusalWordsANullAsError1048(): void
     {
         $error = (new MySqlErrors(new TableDefinitionRegistry()))->refusal(new NotNullViolationException('INSERT', 't', 'id'));

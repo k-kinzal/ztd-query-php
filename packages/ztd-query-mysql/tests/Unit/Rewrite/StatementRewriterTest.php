@@ -362,4 +362,29 @@ final class StatementRewriterTest extends TestCase
 
         self::assertSame($expected, $rewriter->zeroGenerates());
     }
+
+    #[TestWith(['', 'INSERT INTO t (id) VALUES (1)', true])]
+    #[TestWith(['STRICT_TRANS_TABLES', 'INSERT INTO t (id) VALUES (1)', false])]
+    #[TestWith(['strict_all_tables', 'INSERT INTO t (id) VALUES (1)', false])]
+    #[TestWith(['STRICT_TRANS_TABLES', 'INSERT IGNORE INTO t (id) VALUES (1)', true])]
+    public function testFillsMissingOutsideStrictModeAndWithIgnore(string $sqlMode, string $sql, bool $expected): void
+    {
+        $analyzer = new MySqlStatementAnalyzer(sqlMode: $sqlMode);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, $rewriter->fillsMissing($statement));
+    }
 }

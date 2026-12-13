@@ -176,6 +176,16 @@ final class StatementRewriter
     }
 
     /**
+     * Answers whether MySQL fills a NOT NULL column without a default that the statement leaves out with its type's
+     * implicit default, which it does outside strict mode and for a statement with IGNORE, instead of refusing it.
+     */
+    public function fillsMissing(Statement $statement): bool
+    {
+        $modes = array_map(static fn (string $mode): string => strtoupper(trim($mode)), explode(',', $this->analyzer->sqlMode()));
+        return array_intersect($modes, ['STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES']) === [] || $this->mutationResolver->ignores($statement);
+    }
+
+    /**
      * Returns what stores a value a statement gives a column, reading names under the session's `sql_mode`.
      */
     public function storage(): ColumnStorage
@@ -214,7 +224,7 @@ final class StatementRewriter
     {
         $this->identities->beginProjection();
         $tokens = new StatementTokens($statement);
-        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, $tokens, $this->storage(), $this->zeroGenerates()))->of($insert, $source, $sql);
+        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, $tokens, $this->storage(), $this->zeroGenerates(), $this->fillsMissing($statement)))->of($insert, $source, $sql);
         if ($insert->upsert === null) {
             return $select;
         }

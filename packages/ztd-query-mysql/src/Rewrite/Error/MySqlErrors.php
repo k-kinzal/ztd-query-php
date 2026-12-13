@@ -22,7 +22,7 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
  * Words ZTD's refusals the way MySQL words its own errors.
  *
  * The codes and messages are those of MySQL's error message file (share/messages_to_clients.txt):
- * ER_DUP_ENTRY_WITH_KEY_NAME (1062), ER_BAD_NULL_ERROR (1048), ER_INVALID_USE_OF_NULL (1138),
+ * ER_DUP_ENTRY_WITH_KEY_NAME (1062), ER_BAD_NULL_ERROR (1048), ER_NO_DEFAULT_FOR_FIELD (1364), ER_INVALID_USE_OF_NULL (1138),
  * ER_NO_REFERENCED_ROW_2 (1452), ER_ROW_IS_REFERENCED_2 (1451), ER_TABLE_EXISTS_ERROR (1050) and
  * ER_PARSE_ERROR (1064), each under the SQLSTATE MySQL gives it.
  *
@@ -52,9 +52,11 @@ final class MySqlErrors implements ErrorDialect
     {
         return match (true) {
             $refusal instanceof DuplicateKeyException => self::duplicate($refusal),
-            $refusal instanceof NotNullViolationException => $refusal->isAltered()
-                ? new DatabaseError('22004', 1138, 'Invalid use of NULL value')
-                : new DatabaseError('23000', 1048, sprintf("Column '%s' cannot be null", $refusal->getColumnName())),
+            $refusal instanceof NotNullViolationException => match (true) {
+                $refusal->isAltered() => new DatabaseError('22004', 1138, 'Invalid use of NULL value'),
+                $refusal->isOmitted() => new DatabaseError('HY000', 1364, sprintf("Field '%s' doesn't have a default value", $refusal->getColumnName())),
+                default => new DatabaseError('23000', 1048, sprintf("Column '%s' cannot be null", $refusal->getColumnName())),
+            },
             $refusal instanceof ForeignKeyViolationException => $this->foreignKey($refusal),
             $refusal instanceof TableAlreadyExistsException => new DatabaseError('42S01', 1050, sprintf("Table '%s' already exists", $refusal->getTableName())),
             $refusal instanceof UnsupportedSqlException => self::syntax($refusal),

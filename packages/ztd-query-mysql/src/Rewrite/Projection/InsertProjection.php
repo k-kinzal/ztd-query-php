@@ -42,7 +42,9 @@ final class InsertProjection
 
     /**
      * Binds the shadowed relations, the allocator of AUTO_INCREMENT values, the renderer of casts, what stores a
-     * value the statement gives a column, and whether a 0 given to an AUTO_INCREMENT column generates a key.
+     * value the statement gives a column, whether a 0 given to an AUTO_INCREMENT column generates a key, and whether
+     * a NOT NULL column without a default that the statement leaves out takes its type's implicit default, as it does
+     * outside strict mode and with IGNORE, rather than NULL, which the row is refused for.
      */
     public function __construct(
         private ShadowRelations $relations,
@@ -51,6 +53,7 @@ final class InsertProjection
         private StatementTokens $tokens,
         ?ColumnStorage $storage = null,
         bool $zeroGenerates = true,
+        private bool $fillsMissing = false,
     ) {
         $this->quoter = new MySqlIdentifierQuoter();
         $this->storage = $storage ?? new ColumnStorage($castRenderer);
@@ -200,7 +203,7 @@ final class InsertProjection
             $provided = $projection->providedExpression();
             $expression = $provided
                 ?? $projection->defaultExpressionValue()
-                ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : 'NULL');
+                ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : $this->missing($table, $column));
             $type = $types[$column] ?? null;
             $selects[] = $this->stored($expression, $column, $type, $provided !== null) . ' AS ' . $this->quoter->quote($column);
         }
@@ -236,7 +239,7 @@ final class InsertProjection
             $expression = match (true) {
                 $index !== null => $sourceName . '.' . $this->quoter->quote('__ztd_insert_' . $index),
                 $start !== null => $start . ' + ROW_NUMBER() OVER () - 1',
-                default => $projection->defaultExpressionValue() ?? 'NULL',
+                default => $projection->defaultExpressionValue() ?? $this->missing($table, $projection->targetColumn()),
             };
             $type = $types[$projection->targetColumn()] ?? null;
             $selects[] = $this->stored($expression, $projection->targetColumn(), $type, $index !== null) . ' AS ' . $this->quoter->quote($projection->targetColumn());
@@ -253,6 +256,22 @@ final class InsertProjection
             [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . ($rollup ? 'SELECT * FROM (' . $query . ') AS `__ztd_insert_query`' : $query) . ')'],
         );
         return $this->keys->sequence($select, $tableColumns, $this->keys->before($this->relations, $table, $computed), $this->casts($table, $computed));
+    }
+
+    /**
+     * Returns the value of a column the statement leaves out and that has no default: the implicit default of a NOT
+     * NULL column where MySQL fills it in, and NULL otherwise.
+     */
+    public function missing(string $table, string $column): string
+    {
+        $relation = $this->relations->get($table);
+        $notNull = $relation === null || isset($relation['viewSql']) ? [] : ($relation['notNullColumns'] ?? []);
+        $generated = $relation === null || isset($relation['viewSql']) ? [] : ($relation['generatedExpressions'] ?? []);
+        $types = $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'];
+        if (!$this->fillsMissing || !in_array($column, $notNull, true) || isset($generated[$column])) {
+            return 'NULL';
+        }
+        return (new ZeroFill())->of($types[$column] ?? null);
     }
 
     /**

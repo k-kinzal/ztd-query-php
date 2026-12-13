@@ -38,6 +38,7 @@ final class TableContextBuilder
      *     columnDefaults: array<string, string>,
      *     identityStrategies: array<string, \ZtdQuery\Schema\Key\IdentityGenerationStrategy>,
      *     generatedExpressions: array<string, string>,
+     *     notNullColumns?: list<string>,
      *     primaryKeys: array<int, string>,
      *     candidateKeys: array<string, array<int, string>>
      * }>
@@ -95,6 +96,7 @@ final class TableContextBuilder
      *     columnDefaults: array<string, string>,
      *     identityStrategies: array<string, \ZtdQuery\Schema\Key\IdentityGenerationStrategy>,
      *     generatedExpressions: array<string, string>,
+     *     notNullColumns?: list<string>,
      *     primaryKeys: array<int, string>,
      *     candidateKeys: array<string, array<int, string>>
      * }
@@ -108,6 +110,7 @@ final class TableContextBuilder
             'columnDefaults' => $definition->columnDefaults,
             'identityStrategies' => $definition->identityStrategies,
             'generatedExpressions' => $definition->generatedExpressions,
+            'notNullColumns' => $definition->notNullColumns,
             'primaryKeys' => $definition->primaryKeys,
             'candidateKeys' => $definition->candidateKeys()->keys(),
             'partitioning' => $definition->partitioning,

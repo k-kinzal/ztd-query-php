@@ -59,6 +59,7 @@ final class InsertMutationResolver
             validateConstraints: !$insert->ignore,
             candidateKeys: $definition?->candidateKeys(),
             leavesOutBrokenRows: $insert->ignore,
+            omittedColumns: (new OmittedColumns())->of($insert, $definition, $statement->toString()),
         );
     }
 

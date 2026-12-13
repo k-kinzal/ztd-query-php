@@ -54,6 +54,26 @@ final class InsertMutationResolverTest extends TestCase
         );
     }
 
+    public function testResolveInsertTellsTheMutationTheNotNullColumnsWithoutADefaultItLeavesOut(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'INSERT INTO users (id) VALUES (1)';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+
+        self::assertEquals(
+            new InsertMutation('users', [], false, $definition, $sql, true, $definition->candidateKeys(), omittedColumns: ['name']),
+            (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
+        );
+    }
+
     public function testResolveInsertIgnoreLeavesOutRowsThatCollideOnTheKeysOrBreakACheck(): void
     {
         $analyzer = new MySqlStatementAnalyzer();
