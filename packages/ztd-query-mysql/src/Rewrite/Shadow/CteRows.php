@@ -85,6 +85,11 @@ final class CteRows
      * two-digit year as with any integer, and the driver gives 0 rather than `0000`. A column of a union is a YEAR
      * column, so the rows of such a table are joined to an empty SELECT of the table's types.
      *
+     * The empty SELECT casts a subquery to YEAR, which keeps MySQL from pushing a condition on a YEAR column down into
+     * the rows. To push one, MySQL copies the column's expression by printing it and parsing the text again, and
+     * before 8.2.0 it prints `CAST(x AS YEAR)` as `cast_as_year(x)`, which parses as a call to a stored function. It
+     * pushes no condition on a column whose expression holds a subquery in any SELECT of the union.
+     *
      * @param array<int, string> $columns
      * @param array<string, ColumnDeclaration> $columnTypes
      */
@@ -93,7 +98,14 @@ final class CteRows
         $year = new YearColumn();
         foreach ($columns as $column) {
             if ($year->matches($columnTypes[$column] ?? null)) {
-                return $baseSql . ' UNION ALL ' . $this->emptySelect($columns, $columnTypes);
+                $selects = [];
+                foreach ($columns as $typed) {
+                    $type = $columnTypes[$typed] ?? new ColumnDeclaration(ColumnTypeFamily::STRING, 'VARCHAR');
+                    $null = $year->matches($type) ? $this->castRenderer->renderCast('(SELECT NULL)', $type) : $this->castRenderer->renderNullCast($type);
+                    $selects[] = $null . ' AS ' . $this->quoter->quote($typed);
+                }
+
+                return $baseSql . ' UNION ALL SELECT ' . implode(', ', $selects) . ' FROM DUAL WHERE 0';
             }
         }
         return $baseSql;
