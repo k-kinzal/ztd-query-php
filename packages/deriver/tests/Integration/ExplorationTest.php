@@ -27,6 +27,7 @@ use Deriver\Deriver\Sources\Sources;
 use Deriver\Exception\InvalidInputException;
 use Deriver\Reporter\JsonReporter;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Medium;
 use PHPUnit\Framework\TestCase;
 
@@ -34,6 +35,69 @@ use PHPUnit\Framework\TestCase;
 #[Medium]
 final class ExplorationTest extends TestCase
 {
+    /**
+     * @return iterable<string, array{string, list<bool>, int, Decision}>
+     */
+    public static function providerBooleanReturns(): iterable
+    {
+        for ($count = 2; $count <= 5; $count++) {
+            for ($mask = 0; $mask < (1 << $count); $mask++) {
+                $values = [];
+                $parameters = [];
+                $source = '<?php ';
+                $body = '';
+                for ($index = 0; $index < $count; $index++) {
+                    $value = ($mask & (1 << $index)) !== 0;
+                    $values[] = $value;
+                    $source .= "function leaf$index(){return " . ($value ? 'true' : 'false') . ';}';
+                    if ($index < $count - 1) {
+                        $parameters[] = '$x' . $index;
+                        $body .= 'if ($x' . $index . ') ';
+                    }
+                    $body .= "return leaf$index();";
+                }
+                $source .= 'function subject(' . implode(',', $parameters) . '):bool{' . $body . '}';
+                $sequence = implode('', array_map(intval(...), $values));
+                foreach (array_keys($values) as $last) {
+                    foreach ([Decision::Cut, Decision::Stop] as $action) {
+                        yield "$sequence $action->value at $last" => [$source, $values, $last, $action];
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @param list<bool> $values Results from successive return sites
+     */
+    #[DataProvider('providerBooleanReturns')]
+    public function testEveryStoppingPositionRetainsExactlyTheVisitedOrigins(string $source, array $values, int $last, Decision $action): void
+    {
+        $program = Deriver::prepare(new Sources([new Source('choices.php', $source)]));
+        $visited = [];
+        $policy = new Exploration(id: $action->value, version: '1', after: static function (Branch $branch) use (&$visited, $last, $action): Decision {
+            if ($branch->owner !== 'subject' || $branch->group !== 'return') {
+                return Decision::Continue;
+            }
+            $visited[] = $branch->value->literal;
+            return $branch->index === $last ? $action : Decision::Continue;
+        }, configuration: (string) $last);
+        $rows = $program->derive('subject#return', $policy);
+        $expected = array_slice($values, 0, $last + 1);
+        $distinct = array_values(array_unique($expected, SORT_REGULAR));
+        $candidates = iterator_to_array($rows);
+        self::assertSame($expected, $visited);
+        self::assertSame($distinct, array_column($candidates, 'result'));
+        self::assertSame(
+            array_map(static fn (bool $value): int => count(array_keys($expected, $value, true)), $distinct),
+            array_map(static fn (Candidate $candidate): int => count($candidate->evidence), $candidates),
+        );
+        self::assertSame($action === Decision::Stop, $rows->interrupted);
+        self::assertCount(1, $rows->exploration->boundaries);
+        self::assertSame(count($values) - $last - 1, $rows->exploration->boundaries[0]->remaining);
+        self::assertSame(range(0, $last), array_values(array_filter(array_keys($values), static fn (int $index): bool => isset($rows->statistics->expandedBodies['leaf' . $index]))));
+    }
+
     public function testWitnessesAndOriginsRemainIndependentInBothOrders(): void
     {
         $deriver = Deriver::prepare(new Sources([new Source('fixture.php', <<<'PHP'
