@@ -189,6 +189,7 @@ final class ConnectionExecution
         if (!$this->executor()->session()->isEnabled()) {
             return null;
         }
+        LastInsertId::apply($this->native(), $this->executor());
         $transactionStatement = $this->executor()->transactionStatement($query);
         if ($transactionStatement !== null) {
             return $transactionStatement;

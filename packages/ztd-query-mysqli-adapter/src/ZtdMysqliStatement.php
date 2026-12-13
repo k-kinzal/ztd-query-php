@@ -49,7 +49,7 @@ final class ZtdMysqliStatement extends MysqliStatementBindingBridge
     public function __construct(mysqli $mysql, QueryExecutor $executor)
     {
         parent::__construct($mysql);
-        $this->execution = new StatementExecution($this, $executor);
+        $this->execution = new StatementExecution($this, $executor, null, $mysql);
         $this->refusal = new MysqliRefusal($mysql);
     }
 
