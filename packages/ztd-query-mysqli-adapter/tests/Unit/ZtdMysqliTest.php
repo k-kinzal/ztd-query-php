@@ -1436,7 +1436,11 @@ final class ZtdMysqliTest extends TestCase
         $missing = 'missing_' . bin2hex(random_bytes(4));
         mysqli_report(MYSQLI_REPORT_OFF);
         try {
-            $fail = static fn (mysqli $connection): array => [$connection->query("SELECT * FROM $missing"), MysqliProperties::connection($connection)];
+            $fail = static function (mysqli $connection) use ($missing): array {
+                $connection->query('SELECT 1, 2, 3');
+
+                return [$connection->query("SELECT * FROM $missing"), MysqliProperties::connection($connection)];
+            };
             $expected = $fail($native);
             self::assertFalse($expected[0]);
             self::assertSame([1146, "Table '{$endpoint->database}.$missing' doesn't exist", '42S02'], [$expected[1]['errno'], $expected[1]['error'], $expected[1]['sqlstate']]);
@@ -1459,7 +1463,11 @@ final class ZtdMysqliTest extends TestCase
         $native->query($ddl);
         mysqli_report(MYSQLI_REPORT_OFF);
         try {
-            $fail = static fn (mysqli $connection): array => [$connection->prepare("SELECT nope FROM $table"), MysqliProperties::connection($connection)];
+            $fail = static function (mysqli $connection) use ($table): array {
+                $connection->query('SELECT 1, 2, 3');
+
+                return [$connection->prepare("SELECT nope FROM $table"), MysqliProperties::connection($connection)];
+            };
             $expected = $fail($native);
             self::assertFalse($expected[0]);
             self::assertSame([1054, "Unknown column 'nope' in 'field list'", '42S22'], [$expected[1]['errno'], $expected[1]['error'], $expected[1]['sqlstate']]);
