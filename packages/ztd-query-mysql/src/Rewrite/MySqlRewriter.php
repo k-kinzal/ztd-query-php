@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite;
 
-use SqlParser\Lexer\SourceException;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
@@ -197,40 +196,12 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
     /**
      * Refuses a statement as MySQL refuses a row breaking a CHECK constraint: error 3819 naming the constraint.
      *
-     * `IGNORE` leaves such a row out with a warning, which ZTD does not simulate, so the statement is refused as
-     * unsupported instead.
-     *
      * {@inheritDoc}
      */
     public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
     {
         $name = $check->name ?? $tableName;
-        if (!$altered && $this->ignoresRows($sql)) {
-            return new UnsupportedSqlException($sql, 'IGNORE leaving out a row that breaks a CHECK constraint');
-        }
 
         return new CheckViolationException($sql, $tableName, $name, sprintf("Check constraint '%s' is violated.", $name), 'HY000', 3819);
-    }
-
-    /**
-     * Answers whether a write leaves out the rows that break a constraint, with `IGNORE`.
-     *
-     * Only the statement's syntax tells, so the text is parsed and not analysed: the text may be the SELECT a write
-     * was rewritten to, which stores values in typed columns of nested common table expressions.
-     */
-    public function ignoresRows(string $sql): bool
-    {
-        try {
-            $tree = $this->analyzer->parser()->parse($sql);
-        } catch (SourceException) {
-            return false;
-        }
-        foreach ($tree->find('opt_ignore') as $modifier) {
-            if ($modifier->tokens() !== []) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

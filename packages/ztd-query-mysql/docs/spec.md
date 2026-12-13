@@ -586,7 +586,7 @@ With `IGNORE`, MySQL writes the column's implicit default in place of the NULL a
 | ALTER TABLE adding a constraint, or a column with one, that a row of the table breaks | Database | Refused with the same error |
 | A constraint whose condition is NULL for the row | Database | The row is kept, as MySQL keeps it |
 | A constraint declared `NOT ENFORCED` | - | Not evaluated, as MySQL does not evaluate it |
-| INSERT IGNORE or UPDATE IGNORE writing a row that breaks a constraint | ZTD | Refused as unsupported: MySQL leaves the row out with a warning, which ZTD does not simulate |
+| INSERT IGNORE or UPDATE IGNORE writing a row that breaks a constraint | Database | The row is left out, or left as it was, as MySQL leaves it with a warning; with ON DUPLICATE KEY UPDATE, a proposed row that breaks one is left out and a row whose update breaks one is left as it was |
 
 **Design Decision:** ZTD does not interpret the condition itself. ZTD asks the database about each row a statement writes, as MySQL checks it: after the row's NOT NULL columns and before its keys, and for the row an upsert proposes even when it conflicts. The statement is refused for the first row, in the order ZTD writes the rows, that breaks an enforced constraint. The rows of a statement are asked about together, with one query over the shadowed table when none of them breaks one. MySQL evaluates the constraints in the order of their names, ignoring case, and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
 

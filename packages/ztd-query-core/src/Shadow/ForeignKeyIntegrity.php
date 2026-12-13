@@ -47,16 +47,17 @@ final class ForeignKeyIntegrity
      * @param ShadowStore $store Shadow to check
      * @param string $sql Statement being simulated, for the refusal
      * @param ShadowStore|null $before Shadow as it was before the statement, or null to count every dangling reference
+     * @param bool|null $deferred Which keys to check: those declared deferred, the others, or null for every key
      *
      * @throws ForeignKeyViolationException When the statement left a child referencing a row that is not there
      */
-    public function assertHolds(ShadowStore $store, string $sql, ?ShadowStore $before = null): void
+    public function assertHolds(ShadowStore $store, string $sql, ?ShadowStore $before = null, ?bool $deferred = null): void
     {
-        $dangling = $this->dangling($store);
+        $dangling = $this->dangling($store, $deferred);
         if ($dangling === []) {
             return;
         }
-        $existing = $before !== null ? $this->dangling($before) : [];
+        $existing = $before !== null ? $this->dangling($before, $deferred) : [];
         foreach ($dangling as $reference => [$count, $childTable, $constraintName, $referencedTable, $referencedColumns]) {
             if ($count > ($existing[$reference][0] ?? 0)) {
                 throw ForeignKeyViolationException::of($sql, $childTable, $constraintName, $referencedTable, $referencedColumns);
@@ -68,16 +69,17 @@ final class ForeignKeyIntegrity
      * Counts the children of each constraint that reference a parent that is not there, by the values they reference.
      *
      * @param ShadowStore $store Shadow to look in
+     * @param bool|null $deferred Which keys to count: those declared deferred, the others, or null for every key
      *
      * @return array<string, array{int, string, string, string, list<string>}> The count, the child table, the constraint,
      *     the parent table and the parent columns, by child table, constraint and referenced values
      */
-    public function dangling(ShadowStore $store): array
+    public function dangling(ShadowStore $store, ?bool $deferred = null): array
     {
         $dangling = [];
         foreach ($this->registry->getAll() as $childTable => $definition) {
             foreach ($definition->foreignKeys as $constraintName => $foreignKey) {
-                if (!$this->ends->areBalanced($foreignKey)) {
+                if (!$this->ends->areBalanced($foreignKey) || ($deferred !== null && $foreignKey->deferred !== $deferred)) {
                     continue;
                 }
                 $referencedColumns = $this->ends->referencedColumns($foreignKey);

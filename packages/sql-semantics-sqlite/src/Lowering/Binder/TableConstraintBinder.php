@@ -87,18 +87,34 @@ final class TableConstraintBinder
     /**
      * Extracts inline `UNIQUE`, `REFERENCES`, and `CHECK` constraints declared on a single column.
      *
-     * @return array{unique: list<UniqueConstraint>, foreignKeys: list<ForeignKeyConstraint>, checks: list<CheckConstraint>}
+     * A `DEFERRABLE` clause among the column's constraints is SQLite's `ccons: defer_subclause`, which sets the
+     * timing of the foreign key the table declared last. After a `REFERENCES` of this column that is the column's
+     * own; before one, it is the last foreign key of an earlier column, so it is returned as `earlierDeferral` for
+     * the caller to apply.
+     *
+     * @return array{unique: list<UniqueConstraint>, foreignKeys: list<ForeignKeyConstraint>, checks: list<CheckConstraint>, earlierDeferral: ?array{bool, bool}}
      */
     public static function extractInlineConstraints(string $columnName, ?Node $cargList, string $sql): array
     {
         $unique = [];
         $foreignKeys = [];
         $checks = [];
+        $earlierDeferral = null;
         if ($cargList === null) {
-            return ['unique' => $unique, 'foreignKeys' => $foreignKeys, 'checks' => $checks];
+            return ['unique' => $unique, 'foreignKeys' => $foreignKeys, 'checks' => $checks, 'earlierDeferral' => null];
         }
         $pendingName = null;
         foreach ($cargList->find('ccons') as $ccons) {
+            $defer = NameCodec::childNode($ccons, 'defer_subclause');
+            if ($defer !== null) {
+                $last = array_key_last($foreignKeys);
+                if ($last === null) {
+                    $earlierDeferral = self::deferral($defer);
+                } else {
+                    $foreignKeys[$last] = self::deferred($foreignKeys[$last], ...self::deferral($defer));
+                }
+                continue;
+            }
             if (NameCodec::hasToken($ccons, 'CONSTRAINT')) {
                 $nm = NameCodec::childNode($ccons, 'nm');
                 $pendingName = $nm !== null ? NameCodec::extractName($nm) : null;
@@ -124,7 +140,43 @@ final class TableConstraintBinder
             }
         }
 
-        return ['unique' => $unique, 'foreignKeys' => $foreignKeys, 'checks' => $checks];
+        return ['unique' => $unique, 'foreignKeys' => $foreignKeys, 'checks' => $checks, 'earlierDeferral' => $earlierDeferral];
+    }
+
+    /**
+     * Reads a `defer_subclause` as `[deferrable, initiallyDeferred]`.
+     *
+     * SQLite checks a foreign key at the end of the transaction only when it is `DEFERRABLE INITIALLY DEFERRED`;
+     * `NOT DEFERRABLE` reads as not deferrable whatever follows it.
+     *
+     * @return array{bool, bool}
+     */
+    public static function deferral(Node $deferSubclause): array
+    {
+        $initially = NameCodec::childNode($deferSubclause, 'init_deferred_pred_opt');
+
+        return [
+            !NameCodec::hasToken($deferSubclause, 'NOT'),
+            $initially !== null && NameCodec::hasToken($initially, 'DEFERRED'),
+        ];
+    }
+
+    /**
+     * Returns the foreign key with the timing a `defer_subclause` declares.
+     */
+    public static function deferred(ForeignKeyConstraint $foreignKey, bool $deferrable, bool $initiallyDeferred): ForeignKeyConstraint
+    {
+        return new ForeignKeyConstraint(
+            $foreignKey->name,
+            $foreignKey->columns,
+            $foreignKey->referencedTable,
+            $foreignKey->referencedColumns,
+            $foreignKey->onDelete,
+            $foreignKey->onUpdate,
+            $foreignKey->span,
+            $deferrable,
+            $initiallyDeferred,
+        );
     }
 
     /**
@@ -160,8 +212,10 @@ final class TableConstraintBinder
                 }
             } elseif (NameCodec::hasToken($tcons, 'FOREIGN')) {
                 $fk = self::buildForeignKey(self::extractEidNames(NameCodec::childNode($tcons, 'eidlist')), $tcons, $pendingName, $span);
+                $defer = NameCodec::childNode($tcons, 'defer_subclause_opt');
+                $defer = $defer !== null ? NameCodec::childNode($defer, 'defer_subclause') : null;
                 if ($fk !== null) {
-                    $foreignKeys[] = $fk;
+                    $foreignKeys[] = $defer !== null ? self::deferred($fk, ...self::deferral($defer)) : $fk;
                 }
             } elseif (NameCodec::hasToken($tcons, 'CHECK')) {
                 $check = self::buildCheck($tcons, $pendingName, $span, $sql);
