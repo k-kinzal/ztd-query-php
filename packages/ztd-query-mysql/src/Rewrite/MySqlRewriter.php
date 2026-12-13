@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\MySql\Rewrite;
 
 use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Rewrite\Error\MySqlErrors;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
@@ -38,9 +41,10 @@ use ZtdQuery\Sql\TransactionStatement;
  *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
-final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect
+final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect, ErrorDialect
 {
     private MySqlStatementAnalyzer $analyzer;
+    private TableDefinitionRegistry $registry;
     private StatementRewriter $statements;
     private ShadowIdentityAllocator $identities;
 
@@ -60,6 +64,7 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
         ?CastRenderer $castRenderer = null,
     ) {
         $this->analyzer = $analyzer ?? new MySqlStatementAnalyzer();
+        $this->registry = $registry;
         $castRenderer ??= new MySqlCastRenderer();
         $this->identities = new ShadowIdentityAllocator();
         $this->statements = new StatementRewriter(
@@ -213,5 +218,37 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
         $name = $check->name ?? $tableName;
 
         return new CheckViolationException($sql, $tableName, $name, sprintf("Check constraint '%s' is violated.", $name), 'HY000', 3819);
+    }
+    /**
+     * Words a refusal as MySQL words the error it reports for the same statement, naming tables in the current
+     * database.
+     *
+     * {@inheritDoc}
+     *
+     * @visibility public
+     * @example Word a repeated key as MySQL error 1062
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $error = $rewriter->refusal(new \ZtdQuery\Exception\DuplicateKeyException('INSERT INTO t VALUES (1)', 't', 'PRIMARY', ['id' => 1]));
+     *     $error?->driverErrorCode // => 1062
+     *     $error?->message // => "Duplicate entry '1' for key 't.PRIMARY'"
+     */
+    public function refusal(SimulationException $refusal): ?DatabaseError
+    {
+        return (new MySqlErrors($this->registry, $this->analyzer->database()))->refusal($refusal);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * ZTD makes MySQL fail no rewritten statement in its place, so no failure stands for a refusal.
+     *
+     * @visibility public
+     * @example No MySQL error stands for a refusal
+     *     $rewriter = new \ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry());
+     *     $rewriter->raisedRefusal("Unknown column 'x' in 'field list'") // => null
+     */
+    public function raisedRefusal(string $message): ?DatabaseError
+    {
+        return null;
     }
 }

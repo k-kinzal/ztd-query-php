@@ -6,7 +6,6 @@ namespace ZtdQuery\Adapter\Pdo\Session;
 
 use Closure;
 use PDOStatement;
-use ZtdQuery\Adapter\Pdo\ZtdPdoException;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\QueryExecutor;
 use ZtdQuery\Rewrite\RewritePlan;
@@ -40,16 +39,21 @@ final class PreparedQuery
     }
 
     /**
+     * Answers the statement, as the application wrote it.
+     */
+    public function sql(): string
+    {
+        return $this->sql;
+    }
+
+    /**
      * Prepare the rewritten SQL using the caller's original driver options.
      *
-     * @throws ZtdPdoException When a silent-mode driver refuses preparation.
+     * @return PDOStatement|false The statement, or false when the driver will not prepare it, which leaves the
+     *     driver's error on the connection
      */
-    public function prepare(string $sql): PDOStatement
+    public function prepare(string $sql): PDOStatement|false
     {
-        $statement = ($this->prepare)($sql);
-        if ($statement === false) {
-            throw new ZtdPdoException('PDO failed to prepare rewritten SQL.');
-        }
-        return $statement;
+        return ($this->prepare)($sql);
     }
 }

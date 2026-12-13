@@ -114,4 +114,17 @@ final class DuplicateKeyExceptionTest extends TestCase
         self::assertSame('array', DuplicateKeyException::formatKeyValue(['nested' => true]));
     }
 
+    public function testIsAlteredIsFalseForARowThatRepeatsAKey(): void
+    {
+        $exception = new DuplicateKeyException('INSERT INTO t VALUES (1)', 't', 'PRIMARY', ['id' => 1]);
+
+        self::assertFalse($exception->isAltered());
+    }
+
+    public function testIsAlteredIsTrueForAKeyAddedOverRowsThatRepeatIt(): void
+    {
+        $exception = new DuplicateKeyException('ALTER TABLE t ADD UNIQUE (k)', 't', 'k', ['k' => 1], true);
+
+        self::assertTrue($exception->isAltered());
+    }
 }

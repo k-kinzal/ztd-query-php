@@ -9,9 +9,10 @@ use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Connection\StatementInterface;
+use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\ForeignKeyViolationException;
-use ZtdQuery\Exception\InvalidStatementException;
-use ZtdQuery\Exception\RemovedTableException;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\AbortingTransactions;
@@ -47,6 +48,7 @@ final class QueryExecutor
     private readonly ShadowApplication $shadowApplication;
     private readonly ReferentialIntegrityEnforcer $referentialIntegrity;
     private readonly RewriteRefusal $refusals;
+    private readonly ?ErrorDialect $errors;
 
     /**
      * Reflect a fresh catalog unless the caller supplies virtual session state.
@@ -64,6 +66,7 @@ final class QueryExecutor
             views: $platform->reflectViews($connection),
         );
         $this->rewriter = $platform->createRewriter($this->session->store(), $this->session->registry(), $this->session->views());
+        $this->errors = $this->rewriter instanceof ErrorDialect ? $this->rewriter : null;
         $session = $this->session;
         $this->referentialIntegrity = new ReferentialIntegrityEnforcer(
             $this->session->registry(),
@@ -78,8 +81,9 @@ final class QueryExecutor
             $this->rewriter instanceof CheckConstraintDialect
                 ? new CheckConstraintEnforcer($this->session->store(), $this->session->registry(), $this->rewriter, $connection)
                 : null,
+            $this->errors,
         );
-        $this->refusals = new RewriteRefusal($config);
+        $this->refusals = new RewriteRefusal($config, $this->errors);
     }
 
     /**
@@ -186,7 +190,7 @@ final class QueryExecutor
                 $this->session->rollBackTransaction();
             }
 
-            throw new DatabaseException($refusal->getMessage(), null, 0, $refusal);
+            throw DatabaseException::refusing($refusal, $this->errors);
         }
     }
 
@@ -224,7 +228,9 @@ final class QueryExecutor
             return;
         }
 
-        throw new DatabaseException('current transaction is aborted, commands ignored until end of transaction block');
+        $message = 'current transaction is aborted, commands ignored until end of transaction block';
+
+        throw new DatabaseException($message, databaseError: new DatabaseError('25P02', null, $message));
     }
 
     /**
@@ -261,27 +267,43 @@ final class QueryExecutor
      * Rewrite SQL using the configured rewriter.
      *
      * Applies the configured refusal policy to unsupported SQL and unknown schemas.
-     * A statement the platform refuses as invalid is refused whatever the policy:
-     * ignoring it would let a write the database cannot carry out pass unnoticed.
-     * So is a statement naming a table the session dropped, with the database's
-     * own message and error code: letting it through would reach the physical
-     * table the session dropped.
+     * Any other refusal is refused whatever the policy: a statement the platform
+     * refuses as invalid would let a write the database cannot carry out pass
+     * unnoticed, and a statement naming a table the session dropped would reach
+     * the physical table the session dropped. A refusal is passed on with what
+     * the database reports for the statement, where the platform knows it.
      *
-     * @throws DatabaseException When config is Exception mode and rewrite fails, or the platform refuses the statement as invalid or as naming a dropped table.
+     * @throws DatabaseException When config is Exception mode and rewrite fails, or the platform refuses the statement.
      */
     public function rewrite(string $sql): RewritePlan
     {
         try {
             return $this->rewriter->rewrite($sql);
-        } catch (InvalidStatementException $e) {
-            throw new DatabaseException($e->getMessage(), null, 0, $e);
-        } catch (RemovedTableException $e) {
-            throw new DatabaseException($e->getMessage(), $e->getDriverErrorCode(), 0, $e);
         } catch (UnsupportedSqlException $e) {
             return $this->refusals->forUnsupported($e, $sql);
         } catch (UnknownSchemaException $e) {
             return $this->refusals->forUnknownSchema($e, $sql, $this->rewriter->emptyResultSelect());
+        } catch (SimulationException $e) {
+            throw DatabaseException::refusing($e, $this->errors);
         }
+    }
+
+    /**
+     * Answers the refusal a failure the database reported for a rewritten statement stands for.
+     *
+     * ZTD decides some refusals while the database runs the rewritten statement, by making the database
+     * fail it with a message ZTD chose. An adapter asks here before it presents a failure of a rewritten
+     * statement, so that such a refusal is presented as what the database reports for the statement as
+     * written.
+     *
+     * @param string $message The message the database reported, as the driver gives it
+     *
+     * @return DatabaseError|null What the database reports for the statement as written, or null when the
+     *     message is the database's own
+     */
+    public function raisedRefusal(string $message): ?DatabaseError
+    {
+        return $this->errors?->raisedRefusal($message);
     }
 
     /**
@@ -380,11 +402,11 @@ final class QueryExecutor
 
         $mutation = $plan->requireMutation();
 
-        $resultSet = $this->resultSelectRunner->runResultSet(
-            $plan->sql(),
-            fn (string $s) => $this->connection->query($s),
-            $this->platform->resultColumnTypeResolver(),
-        );
+        $statement = $this->connection->query($plan->sql());
+        if ($statement === false) {
+            return false;
+        }
+        $resultSet = $this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver());
         $impact = $this->applyShadow($mutation, $resultSet, $sql);
 
         return $impact->affectedRowCount($plan->affectedRowsMode());

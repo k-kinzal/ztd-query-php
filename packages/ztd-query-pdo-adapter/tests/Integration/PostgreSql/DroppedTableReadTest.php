@@ -62,7 +62,7 @@ final class DroppedTableReadTest extends TestCase
             $raw->exec(sprintf('DROP SCHEMA IF EXISTS "%s" CASCADE', $schema));
         }
 
-        self::assertSame('relation "users" does not exist', $refusal);
+        self::assertSame('SQLSTATE[42P01]: Undefined table: 7 ERROR:  relation "users" does not exist', $refusal);
         self::assertStringContainsString($refusal, $native);
     }
 

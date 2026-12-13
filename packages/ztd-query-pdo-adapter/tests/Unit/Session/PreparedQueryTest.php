@@ -39,10 +39,12 @@ final class PreparedQueryTest extends TestCase
         $query = new PreparedQuery($executor, 'SELECT value FROM items WHERE id = ?', static fn (string $sql): PDOStatement|false => $native->prepare($sql));
         $executor->execStatement("INSERT INTO items VALUES (1, 'before')");
         $before = $query->prepare($query->rewrite()->sql());
+        self::assertNotFalse($before);
         self::assertTrue($before->execute([1]));
         self::assertSame('before', $before->fetchColumn());
         $executor->execStatement("UPDATE items SET value = 'after' WHERE id = 1");
         $after = $query->prepare($query->rewrite()->sql());
+        self::assertNotFalse($after);
         self::assertTrue($after->execute([1]));
         self::assertSame('after', $after->fetchColumn());
         $result1 = $native->query('SELECT COUNT(*) FROM items');
@@ -50,13 +52,22 @@ final class PreparedQueryTest extends TestCase
         self::assertSame(0, $result1->fetchColumn());
     }
 
-    public function testPrepareReportsASilentDriverFailure(): void
+    public function testPrepareAnswersFalseAndLeavesTheErrorOnTheConnectionWhenASilentDriverFails(): void
     {
         $native = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
         $executor = new \ZtdQuery\QueryExecutor(new PdoConnection($native), new SqlitePlatform(), ZtdConfig::default());
         $query = new PreparedQuery($executor, 'SELECT 1', static fn (string $sql): PDOStatement|false => $native->prepare($sql));
-        $this->expectException(ZtdPdoException::class);
-        $this->expectExceptionMessage('PDO failed to prepare rewritten SQL.');
-        $query->prepare('SELECT * FROM missing_table');
+
+        self::assertFalse($query->prepare('SELECT * FROM missing_table'));
+        self::assertSame(['HY000', 1, 'no such table: missing_table'], $native->errorInfo());
+    }
+
+    public function testSqlAnswersTheStatementAsTheApplicationWroteIt(): void
+    {
+        $native = new PDO('sqlite::memory:');
+        $executor = new \ZtdQuery\QueryExecutor(new PdoConnection($native), new SqlitePlatform(), ZtdConfig::default());
+        $query = new PreparedQuery($executor, 'SELECT ? AS id', static fn (string $sql): PDOStatement|false => $native->prepare($sql));
+
+        self::assertSame('SELECT ? AS id', $query->sql());
     }
 }

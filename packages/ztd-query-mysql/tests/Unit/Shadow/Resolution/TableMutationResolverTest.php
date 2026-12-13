@@ -47,6 +47,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\Create\CheckConstraints::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Mutation\Table\Alter\AlteredChecks::class)]
 #[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class TableMutationResolverTest extends TestCase
 {
     public function testResolveCreateTableDeclaresTheTable(): void
@@ -99,8 +100,8 @@ final class TableMutationResolverTest extends TestCase
         $effect = $statement->schemaEffects()[0] ?? null;
         self::assertNotNull($effect);
 
-        self::expectException(UnsupportedSqlException::class);
-        self::expectExceptionMessage('Table already exists');
+        self::expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
+        self::expectExceptionMessage("Table 'users' already exists.");
 
         (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
     }
