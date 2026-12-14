@@ -299,7 +299,7 @@ final class DmlClauseBinder
         $order = $optOrder !== null && $optOrder->name === 'opt_order_clause'
             ? NameCodec::firstChild($optOrder, ['order_clause'])
             : $optOrder;
-        if ($order === null || trim($order->toString()) === '') {
+        if ($order === null || trim($order->toString(), " \n\r\t\v\x00") === '') {
             return null;
         }
         $list = NameCodec::firstChild($order, ['order_list']);

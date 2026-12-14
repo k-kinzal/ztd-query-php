@@ -44,6 +44,8 @@ final class TypeShapeTest extends TestCase
     public static function providerNormalize(): array
     {
         return [
+            [" \n\r\t\v\x00boolean\x00\v\t\r\n ", 'bool'],
+            ["\fboolean\f", "\fboolean\f"],
             ['boolean', 'bool'],
             ['integer', 'int'],
             ['double', 'float'],

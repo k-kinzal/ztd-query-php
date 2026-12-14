@@ -145,12 +145,12 @@ final class Nodes
         $label = self::text($key);
         $text = substr(self::text($node), strlen($label));
         if (str_ends_with($label, ':')) {
-            return [substr($label, 0, -1), trim($text)];
+            return [substr($label, 0, -1), trim($text, " \n\r\t\v\x00")];
         }
-        if (!str_starts_with(ltrim($text), ':')) {
+        if (!str_starts_with(ltrim($text, " \n\r\t\v\x00"), ':')) {
             throw new InvalidInputException('Expected a colon after the bold field name.');
         }
-        return [$label, trim(substr(ltrim($text), 1))];
+        return [$label, trim(substr(ltrim($text, " \n\r\t\v\x00"), 1), " \n\r\t\v\x00")];
     }
 
     /**

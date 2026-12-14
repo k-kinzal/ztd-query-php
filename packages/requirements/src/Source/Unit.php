@@ -48,6 +48,6 @@ final class Unit
      */
     public static function normalize(string $text): string
     {
-        return trim(preg_replace('/[\s\x{00a0}]+/u', ' ', $text) ?? $text);
+        return trim(preg_replace('/[\s\x{00a0}]+/u', ' ', $text) ?? $text, " \n\r\t\v\x00");
     }
 }

@@ -78,7 +78,7 @@ final class SqlMode
         }
         $flags = [];
         foreach (explode(',', \SqlParser\Lexer\Ascii::upper($modes)) as $name) {
-            $name = trim($name);
+            $name = trim($name, " \n\r\t\v\x00");
             foreach ($combinations[$name] ?? [$name] as $flag) {
                 $flags[$flag] = true;
             }

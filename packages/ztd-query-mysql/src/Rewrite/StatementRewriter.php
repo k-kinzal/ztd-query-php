@@ -172,7 +172,7 @@ final class StatementRewriter
      */
     public function zeroGenerates(): bool
     {
-        return !in_array('NO_AUTO_VALUE_ON_ZERO', array_map(static fn (string $mode): string => strtoupper(trim($mode)), explode(',', $this->analyzer->sqlMode())), true);
+        return !in_array('NO_AUTO_VALUE_ON_ZERO', array_map(static fn (string $mode): string => strtoupper(trim($mode, " \n\r\t\v\x00")), explode(',', $this->analyzer->sqlMode())), true);
     }
 
     /**
@@ -181,7 +181,7 @@ final class StatementRewriter
      */
     public function fillsMissing(Statement $statement): bool
     {
-        $modes = array_map(static fn (string $mode): string => strtoupper(trim($mode)), explode(',', $this->analyzer->sqlMode()));
+        $modes = array_map(static fn (string $mode): string => strtoupper(trim($mode, " \n\r\t\v\x00")), explode(',', $this->analyzer->sqlMode()));
         return array_intersect($modes, ['STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES']) === [] || $this->mutationResolver->ignores($statement);
     }
 
@@ -204,7 +204,7 @@ final class StatementRewriter
     public function lenient(string $select, Statement $statement): string
     {
         $modes = array_values(array_filter(
-            array_map('trim', explode(',', $this->analyzer->sqlMode())),
+            array_map(static fn (string $value): string => trim($value, " \n\r\t\v\x00"), explode(',', $this->analyzer->sqlMode())),
             static fn (string $mode): bool => $mode !== '',
         ));
         $lenient = array_values(array_filter($modes, static fn (string $mode): bool => !in_array(strtoupper($mode), ['STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES'], true)));

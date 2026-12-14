@@ -25,7 +25,7 @@ final class SystemResponse
     public function validate(string $clause, ?string $trigger): void
     {
         $prefix = $trigger === 'if' ? 'then\s+the' : 'the';
-        if (preg_match('/^' . $prefix . '\s+(.+?)\s+shall\s+(.+)$/isuD', trim($clause), $match) !== 1 || !Wording::hasContent($match[1]) || !Wording::hasContent($match[2])) {
+        if (preg_match('/^' . $prefix . '\s+(.+?)\s+shall\s+(.+)$/isuD', trim($clause, " \n\r\t\v\x00"), $match) !== 1 || !Wording::hasContent($match[1]) || !Wording::hasContent($match[2])) {
             throw new InvalidInputException('EARS: expected ' . ($trigger === 'if' ? 'Then the' : 'The') . ' <system name> shall <system response>.');
         }
         if (preg_match('/\bshall\b/iu', $match[2]) === 1) {

@@ -77,7 +77,7 @@ final class MemberOrdering
      */
     public function isSet(ColumnReference $column): bool
     {
-        $declared = strtoupper(ltrim($column->column->type->declaredType ?? ''));
+        $declared = strtoupper(ltrim($column->column->type->declaredType ?? '', " \n\r\t\v\x00"));
         return str_starts_with($declared, 'SET');
     }
 

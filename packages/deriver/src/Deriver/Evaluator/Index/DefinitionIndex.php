@@ -189,7 +189,7 @@ final class DefinitionIndex
     {
         $members = [];
         foreach (explode('|', ltrim($type, '?')) as $member) {
-            $member = ltrim(trim($member), '\\');
+            $member = ltrim(trim($member, " \n\r\t\v\x00"), '\\');
             if (strcasecmp($member, 'null') === 0) {
                 continue;
             }

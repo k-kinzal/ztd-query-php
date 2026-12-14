@@ -52,7 +52,7 @@ final class ColumnRef
         }
 
         $table = trim(substr($reference, 0, $separator), '`" ');
-        $columns = trim(substr($reference, $separator + 1));
+        $columns = trim(substr($reference, $separator + 1), " \n\r\t\v\x00");
 
         if (str_starts_with($columns, '(')) {
             if (!str_ends_with($columns, ')')) {

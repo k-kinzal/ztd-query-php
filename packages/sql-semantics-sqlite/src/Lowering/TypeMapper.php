@@ -45,7 +45,7 @@ final class TypeMapper
                 $parts[] = $token->text;
             }
         }
-        $raw = trim(implode(' ', $parts));
+        $raw = trim(implode(' ', $parts), " \n\r\t\v\x00");
 
         return $raw !== '' ? $raw : null;
     }
@@ -61,9 +61,9 @@ final class TypeMapper
     public static function declaredTypeText(string $raw): ?string
     {
         if (strlen($raw) >= 16 && strcasecmp(substr($raw, -6), 'always') === 0) {
-            $raw = rtrim(substr($raw, 0, -6));
+            $raw = rtrim(substr($raw, 0, -6), " \n\r\t\v\x00");
             if (strlen($raw) >= 9 && strcasecmp(substr($raw, -9), 'generated') === 0) {
-                $raw = rtrim(substr($raw, 0, -9));
+                $raw = rtrim(substr($raw, 0, -9), " \n\r\t\v\x00");
             }
         }
         $raw = self::leadingQuotedString(self::dequoteDeclaredType($raw));
@@ -122,7 +122,7 @@ final class TypeMapper
      */
     public static function fromDeclaredType(?string $raw): TypeHint
     {
-        if ($raw === null || trim($raw) === '') {
+        if ($raw === null || trim($raw, " \n\r\t\v\x00") === '') {
             return TypeHint::unknown();
         }
         $parsed = TypeHint::fromDeclaredType($raw);

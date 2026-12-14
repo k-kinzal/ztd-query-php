@@ -81,7 +81,7 @@ final class RelationCursor
      */
     public function skipWhitespace(): void
     {
-        while (($character = $this->peek()) !== null && trim($character) === '') {
+        while (($character = $this->peek()) !== null && trim($character, " \n\r\t\v\x00") === '') {
             $this->offset++;
         }
     }

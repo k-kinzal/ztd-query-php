@@ -51,7 +51,7 @@ final class StorageDeclaration
      */
     public function of(ColumnDeclaration $type): ?string
     {
-        $declared = trim($type->nativeType);
+        $declared = trim($type->nativeType, " \n\r\t\v\x00");
         if ($declared === '' || preg_match('/^[A-Za-z0-9_]+/', $declared, $match) !== 1) {
             return null;
         }

@@ -40,11 +40,11 @@ final class Query
      */
     public static function parse(string $query): self
     {
-        $query = trim($query);
+        $query = trim($query, " \n\r\t\v\x00");
         if (preg_match('/[\x00-\x1f\x7f]/', $query) === 1 || preg_match('/\A(.+)#([a-z][a-z0-9]*)(?:\(([^()]*)\))?\z/', $query, $parts) !== 1) {
             throw new InvalidInputException('Expected target#selector or target#selector(arguments).');
         }
-        $steps = array_map('trim', explode('->', $parts[1]));
+        $steps = array_map(static fn (string $value): string => trim($value, " \n\r\t\v\x00"), explode('->', $parts[1]));
         $target = array_pop($steps);
         self::validatePath($steps);
         $line = $column = null;
@@ -60,9 +60,9 @@ final class Query
             throw new InvalidInputException('Query targets must be nonempty and unquoted.');
         }
         $arguments = [];
-        $input = trim($parts[3] ?? '');
+        $input = trim($parts[3] ?? '', " \n\r\t\v\x00");
         foreach ($input === '' ? [] : explode(',', $input) as $token) {
-            $token = trim($token);
+            $token = trim($token, " \n\r\t\v\x00");
             if (preg_match('/\A(?:0|[1-9][0-9]*|[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)\z/', $token) !== 1) {
                 throw new InvalidInputException('Selector arguments must be identifiers or nonnegative integers.');
             }

@@ -93,7 +93,7 @@ final class Expressions
     {
         $scalars = ['int', 'float', 'string', 'bool', 'true', 'false', 'null', 'array', 'integer', 'boolean', 'double'];
         foreach (explode('|', ltrim($type, '?')) as $member) {
-            if (!in_array(strtolower(trim($member)), $scalars, true)) {
+            if (!in_array(strtolower(trim($member, " \n\r\t\v\x00")), $scalars, true)) {
                 return false;
             }
         }

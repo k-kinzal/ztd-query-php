@@ -210,7 +210,7 @@ final class ExprBinder
      */
     public function inferLiteral(Node $node): array
     {
-        $raw = trim($node->toString());
+        $raw = trim($node->toString(), " \n\r\t\v\x00");
         $upper = strtoupper($raw);
         if ($upper === 'NULL') {
             return ['type' => TypeHint::unknown(), 'nullability' => Nullability::Nullable, 'sourceTable' => null, 'sourceColumn' => null];
@@ -273,7 +273,7 @@ final class ExprBinder
      */
     public function bindParamNode(Node $node): array
     {
-        $this->builder->addParameter(trim($node->toString()), NameCodec::spanOf($node));
+        $this->builder->addParameter(trim($node->toString(), " \n\r\t\v\x00"), NameCodec::spanOf($node));
 
         return $this->unknownResult();
     }

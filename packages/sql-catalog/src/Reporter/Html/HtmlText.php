@@ -118,7 +118,7 @@ final class HtmlText
      */
     public function collapse(string $text): string
     {
-        return trim((string) preg_replace('/\s+/', ' ', $text));
+        return trim((string) preg_replace('/\s+/', ' ', $text), " \n\r\t\v\x00");
     }
 
     /**

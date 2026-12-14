@@ -59,13 +59,13 @@ final class Quotation
             }
         }
         $quote = implode("\n\n", $paragraphs);
-        if (trim($quote) === '') {
+        if (trim($quote, " \n\r\t\v\x00") === '') {
             throw new InvalidInputException('Evidence needs quoted source text.');
         }
         if ($this->link !== null) {
             $selector = $citation->selector($this->link['url'], $quote, $selector);
         }
-        if ($selector === null || trim($selector) === '') {
+        if ($selector === null || trim($selector, " \n\r\t\v\x00") === '') {
             throw new InvalidInputException('Evidence needs a selector comment or a source link identifying the quoted unit.');
         }
         $citation->validate($selector, $quote);

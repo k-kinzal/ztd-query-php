@@ -175,7 +175,7 @@ final class AutoIncrementKeys
      */
     public function generates(string $expression): bool
     {
-        $trimmed = trim($expression);
+        $trimmed = trim($expression, " \n\r\t\v\x00");
         return strcasecmp($trimmed, 'NULL') === 0 || ($this->zeroGenerates && $this->literal($trimmed) === 0);
     }
 
@@ -184,7 +184,7 @@ final class AutoIncrementKeys
      */
     public function literal(string $expression): ?int
     {
-        $trimmed = trim($expression);
+        $trimmed = trim($expression, " \n\r\t\v\x00");
         if (preg_match('/^[+-]?\d+$/', $trimmed) !== 1) {
             return null;
         }

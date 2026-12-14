@@ -17,7 +17,7 @@ final class TableName
      */
     public function assertTableName(string $part): string
     {
-        $table = trim($part);
+        $table = trim($part, " \n\r\t\v\x00");
 
         if (preg_match('/^(?:`[^`]+`|"[^"]+"|[A-Za-z_][A-Za-z0-9_$]*)$/', $table) !== 1) {
             throw new \SqlFixture\Plan\Exception\InvalidTableNameException($part);

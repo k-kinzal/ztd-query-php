@@ -377,7 +377,7 @@ final class TableConstraintBinder
         if ($params !== null) {
             foreach ($params->find('index_elem') as $elem) {
                 $colId = NameCodec::childNode($elem, 'ColId');
-                $columns[] = $colId !== null ? NameCodec::extractName($colId) : trim($elem->toString());
+                $columns[] = $colId !== null ? NameCodec::extractName($colId) : trim($elem->toString(), " \n\r\t\v\x00");
             }
         }
         $whereExpr = null;
@@ -408,9 +408,9 @@ final class TableConstraintBinder
     public static function sliceSql(string $sql, Node $node, Span $span): string
     {
         if ($sql !== '' && $span->end > $span->start) {
-            return trim($span->slice($sql));
+            return trim($span->slice($sql), " \n\r\t\v\x00");
         }
 
-        return trim($node->toString());
+        return trim($node->toString(), " \n\r\t\v\x00");
     }
 }

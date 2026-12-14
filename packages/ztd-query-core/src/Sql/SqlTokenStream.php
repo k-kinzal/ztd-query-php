@@ -164,14 +164,14 @@ final class SqlTokenStream
             ) {
                 continue;
             }
-            $statement = trim(substr($this->sql, $start, $token->offset - $start));
+            $statement = trim(substr($this->sql, $start, $token->offset - $start), " \n\r\t\v\x00");
             if ($statement !== '') {
                 $statements[] = $statement;
             }
             $start = $token->endOffset();
         }
 
-        $statement = trim(substr($this->sql, $start));
+        $statement = trim(substr($this->sql, $start), " \n\r\t\v\x00");
         if ($statement !== '') {
             $statements[] = $statement;
         }
@@ -200,7 +200,7 @@ final class SqlTokenStream
             }
         }
 
-        return trim(substr($this->sql, $contentStart, $contentEnd - $contentStart));
+        return trim(substr($this->sql, $contentStart, $contentEnd - $contentStart), " \n\r\t\v\x00");
     }
 
     /**
@@ -232,7 +232,7 @@ final class SqlTokenStream
             }
         }
 
-        return trim(substr($this->sql, $contentStart, $contentEnd - $contentStart));
+        return trim(substr($this->sql, $contentStart, $contentEnd - $contentStart), " \n\r\t\v\x00");
     }
 
     /**
@@ -250,10 +250,10 @@ final class SqlTokenStream
             ) {
                 continue;
             }
-            $parts[] = trim(substr($this->sql, $start, $token->offset - $start));
+            $parts[] = trim(substr($this->sql, $start, $token->offset - $start), " \n\r\t\v\x00");
             $start = $token->endOffset();
         }
-        $tail = trim(substr($this->sql, $start));
+        $tail = trim(substr($this->sql, $start), " \n\r\t\v\x00");
         if ($tail !== '' || $parts !== []) {
             $parts[] = $tail;
         }

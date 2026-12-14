@@ -102,7 +102,7 @@ final class AlteredTable
     public function implicitDefault(ColumnDeclaration $column): string
     {
         $members = $column->type->enumValues;
-        $declared = strtoupper(ltrim($column->type->declaredType ?? ''));
+        $declared = strtoupper(ltrim($column->type->declaredType ?? '', " \n\r\t\v\x00"));
         if ($members !== [] && str_starts_with($declared, 'ENUM')) {
             return "X'" . bin2hex($members[0]) . "'";
         }
@@ -126,6 +126,6 @@ final class AlteredTable
      */
     public function isTimestamp(ColumnDeclaration $column): bool
     {
-        return preg_match('/^TIMESTAMP\b/', strtoupper(ltrim($column->type->declaredType ?? ''))) === 1;
+        return preg_match('/^TIMESTAMP\b/', strtoupper(ltrim($column->type->declaredType ?? '', " \n\r\t\v\x00"))) === 1;
     }
 }

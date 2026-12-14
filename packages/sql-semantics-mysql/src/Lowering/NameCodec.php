@@ -48,7 +48,7 @@ final class NameCodec
      */
     public static function unquote(string $raw): string
     {
-        $trimmed = trim($raw);
+        $trimmed = trim($raw, " \n\r\t\v\x00");
         $len = strlen($trimmed);
         if ($len >= 2) {
             $first = $trimmed[0];
@@ -227,7 +227,7 @@ final class NameCodec
         if (count($parts) === 1) {
             return [null, $parts[0]];
         }
-        $raw = explode('.', trim(self::tokenText($node)));
+        $raw = explode('.', trim(self::tokenText($node), " \n\r\t\v\x00"));
         if (count($raw) >= 2) {
             return [self::unquote($raw[0]), self::unquote($raw[1])];
         }
@@ -260,7 +260,7 @@ final class NameCodec
         if ($parts !== []) {
             return $parts;
         }
-        $raw = trim(self::tokenText($node));
+        $raw = trim(self::tokenText($node), " \n\r\t\v\x00");
 
         return $raw === '' ? [] : [self::unquote($raw)];
     }
@@ -303,7 +303,7 @@ final class NameCodec
      */
     public static function implicitColumnName(Node $exprNode): string
     {
-        $trimmed = trim($exprNode->toString());
+        $trimmed = trim($exprNode->toString(), " \n\r\t\v\x00");
         $tokens = self::tokens($exprNode);
         if (count($tokens) === 1) {
             return self::unquote($tokens[0]->text);

@@ -277,9 +277,9 @@ final class BuiltinCallModel
             'strtoupper' => strtoupper($text),
             'ucfirst' => ucfirst($text),
             'lcfirst' => lcfirst($text),
-            'ltrim' => ltrim($text),
-            'rtrim' => rtrim($text),
-            default => trim($text),
+            'ltrim' => ltrim($text, " \n\r\t\v\x00"),
+            'rtrim' => rtrim($text, " \n\r\t\v\x00"),
+            default => trim($text, " \n\r\t\v\x00"),
         });
     }
 

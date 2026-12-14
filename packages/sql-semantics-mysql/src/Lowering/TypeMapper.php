@@ -19,10 +19,10 @@ final class TypeMapper
      */
     public static function fromDeclaredType(?string $raw, bool $backslashEscapes = true): TypeHint
     {
-        if ($raw === null || trim($raw) === '') {
+        if ($raw === null || trim($raw, " \n\r\t\v\x00") === '') {
             return TypeHint::unknown();
         }
-        $normalized = trim($raw);
+        $normalized = trim($raw, " \n\r\t\v\x00");
         $head = strtoupper(preg_replace('/\s*\(.*/s', '', $normalized) ?? '');
         $token = strtok($head, " \t\n\r");
         $first = $token !== false ? $token : '';
@@ -57,10 +57,10 @@ final class TypeMapper
      */
     public static function isSerialType(?string $raw): bool
     {
-        if ($raw === null || trim($raw) === '') {
+        if ($raw === null || trim($raw, " \n\r\t\v\x00") === '') {
             return false;
         }
-        $head = strtoupper(preg_replace('/\s*\(.*/s', '', trim($raw)) ?? '');
+        $head = strtoupper(preg_replace('/\s*\(.*/s', '', trim($raw, " \n\r\t\v\x00")) ?? '');
         $token = strtok($head, " \t\n\r");
 
         return $token === 'SERIAL';

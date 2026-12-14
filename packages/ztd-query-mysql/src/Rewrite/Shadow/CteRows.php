@@ -144,7 +144,7 @@ final class CteRows
      */
     public static function setValue(string $value, string $nativeType): ?string
     {
-        if (!str_starts_with(strtoupper(ltrim($nativeType)), 'SET') || $value === '') {
+        if (!str_starts_with(strtoupper(ltrim($nativeType, " \n\r\t\v\x00")), 'SET') || $value === '') {
             return null;
         }
         $members = TypeHint::fromDeclaredType($nativeType)->enumValues;

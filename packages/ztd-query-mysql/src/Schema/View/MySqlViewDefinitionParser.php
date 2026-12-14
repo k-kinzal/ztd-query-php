@@ -39,7 +39,7 @@ final class MySqlViewDefinitionParser
     {
         $statement = $this->analyzer->analyze($query);
         if ($statement === null) {
-            return new ViewDefinition(trim($query), []);
+            return new ViewDefinition(trim($query, " \n\r\t\v\x00"), []);
         }
         $names = [];
         foreach ($statement->externalTableReferences() as $reference) {
