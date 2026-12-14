@@ -37,10 +37,12 @@ final class TableSchema
     }
 
     /**
+     * Returns the column names in declaration order, as strings even when a name is a decimal integer.
+     *
      * @return list<string>
      */
     public function getColumnNames(): array
     {
-        return array_keys($this->columns);
+        return array_map(strval(...), array_keys($this->columns));
     }
 }

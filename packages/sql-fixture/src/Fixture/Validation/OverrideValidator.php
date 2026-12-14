@@ -19,6 +19,9 @@ final class OverrideValidator
      * random, and a null lands in a NOT NULL column to fail much later at the
      * insert. Both look like working fixtures right up until they do not.
      *
+     * PHP stores a key that is a decimal integer, such as `'0'`, as an integer, so a column whose name is
+     * a decimal integer is overridden by an integer key. Such a key is read as the column name it spells.
+     *
      * @param array<mixed> $overrides
      * @throws \SqlFixture\Fixture\Exception\UnknownOverrideColumnException
      * @throws \SqlFixture\Fixture\Exception\NullOverrideException
@@ -26,10 +29,8 @@ final class OverrideValidator
      */
     public function assertOverridesFitSchema(TableSchema $schema, array $overrides): void
     {
-        foreach ($overrides as $columnName => $value) {
-            if (!is_string($columnName)) {
-                throw new \SqlFixture\Fixture\Exception\UnknownOverrideColumnException((string) $columnName, $schema);
-            }
+        foreach ($overrides as $key => $value) {
+            $columnName = (string) $key;
             $column = $schema->getColumn($columnName);
 
             if ($column === null) {

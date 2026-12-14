@@ -75,6 +75,11 @@ final class RowBindingsTest extends TestCase
         self::assertSame(['id' => null], (new Subject())->merge('comments', ['id' => null], ['id' => null]));
     }
 
+    public function testMergeKeepsTheIntegerKeysOfColumnsNamedByDecimalIntegers(): void
+    {
+        self::assertSame([7 => 9, 0 => 'x'], (new Subject())->merge('comments', [7 => 9], [0 => 'x']));
+    }
+
     public function testMergeRejectsAConflictingReferenceIncludingNull(): void
     {
         $this->expectException(\SqlFixture\Fixture\Generation\RelationValueException::class);

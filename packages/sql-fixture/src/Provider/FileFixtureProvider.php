@@ -62,7 +62,7 @@ class FileFixtureProvider extends Base
      *
      * @template T of object
      * @param string $tableName Table name (e.g., "users")
-     * @param array<string, mixed> $overrides Override values
+     * @param array<mixed> $overrides Override values, keyed by column name
      * @param class-string<T>|null $className Deserialization target class
      * @return ($className is null ? array<string, mixed> : T)
      * @throws RuntimeException
