@@ -468,81 +468,85 @@
 <span class="src-line" id="L430"><a class="ln" href="#L430">430</a><span class="tok-com">     * {@inheritDoc}</span></span>
 <span class="src-line" id="L431"><a class="ln" href="#L431">431</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L432"><a class="ln" href="#L432">432</a><span class="tok-com">     * The metadata is the driver&#039;s own; a statement ZTD simulated has none,</span></span>
-<span class="src-line" id="L433"><a class="ln" href="#L433">433</a><span class="tok-com">     * because nothing the driver prepared answered its columns.</span></span>
-<span class="src-line" id="L434"><a class="ln" href="#L434">434</a><span class="tok-com">     * @visibility public</span></span>
-<span class="src-line" id="L435"><a class="ln" href="#L435">435</a><span class="tok-com">     * @example Read a projected column label</span></span>
-<span class="src-line" id="L436"><a class="ln" href="#L436">436</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>
-<span class="src-line" id="L437"><a class="ln" href="#L437">437</a><span class="tok-com">     *     $statement = $pdo-&gt;query(&#039;SELECT 7 AS id&#039;);</span></span>
-<span class="src-line" id="L438"><a class="ln" href="#L438">438</a><span class="tok-com">     *     $statement-&gt;getColumnMeta(0)[&#039;name&#039;] // =&gt; &#039;id&#039;</span></span>
-<span class="src-line" id="L439"><a class="ln" href="#L439">439</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L440"><a class="ln" href="#L440">440</a>    #[<span class="tok-id">Override</span>]</span>
-<span class="src-line" id="L441"><a class="ln" href="#L441">441</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">getColumnMeta</span>(<span class="tok-id">int</span> <span class="tok-var">$column</span>): <span class="tok-kw">array</span>|<span class="tok-id">false</span></span>
-<span class="src-line" id="L442"><a class="ln" href="#L442">442</a>    {</span>
-<span class="src-line" id="L443"><a class="ln" href="#L443">443</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">getColumnMeta</span>(<span class="tok-var">$column</span>);</span>
-<span class="src-line" id="L444"><a class="ln" href="#L444">444</a>    }</span>
-<span class="src-line" id="L445"><a class="ln" href="#L445">445</a></span>
-<span class="src-line" id="L446"><a class="ln" href="#L446">446</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L447"><a class="ln" href="#L447">447</a><span class="tok-com">     * {@inheritDoc}</span></span>
-<span class="src-line" id="L448"><a class="ln" href="#L448">448</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L449"><a class="ln" href="#L449">449</a><span class="tok-com">     * @return bool Whether there was another result to move to</span></span>
-<span class="src-line" id="L450"><a class="ln" href="#L450">450</a><span class="tok-com">     * @visibility public</span></span>
-<span class="src-line" id="L451"><a class="ln" href="#L451">451</a><span class="tok-com">     * @example Handle SQLite without multiple rowsets</span></span>
-<span class="src-line" id="L452"><a class="ln" href="#L452">452</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>
-<span class="src-line" id="L453"><a class="ln" href="#L453">453</a><span class="tok-com">     *     $statement = $pdo-&gt;query(&#039;SELECT 7 AS id&#039;);</span></span>
-<span class="src-line" id="L454"><a class="ln" href="#L454">454</a><span class="tok-com">     *     $statement-&gt;nextRowset() // throws \PDOException</span></span>
-<span class="src-line" id="L455"><a class="ln" href="#L455">455</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L456"><a class="ln" href="#L456">456</a>    #[<span class="tok-id">Override</span>]</span>
-<span class="src-line" id="L457"><a class="ln" href="#L457">457</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">nextRowset</span>(): <span class="tok-id">bool</span></span>
-<span class="src-line" id="L458"><a class="ln" href="#L458">458</a>    {</span>
-<span class="src-line" id="L459"><a class="ln" href="#L459">459</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">nextRowset</span>();</span>
-<span class="src-line" id="L460"><a class="ln" href="#L460">460</a>    }</span>
-<span class="src-line" id="L461"><a class="ln" href="#L461">461</a></span>
-<span class="src-line" id="L462"><a class="ln" href="#L462">462</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L463"><a class="ln" href="#L463">463</a><span class="tok-com">     * {@inheritDoc}</span></span>
-<span class="src-line" id="L464"><a class="ln" href="#L464">464</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L465"><a class="ln" href="#L465">465</a><span class="tok-com">     * @return bool|null Always true, because the dump is written rather than answered</span></span>
-<span class="src-line" id="L466"><a class="ln" href="#L466">466</a><span class="tok-com">     * @visibility public</span></span>
-<span class="src-line" id="L467"><a class="ln" href="#L467">467</a><span class="tok-com">     * @example Print the native statement diagnostics</span></span>
-<span class="src-line" id="L468"><a class="ln" href="#L468">468</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>
-<span class="src-line" id="L469"><a class="ln" href="#L469">469</a><span class="tok-com">     *     $statement = $pdo-&gt;query(&#039;SELECT 7 AS id&#039;);</span></span>
-<span class="src-line" id="L470"><a class="ln" href="#L470">470</a><span class="tok-com">     *     $statement-&gt;debugDumpParams() // =&gt; true</span></span>
-<span class="src-line" id="L471"><a class="ln" href="#L471">471</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L472"><a class="ln" href="#L472">472</a>    #[<span class="tok-id">ReturnTypeWillChange</span>]</span>
-<span class="src-line" id="L473"><a class="ln" href="#L473">473</a>    #[<span class="tok-id">Override</span>]</span>
-<span class="src-line" id="L474"><a class="ln" href="#L474">474</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">debugDumpParams</span>(): <span class="tok-id">bool</span>|<span class="tok-id">null</span></span>
-<span class="src-line" id="L475"><a class="ln" href="#L475">475</a>    {</span>
-<span class="src-line" id="L476"><a class="ln" href="#L476">476</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">debugDumpParams</span>();</span>
-<span class="src-line" id="L477"><a class="ln" href="#L477">477</a></span>
-<span class="src-line" id="L478"><a class="ln" href="#L478">478</a>        <span class="tok-kw">return</span> <span class="tok-id">true</span>;</span>
-<span class="src-line" id="L479"><a class="ln" href="#L479">479</a>    }</span>
-<span class="src-line" id="L480"><a class="ln" href="#L480">480</a></span>
-<span class="src-line" id="L481"><a class="ln" href="#L481">481</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L482"><a class="ln" href="#L482">482</a><span class="tok-com">     * {@inheritDoc}</span></span>
-<span class="src-line" id="L483"><a class="ln" href="#L483">483</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L484"><a class="ln" href="#L484">484</a><span class="tok-com">     * Rows ZTD buffered are walked from what it buffered; anything else is</span></span>
-<span class="src-line" id="L485"><a class="ln" href="#L485">485</a><span class="tok-com">     * walked off the driver&#039;s own cursor.</span></span>
-<span class="src-line" id="L486"><a class="ln" href="#L486">486</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L487"><a class="ln" href="#L487">487</a><span class="tok-com">     * @return Iterator&lt;mixed, mixed&gt; Every remaining row</span></span>
-<span class="src-line" id="L488"><a class="ln" href="#L488">488</a><span class="tok-com">     * @visibility public</span></span>
-<span class="src-line" id="L489"><a class="ln" href="#L489">489</a><span class="tok-com">     * @example Iterate remaining rows</span></span>
-<span class="src-line" id="L490"><a class="ln" href="#L490">490</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>
-<span class="src-line" id="L491"><a class="ln" href="#L491">491</a><span class="tok-com">     *     $statement = $pdo-&gt;query(&#039;SELECT 7 AS id&#039;);</span></span>
-<span class="src-line" id="L492"><a class="ln" href="#L492">492</a><span class="tok-com">     *     $statement-&gt;setFetchMode(\PDO::FETCH_ASSOC);</span></span>
-<span class="src-line" id="L493"><a class="ln" href="#L493">493</a><span class="tok-com">     *     iterator_to_array($statement-&gt;getIterator()) // =&gt; [[&#039;id&#039; =&gt; 7]]</span></span>
-<span class="src-line" id="L494"><a class="ln" href="#L494">494</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L495"><a class="ln" href="#L495">495</a>    #[<span class="tok-id">Override</span>]</span>
-<span class="src-line" id="L496"><a class="ln" href="#L496">496</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">getIterator</span>(): <span class="tok-id">Iterator</span></span>
-<span class="src-line" id="L497"><a class="ln" href="#L497">497</a>    {</span>
-<span class="src-line" id="L498"><a class="ln" href="#L498">498</a>        <span class="tok-kw">if</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">result</span>() !== <span class="tok-id">null</span> &amp;&amp; !<span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">result</span>()-&gt;<span class="tok-id">isPassthrough</span>() &amp;&amp; <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">result</span>()-&gt;<span class="tok-id">hasResultSet</span>()) {</span>
-<span class="src-line" id="L499"><a class="ln" href="#L499">499</a>            <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">ArrayIterator</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">fetchAll</span>());</span>
-<span class="src-line" id="L500"><a class="ln" href="#L500">500</a>        }</span>
-<span class="src-line" id="L501"><a class="ln" href="#L501">501</a></span>
-<span class="src-line" id="L502"><a class="ln" href="#L502">502</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">getIterator</span>();</span>
-<span class="src-line" id="L503"><a class="ln" href="#L503">503</a>    }</span>
-<span class="src-line" id="L504"><a class="ln" href="#L504">504</a></span>
+<span class="src-line" id="L433"><a class="ln" href="#L433">433</a><span class="tok-com">     * because nothing the driver prepared answered its columns. On MySQL, a</span></span>
+<span class="src-line" id="L434"><a class="ln" href="#L434">434</a><span class="tok-com">     * column read as it is from a session table is reported as the driver</span></span>
+<span class="src-line" id="L435"><a class="ln" href="#L435">435</a><span class="tok-com">     * reports the table&#039;s column: its native_type, pdo_type, flags, len and</span></span>
+<span class="src-line" id="L436"><a class="ln" href="#L436">436</a><span class="tok-com">     * precision are those MySQL sends for the table&#039;s column, not for the CTE</span></span>
+<span class="src-line" id="L437"><a class="ln" href="#L437">437</a><span class="tok-com">     * ZTD reads the table from.</span></span>
+<span class="src-line" id="L438"><a class="ln" href="#L438">438</a><span class="tok-com">     * @visibility public</span></span>
+<span class="src-line" id="L439"><a class="ln" href="#L439">439</a><span class="tok-com">     * @example Read a projected column label</span></span>
+<span class="src-line" id="L440"><a class="ln" href="#L440">440</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>
+<span class="src-line" id="L441"><a class="ln" href="#L441">441</a><span class="tok-com">     *     $statement = $pdo-&gt;query(&#039;SELECT 7 AS id&#039;);</span></span>
+<span class="src-line" id="L442"><a class="ln" href="#L442">442</a><span class="tok-com">     *     $statement-&gt;getColumnMeta(0)[&#039;name&#039;] // =&gt; &#039;id&#039;</span></span>
+<span class="src-line" id="L443"><a class="ln" href="#L443">443</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L444"><a class="ln" href="#L444">444</a>    #[<span class="tok-id">Override</span>]</span>
+<span class="src-line" id="L445"><a class="ln" href="#L445">445</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">getColumnMeta</span>(<span class="tok-id">int</span> <span class="tok-var">$column</span>): <span class="tok-kw">array</span>|<span class="tok-id">false</span></span>
+<span class="src-line" id="L446"><a class="ln" href="#L446">446</a>    {</span>
+<span class="src-line" id="L447"><a class="ln" href="#L447">447</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">columnMeta</span>(<span class="tok-var">$column</span>);</span>
+<span class="src-line" id="L448"><a class="ln" href="#L448">448</a>    }</span>
+<span class="src-line" id="L449"><a class="ln" href="#L449">449</a></span>
+<span class="src-line" id="L450"><a class="ln" href="#L450">450</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L451"><a class="ln" href="#L451">451</a><span class="tok-com">     * {@inheritDoc}</span></span>
+<span class="src-line" id="L452"><a class="ln" href="#L452">452</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L453"><a class="ln" href="#L453">453</a><span class="tok-com">     * @return bool Whether there was another result to move to</span></span>
+<span class="src-line" id="L454"><a class="ln" href="#L454">454</a><span class="tok-com">     * @visibility public</span></span>
+<span class="src-line" id="L455"><a class="ln" href="#L455">455</a><span class="tok-com">     * @example Handle SQLite without multiple rowsets</span></span>
+<span class="src-line" id="L456"><a class="ln" href="#L456">456</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>
+<span class="src-line" id="L457"><a class="ln" href="#L457">457</a><span class="tok-com">     *     $statement = $pdo-&gt;query(&#039;SELECT 7 AS id&#039;);</span></span>
+<span class="src-line" id="L458"><a class="ln" href="#L458">458</a><span class="tok-com">     *     $statement-&gt;nextRowset() // throws \PDOException</span></span>
+<span class="src-line" id="L459"><a class="ln" href="#L459">459</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L460"><a class="ln" href="#L460">460</a>    #[<span class="tok-id">Override</span>]</span>
+<span class="src-line" id="L461"><a class="ln" href="#L461">461</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">nextRowset</span>(): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L462"><a class="ln" href="#L462">462</a>    {</span>
+<span class="src-line" id="L463"><a class="ln" href="#L463">463</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">nextRowset</span>();</span>
+<span class="src-line" id="L464"><a class="ln" href="#L464">464</a>    }</span>
+<span class="src-line" id="L465"><a class="ln" href="#L465">465</a></span>
+<span class="src-line" id="L466"><a class="ln" href="#L466">466</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L467"><a class="ln" href="#L467">467</a><span class="tok-com">     * {@inheritDoc}</span></span>
+<span class="src-line" id="L468"><a class="ln" href="#L468">468</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L469"><a class="ln" href="#L469">469</a><span class="tok-com">     * @return bool|null Always true, because the dump is written rather than answered</span></span>
+<span class="src-line" id="L470"><a class="ln" href="#L470">470</a><span class="tok-com">     * @visibility public</span></span>
+<span class="src-line" id="L471"><a class="ln" href="#L471">471</a><span class="tok-com">     * @example Print the native statement diagnostics</span></span>
+<span class="src-line" id="L472"><a class="ln" href="#L472">472</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>
+<span class="src-line" id="L473"><a class="ln" href="#L473">473</a><span class="tok-com">     *     $statement = $pdo-&gt;query(&#039;SELECT 7 AS id&#039;);</span></span>
+<span class="src-line" id="L474"><a class="ln" href="#L474">474</a><span class="tok-com">     *     $statement-&gt;debugDumpParams() // =&gt; true</span></span>
+<span class="src-line" id="L475"><a class="ln" href="#L475">475</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L476"><a class="ln" href="#L476">476</a>    #[<span class="tok-id">ReturnTypeWillChange</span>]</span>
+<span class="src-line" id="L477"><a class="ln" href="#L477">477</a>    #[<span class="tok-id">Override</span>]</span>
+<span class="src-line" id="L478"><a class="ln" href="#L478">478</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">debugDumpParams</span>(): <span class="tok-id">bool</span>|<span class="tok-id">null</span></span>
+<span class="src-line" id="L479"><a class="ln" href="#L479">479</a>    {</span>
+<span class="src-line" id="L480"><a class="ln" href="#L480">480</a>        <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">debugDumpParams</span>();</span>
+<span class="src-line" id="L481"><a class="ln" href="#L481">481</a></span>
+<span class="src-line" id="L482"><a class="ln" href="#L482">482</a>        <span class="tok-kw">return</span> <span class="tok-id">true</span>;</span>
+<span class="src-line" id="L483"><a class="ln" href="#L483">483</a>    }</span>
+<span class="src-line" id="L484"><a class="ln" href="#L484">484</a></span>
+<span class="src-line" id="L485"><a class="ln" href="#L485">485</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L486"><a class="ln" href="#L486">486</a><span class="tok-com">     * {@inheritDoc}</span></span>
+<span class="src-line" id="L487"><a class="ln" href="#L487">487</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L488"><a class="ln" href="#L488">488</a><span class="tok-com">     * Rows ZTD buffered are walked from what it buffered; anything else is</span></span>
+<span class="src-line" id="L489"><a class="ln" href="#L489">489</a><span class="tok-com">     * walked off the driver&#039;s own cursor.</span></span>
+<span class="src-line" id="L490"><a class="ln" href="#L490">490</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L491"><a class="ln" href="#L491">491</a><span class="tok-com">     * @return Iterator&lt;mixed, mixed&gt; Every remaining row</span></span>
+<span class="src-line" id="L492"><a class="ln" href="#L492">492</a><span class="tok-com">     * @visibility public</span></span>
+<span class="src-line" id="L493"><a class="ln" href="#L493">493</a><span class="tok-com">     * @example Iterate remaining rows</span></span>
+<span class="src-line" id="L494"><a class="ln" href="#L494">494</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>
+<span class="src-line" id="L495"><a class="ln" href="#L495">495</a><span class="tok-com">     *     $statement = $pdo-&gt;query(&#039;SELECT 7 AS id&#039;);</span></span>
+<span class="src-line" id="L496"><a class="ln" href="#L496">496</a><span class="tok-com">     *     $statement-&gt;setFetchMode(\PDO::FETCH_ASSOC);</span></span>
+<span class="src-line" id="L497"><a class="ln" href="#L497">497</a><span class="tok-com">     *     iterator_to_array($statement-&gt;getIterator()) // =&gt; [[&#039;id&#039; =&gt; 7]]</span></span>
+<span class="src-line" id="L498"><a class="ln" href="#L498">498</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L499"><a class="ln" href="#L499">499</a>    #[<span class="tok-id">Override</span>]</span>
+<span class="src-line" id="L500"><a class="ln" href="#L500">500</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">getIterator</span>(): <span class="tok-id">Iterator</span></span>
+<span class="src-line" id="L501"><a class="ln" href="#L501">501</a>    {</span>
+<span class="src-line" id="L502"><a class="ln" href="#L502">502</a>        <span class="tok-kw">if</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">result</span>() !== <span class="tok-id">null</span> &amp;&amp; !<span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">result</span>()-&gt;<span class="tok-id">isPassthrough</span>() &amp;&amp; <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">result</span>()-&gt;<span class="tok-id">hasResultSet</span>()) {</span>
+<span class="src-line" id="L503"><a class="ln" href="#L503">503</a>            <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">ArrayIterator</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">fetchAll</span>());</span>
+<span class="src-line" id="L504"><a class="ln" href="#L504">504</a>        }</span>
 <span class="src-line" id="L505"><a class="ln" href="#L505">505</a></span>
-<span class="src-line" id="L506"><a class="ln" href="#L506">506</a>}</span>
-<span class="src-line" id="L507"><a class="ln" href="#L507">507</a></span>
+<span class="src-line" id="L506"><a class="ln" href="#L506">506</a>        <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">execution</span>-&gt;<span class="tok-id">native</span>()-&gt;<span class="tok-id">getIterator</span>();</span>
+<span class="src-line" id="L507"><a class="ln" href="#L507">507</a>    }</span>
+<span class="src-line" id="L508"><a class="ln" href="#L508">508</a></span>
+<span class="src-line" id="L509"><a class="ln" href="#L509">509</a></span>
+<span class="src-line" id="L510"><a class="ln" href="#L510">510</a>}</span>
+<span class="src-line" id="L511"><a class="ln" href="#L511">511</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

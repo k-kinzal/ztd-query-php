@@ -69,6 +69,7 @@
     }
 }</code></pre>
 <p><code>ZtdPdo::fromPdo($pdo)</code> wraps an existing connection instead of opening a new one, and <code>disableZtd()</code> and <code>enableZtd()</code> switch between the physical database and the session.</p>
+<p>ZTD reads a session table from a CTE, and the server describes a CTE&#039;s columns by the values it holds. On MySQL, <code>getColumnMeta()</code> reports a column read as it is from a session table as PDO reports the table&#039;s column: its <code>native_type</code>, <code>pdo_type</code>, <code>flags</code>, <code>len</code> and <code>precision</code> are those of the table&#039;s column, so an <code>INT</code> is <code>LONG</code> and a <code>BOOLEAN</code> is <code>TINY</code>. The <code>len</code> of a character column counts bytes of the result character set the connection had when <code>new ZtdPdo()</code> opened it or <code>ZtdPdo::fromPdo()</code> wrapped it. A session table does not keep its plain indexes, so the <code>multiple_key</code> flag a non-unique index gives a column is not reported. A column computed from the table&#039;s columns is reported as the server describes it for the CTE.</p>
 <h3>Configuration</h3>
 <pre class="code"><code><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Adapter\Pdo\ZtdPdo</span>;
 <span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Config\UnknownSchemaBehavior</span>;

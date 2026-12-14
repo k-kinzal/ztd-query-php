@@ -61,18 +61,29 @@
 <span class="src-line" id="L23"><a class="ln" href="#L23">23</a>    }</span>
 <span class="src-line" id="L24"><a class="ln" href="#L24">24</a></span>
 <span class="src-line" id="L25"><a class="ln" href="#L25">25</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L26"><a class="ln" href="#L26">26</a><span class="tok-com">     * The host, user, password, database and port of the server, in the order mysqli takes them.</span></span>
-<span class="src-line" id="L27"><a class="ln" href="#L27">27</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-com">     * @return array{string, string, string, string, int}</span></span>
-<span class="src-line" id="L29"><a class="ln" href="#L29">29</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">credentials</span>(): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>    {</span>
-<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>        <span class="tok-var">$endpoint</span> = <span class="tok-id">Testcontainers</span>::<span class="tok-id">run</span>(<span class="tok-id">MySqlRelease</span>::<span class="tok-id">fromEnvironment</span>())-&gt;<span class="tok-id">getData</span>(<span class="tok-id">Endpoint</span>::<span class="tok-kw">class</span>);</span>
-<span class="src-line" id="L33"><a class="ln" href="#L33">33</a></span>
-<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>        <span class="tok-kw">return</span> [<span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">host</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">username</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">password</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">database</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">port</span>];</span>
-<span class="src-line" id="L35"><a class="ln" href="#L35">35</a>    }</span>
-<span class="src-line" id="L36"><a class="ln" href="#L36">36</a>}</span>
-<span class="src-line" id="L37"><a class="ln" href="#L37">37</a></span>
+<span class="src-line" id="L26"><a class="ln" href="#L26">26</a><span class="tok-com">     * A new native connection to the server, whose sql_mode has the modes added.</span></span>
+<span class="src-line" id="L27"><a class="ln" href="#L27">27</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L28"><a class="ln" href="#L28">28</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">connectWithModes</span>(<span class="tok-id">string</span> <span class="tok-var">$sqlMode</span>): <span class="tok-id">mysqli</span></span>
+<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>    {</span>
+<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>        <span class="tok-var">$connection</span> = <span class="tok-id">self</span>::<span class="tok-id">connect</span>();</span>
+<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>        <span class="tok-var">$connection</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&quot;SET SESSION sql_mode = CONCAT_WS(&#039;,&#039;, NULLIF(@@SESSION.sql_mode, &#039;&#039;), NULLIF(&#039;&quot;</span> . <span class="tok-var">$connection</span>-&gt;<span class="tok-id">real_escape_string</span>(<span class="tok-var">$sqlMode</span>) . <span class="tok-str">&quot;&#039;, &#039;&#039;))&quot;</span>);</span>
+<span class="src-line" id="L32"><a class="ln" href="#L32">32</a></span>
+<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>        <span class="tok-kw">return</span> <span class="tok-var">$connection</span>;</span>
+<span class="src-line" id="L34"><a class="ln" href="#L34">34</a>    }</span>
+<span class="src-line" id="L35"><a class="ln" href="#L35">35</a></span>
+<span class="src-line" id="L36"><a class="ln" href="#L36">36</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L37"><a class="ln" href="#L37">37</a><span class="tok-com">     * The host, user, password, database and port of the server, in the order mysqli takes them.</span></span>
+<span class="src-line" id="L38"><a class="ln" href="#L38">38</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L39"><a class="ln" href="#L39">39</a><span class="tok-com">     * @return array{string, string, string, string, int}</span></span>
+<span class="src-line" id="L40"><a class="ln" href="#L40">40</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L41"><a class="ln" href="#L41">41</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">credentials</span>(): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L42"><a class="ln" href="#L42">42</a>    {</span>
+<span class="src-line" id="L43"><a class="ln" href="#L43">43</a>        <span class="tok-var">$endpoint</span> = <span class="tok-id">Testcontainers</span>::<span class="tok-id">run</span>(<span class="tok-id">MySqlRelease</span>::<span class="tok-id">fromEnvironment</span>())-&gt;<span class="tok-id">getData</span>(<span class="tok-id">Endpoint</span>::<span class="tok-kw">class</span>);</span>
+<span class="src-line" id="L44"><a class="ln" href="#L44">44</a></span>
+<span class="src-line" id="L45"><a class="ln" href="#L45">45</a>        <span class="tok-kw">return</span> [<span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">host</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">username</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">password</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">database</span>, <span class="tok-var">$endpoint</span>-&gt;<span class="tok-id">port</span>];</span>
+<span class="src-line" id="L46"><a class="ln" href="#L46">46</a>    }</span>
+<span class="src-line" id="L47"><a class="ln" href="#L47">47</a>}</span>
+<span class="src-line" id="L48"><a class="ln" href="#L48">48</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
