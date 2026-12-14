@@ -103,7 +103,7 @@ final class InsertProjection
         foreach ($rows as $index => $row) {
             $selects[] = $this->row($this->keys->settle($table, $strategies, $row, $computed), $table, $tableColumns) . sprintf($position, $index);
         }
-        return $this->keys->sequence(new WriteSelect(implode(' UNION ALL ', $selects)), $tableColumns, $before, $this->casts($table, $computed));
+        return $this->keys->sequence(new WriteSelect(implode(' UNION ALL ', $selects)), $tableColumns, $before, $this->casts($table, $computed), $this->keys->marked($this->relations, $table));
     }
 
     /**
@@ -184,7 +184,7 @@ final class InsertProjection
     }
 
     /**
-     * Returns the SELECT of one row.
+     * Returns the SELECT of one row, with whether the row's AUTO_INCREMENT key was generated.
      *
      * @param array<string, string> $provided
      * @param list<string> $tableColumns
@@ -207,11 +207,12 @@ final class InsertProjection
             $type = $types[$column] ?? null;
             $selects[] = $this->stored($expression, $column, $type, $provided !== null) . ' AS ' . $this->quoter->quote($column);
         }
-        return 'SELECT ' . implode(', ', $selects);
+        return 'SELECT ' . implode(', ', [...$selects, ...$this->keys->marking($this->keys->marked($this->relations, $table), $generated)]);
     }
 
     /**
-     * Returns the SELECT of the rows a query gives, read from a CTE that numbers its columns.
+     * Returns the SELECT of the rows a query gives, read from a CTE that numbers its columns, with whether each row's
+     * AUTO_INCREMENT key was generated.
      *
      * @param list<string> $tableColumns
      * @param list<string> $sourceColumns
@@ -248,6 +249,8 @@ final class InsertProjection
         if ($computed !== []) {
             $selects[] = 'ROW_NUMBER() OVER () AS ' . $this->quoter->quote(AutoIncrementKeys::POSITION);
         }
+        $marked = $this->keys->marked($this->relations, $table);
+        $selects = [...$selects, ...$this->keys->marking($marked, $starts)];
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
         $query = $source->slice($insert->querySpan);
         $rollup = array_filter($this->tokens->within($insert->querySpan), static fn (Token $token): bool => in_array($token->name, ['ROLLUP_SYM', 'WITH_ROLLUP_SYM'], true)) !== [];
@@ -255,7 +258,7 @@ final class InsertProjection
             'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceName,
             [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . ($rollup ? 'SELECT * FROM (' . $query . ') AS `__ztd_insert_query`' : $query) . ')'],
         );
-        return $this->keys->sequence($select, $tableColumns, $this->keys->before($this->relations, $table, $computed), $this->casts($table, $computed));
+        return $this->keys->sequence($select, $tableColumns, $this->keys->before($this->relations, $table, $computed), $this->casts($table, $computed), $marked);
     }
 
     /**

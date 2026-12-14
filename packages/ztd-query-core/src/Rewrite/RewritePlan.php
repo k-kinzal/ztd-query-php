@@ -7,6 +7,7 @@ namespace ZtdQuery\Rewrite;
 use RuntimeException;
 use ZtdQuery\Schema\ResultColumnOrigin;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 
 /**
  * Represents the rewrite outcome for a single SQL statement.
@@ -43,7 +44,7 @@ final class RewritePlan
      */
     private array $resultColumns;
 
-    private ?int $generatedKey;
+    private GeneratedKeys $generatedKeys;
 
     /**
      * @param string $sql Rewritten SQL.
@@ -52,7 +53,7 @@ final class RewritePlan
      * @param ReturningProjection|null $returningProjection Optional client-visible write projection.
      * @param AffectedRowsMode $affectedRowsMode Observable affected-row convention.
      * @param list<ResultColumnOrigin|null> $resultColumns The session table column each result column reads as it is, null for the others.
-     * @param int|null $generatedKey The first key the statement generates for the rows it inserts, or null when it generates none.
+     * @param GeneratedKeys $generatedKeys The generated key column whose keys the statement's rows tell, when it inserts into one.
      */
     public function __construct(
         string $sql,
@@ -61,7 +62,7 @@ final class RewritePlan
         ?ReturningProjection $returningProjection = null,
         AffectedRowsMode $affectedRowsMode = AffectedRowsMode::Changed,
         array $resultColumns = [],
-        ?int $generatedKey = null,
+        GeneratedKeys $generatedKeys = new GeneratedKeys(),
     ) {
         $this->sql = $sql;
         $this->kind = $kind;
@@ -69,7 +70,7 @@ final class RewritePlan
         $this->returningProjection = $returningProjection;
         $this->affectedRowsMode = $affectedRowsMode;
         $this->resultColumns = $resultColumns;
-        $this->generatedKey = $generatedKey;
+        $this->generatedKeys = $generatedKeys;
     }
 
     /**
@@ -150,12 +151,13 @@ final class RewritePlan
     }
 
     /**
-     * Answers the first key the statement generates for the rows it inserts, or null when it generates none.
+     * Answers the generated key column the statement inserts into, whose rows tell which keys were generated.
      *
-     * It is what MySQL's LAST_INSERT_ID() answers after the statement, when the statement inserts a row.
+     * Which key a row gets can depend on values only known when the statement runs, so the keys are read off the rows
+     * the statement produced ({@see GeneratedKeys::read()}). A plan that inserts into no such column has none.
      */
-    public function generatedKey(): ?int
+    public function generatedKeys(): GeneratedKeys
     {
-        return $this->generatedKey;
+        return $this->generatedKeys;
     }
 }

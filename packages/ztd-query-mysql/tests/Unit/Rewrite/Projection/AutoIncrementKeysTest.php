@@ -75,6 +75,48 @@ final class AutoIncrementKeysTest extends TestCase
         self::assertSame($select, $keys->sequence($select, ['id'], [], []));
     }
 
+    public function testSequenceMarksTheRowsWhoseKeyOfTheMarkedColumnIsGenerated(): void
+    {
+        $keys = new AutoIncrementKeys(new ShadowIdentityAllocator());
+        $select = new WriteSelect('SELECT 1 AS `id`, 0 AS `__ztd_generated`, 0 AS `__ztd_row`');
+
+        $computed = $keys->sequence($select, ['id'], ['id' => 0], [], 'id')->select;
+        $passed = $keys->sequence($select, ['id', 'v'], ['v' => 0], [], 'id')->select;
+
+        self::assertStringStartsWith('SELECT COALESCE(`__ztd_keys_given_id`, ', $computed);
+        self::assertStringContainsString(' AS `id`, (`__ztd_keys_given_id` IS NULL) AS `__ztd_generated` FROM (', $computed);
+        self::assertStringStartsWith('SELECT `id` AS `id`, COALESCE(`__ztd_keys_given_v`, ', $passed);
+        self::assertStringContainsString(' AS `v`, `__ztd_generated` AS `__ztd_generated` FROM (', $passed);
+    }
+
+    public function testMarkedAnswersTheAutoIncrementColumnOfATable(): void
+    {
+        $keys = new AutoIncrementKeys(new ShadowIdentityAllocator());
+        $parser = new MySqlSchemaParser();
+        $numbered = $parser->parse('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, v INT)');
+        $keyed = $parser->parse('CREATE TABLE k (id INT PRIMARY KEY)');
+        self::assertNotNull($numbered);
+        self::assertNotNull($keyed);
+        $relations = new ShadowRelations(['t' => TableContextBuilder::contextFromDefinition($numbered, []), 'k' => TableContextBuilder::contextFromDefinition($keyed, [])]);
+
+        self::assertSame(['id', null, null], [$keys->marked($relations, 't'), $keys->marked($relations, 'k'), $keys->marked($relations, 'missing')]);
+    }
+
+    public function testMarkerSelectsWhetherARowsKeyWasGenerated(): void
+    {
+        self::assertSame('1 AS `__ztd_generated`', (new AutoIncrementKeys(new ShadowIdentityAllocator()))->marker('1'));
+    }
+
+    public function testMarkingTellsWhetherTheRowsKeyWasGeneratedWhereTheTableHasAnAutoIncrementColumn(): void
+    {
+        $keys = new AutoIncrementKeys(new ShadowIdentityAllocator());
+
+        self::assertSame(
+            [['1 AS `__ztd_generated`'], ['0 AS `__ztd_generated`'], []],
+            [$keys->marking('id', ['id' => 4]), $keys->marking('id', []), $keys->marking(null, ['id' => 4])],
+        );
+    }
+
     public function testSequenceKeepsAGivenZeroUnderNoAutoValueOnZero(): void
     {
         $keys = new AutoIncrementKeys(new ShadowIdentityAllocator(), false);

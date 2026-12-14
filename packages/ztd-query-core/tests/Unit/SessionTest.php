@@ -95,6 +95,24 @@ final class SessionTest extends TestCase
         self::assertSame('42', $session->lastInsertId());
     }
 
+    public function testRememberGeneratedKeyReplacesTheKeyOfTheWriteBefore(): void
+    {
+        $session = new Session();
+        $session->rememberGeneratedKey(7);
+        $session->rememberGeneratedKey(null);
+
+        self::assertNull($session->generatedKey());
+    }
+
+    public function testGeneratedKeyAnswersTheKeyOfTheLastWriteAndNoneBeforeAnyWrite(): void
+    {
+        $session = new Session();
+        $none = $session->generatedKey();
+        $session->rememberGeneratedKey(7);
+
+        self::assertSame([null, 7], [$none, $session->generatedKey()]);
+    }
+
     public function testRegistryReturnsTheSuppliedVirtualCatalog(): void
     {
         $registry = new TableDefinitionRegistry();

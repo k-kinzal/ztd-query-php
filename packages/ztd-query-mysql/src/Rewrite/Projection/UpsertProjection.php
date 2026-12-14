@@ -64,8 +64,9 @@ final class UpsertProjection
      * @param list<string> $tableColumns
      * @param list<list<string>> $candidateKeys
      * @param array<string, ColumnDeclaration> $columnTypes Types by column, as the table holds them
+     * @param list<string> $carried Columns of the incoming rows that are not the table's, passed on as they are
      */
-    public function of(WriteSelect $incoming, InsertClause $insert, UpsertClause $upsert, string $table, array $tableColumns, array $candidateKeys, array $columnTypes = []): WriteSelect
+    public function of(WriteSelect $incoming, InsertClause $insert, UpsertClause $upsert, string $table, array $tableColumns, array $candidateKeys, array $columnTypes = [], array $carried = []): WriteSelect
     {
         if ($upsert->assignments === [] || $candidateKeys === []) {
             return $incoming;
@@ -74,7 +75,7 @@ final class UpsertProjection
         $existingAlias = $this->quoter->quote(self::EXISTING);
         $selects = array_map(
             fn (string $column): string => $incomingAlias . '.' . $this->quoter->quote($column) . ' AS ' . $this->quoter->quote($column),
-            $tableColumns,
+            [...$tableColumns, ...$carried],
         );
         $existing = 'FROM ' . $this->quoter->quote($table) . ' AS ' . $existingAlias . ' WHERE ' . $this->conflict($candidateKeys) . ' LIMIT 1';
         $codec = new UpsertMutationRow();
