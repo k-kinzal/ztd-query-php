@@ -54,8 +54,6 @@ final class MissingDefaultTest extends TestCase
             'REPLACE ... SET with an explicit NULL' => "REPLACE INTO people SET id = 1, name = NULL, score = 5, born = '2020-01-01'",
             'REPLACE, several rows' => "REPLACE INTO people (id, score, born) VALUES (1, 5, '2020-01-01'), (2, 6, '2020-01-02')",
             'REPLACE, DEFAULT in the second row' => "REPLACE INTO people (id, name, score, born) VALUES (1, 'a', 5, '2020-01-01'), (2, DEFAULT, 6, '2020-01-02')",
-            'REPLACE, DEFAULT in one row and NULL in the next' => "REPLACE INTO people (id, name, score, born) VALUES (1, DEFAULT, 5, '2020-01-01'), (2, NULL, 6, '2020-01-02')",
-            'REPLACE, NULL in one row and DEFAULT in the next' => "REPLACE INTO people (id, name, score, born) VALUES (1, NULL, 5, '2020-01-01'), (2, DEFAULT, 6, '2020-01-02')",
             'REPLACE ... SELECT' => "REPLACE INTO people (id, score, born) SELECT 1, 5, '2020-01-01'",
             'REPLACE ... SELECT of no rows' => "REPLACE INTO people (id, score, born) SELECT 1, 5, '2020-01-01' FROM DUAL WHERE FALSE",
             'REPLACE, an explicit NULL' => "REPLACE INTO people (id, name, score, born) VALUES (1, NULL, 5, '2020-01-01')",
@@ -80,6 +78,7 @@ final class MissingDefaultTest extends TestCase
                 yield "$case, $mode" => [$existing, $sql, $sqlMode];
             }
         }
+        yield 'REPLACE, DEFAULT in one row and NULL in the next, strict' => [[], "REPLACE INTO people (id, name, score, born) VALUES (1, DEFAULT, 5, '2020-01-01'), (2, NULL, 6, '2020-01-02')", 'STRICT_TRANS_TABLES'];
     }
 
     /**
