@@ -31,9 +31,16 @@ use ZtdQuery\Rewrite\QueryKind;
  * Checks rows (including multiplicity and NULL), affected counts, rejection reasons,
  * subsequent table reads, and physical isolation, including on rejected statements.
  * Unordered row bags are compared; result ordering is outside this target's contract.
+ * A refusal of a statement for its kind alone is accepted whatever the server does, as long as it leaves the session's
+ * tables as the fixtures left them; every other outcome must equal the server's.
  */
 final class BehaviorTarget implements ConnectionInterface
 {
+    /**
+     * The outcome of ZTD refusing a statement of a kind it does not simulate, which no native outcome can equal.
+     */
+    public const REFUSED_STATEMENT_KIND = ['error', 'refused-statement-kind'];
+
     private PDO $physical;
 
     /**
@@ -89,6 +96,7 @@ final class BehaviorTarget implements ConnectionInterface
         $native = $this->database('reference');
         $native->exec($fixtures);
         $native->exec('UPDATE items SET value = value WHERE 0 = 1');
+        $initial = $this->tables($native);
         $expected = $this->native($native, $sql);
         $state = $this->tables($native);
         $native = null;
@@ -105,10 +113,12 @@ final class BehaviorTarget implements ConnectionInterface
             $this->execute($executor, $fixtures);
             $this->physical->exec('UPDATE items SET value = value WHERE 0 = 1');
             $actual = $this->virtual($executor, $sql);
-            if (!$stable) {
+            $refused = $actual === self::REFUSED_STATEMENT_KIND;
+            if ($refused) {
+                $state = $initial;
+            } elseif (!$stable) {
                 return;
-            }
-            if ($expected !== $actual) {
+            } elseif ($expected !== $actual) {
                 throw new Error($context . "\nNative and ZTD outcomes differ.\nExpected: " . var_export($expected, true) . "\nActual: " . var_export($actual, true));
             }
             foreach (array_unique(['items', ...array_keys($state)]) as $table) {
@@ -188,10 +198,14 @@ final class BehaviorTarget implements ConnectionInterface
     /**
      * Compare narrowly identified domain failures; every other native error keeps its identity.
      * Unknown ZTD rejections retain their exception class and message and cannot match native errors.
+     * A refusal of a statement for its kind alone is named apart, so that verify() can accept it without comparing it.
      */
     public function rejection(Throwable $failure): string
     {
         for ($cause = $failure; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof UnsupportedSqlException && $cause->refusesStatementKind()) {
+                return self::REFUSED_STATEMENT_KIND[1];
+            }
             if ($cause instanceof DuplicateKeyException) {
                 return 'unique';
             }

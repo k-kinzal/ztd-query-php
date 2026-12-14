@@ -50,4 +50,21 @@ final class UnsupportedSqlExceptionTest extends TestCase
         self::assertSame('Unsupported', $exception->getCategory());
     }
 
+    public function testOfStatementKindRefusesTheStatementForItsKind(): void
+    {
+        $exception = UnsupportedSqlException::ofStatementKind('GRANT SELECT ON users TO admin');
+
+        self::assertSame('GRANT SELECT ON users TO admin', $exception->getSql());
+        self::assertSame('Statement type not supported', $exception->getCategory());
+        self::assertSame('ZTD Write Protection: Statement type not supported SQL statement.', $exception->getMessage());
+        self::assertTrue($exception->refusesStatementKind());
+    }
+
+    public function testRefusesStatementKindIsFalseForAnyOtherCategory(): void
+    {
+        self::assertFalse((new UnsupportedSqlException('SELECT 1; SELECT 2', 'Multi-statement'))->refusesStatementKind());
+        self::assertFalse((new UnsupportedSqlException('SELECT', 'Empty or unparseable'))->refusesStatementKind());
+        self::assertFalse((new UnsupportedSqlException('INSERT INTO t SELECT 1', 'Statement type not supported by transformer'))->refusesStatementKind());
+        self::assertFalse((new UnsupportedSqlException('sql'))->refusesStatementKind());
+    }
 }

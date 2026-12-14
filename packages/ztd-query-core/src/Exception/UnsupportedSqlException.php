@@ -16,6 +16,9 @@ use Throwable;
  */
 final class UnsupportedSqlException extends SimulationException
 {
+    /** @var string The category of a statement whose kind ZTD does not simulate at all */
+    private const STATEMENT_KIND = 'Statement type not supported';
+
     /** @var string The statement being refused, as written */
     private string $sql;
 
@@ -32,6 +35,31 @@ final class UnsupportedSqlException extends SimulationException
         parent::__construct(sprintf('ZTD Write Protection: %s SQL statement.', $category), 0, $previous);
         $this->sql = $sql;
         $this->category = $category;
+    }
+
+    /**
+     * Refuses a statement of a kind ZTD does not simulate at all, such as GRANT or CREATE VIEW.
+     *
+     * Such a statement is refused whatever it says, as opposed to a statement of a kind ZTD
+     * simulates that is written in a way ZTD cannot simulate.
+     *
+     * @param string $sql The statement being refused, as written
+     *
+     * @return self The refusal, of category `Statement type not supported`
+     */
+    public static function ofStatementKind(string $sql): self
+    {
+        return new self($sql, self::STATEMENT_KIND);
+    }
+
+    /**
+     * Answers whether the statement is refused for its kind alone, which ZTD does not simulate at all.
+     *
+     * @return bool True for a refusal made by ofStatementKind(), false for any other reason
+     */
+    public function refusesStatementKind(): bool
+    {
+        return $this->category === self::STATEMENT_KIND;
     }
 
     /**
