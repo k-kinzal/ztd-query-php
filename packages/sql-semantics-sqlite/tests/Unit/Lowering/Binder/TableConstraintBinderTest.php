@@ -6,8 +6,13 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\FromBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableConstraintBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Platform;
@@ -18,6 +23,12 @@ use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\Span;
 
 #[CoversClass(TableConstraintBinder::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(CteBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(Platform::class)]
 final class TableConstraintBinderTest extends TestCase
 {
     public function testExtractDefaultReturnsLiteralAndExpressionText(): void

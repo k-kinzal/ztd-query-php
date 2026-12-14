@@ -6,11 +6,13 @@ namespace Tests\Unit\Schema;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Schema\UniqueConstraint;
 use SqlSemantics\Span;
 
 #[CoversClass(UniqueConstraint::class)]
+#[UsesClass(Span::class)]
 #[Small]
 final class UniqueConstraintTest extends TestCase
 {

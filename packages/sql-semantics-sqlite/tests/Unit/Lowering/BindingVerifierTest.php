@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use SqlSemantics\Binding\QueryScope;
@@ -13,14 +14,49 @@ use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisContext;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
+use SqlSemantics\Platform\Sqlite\Lowering\Analyzer;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\DmlClauseBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\FromBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
 use SqlSemantics\Platform\Sqlite\Lowering\BindingVerifier;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
+use SqlSemantics\Platform\Sqlite\Lowering\ProductionLedger;
+use SqlSemantics\Platform\Sqlite\Lowering\Productions;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\Sqlite\Platform;
 use SqlSemantics\Platform\Sqlite\Semantics;
+use SqlSemantics\Platform\Sqlite\Statement;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Span;
 use SqlSemantics\StatementAnalysis;
 use SqlSemantics\StatementKind;
 
 #[CoversClass(BindingVerifier::class)]
+#[UsesClass(AnalysisContext::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(Analyzer::class)]
+#[UsesClass(CteBinder::class)]
+#[UsesClass(DmlClauseBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(ProductionLedger::class)]
+#[UsesClass(Productions::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(Platform::class)]
+#[UsesClass(Semantics::class)]
+#[UsesClass(Statement::class)]
 final class BindingVerifierTest extends TestCase
 {
     public function testVerifyAcceptsValidAnalyzedStatement(): void

@@ -6,6 +6,7 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
@@ -13,13 +14,20 @@ use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DmlClauseBinder;
+use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Span;
 
 #[CoversClass(DmlClauseBinder::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(Platform::class)]
 final class DmlClauseBinderTest extends TestCase
 {
     public function testBuildInsertClauseCapturesValuesSetQueryAndUpsert(): void

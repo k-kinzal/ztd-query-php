@@ -25,6 +25,15 @@ use SqlSemantics\TypeHint;
 
 #[CoversClass(ConstraintAlteration::class)]
 #[UsesClass(CatalogReducer::class)]
+#[UsesClass(QualifiedName::class)]
+#[UsesClass(CheckConstraint::class)]
+#[UsesClass(ColumnDeclaration::class)]
+#[UsesClass(ForeignKeyConstraint::class)]
+#[UsesClass(SchemaEffect::class)]
+#[UsesClass(TableDeclaration::class)]
+#[UsesClass(Span::class)]
+#[UsesClass(TypeHint::class)]
+#[UsesClass(UniqueConstraint::class)]
 #[Small]
 final class ConstraintAlterationTest extends TestCase
 {
