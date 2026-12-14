@@ -6,12 +6,15 @@ namespace Tests\Unit\Binding;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Span;
 
 #[CoversClass(CteDefinition::class)]
+#[UsesClass(RowShape::class)]
+#[UsesClass(Span::class)]
 #[Small]
 final class CteDefinitionTest extends TestCase
 {

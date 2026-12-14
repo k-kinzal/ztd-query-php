@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder\Ddl;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\AlterTableChanges;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\TableConstraintBinder;
+use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\ColumnDeclaration;
@@ -18,6 +23,13 @@ use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(AlterTableChanges::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(TableConstraintBinder::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(Platform::class)]
+#[UsesClass(ColumnAttributes::class)]
 final class AlterTableChangesTest extends TestCase
 {
     public function testAddColumnConstraintsRecordsInlineKeysReferencesAndChecks(): void

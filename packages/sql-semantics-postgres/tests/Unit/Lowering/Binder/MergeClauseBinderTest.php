@@ -6,16 +6,23 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Clause\MergeActionKind;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlClauseBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\MergeClauseBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Span;
 
 #[CoversClass(MergeClauseBinder::class)]
+#[UsesClass(DmlClauseBinder::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(NameCodec::class)]
 final class MergeClauseBinderTest extends TestCase
 {
     public function testBuildMergeClauseExtractsSourceOnAndWhenClauses(): void

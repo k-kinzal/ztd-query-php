@@ -54,6 +54,29 @@ final class RowConstraints
     }
 
     /**
+     * Answers why a row leaves null in a column the table will not take one in, or null when it does not.
+     *
+     * A null the statement writes is refused first; then a null in a column the statement leaves out, or writes
+     * DEFAULT to, and that has no default, which is refused as omitted. That is the order MySQL reports them in.
+     *
+     * @param Row $row Row that would be written
+     * @param list<string> $omittedColumns Columns without a default that the statement leaves out or writes DEFAULT to
+     *
+     * @return NotNullViolationException|null The refusal, or null when the row leaves no such column null
+     */
+    public function nullRefusal(array $row, array $omittedColumns = []): ?NotNullViolationException
+    {
+        $omitted = array_fill_keys($omittedColumns, true);
+        $written = $this->nullColumn(array_diff_key($row, $omitted));
+        if ($written !== null) {
+            return new NotNullViolationException($this->sql, $this->tableName, $written, $row);
+        }
+        $leftOut = $this->nullColumn(array_intersect_key($row, $omitted));
+
+        return $leftOut === null ? null : new NotNullViolationException($this->sql, $this->tableName, $leftOut, $row, omitted: true);
+    }
+
+    /**
      * Answers the first column that cannot be null and that a row writes as null.
      *
      * Columns are taken in the order the table declares them as not null,

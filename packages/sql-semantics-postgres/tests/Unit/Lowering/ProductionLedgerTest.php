@@ -7,6 +7,7 @@ namespace Tests\Unit\Lowering;
 use function count;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Contract\ProductionRole;
@@ -14,6 +15,7 @@ use SqlSemantics\Platform\PostgreSql\Lowering\ProductionLedger;
 use SqlSemantics\Platform\PostgreSql\Lowering\Productions;
 
 #[CoversClass(ProductionLedger::class)]
+#[UsesClass(Productions::class)]
 final class ProductionLedgerTest extends TestCase
 {
     public function testRolesCoversEveryProduction(): void

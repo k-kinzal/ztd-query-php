@@ -6,25 +6,53 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
+use SqlSemantics\Platform\MySql\Contract\SearchPath;
 use SqlSemantics\Platform\MySql\Lowering\Binder\CteBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\ExprClauseBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\FromBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\LegacySelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\SelectItemBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(CteBinder::class)]
+#[UsesClass(AnalysisContext::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(SearchPath::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(ExprClauseBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(LegacySelectBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(SelectItemBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(Platform::class)]
 final class CteBinderTest extends TestCase
 {
     public function testBindWithClauseRegistersCteInScope(): void
