@@ -12,6 +12,7 @@ use SqlCatalog\Core\Catalog\Catalog;
 use SqlCatalog\Core\Catalog\CatalogEntry;
 use SqlCatalog\Core\Catalog\Finding;
 use SqlCatalog\Core\Catalog\FindingRule;
+use SqlCatalog\Core\Catalog\ParameterSet;
 use SqlCatalog\Core\Catalog\Resolution;
 use SqlCatalog\Core\Catalog\Severity;
 use SqlCatalog\Core\Catalog\StatementPart;
@@ -41,6 +42,7 @@ use SqlCatalog\Reporter\Html\StatementRow;
 #[UsesClass(FindingRule::class)]
 #[UsesClass(HtmlText::class)]
 #[UsesClass(Palette::class)]
+#[UsesClass(ParameterSet::class)]
 #[UsesClass(ReportSite::class)]
 #[UsesClass(Resolution::class)]
 #[UsesClass(Scope::class)]
@@ -109,6 +111,20 @@ final class StatementRowTest extends TestCase
             '<span class="chip tone-danger" title="The values were followed to runtime input, so the text cannot be fixed.">external-input</span><span class="chip '
                 . 'tone-danger" title="The most serious finding on this statement">high</span>',
             (new StatementRow(formatter: \SqlCatalog\Facade\Builtins::sqlFormatter()))->meta($site, '', $entry, ['file', 'function', 'tables']),
+        );
+    }
+
+    public function testMetaCountsTheValueSetsOnlyWhenThereIsMoreThanOne(): void
+    {
+        $one = new CatalogEntry('a1', StatementKind::Select, TextPattern::fromText('SELECT ?'), [], [], new CallSite('a.php', 4, '{main}', 'pdo.prepare'), [], parameterSets: [new ParameterSet([null])]);
+        $two = new CatalogEntry('a2', StatementKind::Select, TextPattern::fromText('SELECT ?'), [], [], new CallSite('a.php', 4, '{main}', 'pdo.prepare'), [], parameterSets: [new ParameterSet([null]), new ParameterSet([null])]);
+        $site = new ReportSite(new Catalog([$one, $two]), formatter: \SqlCatalog\Facade\Builtins::sqlFormatter());
+        $row = new StatementRow(formatter: \SqlCatalog\Facade\Builtins::sqlFormatter());
+
+        self::assertSame('', $row->meta($site, '', $one, ['file']));
+        self::assertSame(
+            '<span class="chip chip-ghost" title="The statement is executed with different combinations of values; its page lists them">2 value sets</span>',
+            $row->meta($site, '', $two, ['file']),
         );
     }
 

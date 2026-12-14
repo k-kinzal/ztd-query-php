@@ -16,6 +16,7 @@ use SqlCatalog\Reporter\Html\SqlFormatter;
 use SqlCatalog\Reporter\Html\SqlHighlighter;
 use SqlCatalog\Reporter\Html\StatementList;
 use SqlCatalog\Reporter\Html\TableName;
+use SqlCatalog\Reporter\Html\Value\ValueCandidates;
 
 /**
  * One statement, with everything the analysis established about it.
@@ -23,7 +24,8 @@ use SqlCatalog\Reporter\Html\TableName;
  * The statement comes first and largest, laid out a clause per line, because
  * it is what the reader came for. Around it are the facts that decide what
  * to do about it: where it is issued and through what, what it names, what
- * is bound to it, and what the analyzer could not settle. The other
+ * is bound to it, the values it is executed with, and what the analyzer
+ * could not settle. The other
  * statements of the same function and on the same table are listed last,
  * so the reading can continue without going back.
  *
@@ -51,6 +53,8 @@ final class StatementPage
 
     private Palette $palette;
 
+    private ValueCandidates $candidates;
+
     /**
      * Wires the page to the rendering it is written with.
      */
@@ -60,12 +64,14 @@ final class StatementPage
         ?SqlFormatter $formatter = null,
         ?StatementList $list = null,
         ?Palette $palette = null,
+        ?ValueCandidates $candidates = null,
     ) {
         $this->text = $text ?? new HtmlText();
         $this->sql = $sql ?? new SqlHighlighter($this->text);
         $this->formatter = $formatter ?? new SqlFormatter();
         $this->list = $list ?? new StatementList($this->text);
         $this->palette = $palette ?? new Palette();
+        $this->candidates = $candidates ?? new ValueCandidates($this->text);
     }
 
     /**
@@ -84,6 +90,7 @@ final class StatementPage
             . ($entry->placeholders === []
                 ? $this->facts($site, $entry)
                 : '<div class="split">' . $this->facts($site, $entry) . $this->values($entry) . '</div>')
+            . $this->candidates->render($entry)
             . $this->findings($entry)
             . $this->related($site, $page, $entry);
     }
@@ -189,7 +196,7 @@ final class StatementPage
             ['Search', $entry->searchClosed()
                 ? '<span class="muted">closed: every dependency was followed to its end</span>'
                 : '<span class="muted">left open: candidates or dependencies remain unknown</span>'],
-            ['Reachability', '<span class="muted">not assessed: both branches are retained, including constant conditions</span>'],
+            ['Reachability', '<span class="muted">not assessed: a branch is dropped only when the source fixes its condition</span>'],
             ['Tables', $tables === '' ? '<span class="none">none named</span>' : $tables],
             ['Kind', $this->text->chip(strtoupper($entry->kind->value), $this->palette->kind($entry->kind->value))],
             ['Identifier', '<code>' . $this->text->escape($entry->id) . '</code> <span class="muted">stable across runs while the statement is unchanged</span>'],
@@ -230,7 +237,7 @@ final class StatementPage
             ? '<span class="none">unbound</span>'
             : ($value->isResolved()
                 ? '<code>' . $this->text->escape($value->display()) . '</code>'
-                : '<span class="muted">' . $this->text->escape($this->openValue($value->origins)) . '</span>');
+                : '<span class="muted">' . $this->text->escape($this->openValue($value->origins, $value->expressions)) . '</span>');
 
         return '<tr><td class="tight"><code>' . $this->text->escape($placeholder->token) . '</code></td>'
             . '<td class="tight"><code>' . $this->text->escape($value === null ? '?' : $value->type) . '</code></td>'
@@ -241,10 +248,13 @@ final class StatementPage
      * How a value that did not resolve to a set of alternatives is described.
      *
      * @param list<string> $origins
+     * @param list<string> $expressions The PHP expressions the value is read from
      */
-    public function openValue(array $origins): string
+    public function openValue(array $origins, array $expressions = []): string
     {
-        return $origins === [] ? 'not pinned down' : 'not pinned down: ' . implode(', ', $origins);
+        $described = $origins === [] ? 'not pinned down' : 'not pinned down: ' . implode(', ', $origins);
+
+        return $expressions === [] ? $described : $described . ', read from ' . implode(', ', $expressions);
     }
 
     /**

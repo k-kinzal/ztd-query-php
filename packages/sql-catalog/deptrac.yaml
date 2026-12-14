@@ -16,6 +16,10 @@ deptrac:
       collectors:
         - type: classLike
           value: '^SqlCatalog\\Cli\\.*'
+    - name: Deriver
+      collectors:
+        - type: classLike
+          value: '^Deriver\\.*'
     - name: PhpParser
       collectors:
         - type: classLike
@@ -101,18 +105,19 @@ deptrac:
         - type: classLike
           value: '^SqlFormatter\\Platform\\Sqlite\\.*'
   ruleset:
-    Core: [PhpParser]
-    Facade: [Core, Yaml, ExtensionPdo, ExtensionMysqli, ExtensionDoctrine, ExtensionLaravel, ExtensionWordPress, ReporterJson, ReporterText, ReporterHtml, PlatformMySql, PlatformPostgreSql, PlatformSqlite]
+    Core: [PhpParser, Deriver]
+    Facade: [Core, Deriver, Yaml, ExtensionPdo, ExtensionMysqli, ExtensionDoctrine, ExtensionLaravel, ExtensionWordPress, ReporterJson, ReporterText, ReporterHtml, PlatformMySql, PlatformPostgreSql, PlatformSqlite]
     Cli: [Core, Facade]
+    Deriver: []
     PhpParser: []
     Yaml: []
     FormatterCore: []
     ParserCore: []
-    ExtensionPdo: [Core, PhpParser]
-    ExtensionMysqli: [Core, PhpParser]
-    ExtensionDoctrine: [Core, PhpParser]
-    ExtensionLaravel: [Core, PhpParser]
-    ExtensionWordPress: [Core, PhpParser]
+    ExtensionPdo: [Core, PhpParser, Deriver]
+    ExtensionMysqli: [Core, PhpParser, Deriver]
+    ExtensionDoctrine: [Core, PhpParser, Deriver]
+    ExtensionLaravel: [Core, PhpParser, Deriver]
+    ExtensionWordPress: [Core, PhpParser, Deriver]
     ReporterJson: [Core]
     ReporterText: [Core]
     ReporterHtml: [Core, FormatterCore]

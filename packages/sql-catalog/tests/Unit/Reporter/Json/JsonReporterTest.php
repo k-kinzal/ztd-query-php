@@ -13,6 +13,7 @@ use SqlCatalog\Core\Catalog\AnalysisProblem;
 use SqlCatalog\Core\Catalog\CallSite;
 use SqlCatalog\Core\Catalog\Catalog;
 use SqlCatalog\Core\Catalog\CatalogEntry;
+use SqlCatalog\Core\Catalog\ParameterSet;
 use SqlCatalog\Core\Catalog\Placeholder;
 use SqlCatalog\Core\Catalog\ValueDomain;
 use SqlCatalog\Core\Reporter\CatalogArtifacts;
@@ -29,28 +30,18 @@ use SqlCatalog\Reporter\Json\JsonReporter;
 #[UsesClass(CallSite::class)]
 #[UsesClass(Catalog::class)]
 #[UsesClass(CatalogEntry::class)]
+#[UsesClass(ParameterSet::class)]
 #[UsesClass(Placeholder::class)]
 #[UsesClass(ValueDomain::class)]
 #[UsesClass(CatalogArtifacts::class)]
 #[UsesClass(LiteralText::class)]
 #[UsesClass(TextPattern::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\CallEvaluator::class)]
 #[UsesClass(\SqlCatalog\Core\Analysis\EntryFactory::class)]
 #[UsesClass(\SqlCatalog\Core\Analysis\EvaluationBudget::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ExpressionEvaluator::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ExternalInput::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\FunctionScope::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Interpreter::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\QueryRecord::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ReferenceEvaluator::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\SinkMatcher::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\StatementRecorder::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ValueBinder::class)]
 #[UsesClass(\SqlCatalog\Core\Catalog\EntryIdentity::class)]
 #[UsesClass(\SqlCatalog\Core\Catalog\Finding::class)]
 #[UsesClass(\SqlCatalog\Core\Catalog\FindingRule::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\Domain::class)]
-#[UsesClass(\SqlCatalog\Core\Evaluation\Environment::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\LiteralTerm::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\OpaqueTerm::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\PatternTerm::class)]
@@ -61,7 +52,6 @@ use SqlCatalog\Reporter\Json\JsonReporter;
 #[UsesClass(\SqlCatalog\Extension\Pdo\PdoExtension::class)]
 #[UsesClass(\SqlCatalog\Core\Extension\SinkSpec::class)]
 #[UsesClass(\SqlCatalog\Core\Php\FunctionShape::class)]
-#[UsesClass(\SqlCatalog\Core\Php\NodeText::class)]
 #[UsesClass(\SqlCatalog\Core\Php\ParameterShape::class)]
 #[UsesClass(\SqlCatalog\Core\Php\ParsedFile::class)]
 #[UsesClass(\SqlCatalog\Core\Php\ProgramIndex::class)]
@@ -81,36 +71,10 @@ use SqlCatalog\Reporter\Json\JsonReporter;
 #[UsesClass(\SqlCatalog\Core\Evaluation\ArrayTerm::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\ObjectTerm::class)]
 #[UsesClass(\SqlCatalog\Core\Sql\PlaceholderRef::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\SinkFinder::class)]
 #[UsesClass(\SqlCatalog\Core\Catalog\Resolution::class)]
 #[UsesClass(\SqlCatalog\Extension\WordPress\WordPressExtension::class)]
 #[UsesClass(\SqlCatalog\Core\Php\SyntaxException::class)]
-#[UsesClass(\SqlCatalog\Core\Php\DeclaredGlobals::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ConstantReader::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Binding::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\CalleeReturns::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\CallerIndex::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Callers::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Deriver::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\EntryBinder::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\FreeNames::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\ModifiedNames::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\PropertyWrites::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\SliceExecutor::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\Arrival::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\AssignmentSteps::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\BackwardSlicer::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\LoopPasses::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\Pending::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\SliceStep::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Solution::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\SourceTree::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\CallerSet::class)]
 #[UsesClass(\SqlCatalog\Core\Analysis\FunctionModel\Registry::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\BuiltinCallModel::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Effect\WriteEffects::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Effect\ReferenceEffects::class)]
-#[UsesClass(\SqlCatalog\Core\Extension\Model\CallContext::class)]
 final class JsonReporterTest extends TestCase
 {
     public function testNameIsHowTheCommandLineSelectsIt(): void
@@ -133,6 +97,27 @@ final class JsonReporterTest extends TestCase
                 . ' $s = $d->prepare("SELECT id FROM users WHERE id = ?"); $s->execute([7]);'
                 . ' $d->query("SELECT " . $_GET["x"]); $d->query("SELECT * FROM " . $t); }',
             'broken.php' => '<?php function {',
+        ]);
+        $reporter = new JsonReporter();
+        $document = json_decode((string) $reporter->render($catalog)->get(JsonReporter::FILE), false, 64, JSON_THROW_ON_ERROR);
+
+        $result = (new Validator())->validate($document, $reporter->schema());
+
+        self::assertNull($result->error());
+    }
+
+    /**
+     * @throws JsonException
+     */
+    public function testTheSchemaAcceptsValueCandidatesThatArePartlyKnown(): void
+    {
+        $catalog = (new Analyzer())->analyzeSource([
+            'a.php' => '<?php function f(PDO $d, int $id, array $ids, bool $active): void {'
+                . ' $sql = "SELECT id FROM users WHERE id = ?"; $params = [$id];'
+                . ' if ($active) { $sql .= " AND status = ?"; $params[] = "active"; }'
+                . ' $s = $d->prepare($sql); $s->execute($params);'
+                . ' $t = $d->prepare("SELECT id FROM users WHERE a = ? AND b = ?"); $t->execute($ids);'
+                . ' $u = $d->prepare("SELECT id FROM users WHERE a = ?"); $u->execute([1, 2]); }',
         ]);
         $reporter = new JsonReporter();
         $document = json_decode((string) $reporter->render($catalog)->get(JsonReporter::FILE), false, 64, JSON_THROW_ON_ERROR);
@@ -188,9 +173,9 @@ final class JsonReporterTest extends TestCase
         self::assertSame(
             '{' . "\n"
             . '    "$schema": "catalog-schema.json",' . "\n"
-            . '    "version": 2,' . "\n"
+            . '    "version": 3,' . "\n"
             . '    "analysis": {' . "\n"
-            . '        "conditions": "not-evaluated",' . "\n"
+            . '        "conditions": "fixed-only",' . "\n"
             . '        "reachability": "not-assessed"' . "\n"
             . '    },' . "\n"
             . '    "summary": {' . "\n"
@@ -217,9 +202,7 @@ final class JsonReporterTest extends TestCase
             . '                "function": "f",' . "\n"
             . '                "sink": "pdo.prepare"' . "\n"
             . '            },' . "\n"
-            . '            "through": [' . "\n"
-            . '                "f"' . "\n"
-            . '            ],' . "\n"
+            . '            "through": [],' . "\n"
             . '            "placeholders": [' . "\n"
             . '                {' . "\n"
             . '                    "token": "?",' . "\n"
@@ -231,8 +214,26 @@ final class JsonReporterTest extends TestCase
             . '                            7' . "\n"
             . '                        ],' . "\n"
             . '                        "exhaustive": true,' . "\n"
-            . '                        "origins": []' . "\n"
+            . '                        "origins": [],' . "\n"
+            . '                        "expressions": []' . "\n"
             . '                    }' . "\n"
+            . '                }' . "\n"
+            . '            ],' . "\n"
+            . '            "parameterSets": [' . "\n"
+            . '                {' . "\n"
+            . '                    "values": [' . "\n"
+            . '                        {' . "\n"
+            . '                            "type": "int",' . "\n"
+            . '                            "values": [' . "\n"
+            . '                                7' . "\n"
+            . '                            ],' . "\n"
+            . '                            "exhaustive": true,' . "\n"
+            . '                            "origins": [],' . "\n"
+            . '                            "expressions": []' . "\n"
+            . '                        }' . "\n"
+            . '                    ],' . "\n"
+            . '                    "complete": true,' . "\n"
+            . '                    "extra": 0' . "\n"
             . '                }' . "\n"
             . '            ],' . "\n"
             . '            "findings": []' . "\n"
@@ -290,11 +291,63 @@ final class JsonReporterTest extends TestCase
         $placeholder = new Placeholder(':id', 0, 'id', new ValueDomain('int', [1], true, []));
         $node = (new JsonReporter())->placeholderToArray($placeholder);
         self::assertSame(':id', $node['token']);
-        self::assertSame(['type' => 'int', 'values' => [1], 'exhaustive' => true, 'origins' => []], $node['value']);
+        self::assertSame(['type' => 'int', 'values' => [1], 'exhaustive' => true, 'origins' => [], 'expressions' => []], $node['value']);
     }
 
     public function testPlaceholderToArrayReportsAnUnboundParameter(): void
     {
         self::assertNull((new JsonReporter())->placeholderToArray(new Placeholder('?', 0, null, null))['value']);
+    }
+
+    public function testEntryToArrayCarriesTheValueCandidatesApartFromThePlaceholders(): void
+    {
+        $catalog = (new Analyzer())->analyzeSource([
+            'a.php' => '<?php function f(PDO $d, int $id, bool $active) {'
+                . ' $sql = "SELECT id FROM users WHERE id = ?"; $params = [$id];'
+                . ' if ($active) { $sql .= " AND status = ?"; $params[] = "active"; }'
+                . ' $s = $d->prepare($sql); $s->execute($params); }',
+        ]);
+        $reporter = new JsonReporter();
+        $nodes = array_map(static fn (CatalogEntry $entry): array => $reporter->entryToArray($entry), $catalog->entries());
+        $sets = array_combine(array_column($nodes, 'sql'), array_column($nodes, 'parameterSets'));
+        $id = ['type' => 'int', 'values' => [], 'exhaustive' => false, 'origins' => ['parameter'], 'expressions' => ['$id']];
+        $active = ['type' => 'string', 'values' => ['active'], 'exhaustive' => true, 'origins' => [], 'expressions' => []];
+
+        self::assertSame(
+            [
+                'SELECT id FROM users WHERE id = ? AND status = ?' => [['values' => [$id, $active], 'complete' => true, 'extra' => 0]],
+                'SELECT id FROM users WHERE id = ?' => [['values' => [$id], 'complete' => true, 'extra' => 0]],
+            ],
+            $sets,
+        );
+    }
+
+    public function testParameterSetToArrayCarriesEveryValueInPlaceholderOrder(): void
+    {
+        $set = new ParameterSet([new ValueDomain('string', ['a', 'b'], true, []), null], false, 2);
+
+        self::assertSame(
+            [
+                'values' => [['type' => 'string', 'values' => ['a', 'b'], 'exhaustive' => true, 'origins' => [], 'expressions' => []], null],
+                'complete' => false,
+                'extra' => 2,
+            ],
+            (new JsonReporter())->parameterSetToArray($set),
+        );
+    }
+
+    public function testValueToArrayCarriesTheExpressionsAnOpenValueIsReadFrom(): void
+    {
+        $value = new ValueDomain('int', [0], false, ['external', 'parameter'], ["\$_GET['id']", '$id']);
+
+        self::assertSame(
+            ['type' => 'int', 'values' => [0], 'exhaustive' => false, 'origins' => ['external', 'parameter'], 'expressions' => ["\$_GET['id']", '$id']],
+            (new JsonReporter())->valueToArray($value),
+        );
+    }
+
+    public function testValueToArrayReportsNothingBound(): void
+    {
+        self::assertNull((new JsonReporter())->valueToArray(null));
     }
 }

@@ -14,24 +14,16 @@ use SqlCatalog\Extension\Laravel\LaravelExtension;
 
 #[CoversClass(LaravelExtension::class)]
 #[UsesClass(SinkSpec::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\FreeNames::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\ModifiedNames::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Objects\CallbackEffects::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\SliceExecutor::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\AssignmentSteps::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\BackwardSlicer::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\LoopPasses::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\SourceTree::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\EvaluationBudget::class)]
-#[UsesClass(\SqlCatalog\Extension\Laravel\BuilderCalls::class)]
-#[UsesClass(\SqlCatalog\Extension\Laravel\BuilderQueries::class)]
-#[UsesClass(\SqlCatalog\Extension\Laravel\CallModel::class)]
-#[UsesClass(\SqlCatalog\Extension\Laravel\CallbackModel::class)]
+#[UsesClass(\SqlCatalog\Core\Analysis\Sink\SinkCall::class)]
 #[UsesClass(\SqlCatalog\Core\Extension\Model\ModelContext::class)]
 #[UsesClass(\SqlCatalog\Core\Extension\Model\ModelSet::class)]
-#[UsesClass(\SqlCatalog\Core\Php\DeclaredGlobals::class)]
-#[UsesClass(\SqlCatalog\Core\Php\NodeText::class)]
 #[UsesClass(\SqlCatalog\Core\Php\ProgramIndex::class)]
+#[UsesClass(\SqlCatalog\Core\Sql\Dialects::class)]
+#[UsesClass(\SqlCatalog\Extension\Laravel\BuilderCompiler::class)]
+#[UsesClass(\SqlCatalog\Extension\Laravel\ModelMetadata::class)]
+#[UsesClass(\SqlCatalog\Extension\Laravel\Plan\BuilderCall::class)]
+#[UsesClass(\SqlCatalog\Extension\Laravel\Plan\CallRole::class)]
+#[UsesClass(\SqlCatalog\Extension\Laravel\Plan\Registrations::class)]
 final class LaravelExtensionTest extends TestCase
 {
     public function testNameIsHowTheCommandLineSelectsIt(): void
@@ -125,18 +117,23 @@ final class LaravelExtensionTest extends TestCase
     {
         self::assertSame([], (new LaravelExtension(\SqlCatalog\Facade\Builtins::dialects()))->globals());
     }
-    public function testModelsRegistersLaravelSemanticsThroughTheOptionalContract(): void
+    public function testModelsRegistersTheBuilderPlansTheirStateAndTheCompiler(): void
     {
-        $index = new \SqlCatalog\Core\Php\ProgramIndex();
-        $budget = new \SqlCatalog\Core\Analysis\EvaluationBudget();
-        $names = new \SqlCatalog\Core\Analysis\Derivation\FreeNames();
-        $modified = new \SqlCatalog\Core\Analysis\Derivation\ModifiedNames($names);
-        $callbacks = new \SqlCatalog\Core\Analysis\Derivation\Objects\CallbackEffects(new \SqlCatalog\Core\Analysis\Derivation\Slice\BackwardSlicer(new \SqlCatalog\Core\Analysis\Derivation\SourceTree([]), $budget, $names, $modified), new \SqlCatalog\Core\Analysis\Derivation\SliceExecutor(new \SqlCatalog\Core\Php\DeclaredGlobals(), new \SqlCatalog\Core\Php\TypeReader(), $modified, new \SqlCatalog\Core\Php\NodeText(), $budget));
-        $context = new \SqlCatalog\Core\Extension\Model\ModelContext($index, $callbacks, 'sqlite');
+        $context = new \SqlCatalog\Core\Extension\Model\ModelContext(new \SqlCatalog\Core\Php\ProgramIndex(), \Deriver\Deriver::prepare(new \Deriver\Deriver\Sources\Sources([new \Deriver\Deriver\Sources\Source('a.php', '<?php')]))->declarations(), 'sqlite');
         $models = (new LaravelExtension(\SqlCatalog\Facade\Builtins::dialects()))->models($context);
-        self::assertCount(1, $models->calls);
-        self::assertArrayHasKey('laravel.builder', $models->queries);
-        self::assertTrue($models->matchesClass('Illuminate\\Database\\MySqlConnection', 'Illuminate\\Database\\Connection'));
+        $symbols = array_map(static fn (\Deriver\Deriver\Evaluator\Call\CallEvaluator $call): string => $call->descriptor()->symbol, $models->calls);
+        self::assertContains('Illuminate\\Support\\Facades\\DB::table', $symbols);
+        self::assertContains('Illuminate\\Database\\MySqlConnection::select', $symbols);
+        self::assertSame(['laravel.ops', 'laravel.model', 'laravel.depth'], array_map(static fn (\Deriver\Deriver\Evaluator\Call\State\StateSlot $slot): string => $slot->id, $models->slots));
+        self::assertInstanceOf(\SqlCatalog\Extension\Laravel\BuilderCompiler::class, $models->compilers['laravel.builder'] ?? null);
+        self::assertSame(['Illuminate\\Database\\Connection'], $models->ancestors['Illuminate\\Database\\MySqlConnection'] ?? null);
     }
 
+    public function testAncestorsLetSourceClassesExtendFrameworkConnectionsAndModels(): void
+    {
+        $ancestors = (new LaravelExtension(\SqlCatalog\Facade\Builtins::dialects()))->ancestors();
+        self::assertArrayNotHasKey('Illuminate\\Database\\Connection', $ancestors);
+        self::assertSame(['Illuminate\\Database\\Connection'], $ancestors['Illuminate\\Database\\PostgresConnection']);
+        self::assertSame(['Illuminate\\Database\\Eloquent\\Model'], $ancestors['Illuminate\\Foundation\\Auth\\User']);
+    }
 }

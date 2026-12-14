@@ -26,7 +26,7 @@ use SqlCatalog\Facade\Analyzer;
 #[UsesClass(LiteralText::class)]
 #[UsesClass(TextPattern::class)]
 #[UsesClass(\SqlCatalog\Core\Analysis\FunctionModel\Registry::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\BuiltinCallModel::class)]
+#[UsesClass(\SqlCatalog\Core\Analysis\FunctionModel\BuiltinCallModel::class)]
 final class CatalogTest extends TestCase
 {
     public function testEntriesAreReturnedInTheOrderTheyWereGiven(): void

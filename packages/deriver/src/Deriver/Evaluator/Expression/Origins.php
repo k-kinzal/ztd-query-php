@@ -193,6 +193,30 @@ final class Origins
     }
 
     /**
+     * Reads `name` or `value` from an unknown receiver declared as a captured enum: an enum
+     * type admits only its cases, so the read is one of their values.
+     */
+    public function enumCaseProperty(Term $receiver, string $name): ?Term
+    {
+        if ($receiver->kind !== \Deriver\Deriver\Evaluator\TermKind::Reference || !in_array($name, ['name', 'value'], true)) {
+            return null;
+        }
+        $type = ltrim((string) ($receiver->attributes['type'] ?? ''), '\\');
+        $class = $this->engine->context->index->program->classes()[strtolower($type)] ?? null;
+        if ($class?->enum !== true) {
+            return null;
+        }
+        $alternatives = [];
+        foreach ($class->constants as $constant) {
+            $case = (new LiteralEvaluator())->evaluate($constant);
+            if ($case->kind === \Deriver\Deriver\Evaluator\TermKind::Enum && isset($case->operands[$name])) {
+                $alternatives[] = [$case->operands[$name], []];
+            }
+        }
+        return $alternatives === [] ? null : (new \Deriver\Deriver\Evaluator\Enumeration\Choices($this->engine->context->provenance))->make($alternatives);
+    }
+
+    /**
      * Resolves one property read for one receiver alternative, so a receiver chosen by control flow
      * keeps the declaration and allocation of each alternative instead of losing all of them.
      */
@@ -208,6 +232,10 @@ final class Origins
             }
             if ($receiver->kind === \Deriver\Deriver\Evaluator\TermKind::Throwable) {
                 return $receiver;
+            }
+            $cases = $this->enumCaseProperty($receiver, $name);
+            if ($cases !== null) {
+                return $cases;
             }
         }
         if ($address->operation === 'static-address') {

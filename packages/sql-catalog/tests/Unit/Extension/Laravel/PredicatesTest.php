@@ -153,12 +153,31 @@ final class PredicatesTest extends TestCase
         self::assertSame('"id" is null', $state->items('where')[0]->soleLiteral()?->value);
     }
 
-    public function testGroupDisjunctionPreservesConjunctionsWithoutAddingParentheses(): void
+    public function testAddKeepsThePredicateWithItsBooleanAndApartForRegrouping(): void
     {
-        $state = new QueryState(['where' => QueryState::list([Domain::literal('a = ?'), Domain::literal('and b = ?')])]);
-        self::assertSame($state, (new Predicates(new Grammar(\SqlCatalog\Facade\Builtins::dialects()->find('sqlite'))))->groupDisjunction($state));
-        $disjunction = $state->with('where', QueryState::list([Domain::literal('a = ?'), Domain::literal('or b = ?')]));
-        self::assertSame('(a = ? or b = ?)', (new Predicates(new Grammar(\SqlCatalog\Facade\Builtins::dialects()->find('sqlite'))))->groupDisjunction($disjunction)->items('where')[0]->soleLiteral()?->value);
+        $p = new Predicates(new Grammar(\SqlCatalog\Facade\Builtins::dialects()->find('sqlite')));
+        $state = $p->add($p->add(new QueryState(), Domain::literal('a = ?'), [Domain::literal(1)]), Domain::literal('b = ?'), [Domain::literal(2)], 'or');
+        self::assertSame(['a = ?', 'or b = ?'], array_map(static fn (Domain $part): mixed => $part->soleLiteral()?->value, $state->items('where')));
+        self::assertSame(['a = ?', 'b = ?'], array_map(static fn (Domain $part): mixed => $part->soleLiteral()?->value, $state->items('whereParts')));
+        self::assertSame(['and', 'or'], array_map(static fn (Domain $part): mixed => $part->soleLiteral()?->value, $state->items('whereBooleans')));
+        self::assertSame([1, 2], array_map(static fn (Domain $part): mixed => $part->soleLiteral()?->value, $state->items('whereBindings')));
+    }
+
+    public function testRegroupGroupsEachRunHoldingADisjunctionAndKeepsConjunctions(): void
+    {
+        $p = new Predicates(new Grammar(\SqlCatalog\Facade\Builtins::dialects()->find('sqlite')));
+        $state = $p->add($p->add($p->add(new QueryState(), Domain::literal('t = ?'), [Domain::literal(7)]), Domain::literal('a = ?'), [Domain::literal(1)]), Domain::literal('b = ?'), [Domain::literal(2)], 'or');
+        $grouped = $p->regroup($state, 1);
+        self::assertSame(['t = ?', 'and (a = ? or b = ?)'], array_map(static fn (Domain $part): mixed => $part->soleLiteral()?->value, $grouped->items('where')));
+        self::assertSame([7, 1, 2], array_map(static fn (Domain $part): mixed => $part->soleLiteral()?->value, $grouped->items('whereBindings')));
+        $conjunction = $p->add($p->add($p->add(new QueryState(), Domain::literal('t = ?'), []), Domain::literal('a = ?'), []), Domain::literal('b = ?'), []);
+        self::assertSame(['t = ?', 'and a = ?', 'and b = ?'], array_map(static fn (Domain $part): mixed => $part->soleLiteral()?->value, $p->regroup($conjunction, 1)->items('where')));
+    }
+
+    public function testRegroupRejectsPredicatesItCannotTellApart(): void
+    {
+        $state = new QueryState(['where' => QueryState::list([Domain::literal('a = ?')])]);
+        self::assertArrayHasKey('problem', (new Predicates(new Grammar(\SqlCatalog\Facade\Builtins::dialects()->find('sqlite'))))->regroup($state, 0)->fields);
     }
 
     /**

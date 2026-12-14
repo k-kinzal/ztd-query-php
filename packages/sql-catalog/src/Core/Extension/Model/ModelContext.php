@@ -4,29 +4,30 @@ declare(strict_types=1);
 
 namespace SqlCatalog\Core\Extension\Model;
 
-use SqlCatalog\Core\Analysis\Derivation\Objects\CallbackEffects;
+use Deriver\Deriver\Evaluator\Declaration\DeclarationLookup;
 use SqlCatalog\Core\Php\ProgramIndex;
 
 /**
- * Shared source metadata and bounded callback evaluation available to extensions.
+ * What an extension can read when it builds its models for one analysis.
  *
  * @visibility public
  *
- * @example Passing analysis services to an extension
- *     $index = new \SqlCatalog\Core\Php\ProgramIndex();
- *     $budget = new \SqlCatalog\Core\Analysis\EvaluationBudget();
- *     $names = new \SqlCatalog\Core\Analysis\Derivation\FreeNames();
- *     $modified = new \SqlCatalog\Core\Analysis\Derivation\ModifiedNames($names);
- *     $callbacks = new \SqlCatalog\Core\Analysis\Derivation\Objects\CallbackEffects(new \SqlCatalog\Core\Analysis\Derivation\Slice\BackwardSlicer(new \SqlCatalog\Core\Analysis\Derivation\SourceTree([]), $budget, $names, $modified), new \SqlCatalog\Core\Analysis\Derivation\SliceExecutor(new \SqlCatalog\Core\Php\DeclaredGlobals(), new \SqlCatalog\Core\Php\TypeReader(), $modified, new \SqlCatalog\Core\Php\NodeText(), $budget));
- *     $modelContext = new \SqlCatalog\Core\Extension\Model\ModelContext($index, $callbacks, 'application');
- *     $modelContext->dialect // => 'application'
+ * @example A context for one source file
+ *     $sources = new \Deriver\Deriver\Sources\Sources([new \Deriver\Deriver\Sources\Source('a.php', '<?php class A {}')]);
+ *     $model = new \SqlCatalog\Core\Extension\Model\ModelContext(new \SqlCatalog\Core\Php\ProgramIndex(), \Deriver\Deriver::prepare($sources)->declarations());
+ *     $model->declarations->class('A')?->name // => 'A'
  */
 final class ModelContext
 {
     /**
-     * The services of the current analysis; no application code is executed.
+     * @param ProgramIndex $index The declarations of the analyzed source
+     * @param DeclarationLookup $declarations The same declarations as the deriver captured them
+     * @param string|null $dialect The SQL grammar selected for framework builders
      */
-    public function __construct(public readonly ProgramIndex $index, public readonly CallbackEffects $callbacks, public readonly ?string $dialect = null)
-    {
+    public function __construct(
+        public readonly ProgramIndex $index,
+        public readonly DeclarationLookup $declarations,
+        public readonly ?string $dialect = null,
+    ) {
     }
 }

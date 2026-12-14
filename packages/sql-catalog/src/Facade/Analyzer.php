@@ -7,13 +7,13 @@ namespace SqlCatalog\Facade;
 use RuntimeException;
 use SqlCatalog\Core\Analysis\EntryFactory;
 use SqlCatalog\Core\Analysis\FunctionModel\Registry;
-use SqlCatalog\Core\Analysis\Interpreter;
+use SqlCatalog\Core\Analysis\Sink\SinkModels;
+use SqlCatalog\Core\Analysis\SourceReader;
 use SqlCatalog\Core\Catalog\AnalysisProblem;
 use SqlCatalog\Core\Catalog\Catalog;
 use SqlCatalog\Core\Catalog\CatalogEntry;
 use SqlCatalog\Core\Extension;
 use SqlCatalog\Core\Extension\ExtensionRegistry;
-use SqlCatalog\Core\Php\DeclaredGlobals;
 use SqlCatalog\Core\Php\ParsedFile;
 use SqlCatalog\Core\Php\ProgramIndexBuilder;
 use SqlCatalog\Core\Php\SourceParser;
@@ -121,17 +121,19 @@ final class Analyzer
     {
         $options ??= new AnalysisOptions();
         $files = [];
+        $readable = [];
         $problems = [];
         foreach ($sources as $path => $code) {
             $parsed = $this->parse(new SourceFile($path, $code));
             if ($parsed instanceof ParsedFile) {
                 $files[] = $parsed;
+                $readable[$path] = $code;
                 continue;
             }
             $problems[] = $parsed;
         }
 
-        return new Catalog($this->entriesOf($files, $options), $problems, $sources);
+        return new Catalog($this->entriesOf($files, $readable, $options), $problems, $sources);
     }
 
     /**
@@ -150,23 +152,23 @@ final class Analyzer
      * The catalog entries of a parsed source tree.
      *
      * @param list<ParsedFile> $files
+     * @param array<string, string> $sources The text of the same files, keyed by path
      * @return list<CatalogEntry>
      * @throws Extension\UnknownExtensionException When the options name an extension that is not registered
      */
-    public function entriesOf(array $files, AnalysisOptions $options): array
+    public function entriesOf(array $files, array $sources, AnalysisOptions $options): array
     {
-        $sinks = $this->extensions->sinksOf($options->extensions);
-        $interpreter = new Interpreter(
-            $this->indexes->build($files),
-            $sinks,
+        $reader = new SourceReader(
+            new SinkModels($this->extensions->sinksOf($options->extensions)),
+            $this->extensions->modelProvidersOf($options->extensions),
+            $this->extensions->globalsOf($options->extensions),
             $options->budget(),
-            new DeclaredGlobals($this->extensions->globalsOf($options->extensions)),
             $this->functionModels,
             $options->dialect,
-            $this->extensions->modelProvidersOf($options->extensions),
+            $this->indexes->build($files),
         );
 
-        return $this->sortRecords($this->entries->build($interpreter->analyze($files)));
+        return $this->sortRecords($this->entries->build($reader->analyze($sources)));
     }
 
     /**

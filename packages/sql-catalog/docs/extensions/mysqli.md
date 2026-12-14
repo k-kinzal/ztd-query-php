@@ -15,7 +15,8 @@ function findUser(mysqli $db, int $id): array
 
 ```
 SELECT * FROM users WHERE id = ?
-? = int
+? = int $id
+values: (int $id)
 ```
 
 ## Calls
@@ -35,7 +36,7 @@ SELECT * FROM users WHERE id = ?
 | `mysqli.fn.execute_query` | `mysqli_execute_query($link, $sql, $params)` | The SQL and its bound values. |
 | `mysqli.fn.prepare` | `mysqli_prepare($link, $sql)` | The SQL. |
 
-A prepared statement is reported once, at the prepare call, with the values of every `bind_param()` and `execute()` on the statement it returns.
+A prepared statement is reported once, at the prepare call, with the values of every `bind_param()` and `execute()` on the statement it returns. Each `execute()` gives one [set of values](../analysis.md#values).
 
 ## Receivers
 

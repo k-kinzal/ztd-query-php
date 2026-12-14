@@ -92,11 +92,6 @@ final class Deriver
         }
         $program = new Index($identity->id, array_values($trees));
         $diagnostics = $program->diagnostics();
-        foreach ($diagnostics as $diagnostic) {
-            if ($diagnostic->code === 'INCOMPLETE_SOURCE') {
-                throw new Exception\InvalidInputException('Malformed captured PHP in ' . $diagnostic->at->path . ': ' . $diagnostic->operation);
-            }
-        }
         $snapshot = $identity->snapshot(array_map(Frontier::fromDiagnostic(...), $diagnostics));
         $functions = new FunctionNames($program, $evaluators, $evaluationConfig);
         $this->selection = new SelectorResolution($program, $directory, new CallObservations($program, $evaluators, $functions));
@@ -116,7 +111,7 @@ final class Deriver
      * @throws Exception\CollectorException If a selected file cannot be collected
      * @throws Exception\ParserException If a selected source cannot be parsed
      * @throws Exception\ResolutionException If a selected source cannot be resolved
-     * @throws Exception\InvalidInputException If declarations are incomplete or declarations or evaluator registrations conflict
+     * @throws Exception\InvalidInputException If declarations or evaluator registrations conflict
      */
     public static function prepare(array|Sources $files, ?DeriverConfig $configuration = null): self
     {

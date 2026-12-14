@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Tests\Unit\Reporter\Text;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlCatalog\Core\Catalog\AnalysisProblem;
 use SqlCatalog\Core\Catalog\CallSite;
 use SqlCatalog\Core\Catalog\Catalog;
 use SqlCatalog\Core\Catalog\CatalogEntry;
+use SqlCatalog\Core\Catalog\ParameterSet;
+use SqlCatalog\Core\Catalog\ValueDomain;
 use SqlCatalog\Core\Reporter\CatalogArtifacts;
 use SqlCatalog\Core\Sql\StatementKind;
 use SqlCatalog\Core\Text\Origin;
@@ -28,32 +31,22 @@ use SqlCatalog\Reporter\Text\TextReporter;
 #[UsesClass(Catalog::class)]
 #[UsesClass(CallSite::class)]
 #[UsesClass(CatalogEntry::class)]
+#[UsesClass(ParameterSet::class)]
 #[UsesClass(\SqlCatalog\Core\Catalog\Resolution::class)]
 #[UsesClass(TextHole::class)]
 #[UsesClass(TextPattern::class)]
 #[UsesClass(TypeShape::class)]
 #[UsesClass(CatalogArtifacts::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\CallEvaluator::class)]
 #[UsesClass(\SqlCatalog\Core\Analysis\EntryFactory::class)]
 #[UsesClass(\SqlCatalog\Core\Analysis\EvaluationBudget::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ExpressionEvaluator::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ExternalInput::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\FunctionScope::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Interpreter::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\QueryRecord::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ReferenceEvaluator::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\SinkMatcher::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\StatementRecorder::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ValueBinder::class)]
 #[UsesClass(CallSite::class)]
 #[UsesClass(CatalogEntry::class)]
 #[UsesClass(\SqlCatalog\Core\Catalog\EntryIdentity::class)]
 #[UsesClass(\SqlCatalog\Core\Catalog\Placeholder::class)]
-#[UsesClass(\SqlCatalog\Core\Catalog\ValueDomain::class)]
+#[UsesClass(ValueDomain::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\ArrayEntry::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\ArrayTerm::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\Domain::class)]
-#[UsesClass(\SqlCatalog\Core\Evaluation\Environment::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\LiteralTerm::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\ObjectTerm::class)]
 #[UsesClass(\SqlCatalog\Core\Evaluation\OpaqueTerm::class)]
@@ -64,7 +57,6 @@ use SqlCatalog\Reporter\Text\TextReporter;
 #[UsesClass(\SqlCatalog\Extension\Pdo\PdoExtension::class)]
 #[UsesClass(\SqlCatalog\Core\Extension\SinkSpec::class)]
 #[UsesClass(\SqlCatalog\Core\Php\FunctionShape::class)]
-#[UsesClass(\SqlCatalog\Core\Php\NodeText::class)]
 #[UsesClass(\SqlCatalog\Core\Php\ParameterShape::class)]
 #[UsesClass(\SqlCatalog\Core\Php\ParsedFile::class)]
 #[UsesClass(\SqlCatalog\Core\Php\ProgramIndex::class)]
@@ -86,34 +78,8 @@ use SqlCatalog\Reporter\Text\TextReporter;
 #[UsesClass(\SqlCatalog\Core\Evaluation\PatternTerm::class)]
 #[UsesClass(Origin::class)]
 #[UsesClass(TextHole::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\SinkFinder::class)]
 #[UsesClass(\SqlCatalog\Extension\WordPress\WordPressExtension::class)]
-#[UsesClass(\SqlCatalog\Core\Php\DeclaredGlobals::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\ConstantReader::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Binding::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\CalleeReturns::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\CallerIndex::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Callers::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Deriver::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\EntryBinder::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\FreeNames::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\ModifiedNames::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\PropertyWrites::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\SliceExecutor::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\Arrival::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\AssignmentSteps::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\BackwardSlicer::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\LoopPasses::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\Pending::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Slice\SliceStep::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\Solution::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\SourceTree::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Derivation\CallerSet::class)]
 #[UsesClass(\SqlCatalog\Core\Analysis\FunctionModel\Registry::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\BuiltinCallModel::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Effect\WriteEffects::class)]
-#[UsesClass(\SqlCatalog\Core\Analysis\Effect\ReferenceEffects::class)]
-#[UsesClass(\SqlCatalog\Core\Extension\Model\CallContext::class)]
 final class TextReporterTest extends TestCase
 {
     public function testNameIsHowTheCommandLineSelectsIt(): void
@@ -171,8 +137,9 @@ final class TextReporterTest extends TestCase
             . '  SELECT id FROM users WHERE id = ?' . "\n"
             . '  resolved' . "\n"
             . '  ? = 7' . "\n"
+            . '  values: (7)' . "\n"
             . "\n"
-            . 'Conditions are not evaluated; runtime reachability is not assessed.' . "\n"
+            . 'Runtime reachability is not assessed.' . "\n"
             . '1 statement(s), 1 fully resolved, 0 finding(s), 0 unreadable file(s).' . "\n",
             (string) (new TextReporter())->render($catalog)->sole(),
         );
@@ -196,6 +163,48 @@ final class TextReporterTest extends TestCase
             ],
             (new TextReporter())->entryLines($entry),
         );
+    }
+
+    public function testEntryLinesListTheValueCandidatesApartFromTheStatement(): void
+    {
+        $catalog = (new Analyzer())->analyzeSource([
+            'a.php' => '<?php function f(PDO $d, int $id, bool $active) {'
+                . ' $sql = "SELECT id FROM users WHERE id = ?"; $params = [$id];'
+                . ' if ($active) { $sql .= " AND status = ?"; $params[] = "active"; }'
+                . ' $s = $d->prepare($sql); $s->execute($params); }',
+        ]);
+        $reporter = new TextReporter();
+        $values = array_map(
+            static fn (CatalogEntry $entry): array => array_values(array_filter($reporter->entryLines($entry), static fn (string $line): bool => str_starts_with($line, '  values: '))),
+            $catalog->entries(),
+        );
+        $statements = array_map(static fn (CatalogEntry $entry): string => $entry->sql(), $catalog->entries());
+
+        self::assertSame(
+            [
+                'SELECT id FROM users WHERE id = ? AND status = ?' => ["  values: (int \$id, 'active')"],
+                'SELECT id FROM users WHERE id = ?' => ['  values: (int $id)'],
+            ],
+            array_combine($statements, $values),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{ParameterSet, string}>
+     */
+    public static function providerValuesLine(): iterable
+    {
+        yield 'complete' => [new ParameterSet([new ValueDomain('int', [], false, ['parameter'], ['$id']), new ValueDomain('string', ['active'], true, [])]), "values: (int \$id, 'active')"];
+        yield 'nothing bound to a placeholder' => [new ParameterSet([null]), 'values: (∅)'];
+        yield 'partly known' => [new ParameterSet([new ValueDomain('int', [1], true, [])], false), 'values: (1, …)  [partly known]'];
+        yield 'more values than placeholders' => [new ParameterSet([new ValueDomain('int', [1], true, [])], true, 2), 'values: (1)  [2 more beyond the placeholders]'];
+        yield 'partly known and more' => [new ParameterSet([], false, 1), 'values: (…)  [partly known; 1 more beyond the placeholders]'];
+    }
+
+    #[DataProvider('providerValuesLine')]
+    public function testValuesLineWritesTheValuesSentTogether(ParameterSet $set, string $expected): void
+    {
+        self::assertSame($expected, (new TextReporter())->valuesLine($set));
     }
 
     public function testStatusLineSaysHowFarTheAnalyzerGot(): void

@@ -267,4 +267,19 @@ final class OriginsTest extends TestCase
         self::assertSame(TermKind::Object, $receiver->kind);
         self::assertSame('v', (new Origins($engine))->propertyOf($frame, $fields[0], 'p', $context->index->declaredProperty($graph, $fields[0]), $receiver, 64)->literal);
     }
+
+    public function testEnumCasePropertyReadsEveryCaseOfAnUnboundEnumReceiver(): void
+    {
+        $source = new Source('enum.php', '<?php enum S:string{case A="a";case B="b";const C="c";} function f(S $s){return $s->value;} function g(S $s){return $s->name;} function h(string $s){return $s->value;}');
+        $tree = (new Resolver())->resolve((new Parser(new ParserConfig('8.3')))->parse($source));
+        $context = new Context(new DefinitionIndex(new Index('enum', [$tree])), new EvaluatorConfig(), new Evaluators(), new Budget());
+        $engine = new Evaluator($context);
+        $values = static fn (string $function): array => array_map(static fn (array $row): mixed => $row[0]->literal, iterator_to_array((new Choices())->alternatives($engine->returns(new Frame($context->index->graph($function) ?? throw new LogicException($function), 'source:' . $function), 64)), false));
+        self::assertSame(['a', 'b'], $values('f'));
+        self::assertSame(['A', 'B'], $values('g'));
+        self::assertNull((new Origins($engine))->enumCaseProperty(Term::constant('x'), 'value'));
+        self::assertNull((new Origins($engine))->enumCaseProperty(new Term(TermKind::Reference, '$s', [], ['type' => 'S']), 'other'));
+        self::assertNull((new Origins($engine))->enumCaseProperty(new Term(TermKind::Reference, '$s', [], ['type' => 'string']), 'value'));
+        self::assertSame(2, count(iterator_to_array((new Choices())->alternatives((new Origins($engine))->enumCaseProperty(new Term(TermKind::Reference, '$s', [], ['type' => '\\S']), 'value') ?? Term::constant(null)), false)));
+    }
 }

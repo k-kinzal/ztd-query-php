@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Core\Sql;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlCatalog\Core\Sql\PlaceholderRef;
@@ -66,5 +67,40 @@ final class PlaceholderScannerTest extends TestCase
         self::assertSame('id', $scanner->nameOf(':id'));
         self::assertSame('1', $scanner->nameOf('$1'));
         self::assertSame('2', $scanner->nameOf('?2'));
+    }
+
+    /**
+     * @param list<array{string, int, string|null}> $expected
+     */
+    #[DataProvider('providerScanFormat')]
+    public function testScanFormatFindsThePlaceholdersALibraryFormatsValuesInto(string $sql, array $expected): void
+    {
+        $found = (new PlaceholderScanner())->scanFormat(TextPattern::fromText($sql));
+
+        self::assertSame($expected, array_map(static fn (PlaceholderRef $ref): array => [$ref->token, $ref->position, $ref->name], $found));
+    }
+
+    /**
+     * @return array<string, array{string, list<array{string, int, string|null}>}>
+     */
+    public static function providerScanFormat(): array
+    {
+        return [
+            'every conversion' => ['SELECT * FROM t WHERE a = %s AND b = %d AND c = %F AND d = %f AND %i = 1', [['%s', 0, null], ['%d', 1, null], ['%F', 2, null], ['%f', 3, null], ['%i', 4, null]]],
+            'numbered conversions' => ['SELECT * FROM t WHERE a = %1$s OR b = %1$s AND c = %2$d', [['%1$s', 0, '1'], ['%1$s', 1, '1'], ['%2$d', 2, '2']]],
+            'a literal percent sign' => ["SELECT * FROM t WHERE a LIKE '100%%' AND b = %d", [['%d', 0, null]]],
+            'a padded conversion' => ['SELECT %05.2f', [['%05.2f', 0, null]]],
+            'a percent sign that starts no conversion' => ['SELECT 100 % 7', []],
+            'no conversions' => ['SELECT * FROM t WHERE id = ?', []],
+        ];
+    }
+
+    public function testScanFormatReadsThroughAGap(): void
+    {
+        $pattern = TextPattern::fromText('SELECT * FROM ')
+            ->concat(TextPattern::fromHole(new TextHole(Origin::Parameter, TypeShape::unknown(), '$table')))
+            ->concat(TextPattern::fromText(' WHERE id = %d'));
+
+        self::assertSame(['%d'], array_map(static fn (PlaceholderRef $ref): string => $ref->token, (new PlaceholderScanner())->scanFormat($pattern)));
     }
 }

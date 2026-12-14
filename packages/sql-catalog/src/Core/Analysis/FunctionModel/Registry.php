@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace SqlCatalog\Core\Analysis\FunctionModel;
 
-use SqlCatalog\Core\Analysis\BuiltinCallModel;
 use SqlCatalog\Core\Evaluation\Domain;
-use SqlCatalog\Core\Extension\Model\CallContext;
 
 /**
  * Registered interpretations of PHP function calls, from evaluated arguments to values.
@@ -25,10 +23,6 @@ final class Registry
      */
     private array $models = [];
 
-    /**
-     * @var list<callable(CallContext): ?Domain>
-     */
-    private array $calls = [];
 
     /**
      * The standard models, which may be extended or overridden through register().
@@ -78,28 +72,13 @@ final class Registry
     }
 
     /**
-     * Adds a context-aware model for PHP calls, including methods and constructors.
+     * The functions that have a model, normalized.
      *
-     * @param callable(CallContext): ?Domain $model The AST, evaluated values and shared object state.
+     * @return list<string>
      */
-    public function registerCall(callable $model): void
+    public function names(): array
     {
-        $this->calls[] = $model;
-    }
-
-    /**
-     * Tries newer context-aware models first, preserving ordinary function models as a fallback.
-     */
-    public function evaluateCall(CallContext $context): ?Domain
-    {
-        foreach (array_reverse($this->calls) as $model) {
-            $value = $model($context);
-            if ($value !== null) {
-                return $value;
-            }
-        }
-
-        return null;
+        return array_keys($this->models);
     }
 
     /**

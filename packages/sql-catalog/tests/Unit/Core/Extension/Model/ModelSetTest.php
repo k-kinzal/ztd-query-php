@@ -4,33 +4,33 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Core\Extension\Model;
 
+use Deriver\Deriver\EvaluationOperation;
+use Deriver\Deriver\Evaluator\Call\State\StateSlot;
+use Deriver\Deriver\Evaluator\Term;
+use Deriver\Deriver\MicroEvaluator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use SqlCatalog\Core\Evaluation\Domain;
-use SqlCatalog\Core\Extension\Model\CallContext;
 use SqlCatalog\Core\Extension\Model\ModelSet;
-use SqlCatalog\Core\Extension\Model\QueryModelInterface;
+use SqlCatalog\Core\Extension\Model\RecordCompilerInterface;
 
 #[CoversClass(ModelSet::class)]
 final class ModelSetTest extends TestCase
 {
-    public function testMergePreservesCallOrderAndReplacesStatementKeys(): void
+    public function testMergeKeepsEveryModelAndReplacesCompilersByKey(): void
     {
-        $first = self::createStub(QueryModelInterface::class);
-        $second = self::createStub(QueryModelInterface::class);
-        $call = static fn (CallContext $context): ?Domain => null;
-        $relation = static fn (string $class, string $expected): bool => $class === 'Concrete' && $expected === 'Contract';
-        $merged = (new ModelSet([$call], ['first' => $first, 'shared' => $first]))->merge(new ModelSet([$call], ['shared' => $second], [$relation]));
-        self::assertSame([$call, $call], $merged->calls);
-        self::assertSame(['first' => $first, 'shared' => $second], $merged->queries);
-        self::assertTrue($merged->matchesClass('Concrete', 'Contract'));
+        $evaluator = new MicroEvaluator('a', '1', EvaluationOperation::Function, 'a', static fn (): Term => Term::constant(1));
+        $first = self::createStub(RecordCompilerInterface::class);
+        $second = self::createStub(RecordCompilerInterface::class);
+        $merged = (new ModelSet([$evaluator], slots: [new StateSlot('a')], compilers: ['first' => $first, 'shared' => $first], ancestors: ['App\User' => ['Base']]))
+            ->merge(new ModelSet([$evaluator], slots: [new StateSlot('b')], compilers: ['shared' => $second], ancestors: ['App\User' => ['Model', 'Base']]));
+        self::assertSame([$evaluator, $evaluator], $merged->evaluators);
+        self::assertSame(['a', 'b'], array_map(static fn (StateSlot $slot): string => $slot->id, $merged->slots));
+        self::assertSame(['first' => $first, 'shared' => $second], $merged->compilers);
+        self::assertSame(['App\User' => ['Base', 'Model']], $merged->ancestors);
     }
 
-    public function testMatchesClassFallsThroughRelationsWithoutClaimingUnknownTypes(): void
+    public function testAncestorsOfJoinsTheClassesBothSetsKnow(): void
     {
-        $models = new ModelSet(classRelations: [static fn (string $class, string $expected): bool => false, static fn (string $class, string $expected): bool => $class === 'Known' && $expected === 'Base']);
-        self::assertTrue($models->matchesClass('Known', 'Base'));
-        self::assertFalse($models->matchesClass('Other', 'Base'));
-        self::assertFalse((new ModelSet())->matchesClass('Known', 'Base'));
+        self::assertSame(['A' => ['X', 'Y'], 'B' => ['Z']], ModelSet::ancestorsOf(['A' => ['X']], ['A' => ['Y', 'X'], 'B' => ['Z']]));
     }
 }

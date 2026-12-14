@@ -11,75 +11,39 @@ use SqlCatalog\Core\Analysis\EvaluationBudget;
 #[CoversClass(EvaluationBudget::class)]
 final class EvaluationBudgetTest extends TestCase
 {
-    public function testSpendReportsWhenTheBudgetRunsOut(): void
+    public function testBudgetCarriesTheDefaults(): void
     {
-        $budget = new EvaluationBudget(1);
-        self::assertTrue($budget->spend());
-        self::assertFalse($budget->spend());
+        $budget = (new EvaluationBudget())->budget();
+
+        self::assertSame(100000, $budget->transfers);
+        self::assertSame(64, $budget->maxDepth);
+        self::assertSame(32, $budget->maxCandidates);
     }
 
-    public function testIsExhaustedOnceMoreWasSpentThanAllowed(): void
+    public function testBudgetCarriesTheConfiguredLimits(): void
     {
-        $budget = new EvaluationBudget(1);
-        $budget->spend();
-        self::assertFalse($budget->isExhausted());
-        $budget->spend();
-        self::assertTrue($budget->isExhausted());
+        $budget = (new EvaluationBudget(500, 8, 3, 4, 2))->budget();
+
+        self::assertSame(500, $budget->transfers);
+        self::assertSame(8, $budget->maxDepth);
+        self::assertSame(4, $budget->maxCandidates);
     }
 
-    public function testIsSpentOnlyOnceFourTimesTheStepBudgetWasSpent(): void
+    public function testBudgetNeverGoesBelowTheSmallestUsableLimits(): void
     {
-        $budget = new EvaluationBudget(2);
-        self::assertFalse($budget->isSpent());
+        $budget = (new EvaluationBudget(0, -1, 0, 0, 0))->budget();
 
-        array_map(static fn (int $step): bool => $budget->spend(), range(1, 8));
-        self::assertSame(8, $budget->spent());
-        self::assertTrue($budget->isExhausted());
-        self::assertFalse($budget->isSpent());
-
-        $budget->spend();
-        self::assertTrue($budget->isSpent());
+        self::assertSame(1, $budget->transfers);
+        self::assertSame(0, $budget->maxDepth);
+        self::assertSame(1, $budget->maxCandidates);
     }
 
-    public function testIsSpentIsClearedByAReset(): void
+    public function testTheLoopAndAlternativeLimitsAreLeftToTheReaders(): void
     {
-        $budget = new EvaluationBudget(1);
-        array_map(static fn (int $step): bool => $budget->spend(), range(1, 5));
-        self::assertTrue($budget->isSpent());
+        $defaults = new EvaluationBudget();
+        $configured = new EvaluationBudget(maxLoopPasses: 5, maxAlternatives: 7);
 
-        $budget->reset();
-        self::assertFalse($budget->isSpent());
-    }
-
-    public function testTheReadingAllowanceIsFourTimesTheSearch(): void
-    {
-        self::assertSame(4, EvaluationBudget::READING_ALLOWANCE);
-    }
-
-    public function testSpentCountsTheStepsTaken(): void
-    {
-        $budget = new EvaluationBudget();
-        $budget->spend();
-        $budget->spend();
-        self::assertSame(2, $budget->spent());
-    }
-
-    public function testResetStartsANewFile(): void
-    {
-        $budget = new EvaluationBudget(1);
-        $budget->spend();
-        $budget->spend();
-        $budget->reset();
-        self::assertSame(0, $budget->spent());
-        self::assertFalse($budget->isExhausted());
-    }
-
-    public function testTheDefaultsBoundStepsDepthAndLoopPasses(): void
-    {
-        $budget = new EvaluationBudget();
-
-        self::assertSame(20000, $budget->maxSteps);
-        self::assertSame(4, $budget->maxDepth);
-        self::assertSame(2, $budget->maxLoopPasses);
+        self::assertSame([2, 64], [$defaults->maxLoopPasses, $defaults->maxAlternatives]);
+        self::assertSame([5, 7], [$configured->maxLoopPasses, $configured->maxAlternatives]);
     }
 }

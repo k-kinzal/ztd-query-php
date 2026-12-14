@@ -18,10 +18,12 @@ function my_plugin_find_post(int $id)
 ```
 SELECT * FROM {$} WHERE ID = %d
 incomplete-model; search did not close
+%d = int $id
+values: (int $id)
 [MEDIUM] dynamic-sql 1 value(s) are spliced into the statement text rather than bound.
 ```
 
-The table name comes from `$wpdb->posts`, which WordPress sets at runtime.
+The table name comes from `$wpdb->posts`, which WordPress sets at runtime. `$id` is formatted into the query by `prepare()`, so it is listed as a value of the `%d` placeholder.
 
 ## Calls
 
@@ -33,13 +35,13 @@ The table name comes from `$wpdb->posts`, which WordPress sets at runtime.
 | `wordpress.get_col` | `wpdb::get_col($sql)` | The SQL. |
 | `wordpress.get_var` | `wpdb::get_var($sql)` | The SQL. |
 | `wordpress.get_col_info` | `wpdb::get_col_info($sql)` | The SQL. |
-| `wordpress.prepare` | `wpdb::prepare($query, ...$args)` | Not reported on its own. It returns its query, so the call that runs the result reports it. |
+| `wordpress.prepare` | `wpdb::prepare($query, ...$args)` | Not reported on its own. It returns its query and its values, so the call that runs the result reports them. |
 
 The `get_*` methods report the kind `select` when the SQL does not say otherwise.
 
 ## `wpdb::prepare()`
 
-The statement is reported with the query given to `prepare()`, with `%d`, `%s`, `%f` and `%i` left as written. Values passed to `prepare()` are escaped by WordPress, so they do not produce `dynamic-sql` or `external-input` findings, and they are not listed as bound values.
+The statement is reported with the query given to `prepare()`, with `%d`, `%s`, `%f` and `%i` left as written. The values passed to `prepare()` are listed as the [values](../analysis.md#values) of those placeholders, in order, or by number for `%1$s`. A single array argument gives its elements; an array that is not known is listed as its elements, `$ids[…]`, ending in `…`. The values are escaped by WordPress, so they do not produce `dynamic-sql` or `external-input` findings.
 
 A value concatenated into the query before `prepare()` is still spliced into the SQL, and is reported like any other.
 
@@ -47,12 +49,12 @@ A value concatenated into the query before `prepare()` is still spliced into the
 
 The extension declares that the global `$wpdb` is a `wpdb`, so calls after `global $wpdb;` are recognised without a type. Other variables must be typed, for example as a parameter `wpdb $db`, or declared global with an `@global wpdb` tag.
 
-Any function or method call between `global $wpdb;` and the database call might reassign the global, so after it `$wpdb` is unknown and the database call is reported with the sink `unmatched`. This includes `do_action()`, `$wpdb->insert()` and functions in the analyzed source. The exceptions are the `wpdb` methods in the table above and PHP functions with a [function model](../configuration.md#function-models), such as `sprintf()` and `implode()`.
+A function in the analyzed source that reassigns `$wpdb` is followed. A function outside it, such as `do_action()`, is assumed not to reassign it, so a plugin hook that replaces `$wpdb` is not seen.
 
 ```php
 global $wpdb;
 do_action('before_cleanup');
-$wpdb->query("DELETE FROM {$wpdb->prefix}logs"); // reported as unmatched
+$wpdb->query("DELETE FROM {$wpdb->prefix}logs"); // reported as wordpress.query
 ```
 
 ## Limits

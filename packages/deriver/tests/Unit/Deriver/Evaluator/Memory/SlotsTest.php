@@ -149,4 +149,164 @@ final class SlotsTest extends TestCase
         self::assertSame(TermKind::StateRead, $copy->kind);
         self::assertSame('EXTERNAL_STATE', $copy->operands[1]->attributes['reason']);
     }
+
+    public function testReachesAnAllocatedObjectPassedToACall(): void
+    {
+        $source = 'function target(){$box = new Box(); other(1); scope($box); return 1;}';
+        $configuration = new DeriverConfig();
+        $budget = new Budget();
+        $contributions = new Contributions(stateSlots: [new StateSlot('example.log', 'array', Term::array([]))]);
+        $target = new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision);
+        $providers = new ProviderExpansion(new Sources([new Source('candidate.php', '<?php ' . $source)]), array_map(Term::fromNative(...), $configuration->environment), $contributions);
+        $contributions1 = $providers->contributions;
+        $evaluators = new Evaluators(new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision), new Registrations($contributions1->evaluators, $contributions1->providers, $contributions1->domains, $contributions1->intrinsics, $contributions1->stateSlots), $configuration->standardEvaluators);
+        $settings = new EvaluatorConfig($target, $providers->environment, $configuration->standardEvaluators, array_map((new MicroEvaluatorConversion())->convert(...), $configuration->evaluators));
+        $input = $providers->input;
+        $parser = new Parser(new ParserConfig($target->version));
+        $trees = array_map(static fn (Source $source1): File => (new Resolver())->resolve($parser->parse(new Source(Path::normalize($source1->path), $source1->contents, $source1->declarationsOnly))), iterator_to_array($input, false));
+        $e = new Evaluator(new Context(new DefinitionIndex(new Index('test', $trees)), $settings, $evaluators, $budget));
+        $graph = $e->context->index->graph('target');
+        self::assertNotNull($graph);
+        $f = new Frame($graph, 'source:target');
+        $allocation = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'new'))[0] ?? null;
+        $call = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'invoke'))[0] ?? null;
+        self::assertNotNull($allocation);
+        self::assertNotNull($call);
+        $object = $e->value($f, $allocation->result, 64);
+        self::assertSame(TermKind::Object, $object->kind);
+        $calls = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'invoke'));
+        self::assertCount(2, $calls);
+        $slots = new Slots($e);
+        self::assertFalse($slots->reaches($f, $calls[0], $object, 64));
+        self::assertTrue($slots->reaches($f, $calls[1], $object, 64));
+        self::assertTrue($slots->reaches($f, $allocation, $object, 64));
+        self::assertFalse($slots->reaches($f, $calls[1], new Term(TermKind::Object, 'elsewhere'), 64));
+    }
+    public function testAllocatedByMatchesOnlyTheAllocatingInstruction(): void
+    {
+        $source = 'function target(){$box = new Box(); other($box); return 1;}';
+        $configuration = new DeriverConfig();
+        $budget = new Budget();
+        $contributions = new Contributions(stateSlots: [new StateSlot('example.log', 'array', Term::array([]))]);
+        $target = new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision);
+        $providers = new ProviderExpansion(new Sources([new Source('candidate.php', '<?php ' . $source)]), array_map(Term::fromNative(...), $configuration->environment), $contributions);
+        $contributions1 = $providers->contributions;
+        $evaluators = new Evaluators(new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision), new Registrations($contributions1->evaluators, $contributions1->providers, $contributions1->domains, $contributions1->intrinsics, $contributions1->stateSlots), $configuration->standardEvaluators);
+        $settings = new EvaluatorConfig($target, $providers->environment, $configuration->standardEvaluators, array_map((new MicroEvaluatorConversion())->convert(...), $configuration->evaluators));
+        $input = $providers->input;
+        $parser = new Parser(new ParserConfig($target->version));
+        $trees = array_map(static fn (Source $source1): File => (new Resolver())->resolve($parser->parse(new Source(Path::normalize($source1->path), $source1->contents, $source1->declarationsOnly))), iterator_to_array($input, false));
+        $e = new Evaluator(new Context(new DefinitionIndex(new Index('test', $trees)), $settings, $evaluators, $budget));
+        $graph = $e->context->index->graph('target');
+        self::assertNotNull($graph);
+        $f = new Frame($graph, 'source:target');
+        $allocation = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'new'))[0] ?? null;
+        $call = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'invoke'))[0] ?? null;
+        self::assertNotNull($allocation);
+        self::assertNotNull($call);
+        $object = $e->value($f, $allocation->result, 64);
+        self::assertSame(TermKind::Object, $object->kind);
+        $slots = new Slots($e);
+        self::assertTrue($slots->allocatedBy($f, $allocation->result, $object));
+        self::assertFalse($slots->allocatedBy($f, $call->result, $object));
+        self::assertFalse($slots->allocatedBy($f, $allocation->result, new Term(TermKind::Object, 'elsewhere')));
+    }
+    public function testThroughLeavesTheSlotUnknownAfterAnUnavailableCallee(): void
+    {
+        $source = 'function target(){$box = new Box(); missing($box); return 1;}';
+        $configuration = new DeriverConfig();
+        $budget = new Budget();
+        $contributions = new Contributions(stateSlots: [new StateSlot('example.log', 'array', Term::array([]))]);
+        $target = new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision);
+        $providers = new ProviderExpansion(new Sources([new Source('candidate.php', '<?php ' . $source)]), array_map(Term::fromNative(...), $configuration->environment), $contributions);
+        $contributions1 = $providers->contributions;
+        $evaluators = new Evaluators(new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision), new Registrations($contributions1->evaluators, $contributions1->providers, $contributions1->domains, $contributions1->intrinsics, $contributions1->stateSlots), $configuration->standardEvaluators);
+        $settings = new EvaluatorConfig($target, $providers->environment, $configuration->standardEvaluators, array_map((new MicroEvaluatorConversion())->convert(...), $configuration->evaluators));
+        $input = $providers->input;
+        $parser = new Parser(new ParserConfig($target->version));
+        $trees = array_map(static fn (Source $source1): File => (new Resolver())->resolve($parser->parse(new Source(Path::normalize($source1->path), $source1->contents, $source1->declarationsOnly))), iterator_to_array($input, false));
+        $e = new Evaluator(new Context(new DefinitionIndex(new Index('test', $trees)), $settings, $evaluators, $budget));
+        $graph = $e->context->index->graph('target');
+        self::assertNotNull($graph);
+        $f = new Frame($graph, 'source:target');
+        $allocation = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'new'))[0] ?? null;
+        $call = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'invoke'))[0] ?? null;
+        self::assertNotNull($allocation);
+        self::assertNotNull($call);
+        $object = $e->value($f, $allocation->result, 64);
+        self::assertSame(TermKind::Object, $object->kind);
+        $value = (new Slots($e))->through($f, $call, $object, 'example.log', 64);
+        self::assertSame(TermKind::StateRead, $value->kind);
+        self::assertSame('UNKNOWN_EFFECT', $value->attributes['reason']);
+    }
+    public function testInstructionContinuesPastACallThatDoesNotHoldTheObject(): void
+    {
+        $source = 'function target(){$box = new Box(); other(1); return 1;}';
+        $configuration = new DeriverConfig();
+        $budget = new Budget();
+        $contributions = new Contributions(stateSlots: [new StateSlot('example.log', 'array', Term::array([]))]);
+        $target = new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision);
+        $providers = new ProviderExpansion(new Sources([new Source('candidate.php', '<?php ' . $source)]), array_map(Term::fromNative(...), $configuration->environment), $contributions);
+        $contributions1 = $providers->contributions;
+        $evaluators = new Evaluators(new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision), new Registrations($contributions1->evaluators, $contributions1->providers, $contributions1->domains, $contributions1->intrinsics, $contributions1->stateSlots), $configuration->standardEvaluators);
+        $settings = new EvaluatorConfig($target, $providers->environment, $configuration->standardEvaluators, array_map((new MicroEvaluatorConversion())->convert(...), $configuration->evaluators));
+        $input = $providers->input;
+        $parser = new Parser(new ParserConfig($target->version));
+        $trees = array_map(static fn (Source $source1): File => (new Resolver())->resolve($parser->parse(new Source(Path::normalize($source1->path), $source1->contents, $source1->declarationsOnly))), iterator_to_array($input, false));
+        $e = new Evaluator(new Context(new DefinitionIndex(new Index('test', $trees)), $settings, $evaluators, $budget));
+        $graph = $e->context->index->graph('target');
+        self::assertNotNull($graph);
+        $f = new Frame($graph, 'source:target');
+        $allocation = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'new'))[0] ?? null;
+        $call = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'invoke'))[0] ?? null;
+        self::assertNotNull($allocation);
+        self::assertNotNull($call);
+        $object = $e->value($f, $allocation->result, 64);
+        self::assertSame(TermKind::Object, $object->kind);
+        $slots = new Slots($e);
+        self::assertNull($slots->instruction($f, $call, $object, 'example.log', 0, 0, 64));
+        self::assertSame([], $slots->instruction($f, $allocation, $object, 'example.log', 0, 0, 64)?->native());
+    }
+    public function testEntryUsesTheInitialValueWithoutAnInvokingCall(): void
+    {
+        $source = 'function target(){$box = new Box(); other(1); return 1;}';
+        $configuration = new DeriverConfig();
+        $budget = new Budget();
+        $contributions = new Contributions(stateSlots: [new StateSlot('example.log', 'array', Term::array([]))]);
+        $target = new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision);
+        $providers = new ProviderExpansion(new Sources([new Source('candidate.php', '<?php ' . $source)]), array_map(Term::fromNative(...), $configuration->environment), $contributions);
+        $contributions1 = $providers->contributions;
+        $evaluators = new Evaluators(new TargetProfile($configuration->phpVersion, $configuration->integerBits, $configuration->floatPrecision), new Registrations($contributions1->evaluators, $contributions1->providers, $contributions1->domains, $contributions1->intrinsics, $contributions1->stateSlots), $configuration->standardEvaluators);
+        $settings = new EvaluatorConfig($target, $providers->environment, $configuration->standardEvaluators, array_map((new MicroEvaluatorConversion())->convert(...), $configuration->evaluators));
+        $input = $providers->input;
+        $parser = new Parser(new ParserConfig($target->version));
+        $trees = array_map(static fn (Source $source1): File => (new Resolver())->resolve($parser->parse(new Source(Path::normalize($source1->path), $source1->contents, $source1->declarationsOnly))), iterator_to_array($input, false));
+        $e = new Evaluator(new Context(new DefinitionIndex(new Index('test', $trees)), $settings, $evaluators, $budget));
+        $graph = $e->context->index->graph('target');
+        self::assertNotNull($graph);
+        $f = new Frame($graph, 'source:target');
+        $allocation = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'new'))[0] ?? null;
+        $call = array_values(array_filter($f->graph->definitions, static fn ($instruction): bool => $instruction->operation === 'invoke'))[0] ?? null;
+        self::assertNotNull($allocation);
+        self::assertNotNull($call);
+        $object = $e->value($f, $allocation->result, 64);
+        self::assertSame(TermKind::Object, $object->kind);
+        self::assertSame([], (new Slots($e))->entry($f, $object, 'example.log', 64)->native());
+        self::assertSame(TermKind::StateRead, (new Slots($e))->entry($f, new Term(TermKind::Parameter, 'box'), 'example.log', 64)->kind);
+    }
+
+    public function testCapturedReadsTheValuesAClosureCapturedWhenItWasCreated(): void
+    {
+        $source = new Source('captures.php', '<?php function f() { $a = "x"; $g = function () use ($a) { return $a; }; $h = fn () => 1; return [$g, $h]; }');
+        $tree = (new Resolver())->resolve((new Parser(new ParserConfig('8.3')))->parse($source));
+        $context = new Context(new DefinitionIndex(new Index('captures', [$tree])), new EvaluatorConfig(), new Evaluators(), new Budget());
+        $graph = $context->index->graph('f');
+        self::assertNotNull($graph);
+        $engine = new Evaluator($context);
+        $frame = new Frame($graph, 'source:f');
+        $closures = array_values(array_map(static fn (\Deriver\Deriver\Lowerer\Graph\Instruction $instruction): Term => $engine->value($frame, $instruction->result, 64), array_filter($graph->definitions, static fn (\Deriver\Deriver\Lowerer\Graph\Instruction $instruction): bool => $instruction->operation === 'closure')));
+        self::assertCount(2, $closures);
+        self::assertSame([['x'], []], array_map(static fn (Term $closure): array => array_map(static fn (Term $value): mixed => $value->literal, (new Slots($engine))->captured($frame, $closure, 64)), $closures));
+        self::assertSame([], (new Slots($engine))->captured($frame, Term::constant('x'), 64));
+    }
 }

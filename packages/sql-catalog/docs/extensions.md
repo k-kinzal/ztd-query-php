@@ -28,14 +28,14 @@ A method call is recognised by its name and the class of its receiver. The class
 | A known class that no enabled extension names | Not reported. |
 | A class that cannot be determined | With the sink `unmatched`, the resolution `not-analyzed` and the finding `call-not-analyzed`. |
 
-`global $db;` says nothing about the class of `$db`. Document it with an `@global` or `@var` tag on the declaration, or rely on an extension that names the global, as `wordpress` does for `$wpdb`:
+`global $db;` says nothing about the class of `$db`. Document it with an `@global` tag on the function, an `@global` or `@var` tag on the `global` statement, or rely on an extension that names the global, as `wordpress` does for `$wpdb`:
 
 ```php
 /** @global PDO $db */
 global $db;
 ```
 
-A function or method call between the declaration and the database call might reassign the global, so after it the class is unknown again.
+A function in the analyzed source that reassigns the global between the declaration and the database call is followed, and the call is reported with the class it assigns. A function outside the analyzed source is assumed not to reassign it.
 
 ## Writing an extension
 
@@ -95,7 +95,7 @@ $catalog = (new Analyzer($registry))->analyzePaths(['src'], new AnalysisOptions(
 | `nameParameter`, `valueParameter` | Positions of the name and value of a single bound parameter. |
 | `kind` | The `StatementKind` the call implies, when the SQL does not say. |
 | `handleType` | The class a preparing call returns, so that later binds find the statement. |
-| `model` | The query model key of a `Modelled` call. See [query models](#query-models). |
+| `model` | The compiler key of a `Modelled` call. See [query models](#query-models). |
 
 | Role | The call |
 |------|----------|
@@ -103,29 +103,32 @@ $catalog = (new Analyzer($registry))->analyzePaths(['src'], new AnalysisOptions(
 | `Prepare` | Prepares the SQL argument and returns a handle. |
 | `Execute` | Runs a prepared handle, optionally with bound values. |
 | `Bind` | Binds values to a prepared handle. |
-| `Compose` | Returns SQL built from its arguments, like `wpdb::prepare()`. |
-| `Modelled` | Runs SQL that a query model builds from other expressions, such as builder state. |
+| `Compose` | Returns SQL built from its arguments, like `wpdb::prepare()`. Its other arguments are listed as the statement's values. |
+| `Modelled` | Runs SQL that a compiler builds from what the call records, such as builder state. |
 
 ## Source models
 
-An extension can also implement `SqlCatalog\Core\Extension\Model\ModelProviderInterface`, whose `models(ModelContext $context): ModelSet` supplies:
+The analysis is done by [Deriver](../../deriver/README.md). An extension that implements `SqlCatalog\Core\Extension\Model\ModelProviderInterface` adds models to it through `models(ModelContext $context): ModelSet`:
 
 | `ModelSet` argument | Description |
 |---------------------|-------------|
-| `calls` | Call models: `Closure(CallContext): ?Domain`. |
-| `queries` | Query models, keyed by the `model` of a `Modelled` sink. |
-| `classRelations` | `Closure(string $class, string $expected): bool` predicates for inheritance the analyzed source does not contain, such as framework base classes. |
+| `evaluators` | Deriver `MicroEvaluator`s: functions and methods whose value the model gives, without changing state. |
+| `calls` | Deriver `CallEvaluator`s, such as `PlannedCall`: calls described by a plan that can read and write object state. |
+| `slots` | The deriver `StateSlot`s the plans keep, such as the operations applied to a query builder. |
+| `compilers` | `RecordCompilerInterface` compilers, keyed by the `model` of a `Modelled` sink. |
+| `ancestors` | Classes outside the analyzed source that a class in it extends, such as a framework base class, keyed by class. A sink on the base class then matches calls on the subclass. |
 
-`ModelContext` gives the index of the analyzed declarations, the selected `dialect`, and the evaluator for callbacks. Models are created for each analysis, only for enabled extensions. No application or framework class is loaded.
+`ModelContext` gives the `index` of the analyzed declarations, the deriver's `declarations`, and the selected `dialect`. Models are created for each analysis, only for enabled extensions. No application or framework class is loaded. See the [Deriver documentation](../../deriver/docs/evaluators.md) for how evaluators, plans and state slots work.
 
-### Call models
+### Function and method models
 
-A call model returns the value of a call, or `null` to decline it. `CallContext` holds the call's AST `node`, its evaluated `arguments`, the `receiver` or `className`, the function `name`, the matched `sink`, and the `environment`. The latest registration runs first; when every call model declines, [function models](configuration.md#function-models) and ordinary analysis are used.
+A `MicroEvaluator` gives the value of a call from its arguments, or `null` to decline it:
 
 ```php
-use PhpParser\Node\Expr\FuncCall;
-use SqlCatalog\Core\Evaluation\Domain;
-use SqlCatalog\Core\Extension\Model\CallContext;
+use Deriver\Deriver\Evaluation;
+use Deriver\Deriver\EvaluationOperation;
+use Deriver\Deriver\Evaluator\Term;
+use Deriver\Deriver\MicroEvaluator;
 use SqlCatalog\Core\Extension\Model\ModelContext;
 use SqlCatalog\Core\Extension\Model\ModelProviderInterface;
 use SqlCatalog\Core\Extension\Model\ModelSet;
@@ -139,10 +142,8 @@ final class ApplicationSql implements ModelProviderInterface
 
     public function models(ModelContext $context): ModelSet
     {
-        return new ModelSet(calls: [
-            static fn (CallContext $call): ?Domain => $call->node instanceof FuncCall && $call->name === 'today_sql'
-                ? Domain::literal('CURRENT_DATE')
-                : null,
+        return new ModelSet(evaluators: [
+            new MicroEvaluator('application.today_sql', '1', EvaluationOperation::Function, 'today_sql', static fn (Evaluation $call): Term => Term::constant('CURRENT_DATE')),
         ]);
     }
 }
@@ -150,22 +151,46 @@ final class ApplicationSql implements ModelProviderInterface
 
 With this extension enabled, `$pdo->query('SELECT ' . today_sql())` is catalogued as `SELECT CURRENT_DATE`.
 
-- Check the AST before accepting a call, and handle named and unpacked arguments yourself.
-- For an overload you do not support, return `Domain::unknown()` rather than a guess.
-- Build SQL with `Domain` operations such as `concat()` and `union()`. Converting to a PHP string early loses gaps and alternatives.
-- A model that accepts a call is responsible for its side effects on objects in `$call->environment->objects()`.
+- A model replaces the function's body in the analyzed source, if there is one, and the [function models](configuration.md#function-models).
+- Return `null` for an overload you do not support; the call is then analyzed as if there were no model.
+- Build the value with deriver `Term`s, such as a `Concat` of the arguments. A `Term` keeps the alternatives and gaps of its inputs.
+- A call that changes state, such as a builder method, needs a plan in `calls` rather than a `MicroEvaluator`.
 
 ### Query models
 
 For a call whose SQL is built from state, such as a query builder:
 
 1. Declare a `SinkSpec` with `SinkRole::Modelled` and a `model` key, such as `app.query`.
-2. Register a `QueryModelInterface` under that key in `ModelSet::queries`.
-3. Return the expressions the SQL depends on from `inputs($call)`.
-4. Build the statements from their evaluated values in `statements($call, $values)`, as a list of `QueryOutput(sql: Domain, bindings: Domain)`.
+2. Register a `RecordCompilerInterface` under that key in `ModelSet::compilers`.
+3. Optionally, register a plan for the sink's call that returns a `model` record with the payload the compiler needs, such as the builder's state. Without one, the call returns a `model` record whose payload is the list of its arguments.
+4. Build the statements from the payload in `statements(Domain $payload)`, as a list of `QueryOutput(sql: Domain, bindings: Domain)`, where `bindings` is the array of values bound to the SQL.
 
-The analyzer evaluates the inputs together, so alternatives stay paired, and adds the call site's provenance to every output. Set `truncated` or `combined` on a `QueryOutput` when the model had to cut or combine alternatives. A `Modelled` sink without a registered model produces an incomplete statement.
+```php
+use SqlCatalog\Core\Evaluation\ArrayEntry;
+use SqlCatalog\Core\Evaluation\ArrayTerm;
+use SqlCatalog\Core\Evaluation\Domain;
+use SqlCatalog\Core\Extension\Model\QueryOutput;
+use SqlCatalog\Core\Extension\Model\RecordCompilerInterface;
 
-When a provider is enabled, the analyzer tracks objects passed through method calls. Models read and store an object's state with `environment->objects()`; aliases share the state, clones and branches get their own. A call no model handles makes the state of the objects it receives unknown.
+// For the sink `new SinkSpec('app.find', SinkCallKind::FunctionCall, null, 'find_row', SinkRole::Modelled, model: 'app.find')`,
+// `find_row('users', $id)` sends `SELECT * FROM users WHERE id = ?` with `$id` bound.
+final class FindRow implements RecordCompilerInterface
+{
+    public function statements(Domain $payload): array
+    {
+        $arguments = array_map(static fn (ArrayEntry $entry): Domain => $entry->value, $payload->soleArray()->entries ?? []);
+        if (count($arguments) !== 2) {
+            return [];
+        }
 
-The `laravel` extension is built on this API.
+        return [new QueryOutput(
+            Domain::literal('SELECT * FROM ')->concat($arguments[0])->concat(Domain::literal(' WHERE id = ?')),
+            Domain::of(new ArrayTerm([new ArrayEntry(null, $arguments[1])])),
+        )];
+    }
+}
+```
+
+The payload reaches the compiler with each branch already chosen, so the SQL and the values of one output always belong together. The analyzer adds the call site to every output. Set `truncated` or `combined` on a `QueryOutput` when the compiler had to cut or combine alternatives. A `Modelled` sink without a registered compiler produces an incomplete statement.
+
+The `laravel` extension is built on this API: its plans record the operations applied to a builder in a state slot, and its compiler builds the SQL and the bindings from them.

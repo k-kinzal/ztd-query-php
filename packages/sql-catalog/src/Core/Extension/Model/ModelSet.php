@@ -4,51 +4,64 @@ declare(strict_types=1);
 
 namespace SqlCatalog\Core\Extension\Model;
 
-use Closure;
-use SqlCatalog\Core\Evaluation\Domain;
+use Deriver\Deriver\Evaluator\Call\CallEvaluator;
+use Deriver\Deriver\Evaluator\Call\State\StateSlot;
+use Deriver\Deriver\MicroEvaluator;
 
 /**
- * Call transformations, statement compilers and type relations registered by enabled extensions.
+ * What an extension tells the deriver about the library calls it models, and how to compile what they record.
  *
  * @visibility public
  *
- * @example Registering a function that returns a SQL fragment
- *     $models = new \SqlCatalog\Core\Extension\Model\ModelSet(calls: [
- *         static fn (\SqlCatalog\Core\Extension\Model\CallContext $call): ?\SqlCatalog\Core\Evaluation\Domain =>
- *             $call->name === 'today_sql' ? \SqlCatalog\Core\Evaluation\Domain::literal('CURRENT_DATE') : null,
- *     ]);
- *     count($models->calls) // => 1
+ * @example Merging two sets
+ *     $set = (new \SqlCatalog\Core\Extension\Model\ModelSet())->merge(new \SqlCatalog\Core\Extension\Model\ModelSet(slots: [new \Deriver\Deriver\Evaluator\Call\State\StateSlot('app.state')]));
+ *     count($set->slots) // => 1
  */
 final class ModelSet
 {
     /**
-     * @param list<Closure(CallContext): ?Domain> $calls Registered with the shared function-model registry; later registrations take priority.
-     * @param array<string, QueryModelInterface> $queries Statement models keyed by SinkSpec::model.
-     * @param list<Closure(string, string): bool> $classRelations Additional known subtype relations.
+     * @param list<MicroEvaluator> $evaluators Replacements of calls that return a value without changing state
+     * @param list<CallEvaluator> $calls Plans of calls that read or change object state
+     * @param list<StateSlot> $slots The object state the plans keep
+     * @param array<string, RecordCompilerInterface> $compilers The compilers of `model` records, by key
+     * @param array<string, list<string>> $ancestors Classes outside the analyzed source that a class there extends, by class
      */
-    public function __construct(public readonly array $calls = [], public readonly array $queries = [], public readonly array $classRelations = [])
-    {
+    public function __construct(
+        public readonly array $evaluators = [],
+        public readonly array $calls = [],
+        public readonly array $slots = [],
+        public readonly array $compilers = [],
+        public readonly array $ancestors = [],
+    ) {
     }
 
     /**
-     * Combines registrations in extension order; later statement keys replace earlier ones.
+     * Both sets together.
      */
     public function merge(self $other): self
     {
-        return new self(array_merge($this->calls, $other->calls), array_merge($this->queries, $other->queries), array_merge($this->classRelations, $other->classRelations));
+        return new self(
+            array_merge($this->evaluators, $other->evaluators),
+            array_merge($this->calls, $other->calls),
+            array_merge($this->slots, $other->slots),
+            array_merge($this->compilers, $other->compilers),
+            self::ancestorsOf($this->ancestors, $other->ancestors),
+        );
     }
 
     /**
-     * Whether an extension declares a subtype relation absent from application source.
+     * The ancestors both sets know of each class.
+     *
+     * @param array<string, list<string>> $left
+     * @param array<string, list<string>> $right
+     * @return array<string, list<string>>
      */
-    public function matchesClass(string $class, string $expected): bool
+    public static function ancestorsOf(array $left, array $right): array
     {
-        foreach ($this->classRelations as $relation) {
-            if ($relation($class, $expected)) {
-                return true;
-            }
+        foreach ($right as $class => $ancestors) {
+            $left[$class] = array_values(array_unique(array_merge($left[$class] ?? [], $ancestors)));
         }
 
-        return false;
+        return $left;
     }
 }
