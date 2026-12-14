@@ -29,7 +29,7 @@ final class ClusteredRowOrderTest extends TestCase
     {
         $checked = ['CREATE TABLE t (id INT PRIMARY KEY, b INT, c INT, CONSTRAINT cb CHECK (b > 0), CONSTRAINT cc CHECK (c > 0))', 'INSERT INTO t VALUES (3, 1, 1), (1, 1, 1), (2, 1, 1)'];
         $keyed = ['CREATE TABLE t (id INT PRIMARY KEY, b INT)', 'INSERT INTO t VALUES (2, 20), (3, 30), (1, 10)'];
-        $moved = [...$keyed, 'UPDATE t SET id = 10 WHERE id = 1'];
+        $moved = ['CREATE TABLE t (id INT PRIMARY KEY, b INT)', 'INSERT INTO t VALUES (1, 10), (2, 20), (3, 30)', 'UPDATE t SET id = 10 WHERE id = 1'];
         $unchecked = ['CREATE TABLE t (id INT PRIMARY KEY, b INT, c INT)', 'INSERT INTO t VALUES (3, -1, 1), (1, 1, -1), (2, 1, 1)'];
         $text = ['CREATE TABLE t (k VARCHAR(10) PRIMARY KEY, c INT, CONSTRAINT cc CHECK (c > 0), CONSTRAINT cd CHECK (c < 100))', "INSERT INTO t VALUES ('a', 1), ('C', 1), ('B', 1)"];
         $composite = ['CREATE TABLE t (a INT, b INT, c INT, PRIMARY KEY (b, a), CONSTRAINT cc CHECK (c > 0), CONSTRAINT cd CHECK (c < 100))', 'INSERT INTO t VALUES (1, 2, 1), (2, 1, 1), (3, 1, 1)'];
@@ -41,7 +41,7 @@ final class ClusteredRowOrderTest extends TestCase
         yield 'primary key: id + 1 takes the key of the next row' => [$keyed, 'UPDATE t SET id = id + 1', "Duplicate entry '2' for key"];
         yield 'primary key: id - 1 frees each key before it is taken' => [$keyed, 'UPDATE t SET id = id - 1', ''];
         yield 'primary key: UPDATE ... LIMIT keeps the first rows in key order' => [$keyed, 'UPDATE t SET b = 0 LIMIT 2', ''];
-        yield 'primary key: UPDATE ... LIMIT of an aliased table' => [$keyed, 'UPDATE t AS x SET x.b = 0 WHERE x.b > 15 LIMIT 1', ''];
+        yield 'primary key: UPDATE ... LIMIT of an aliased table' => [$keyed, 'UPDATE t AS x SET x.b = 0 WHERE x.b > 5 LIMIT 1', ''];
         yield 'primary key: DELETE ... LIMIT removes the first rows in key order' => [$keyed, 'DELETE FROM t LIMIT 2', ''];
         yield 'primary key: a row moves with its key' => [$moved, 'UPDATE t SET b = 0 LIMIT 1', ''];
         yield 'primary key: a row moves with its key, for DELETE' => [$moved, 'DELETE FROM t WHERE b > 0 LIMIT 2', ''];
