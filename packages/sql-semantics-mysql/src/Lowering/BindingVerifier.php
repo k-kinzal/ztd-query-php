@@ -41,6 +41,9 @@ final class BindingVerifier
     /**
      * Verifies that scopes are 1-based, form a valid parent tree, and cover every scopeId reference.
      *
+     * A CommonTable scope must carry the CTE name as its label. The name may be zero-length, because MySQL accepts
+     * `WITH `` AS (SELECT 1) SELECT 2`, so only a missing label is an error.
+     *
      * @throws RuntimeException When scope identifiers or references are inconsistent
      */
     public static function verifyScopes(StatementAnalysis $analysis): void
@@ -53,7 +56,7 @@ final class BindingVerifier
             if ($scope->parentId !== null && !isset($scopeIds[$scope->parentId])) {
                 throw new RuntimeException('Query scope parent id not found: ' . $scope->parentId);
             }
-            if ($scope->kind === QueryScopeKind::CommonTable && ($scope->label === null || $scope->label === '')) {
+            if ($scope->kind === QueryScopeKind::CommonTable && $scope->label === null) {
                 throw new RuntimeException('CommonTable scope missing label for scope id: ' . $scope->id);
             }
             $scopeIds[$scope->id] = true;

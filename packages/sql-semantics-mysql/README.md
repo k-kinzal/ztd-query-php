@@ -141,6 +141,7 @@ $named->analyze('SELECT :id, ?')->parameters()[0]->name; // => 'id'
 - A CTE or derived table named as the target of an `UPDATE` or `DELETE` is reported with `DiagnosticCode::NonUpdatableTarget`, as MySQL rejects it (error 1288), and is not a write target.
 - A column name repeated in a `CREATE TABLE`, a view, a derived table, a CTE, or an `INSERT` column list is reported with `DiagnosticCode::DuplicateColumn`. Assigning one column twice in an `UPDATE` is accepted, as MySQL does.
 - MySQL resolves a CTE only when the statement reads it, so the diagnostics inside a CTE the statement never reads are warnings.
+- A CTE may have a zero-length name (``WITH `` AS (SELECT 1) SELECT 2``), as MySQL accepts it: its `CteDefinition::$name` and the label of its `CommonTable` scope are `''`.
 
 ```php
 use SqlSemantics\Diagnostic\DiagnosticCode;
