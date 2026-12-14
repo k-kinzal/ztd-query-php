@@ -157,7 +157,7 @@ final class StatementRewriter
         $select = match (true) {
             $clause instanceof InsertClause => $this->insert($statement, $clause, $relations, $source, $sql),
             $clause instanceof UpdateClause => (new Projection\UpdateProjection($relations, $statement, $source, $this->castRenderer, $this->storage()))->of($clause, $sql),
-            $clause instanceof DeleteClause => (new Projection\DeleteProjection($relations, $source))->of($clause),
+            $clause instanceof DeleteClause => (new Projection\DeleteProjection($relations, $source, $statement))->of($clause),
             default => throw new UnsupportedSqlException($sql, 'Statement type not supported by transformer'),
         };
         $ctes = (new ShadowCtes($relations, $this->analyzer, $this->castRenderer))->for($statement, $shadowed->declaredNames());

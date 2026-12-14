@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\MySql\Rewrite\Projection;
 
 use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Platform\MySql\Statement;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
@@ -16,6 +17,9 @@ use ZtdQuery\Shadow\Mutation\Row\MultiTableMutationRow;
  * A single-table DELETE selects the rows it matches. A multi-table DELETE selects, for each table it deletes from,
  * the columns its rows are found by, under the names {@see MultiTableMutationRow} reads them by.
  *
+ * Without ORDER BY, MySQL deletes the rows of a table it scans in the order of its clustered index, so they are read
+ * back in that order: it decides which rows a LIMIT removes.
+ *
  * @visibility ZtdQuery\Platform\MySql
  */
 final class DeleteProjection
@@ -25,9 +29,9 @@ final class DeleteProjection
     private WriteTargets $targets;
 
     /**
-     * Binds the shadowed relations.
+     * Binds the shadowed relations, the text of the statement, and the statement.
      */
-    public function __construct(ShadowRelations $relations, private SourceText $source)
+    public function __construct(ShadowRelations $relations, private SourceText $source, private Statement $statement)
     {
         $this->quoter = new MySqlIdentifierQuoter();
         $this->targets = new WriteTargets($relations);
@@ -49,6 +53,9 @@ final class DeleteProjection
                 $selects[] = $qualifier . '.*';
             }
         }
+        $scan = count($targets) === 1 && WriteTargets::readsOneTable($this->statement, $delete->fromSpan, $delete->scopeId)
+            ? $this->targets->scanOrder($targets[0])
+            : '';
         $codec = new MultiTableMutationRow();
         foreach (count($targets) === 1 ? [] : $targets as $index => $target) {
             $qualifier = $this->targets->qualifier($target);
@@ -60,7 +67,7 @@ final class DeleteProjection
         return new WriteSelect('SELECT ' . implode(', ', $selects)
             . ($delete->fromSpan === null ? '' : ' FROM ' . $this->source->slice($delete->fromSpan))
             . ($delete->whereSpan === null ? '' : ' WHERE ' . $this->source->slice($delete->whereSpan))
-            . ($delete->orderBySpan === null ? '' : ' ORDER BY ' . $this->source->slice($delete->orderBySpan))
+            . ($delete->orderBySpan === null ? $scan : ' ORDER BY ' . $this->source->slice($delete->orderBySpan))
             . ($delete->limitSpan === null ? '' : ' LIMIT ' . $this->source->slice($delete->limitSpan)));
     }
 }

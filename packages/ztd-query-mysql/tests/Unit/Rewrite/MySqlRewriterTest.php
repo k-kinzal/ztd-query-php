@@ -1284,7 +1284,7 @@ SQL);
 
         $mutation = $plan->mutation();
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
-        self::assertStringEndsWith('SELECT `id` AS `id`, `name` AS `name` FROM `users`', $plan->sql());
+        self::assertStringEndsWith('SELECT `id` AS `id`, `name` AS `name` FROM `users` ORDER BY `users`.`id`', $plan->sql());
         $mutation->apply($shadowStore, [['id' => 1, 'name' => 'Alice']]);
 
         $definition = $registry->get('users');
@@ -1336,7 +1336,7 @@ SQL);
 
         $mutation = $plan->mutation();
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
-        self::assertStringEndsWith('AS `full_name` FROM `users`', $plan->sql());
+        self::assertStringEndsWith('AS `full_name` FROM `users` ORDER BY `users`.`id`', $plan->sql());
         $mutation->apply($shadowStore, [['id' => 1, 'full_name' => 'Alice']]);
 
         $definition = $registry->get('users');

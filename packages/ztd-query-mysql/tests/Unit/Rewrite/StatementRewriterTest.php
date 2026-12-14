@@ -247,7 +247,7 @@ final class StatementRewriterTest extends TestCase
 
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
         self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
-        self::assertStringEndsWith('SELECT `id` AS `id` FROM `users`', $plan->sql());
+        self::assertStringEndsWith('SELECT `id` AS `id` FROM `users` ORDER BY `users`.`id`', $plan->sql());
     }
 
     #[TestWith(['8.0.44', 'unknown_column', "Key column 'x' doesn't exist in table."])]

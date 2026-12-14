@@ -201,7 +201,7 @@ final class TableMutationResolver
             $targetName,
             $definition,
             $this->registry,
-            (new AlteredTable($this->castRenderer))->select($effect, $altered, $definition, $tableName),
+            (new AlteredTable($this->castRenderer))->select($effect, $altered, $definition, $tableName, $before),
         );
     }
 }

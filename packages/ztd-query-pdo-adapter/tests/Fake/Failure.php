@@ -25,4 +25,21 @@ final class Failure
 
         return '';
     }
+
+    /**
+     * Runs a statement with `exec()` and answers the message it was refused with, or an empty string, and the number
+     * of rows it changed, or null when it was refused.
+     *
+     * @return array{string, int|null}
+     */
+    public static function orCount(PDO $pdo, string $sql): array
+    {
+        try {
+            $count = $pdo->exec($sql);
+        } catch (PDOException $exception) {
+            return [$exception->getMessage(), null];
+        }
+
+        return ['', $count === false ? null : $count];
+    }
 }

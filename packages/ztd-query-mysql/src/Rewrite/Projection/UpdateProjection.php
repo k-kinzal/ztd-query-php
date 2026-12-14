@@ -71,7 +71,9 @@ final class UpdateProjection
      * Returns the SELECT of a single-table UPDATE.
      *
      * ORDER BY names the columns as they were, but in the SELECT a column's name would read the value assigned to it,
-     * so an ordered UPDATE picks its rows in a derived table before assigning them.
+     * so an ordered UPDATE picks its rows in a derived table before assigning them. Without ORDER BY, MySQL updates
+     * the rows of a table it scans in the order of its clustered index, so they are read back in that order: it
+     * decides which row is refused first and which rows a LIMIT keeps.
      */
     public function single(UpdateClause $update, TableReference $target, string $sql): WriteSelect
     {
@@ -94,7 +96,8 @@ final class UpdateProjection
         if ($update->orderBySpan !== null) {
             return new WriteSelect('SELECT ' . implode(', ', $selects) . ' FROM (SELECT *' . $this->rest($update) . ') AS ' . $qualifier);
         }
-        return new WriteSelect('SELECT ' . implode(', ', $selects) . $this->rest($update));
+        $scan = WriteTargets::readsOneTable($this->statement, $update->fromSpan, $update->scopeId) ? $this->targets->scanOrder($target) : '';
+        return new WriteSelect('SELECT ' . implode(', ', $selects) . $this->rest($update, $scan));
     }
 
     /**
@@ -214,12 +217,14 @@ final class UpdateProjection
 
     /**
      * Returns the FROM, WHERE, ORDER BY and LIMIT clauses of the SELECT, from the statement's own.
+     *
+     * @param string $scanOrder The ORDER BY that reads the rows in the order MySQL scans them, for a statement without one
      */
-    public function rest(UpdateClause $update): string
+    public function rest(UpdateClause $update, string $scanOrder = ''): string
     {
         return ($update->fromSpan === null ? '' : ' FROM ' . $this->source->slice($update->fromSpan))
             . ($update->whereSpan === null ? '' : ' WHERE ' . $this->source->slice($update->whereSpan))
-            . ($update->orderBySpan === null ? '' : ' ORDER BY ' . $this->source->slice($update->orderBySpan))
+            . ($update->orderBySpan === null ? $scanOrder : ' ORDER BY ' . $this->source->slice($update->orderBySpan))
             . ($update->limitSpan === null ? '' : ' LIMIT ' . $this->source->slice($update->limitSpan));
     }
 }

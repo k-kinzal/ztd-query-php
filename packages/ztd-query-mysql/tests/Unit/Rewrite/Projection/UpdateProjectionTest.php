@@ -109,9 +109,35 @@ final class UpdateProjectionTest extends TestCase
         $projection = new UpdateProjection(new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])]), $statement, SourceText::of($statement));
 
         self::assertSame(
-            'SELECT CAST(7 AS SIGNED) AS `age`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('(CAST(7 AS SIGNED))', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, `u`.`id`, `u`.`id` AS `__ztd_original_id` FROM users AS u WHERE u.id = 1',
+            'SELECT CAST(7 AS SIGNED) AS `age`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('(CAST(7 AS SIGNED))', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, `u`.`id`, `u`.`id` AS `__ztd_original_id` FROM users AS u WHERE u.id = 1 ORDER BY `u`.`id`',
             $projection->single($update, $target, $sql)->select,
         );
+    }
+
+    public function testSingleReadsTheRowsOfAJoinedTargetInTheOrderTheJoinGives(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $other = (new MySqlSchemaParser())->parse('CREATE TABLE other (id INT PRIMARY KEY)');
+        self::assertNotNull($other);
+        $registry->register('other', $other);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'UPDATE users JOIN other ON other.id = users.id SET users.id = users.id + 1';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $update = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(UpdateClause::class, $update);
+        $target = $update->targets[0] ?? null;
+        self::assertInstanceOf(TableReference::class, $target);
+        $projection = new UpdateProjection(new ShadowRelations([
+            'users' => TableContextBuilder::contextFromDefinition($definition, []),
+            'other' => TableContextBuilder::contextFromDefinition($other, []),
+        ]), $statement, SourceText::of($statement));
+
+        self::assertStringEndsWith('FROM users JOIN other ON other.id = users.id', $projection->single($update, $target, $sql)->select);
     }
 
     public function testSingleStoresAYearAsItsFourDigits(): void
@@ -133,7 +159,7 @@ final class UpdateProjectionTest extends TestCase
 
         $year = (new ColumnStorage(new MySqlCastRenderer()))->assign('26', 'y', (new MySqlColumnTypeMapper())->map('YEAR'));
         self::assertSame(
-            'SELECT ' . $year . ' AS `y`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('(CAST(CAST(' . $year . ' AS UNSIGNED) AS YEAR)) + 1', 'n', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `n`, `years`.`id`, `years`.`id` AS `__ztd_original_id` FROM years',
+            'SELECT ' . $year . ' AS `y`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('(CAST(CAST(' . $year . ' AS UNSIGNED) AS YEAR)) + 1', 'n', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `n`, `years`.`id`, `years`.`id` AS `__ztd_original_id` FROM years ORDER BY `years`.`id`',
             $projection->single($update, $target, $sql)->select,
         );
     }

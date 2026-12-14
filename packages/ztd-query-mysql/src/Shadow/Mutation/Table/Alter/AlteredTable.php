@@ -10,6 +10,7 @@ use SqlSemantics\Schema\SchemaEffect;
 use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\TypeCategory;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Schema\ClusteredIndex;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
 use ZtdQuery\Platform\MySql\Sql\Value\ColumnStorage;
 use ZtdQuery\Schema\TableDefinition;
@@ -23,6 +24,10 @@ use ZtdQuery\Schema\TableDefinition;
  * a TIME and the zero timestamp for a TIMESTAMP. A DATE, a DATETIME and a spatial column have no implicit default a
  * strict server accepts, so they read NULL, which the NOT NULL column then refuses. A generated column reads NULL,
  * as its value is computed whenever the table is read.
+ *
+ * MySQL copies the rows in the order of the table's clustered index before the change ({@see ClusteredIndex}), so
+ * they are read in that order: the first of them that the changed table refuses is the one MySQL reports, and an
+ * added AUTO_INCREMENT column numbers them in that order.
  *
  * @visibility ZtdQuery\Platform\MySql
  */
@@ -39,21 +44,29 @@ final class AlteredTable
     }
 
     /**
-     * Returns the SELECT of the rows the table holds after the change, read from the table before it.
+     * Returns the SELECT of the rows the table holds after the change, read from the table before it in the order
+     * MySQL copies them.
+     *
+     * @param TableDefinition $definition What the table declares after the change
+     * @param TableDefinition|null $before What the table declared before the change, whose clustered index orders the copy
      */
-    public function select(SchemaEffect $effect, TableDeclaration $altered, TableDefinition $definition, string $sourceTable): string
+    public function select(SchemaEffect $effect, TableDeclaration $altered, TableDefinition $definition, string $sourceTable, ?TableDefinition $before = null): string
     {
+        $source = $this->quoter->quote($sourceTable);
+        $order = $before === null ? '' : ClusteredIndex::orderBy(ClusteredIndex::of($before), $source);
         $selects = [];
         foreach ($altered->columns as $column) {
-            $selects[] = $this->value($effect, $column, $definition) . ' AS ' . $this->quoter->quote($column->name);
+            $selects[] = $this->value($effect, $column, $definition, $order) . ' AS ' . $this->quoter->quote($column->name);
         }
-        return 'SELECT ' . implode(', ', $selects) . ' FROM ' . $this->quoter->quote($sourceTable);
+        return 'SELECT ' . implode(', ', $selects) . ' FROM ' . $source . $order;
     }
 
     /**
      * Returns the value a column of the changed table holds for an existing row.
+     *
+     * @param string $order The ORDER BY the rows are copied in, which numbers the rows of an added AUTO_INCREMENT column
      */
-    public function value(SchemaEffect $effect, ColumnDeclaration $column, TableDefinition $definition): string
+    public function value(SchemaEffect $effect, ColumnDeclaration $column, TableDefinition $definition, string $order = ''): string
     {
         $type = $definition->typedColumns[$column->name] ?? null;
         if ($column->generated) {
@@ -61,7 +74,7 @@ final class AlteredTable
         }
         $old = $this->oldName($effect, $column->name);
         if ($old === null && $column->autoIncrement) {
-            return 'ROW_NUMBER() OVER ()';
+            return 'ROW_NUMBER() OVER (' . ltrim($order, ' ') . ')';
         }
         if ($old === null && $column->defaultExpression === null && $this->isTimestamp($column)) {
             return $column->nullability === Nullability::NonNull ? "'0000-00-00 00:00:00'" : 'NULL';

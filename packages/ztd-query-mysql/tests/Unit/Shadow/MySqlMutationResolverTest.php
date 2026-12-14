@@ -1696,7 +1696,7 @@ final class MySqlMutationResolverTest extends TestCase
         $mutation = (new MySqlMutationResolver($shadowStore, $registry, $analyzer, new MySqlCastRenderer()))->resolveStatement($statement, $sql, $context);
 
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
-        self::assertSame('SELECT `id` AS `id`, CAST(`name` AS SIGNED) AS `name` FROM `users`', $mutation->resultSelect());
+        self::assertSame('SELECT `id` AS `id`, CAST(`name` AS SIGNED) AS `name` FROM `users` ORDER BY `users`.`id`', $mutation->resultSelect());
     }
 
     public function testResolveStatementRejectsAWriteToAnUnknownTable(): void

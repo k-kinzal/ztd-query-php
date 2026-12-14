@@ -345,7 +345,7 @@ final class TableMutationResolverTest extends TestCase
 
         self::assertSame('users', $mutation->tableName());
         self::assertSame(
-            'SELECT `id` AS `id`, `name` AS `full_name`, CAST((0) AS SIGNED) AS `age` FROM `users`',
+            'SELECT `id` AS `id`, `name` AS `full_name`, CAST((0) AS SIGNED) AS `age` FROM `users` ORDER BY `users`.`id`',
             $mutation->resultSelect(),
         );
     }
@@ -369,7 +369,7 @@ final class TableMutationResolverTest extends TestCase
         $mutation = (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveAlterTable($statement, $effect, $context, $sql);
         $mutation->apply($store, [['id' => 1]]);
 
-        self::assertSame('SELECT `id` AS `id` FROM `users`', $mutation->resultSelect());
+        self::assertSame('SELECT `id` AS `id` FROM `users` ORDER BY `users`.`id`', $mutation->resultSelect());
         self::assertSame(['members'], array_keys($registry->getAll()));
         self::assertSame(['members' => [['id' => 1]]], $store->getAll());
     }

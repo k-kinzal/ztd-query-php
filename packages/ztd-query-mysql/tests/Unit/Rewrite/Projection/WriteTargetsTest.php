@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite\Projection;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Clause\Assignment;
+use SqlSemantics\Clause\DeleteClause;
 use SqlSemantics\Clause\UpdateClause;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Context\TableContextBuilder;
@@ -186,5 +188,48 @@ final class WriteTargetsTest extends TestCase
             ['u', 'v', 'U2'],
             array_map(static fn (TableReference $target): ?string => $target->alias, $targets->distinct($update->targets)),
         );
+    }
+
+    public function testScanOrderIsTheClusteredIndexOfTheTarget(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT, k INT NOT NULL, UNIQUE KEY uk (k))');
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze('UPDATE users AS u SET u.id = 1');
+        self::assertNotNull($statement);
+        $update = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(UpdateClause::class, $update);
+        $target = $update->targets[0] ?? null;
+        self::assertInstanceOf(TableReference::class, $target);
+
+        self::assertSame(' ORDER BY `u`.`k`', (new WriteTargets(new ShadowRelations(['users' => TableContextBuilder::contextFromDefinition($definition, [])])))->scanOrder($target));
+        self::assertSame('', (new WriteTargets(new ShadowRelations(['users' => ['viewSql' => 'SELECT 1 AS id']])))->scanOrder($target));
+        self::assertSame('', (new WriteTargets(new ShadowRelations([])))->scanOrder($target));
+        self::assertSame('', (new WriteTargets(new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id'], 'columnTypes' => []]])))->scanOrder($target));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function providerReadsOneTable(): iterable
+    {
+        yield 'one table' => ['UPDATE users SET name = 1', true];
+        yield 'an aliased table' => ['UPDATE users AS u SET u.name = 1 WHERE u.id = 1 LIMIT 1', true];
+        yield 'a subquery in the condition' => ['UPDATE users SET name = 1 WHERE id IN (SELECT id FROM other)', true];
+        yield 'a join' => ['UPDATE users JOIN other ON other.id = users.id SET users.name = 1', false];
+        yield 'a derived table' => ['UPDATE users, (SELECT 1 AS id) AS d SET users.name = 1 WHERE users.id = d.id', false];
+        yield 'DELETE from one table' => ['DELETE FROM users WHERE id > 1 LIMIT 2', true];
+        yield 'DELETE through a join' => ['DELETE users FROM users JOIN other ON other.id = users.id', false];
+    }
+
+    #[DataProvider('providerReadsOneTable')]
+    public function testReadsOneTable(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+        $write = $statement->writeClauses()[0] ?? null;
+        self::assertTrue($write instanceof UpdateClause || $write instanceof DeleteClause);
+
+        self::assertSame($expected, WriteTargets::readsOneTable($statement, $write->fromSpan, $write->scopeId));
+        self::assertFalse(WriteTargets::readsOneTable($statement, null, $write->scopeId));
     }
 }
