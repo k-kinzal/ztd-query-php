@@ -112,6 +112,15 @@ final class MysqliTemporaryTableTest extends TestCase
             'DROP TABLE users',
             'SELECT * FROM users ORDER BY id',
         ]];
+        yield 'IF NOT EXISTS looks only at tables of the same kind' => [[
+            'CREATE TEMPORARY TABLE IF NOT EXISTS users (id INT)',
+            'SELECT * FROM users',
+            'CREATE TEMPORARY TABLE IF NOT EXISTS t (id INT)',
+            'CREATE TABLE IF NOT EXISTS t (id INT, v INT)',
+            'DROP TABLE users, t',
+            'SELECT * FROM users ORDER BY id',
+            'SELECT id, v FROM t',
+        ]];
         yield 'a table created under a temporary table of its name stays hidden' => [[
             'CREATE TEMPORARY TABLE t (id INT)',
             'CREATE TABLE t (id INT, v INT)',
