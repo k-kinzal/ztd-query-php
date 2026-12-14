@@ -28,7 +28,7 @@
         "symfony/monolog-bundle": "^4.0",
         "doctrine/orm": "^3.5",
         "doctrine/doctrine-bundle": "^3.0",
-        "doctrine/doctrine-migrations-bundle": "^3.5",
+        "doctrine/doctrine-migrations-bundle": "^4.0",
         "twig/extra-bundle": "^3.20"
     },
     "require-dev": {
