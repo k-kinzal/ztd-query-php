@@ -10,6 +10,7 @@ use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\AnalysisException;
 use SqlSemantics\Binding\ColumnResolutionKind;
@@ -24,8 +25,36 @@ use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisContext;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\SemanticException;
+use SqlSemantics\Platform\Sqlite\Contract\Splitter;
+use SqlSemantics\Platform\Sqlite\Lowering\Analyzer;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\CompoundOrderBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\DmlBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\DmlClauseBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprClauseBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\FromBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\SchemaTables;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableBodyChecker;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableConstraintBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\Sqlite\Lowering\BindingVerifier;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
+use SqlSemantics\Platform\Sqlite\Lowering\ProductionLedger;
+use SqlSemantics\Platform\Sqlite\Lowering\Productions;
+use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
+use SqlSemantics\Platform\Sqlite\Platform;
 use SqlSemantics\Platform\Sqlite\Semantics;
+use SqlSemantics\Platform\Sqlite\Statement;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Schema\ReferentialAction;
@@ -34,6 +63,35 @@ use SqlSemantics\StatementKind;
 use SqlSemantics\TypeCategory;
 
 #[CoversClass(Semantics::class)]
+#[UsesClass(AnalysisContext::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(SemanticException::class)]
+#[UsesClass(Analyzer::class)]
+#[UsesClass(CompoundOrderBinder::class)]
+#[UsesClass(CteBinder::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(DmlBinder::class)]
+#[UsesClass(DmlClauseBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(ExprClauseBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(SchemaTables::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(TableBodyChecker::class)]
+#[UsesClass(TableConstraintBinder::class)]
+#[UsesClass(TableDefinitionBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(BindingVerifier::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(ProductionLedger::class)]
+#[UsesClass(Productions::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(Platform::class)]
+#[UsesClass(Statement::class)]
+#[UsesClass(Splitter::class)]
 final class SemanticsTest extends TestCase
 {
     public function testProfileReturnsDefaultSqliteRelease(): void

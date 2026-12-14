@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
@@ -17,6 +19,7 @@ use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(VisibleRelation::class)]
+#[UsesClass(Scope::class)]
 final class VisibleRelationTest extends TestCase
 {
     public function testAsNullableMarksRelationNullable(): void

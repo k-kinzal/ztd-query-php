@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
@@ -20,6 +21,7 @@ use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(Scope::class)]
+#[UsesClass(VisibleRelation::class)]
 final class ScopeTest extends TestCase
 {
     public function testWithCteRegistersCteImmutably(): void

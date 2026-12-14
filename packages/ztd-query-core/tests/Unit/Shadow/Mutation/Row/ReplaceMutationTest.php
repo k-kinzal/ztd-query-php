@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Tests\Fake\FakeRowChecks;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
@@ -23,6 +24,8 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(CheckViolationException::class)]
+#[UsesClass(NotNullViolationException::class)]
+#[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
 final class ReplaceMutationTest extends TestCase
 {
     public function testApplyReplacesExistingRowByPrimaryKey(): void
@@ -171,5 +174,60 @@ final class ReplaceMutationTest extends TestCase
         }
 
         self::assertSame([['id' => 1, 'a' => 1]], $store->get('t'));
+    }
+
+    public function testApplyRefusesANullTheStatementWritesBeforeItReplacesAnything(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'name' => 'Alice', 'score' => 9]]);
+        $definition = new TableDefinition(['id', 'name', 'score'], [], ['id'], ['id', 'name', 'score'], []);
+        $mutation = new ReplaceMutation('users', ['id'], $definition->candidateKeys(), $definition, 'REPLACE INTO users (id, name) VALUES (1, NULL)', ['score']);
+
+        try {
+            $mutation->apply($store, [['id' => 1, 'name' => null, 'score' => null]]);
+            self::fail('The row with a NULL in a NOT NULL column was written.');
+        } catch (NotNullViolationException $refusal) {
+            self::assertSame(['name', false], [$refusal->getColumnName(), $refusal->isOmitted()]);
+        }
+
+        self::assertSame([['id' => 1, 'name' => 'Alice', 'score' => 9]], $store->get('users'));
+    }
+
+    public function testApplyRefusesANullInAColumnTheStatementLeavesOutAsOmitted(): void
+    {
+        $store = new ShadowStore();
+        $definition = new TableDefinition(['id', 'name', 'score'], [], ['id'], ['id', 'name', 'score'], []);
+        $mutation = new ReplaceMutation('users', ['id'], $definition->candidateKeys(), $definition, 'REPLACE INTO users (id, score) VALUES (1, 5), (2, 6)', ['name']);
+
+        try {
+            $mutation->apply($store, [['id' => 1, 'name' => 'a', 'score' => 5], ['id' => 2, 'name' => null, 'score' => 6]]);
+            self::fail('The row with a NULL in a NOT NULL column was written.');
+        } catch (NotNullViolationException $refusal) {
+            self::assertSame(['name', true], [$refusal->getColumnName(), $refusal->isOmitted()]);
+        }
+
+        self::assertSame([], $store->get('users'));
+    }
+
+    public function testApplyRefusesANullInANotNullColumnBeforeARowThatBreaksACheck(): void
+    {
+        $store = new ShadowStore();
+        $definition = new TableDefinition(['id', 'a'], [], ['id'], ['id', 'a'], []);
+        $mutation = new ReplaceMutation('t', ['id'], $definition->candidateKeys(), $definition, 'REPLACE INTO t VALUES (1, NULL)');
+        $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => null]]));
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->apply($store, [['id' => 1, 'a' => null]]);
+    }
+
+    public function testApplyWithoutATableDefinitionTakesANull(): void
+    {
+        $store = new ShadowStore();
+        $mutation = new ReplaceMutation('users', ['id']);
+
+        $mutation->apply($store, [['id' => 1, 'name' => null]]);
+
+        self::assertSame([['id' => 1, 'name' => null]], $store->get('users'));
     }
 }

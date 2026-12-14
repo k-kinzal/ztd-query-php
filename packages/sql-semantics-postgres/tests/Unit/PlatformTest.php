@@ -5,12 +5,20 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Platform\PostgreSql\Contract\AnalysisContext;
 use SqlSemantics\Platform\PostgreSql\Contract\GrammarRelease;
+use SqlSemantics\Platform\PostgreSql\Contract\LanguageProfile;
 use SqlSemantics\Platform\PostgreSql\Contract\ParameterStyle;
+use SqlSemantics\Platform\PostgreSql\Lowering\Productions;
 use SqlSemantics\Platform\PostgreSql\Platform;
 
 #[CoversClass(Platform::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(AnalysisContext::class)]
+#[UsesClass(Productions::class)]
 final class PlatformTest extends TestCase
 {
     public function testSharedReturnsSingletonInstance(): void

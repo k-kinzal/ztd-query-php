@@ -6,6 +6,7 @@ namespace Tests\Unit\Lowering\Binder\Dml;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
@@ -22,6 +23,37 @@ use SqlSemantics\QualifiedName;
 use SqlSemantics\Span;
 
 #[CoversClass(DeleteTargets::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Contract\AnalysisContext::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Contract\GrammarRelease::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Contract\LanguageProfile::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Contract\LexicalSettings::class)]
+#[UsesClass(SearchPath::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Analyzer::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\CteBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\KeyColumnBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\DmlClauseBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\ExprBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\ExprClauseBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\FromBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\LegacySelectBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\Scope::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\SelectItemBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\TableConstraintBinder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\TableDefinitionBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\BindingVerifier::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\NameCodec::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\ProductionLedger::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Productions::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\TypeMapper::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Platform::class)]
+#[UsesClass(Semantics::class)]
+#[UsesClass(Statement::class)]
 final class DeleteTargetsTest extends TestCase
 {
     /**

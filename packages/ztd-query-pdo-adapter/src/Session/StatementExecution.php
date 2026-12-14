@@ -173,10 +173,25 @@ final class StatementExecution implements StatementInterface
 
     /**
      * {@inheritDoc}
+     *
+     * The rows are read without letting the driver raise what reading them fails with, as the statement was
+     * executed, so that a failure on a row after the first is raised once, under the method the application
+     * called, as execute() raises a failure of the statement.
+     *
+     * @throws DatabaseException When the database fails while the rows are read.
      */
     public function fetchAll(): array
     {
-        return (new PdoStatement($this->statement))->fetchAll();
+        $statement = new PdoStatement($this->statement);
+        if ($this->reporting === null) {
+            return $statement->fetchAll();
+        }
+        $rows = [];
+        $this->reporting->silently(static function () use ($statement, &$rows): void {
+            $rows = $statement->fetchAll();
+        });
+
+        return $rows;
     }
 
     /**

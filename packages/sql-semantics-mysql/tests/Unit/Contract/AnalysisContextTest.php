@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace Tests\Unit\Contract;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
+use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
+use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
+use SqlSemantics\Platform\MySql\Contract\SearchPath;
+use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\Platform\MySql\Semantics;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
@@ -17,6 +23,12 @@ use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Span;
 
 #[CoversClass(AnalysisContext::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(SearchPath::class)]
+#[UsesClass(Platform::class)]
+#[UsesClass(Semantics::class)]
 final class AnalysisContextTest extends TestCase
 {
     public function testWithTablesRegistersDeclarationsImmutably(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Binding\TableReference;
@@ -12,10 +13,14 @@ use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlClauseBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Span;
 
 #[CoversClass(DmlClauseBinder::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(NameCodec::class)]
 final class DmlClauseBinderTest extends TestCase
 {
     public function testBuildInsertClauseHandlesValuesUpsertAndReturning(): void
