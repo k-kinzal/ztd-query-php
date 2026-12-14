@@ -50,42 +50,54 @@
 <span class="src-line" id="L10" data-diff="added"><a class="ln" href="#L10">10</a><span class="tok-com"> * Where MySQL&#039;s AUTO_INCREMENT counter of a table stands after an insert.</span></span>
 <span class="src-line" id="L11" data-diff="added"><a class="ln" href="#L11">11</a><span class="tok-com"> *</span></span>
 <span class="src-line" id="L12" data-diff="added"><a class="ln" href="#L12">12</a><span class="tok-com"> * MySQL hands out keys from intervals it reserves for the statement, and a key it reserved but did not use is lost</span></span>
-<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-com"> * (https://dev.mysql.com/doc/refman/8.4/en/innodb-auto-increment-handling.html). The first interval holds as many keys</span></span>
-<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-com"> * as the statement lists rows, as `VALUES` does, or one key when it cannot tell, as for the rows of `INSERT ... SELECT`.</span></span>
-<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-com"> * Every later interval holds twice as many keys as the one before, up to 65535, and is reserved when a row needs a key</span></span>
-<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-com"> * past the end of the last one: once that one is used up, or a key a row gave itself has moved the counter past it.</span></span>
-<span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a><span class="tok-com"> * The counter then stands past the last interval, and past every key a row holds.</span></span>
-<span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-com"> *</span></span>
-<span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-com"> * @example Lose the keys an INSERT ... SELECT reserved but did not use</span></span>
-<span class="src-line" id="L20" data-diff="added"><a class="ln" href="#L20">20</a><span class="tok-com"> *     $counter = new \ZtdQuery\Platform\MySql\Shadow\MySqlAutoIncrementCounter();</span></span>
-<span class="src-line" id="L21" data-diff="added"><a class="ln" href="#L21">21</a><span class="tok-com"> *     $counter-&gt;after(new \ZtdQuery\Shadow\Row\GeneratedKeys(&#039;t&#039;, &#039;id&#039;, 0, [3, 4], 4)) // =&gt; 6</span></span>
-<span class="src-line" id="L22" data-diff="added"><a class="ln" href="#L22">22</a><span class="tok-com"> *     $counter-&gt;after(new \ZtdQuery\Shadow\Row\GeneratedKeys(&#039;t&#039;, &#039;id&#039;, 2, [8], 8)) // =&gt; 10</span></span>
-<span class="src-line" id="L23" data-diff="added"><a class="ln" href="#L23">23</a><span class="tok-com"> */</span></span>
-<span class="src-line" id="L24" data-diff="added"><a class="ln" href="#L24">24</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">MySqlAutoIncrementCounter</span></span>
-<span class="src-line" id="L25" data-diff="added"><a class="ln" href="#L25">25</a>{</span>
-<span class="src-line" id="L26" data-diff="added"><a class="ln" href="#L26">26</a>    <span class="tok-kw">private</span> <span class="tok-kw">const</span> <span class="tok-id">LARGEST_INTERVAL</span> = <span class="tok-num">65535</span>;</span>
-<span class="src-line" id="L27" data-diff="added"><a class="ln" href="#L27">27</a></span>
-<span class="src-line" id="L28" data-diff="added"><a class="ln" href="#L28">28</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L29" data-diff="added"><a class="ln" href="#L29">29</a><span class="tok-com">     * Answers the key the counter hands out next after the statement, or null when no row of it holds a key.</span></span>
-<span class="src-line" id="L30" data-diff="added"><a class="ln" href="#L30">30</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L31" data-diff="added"><a class="ln" href="#L31">31</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">after</span>(<span class="tok-id">GeneratedKeys</span> <span class="tok-var">$keys</span>): ?<span class="tok-id">int</span></span>
-<span class="src-line" id="L32" data-diff="added"><a class="ln" href="#L32">32</a>    {</span>
-<span class="src-line" id="L33" data-diff="added"><a class="ln" href="#L33">33</a>        <span class="tok-var">$end</span> = <span class="tok-id">null</span>;</span>
-<span class="src-line" id="L34" data-diff="added"><a class="ln" href="#L34">34</a>        <span class="tok-var">$reserved</span> = <span class="tok-num">0</span>;</span>
-<span class="src-line" id="L35" data-diff="added"><a class="ln" href="#L35">35</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$keys</span>-&gt;<span class="tok-id">generated</span> <span class="tok-kw">as</span> <span class="tok-var">$key</span>) {</span>
-<span class="src-line" id="L36" data-diff="added"><a class="ln" href="#L36">36</a>            <span class="tok-kw">if</span> (<span class="tok-var">$end</span> !== <span class="tok-id">null</span> &amp;&amp; <span class="tok-var">$key</span> &lt; <span class="tok-var">$end</span>) {</span>
-<span class="src-line" id="L37" data-diff="added"><a class="ln" href="#L37">37</a>                <span class="tok-kw">continue</span>;</span>
-<span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a>            }</span>
-<span class="src-line" id="L39" data-diff="added"><a class="ln" href="#L39">39</a>            <span class="tok-var">$size</span> = <span class="tok-var">$reserved</span> === <span class="tok-num">0</span> &amp;&amp; <span class="tok-var">$keys</span>-&gt;<span class="tok-id">listed</span> &gt; <span class="tok-num">0</span> ? <span class="tok-var">$keys</span>-&gt;<span class="tok-id">listed</span> : <span class="tok-id">min</span>(<span class="tok-num">1</span> &lt;&lt; <span class="tok-id">min</span>(<span class="tok-var">$reserved</span>, <span class="tok-num">16</span>), <span class="tok-id">self</span>::<span class="tok-id">LARGEST_INTERVAL</span>);</span>
-<span class="src-line" id="L40" data-diff="added"><a class="ln" href="#L40">40</a>            <span class="tok-var">$reserved</span>++;</span>
-<span class="src-line" id="L41" data-diff="added"><a class="ln" href="#L41">41</a>            <span class="tok-var">$end</span> = <span class="tok-var">$key</span> + <span class="tok-var">$size</span>;</span>
-<span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>        }</span>
-<span class="src-line" id="L43" data-diff="added"><a class="ln" href="#L43">43</a>        <span class="tok-var">$past</span> = <span class="tok-var">$keys</span>-&gt;<span class="tok-id">largest</span> === <span class="tok-id">null</span> ? <span class="tok-id">null</span> : <span class="tok-var">$keys</span>-&gt;<span class="tok-id">largest</span> + <span class="tok-num">1</span>;</span>
-<span class="src-line" id="L44" data-diff="added"><a class="ln" href="#L44">44</a></span>
-<span class="src-line" id="L45" data-diff="added"><a class="ln" href="#L45">45</a>        <span class="tok-kw">return</span> <span class="tok-var">$end</span> === <span class="tok-id">null</span> || <span class="tok-var">$past</span> === <span class="tok-id">null</span> ? <span class="tok-var">$end</span> ?? <span class="tok-var">$past</span> : <span class="tok-id">max</span>(<span class="tok-var">$end</span>, <span class="tok-var">$past</span>);</span>
-<span class="src-line" id="L46" data-diff="added"><a class="ln" href="#L46">46</a>    }</span>
-<span class="src-line" id="L47" data-diff="added"><a class="ln" href="#L47">47</a>}</span>
+<span class="src-line" id="L13" data-diff="added"><a class="ln" href="#L13">13</a><span class="tok-com"> * (https://dev.mysql.com/doc/refman/8.4/en/innodb-auto-increment-handling.html). A row reserves an interval when it</span></span>
+<span class="src-line" id="L14" data-diff="added"><a class="ln" href="#L14">14</a><span class="tok-com"> * needs a key past the end of the last one: once that one is used up, or a key a row gave itself has moved the counter</span></span>
+<span class="src-line" id="L15" data-diff="added"><a class="ln" href="#L15">15</a><span class="tok-com"> * past it. Every row the statement writes counts one key off the last interval, whether it took a key from it or not,</span></span>
+<span class="src-line" id="L16" data-diff="added"><a class="ln" href="#L16">16</a><span class="tok-com"> * and a new interval holds as many keys as are left of that count. When none are left, the first interval holds as</span></span>
+<span class="src-line" id="L17" data-diff="added"><a class="ln" href="#L17">17</a><span class="tok-com"> * many keys as the statement lists rows, as `VALUES` does, or one key when it cannot tell, as for the rows of</span></span>
+<span class="src-line" id="L18" data-diff="added"><a class="ln" href="#L18">18</a><span class="tok-com"> * `INSERT ... SELECT`, and every later one twice as many as the time before, up to 65535. The counter then stands</span></span>
+<span class="src-line" id="L19" data-diff="added"><a class="ln" href="#L19">19</a><span class="tok-com"> * past the last interval, and past every key a row holds.</span></span>
+<span class="src-line" id="L20" data-diff="added"><a class="ln" href="#L20">20</a><span class="tok-com"> *</span></span>
+<span class="src-line" id="L21" data-diff="added"><a class="ln" href="#L21">21</a><span class="tok-com"> * @example Lose the keys an insert reserved but did not use</span></span>
+<span class="src-line" id="L22" data-diff="added"><a class="ln" href="#L22">22</a><span class="tok-com"> *     $counter = new \ZtdQuery\Platform\MySql\Shadow\MySqlAutoIncrementCounter();</span></span>
+<span class="src-line" id="L23" data-diff="added"><a class="ln" href="#L23">23</a><span class="tok-com"> *     $counter-&gt;after(new \ZtdQuery\Shadow\Row\GeneratedKeys(&#039;t&#039;, &#039;id&#039;, 0, [[3, true], [4, true]])) // =&gt; 6</span></span>
+<span class="src-line" id="L24" data-diff="added"><a class="ln" href="#L24">24</a><span class="tok-com"> *     $counter-&gt;after(new \ZtdQuery\Shadow\Row\GeneratedKeys(&#039;t&#039;, &#039;id&#039;, 2, [[7, false], [8, true]])) // =&gt; 10</span></span>
+<span class="src-line" id="L25" data-diff="added"><a class="ln" href="#L25">25</a><span class="tok-com"> */</span></span>
+<span class="src-line" id="L26" data-diff="added"><a class="ln" href="#L26">26</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">MySqlAutoIncrementCounter</span></span>
+<span class="src-line" id="L27" data-diff="added"><a class="ln" href="#L27">27</a>{</span>
+<span class="src-line" id="L28" data-diff="added"><a class="ln" href="#L28">28</a>    <span class="tok-kw">private</span> <span class="tok-kw">const</span> <span class="tok-id">LARGEST_INTERVAL</span> = <span class="tok-num">65535</span>;</span>
+<span class="src-line" id="L29" data-diff="added"><a class="ln" href="#L29">29</a></span>
+<span class="src-line" id="L30" data-diff="added"><a class="ln" href="#L30">30</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L31" data-diff="added"><a class="ln" href="#L31">31</a><span class="tok-com">     * Answers the key the counter hands out next after the statement, or null when no row of it holds a key.</span></span>
+<span class="src-line" id="L32" data-diff="added"><a class="ln" href="#L32">32</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L33" data-diff="added"><a class="ln" href="#L33">33</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">after</span>(<span class="tok-id">GeneratedKeys</span> <span class="tok-var">$keys</span>): ?<span class="tok-id">int</span></span>
+<span class="src-line" id="L34" data-diff="added"><a class="ln" href="#L34">34</a>    {</span>
+<span class="src-line" id="L35" data-diff="added"><a class="ln" href="#L35">35</a>        <span class="tok-var">$end</span> = <span class="tok-id">null</span>;</span>
+<span class="src-line" id="L36" data-diff="added"><a class="ln" href="#L36">36</a>        <span class="tok-var">$reserved</span> = <span class="tok-num">0</span>;</span>
+<span class="src-line" id="L37" data-diff="added"><a class="ln" href="#L37">37</a>        <span class="tok-var">$remaining</span> = <span class="tok-num">0</span>;</span>
+<span class="src-line" id="L38" data-diff="added"><a class="ln" href="#L38">38</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$keys</span>-&gt;<span class="tok-id">keys</span> <span class="tok-kw">as</span> [<span class="tok-var">$key</span>, <span class="tok-var">$generated</span>]) {</span>
+<span class="src-line" id="L39" data-diff="added"><a class="ln" href="#L39">39</a>            <span class="tok-kw">if</span> (<span class="tok-var">$generated</span> &amp;&amp; (<span class="tok-var">$end</span> === <span class="tok-id">null</span> || <span class="tok-var">$key</span> &gt;= <span class="tok-var">$end</span>)) {</span>
+<span class="src-line" id="L40" data-diff="added"><a class="ln" href="#L40">40</a>                <span class="tok-var">$remaining</span> = <span class="tok-var">$remaining</span> &gt; <span class="tok-num">0</span> ? <span class="tok-var">$remaining</span> : <span class="tok-var">$this</span>-&gt;<span class="tok-id">interval</span>(<span class="tok-var">$reserved</span>, <span class="tok-var">$keys</span>-&gt;<span class="tok-id">listed</span>);</span>
+<span class="src-line" id="L41" data-diff="added"><a class="ln" href="#L41">41</a>                <span class="tok-var">$reserved</span>++;</span>
+<span class="src-line" id="L42" data-diff="added"><a class="ln" href="#L42">42</a>                <span class="tok-var">$end</span> = <span class="tok-var">$key</span> + <span class="tok-var">$remaining</span>;</span>
+<span class="src-line" id="L43" data-diff="added"><a class="ln" href="#L43">43</a>            }</span>
+<span class="src-line" id="L44" data-diff="added"><a class="ln" href="#L44">44</a>            <span class="tok-var">$remaining</span> = <span class="tok-id">max</span>(<span class="tok-var">$remaining</span> - <span class="tok-num">1</span>, <span class="tok-num">0</span>);</span>
+<span class="src-line" id="L45" data-diff="added"><a class="ln" href="#L45">45</a>        }</span>
+<span class="src-line" id="L46" data-diff="added"><a class="ln" href="#L46">46</a>        <span class="tok-var">$largest</span> = <span class="tok-var">$keys</span>-&gt;<span class="tok-id">largest</span>();</span>
+<span class="src-line" id="L47" data-diff="added"><a class="ln" href="#L47">47</a>        <span class="tok-var">$past</span> = <span class="tok-var">$largest</span> === <span class="tok-id">null</span> ? <span class="tok-id">null</span> : <span class="tok-var">$largest</span> + <span class="tok-num">1</span>;</span>
 <span class="src-line" id="L48" data-diff="added"><a class="ln" href="#L48">48</a></span>
+<span class="src-line" id="L49" data-diff="added"><a class="ln" href="#L49">49</a>        <span class="tok-kw">return</span> <span class="tok-var">$end</span> === <span class="tok-id">null</span> || <span class="tok-var">$past</span> === <span class="tok-id">null</span> ? <span class="tok-var">$end</span> ?? <span class="tok-var">$past</span> : <span class="tok-id">max</span>(<span class="tok-var">$end</span>, <span class="tok-var">$past</span>);</span>
+<span class="src-line" id="L50" data-diff="added"><a class="ln" href="#L50">50</a>    }</span>
+<span class="src-line" id="L51" data-diff="added"><a class="ln" href="#L51">51</a></span>
+<span class="src-line" id="L52" data-diff="added"><a class="ln" href="#L52">52</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L53" data-diff="added"><a class="ln" href="#L53">53</a><span class="tok-com">     * Answers how many keys MySQL asks for when it reserves an interval, after it has reserved some for the statement.</span></span>
+<span class="src-line" id="L54" data-diff="added"><a class="ln" href="#L54">54</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L55" data-diff="added"><a class="ln" href="#L55">55</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">interval</span>(<span class="tok-id">int</span> <span class="tok-var">$reserved</span>, <span class="tok-id">int</span> <span class="tok-var">$listed</span>): <span class="tok-id">int</span></span>
+<span class="src-line" id="L56" data-diff="added"><a class="ln" href="#L56">56</a>    {</span>
+<span class="src-line" id="L57" data-diff="added"><a class="ln" href="#L57">57</a>        <span class="tok-kw">return</span> <span class="tok-var">$reserved</span> === <span class="tok-num">0</span> &amp;&amp; <span class="tok-var">$listed</span> &gt; <span class="tok-num">0</span> ? <span class="tok-var">$listed</span> : <span class="tok-id">min</span>(<span class="tok-num">1</span> &lt;&lt; <span class="tok-id">min</span>(<span class="tok-var">$reserved</span>, <span class="tok-num">16</span>), <span class="tok-id">self</span>::<span class="tok-id">LARGEST_INTERVAL</span>);</span>
+<span class="src-line" id="L58" data-diff="added"><a class="ln" href="#L58">58</a>    }</span>
+<span class="src-line" id="L59" data-diff="added"><a class="ln" href="#L59">59</a>}</span>
+<span class="src-line" id="L60" data-diff="added"><a class="ln" href="#L60">60</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
