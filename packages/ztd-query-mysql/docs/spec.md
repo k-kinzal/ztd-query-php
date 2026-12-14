@@ -163,7 +163,43 @@ SELECT * FROM __ztd_users WHERE id = 1
 **Supported Syntax:**
 - `TRUNCATE TABLE ...`
 
-### CALL / DO / HANDLER / LOAD DATA
+### LOAD DATA
+
+| Statement | Mode | Behavior |
+|-----------|------|----------|
+| `LOAD DATA LOCAL INFILE` | Rewrite | Read the file on the client, as MySQL reads `LOCAL` input, and simulate the INSERT of its rows |
+| `LOAD DATA INFILE` (without `LOCAL`) | Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception) |
+| `LOAD XML` | Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception) |
+
+With `LOCAL`, the client sends its own file, so the file ZTD reads is the file MySQL would load. Each line becomes a
+row, written as an `INSERT IGNORE`, or as a `REPLACE` when the statement says `REPLACE`: MySQL reads `LOCAL` input
+as if `IGNORE` were given, because it cannot stop the client sending the rest of the file.
+
+Without `LOCAL`, MySQL reads the file on the server host, only where `secure_file_priv` allows the path and the
+account has the `FILE` privilege, and refuses the statement otherwise. ZTD never reads the server's file, so it cannot
+reproduce the load: the statement is refused as unsupported, with the category `LOAD DATA without LOCAL cannot be
+simulated`, before its table is looked up, so a table the session does not know is not reported as unknown.
+
+**Supported Syntax (with `LOCAL`):**
+- `LOAD DATA LOCAL INFILE '...' INTO TABLE ...` - Tab-separated fields and newline-terminated lines by default
+- `REPLACE` / `IGNORE` - Replace or skip a row that collides on a key
+- `FIELDS` (or `COLUMNS`) `TERMINATED BY`, `[OPTIONALLY] ENCLOSED BY`, `ESCAPED BY`
+- `LINES STARTING BY`, `LINES TERMINATED BY`
+- `IGNORE n LINES` / `IGNORE n ROWS` - Skip the first lines of the file
+- `(col_or_@var, ...)` - The columns and user variables each field is read into
+- `SET col = expr` - Assignments that may read the user variables of the line
+- `LOW_PRIORITY`, `CONCURRENT` - Hints (ignored)
+
+**Unsupported Syntax:**
+- `LOAD DATA INFILE` without `LOCAL` - The server's file cannot be read
+- `LOAD XML` - XML input is not simulated
+- `PARTITION (...)` - Loading into named partitions is not simulated
+- `CHARACTER SET` - Converting the file from another character set is not simulated
+- Fixed-row input (`FIELDS TERMINATED BY ''` or `LINES TERMINATED BY ''`), and an enclosure or escape longer than one byte
+- Assigning a generated column, or naming a column the table does not have
+- A file the client cannot read
+
+### CALL / DO / HANDLER
 
 | Mode | Behavior |
 |------|----------|
@@ -173,7 +209,6 @@ SELECT * FROM __ztd_users WHERE id = 1
 - `CALL` - Stored procedure results cannot be predicted
 - `DO` - Expression execution has no visible output
 - `HANDLER` - Low-level table access
-- `LOAD DATA` - Bulk loading from files
 
 ---
 
@@ -600,7 +635,7 @@ The constraints are read from `CREATE TABLE`, `ALTER TABLE` and, for a table the
 
 ### Data Type Errors
 
-ZTD has the server store each value an INSERT, REPLACE, UPDATE, ON DUPLICATE KEY UPDATE or LOAD DATA writes in a
+ZTD has the server store each value an INSERT, REPLACE, UPDATE, ON DUPLICATE KEY UPDATE or LOAD DATA LOCAL writes in a
 field declared with the column's type, so the value is converted, and refused, as MySQL converts and refuses a value
 it writes to that column under the session's `sql_mode`. A default is not converted again, as MySQL does not convert
 it either.

@@ -91,6 +91,7 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | UPDATE and DELETE | Supported, including multi-table forms and `ORDER BY ... LIMIT` |
 | `RETURNING` | – |
 | TRUNCATE | Supported |
+| LOAD DATA | `LOCAL INFILE` only: without `LOCAL` the server reads a file of its own, which ZTD cannot read, so it is unsupported |
 | CREATE TABLE, DROP TABLE | Supported |
 | ALTER TABLE | Supported |
 | BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN |

@@ -131,6 +131,26 @@ class MySqlQueryGuardTest extends TestCase
         );
     }
 
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users"])]
+    #[TestWith(["LOAD DATA LOW_PRIORITY INFILE 'text' INTO TABLE _sqlfaker_identifier"])]
+    #[TestWith(["LOAD DATA CONCURRENT INFILE '/tmp/users.tsv' REPLACE INTO TABLE users"])]
+    public function testClassifiesLoadDataWithoutLocalAsNull(string $sql): void
+    {
+        self::assertNull((new MySqlQueryGuard())->classify($sql));
+    }
+
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/users.tsv' INTO TABLE users", true])]
+    #[TestWith(["LOAD DATA CONCURRENT LOCAL INFILE '/tmp/users.tsv' IGNORE INTO TABLE users", true])]
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users", false])]
+    #[TestWith(["LOAD DATA LOW_PRIORITY INFILE '/tmp/users.tsv' INTO TABLE users", false])]
+    public function testLoadsClientFileAnswersWhetherTheLoadIsLocal(string $sql, bool $expected): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::assertSame($expected, (new MySqlQueryGuard())->loadsClientFile($statement));
+    }
+
     public function testClassifiesEmptySqlAsNull(): void
     {
         $guard = new MySqlQueryGuard();

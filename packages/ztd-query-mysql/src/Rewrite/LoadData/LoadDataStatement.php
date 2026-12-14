@@ -13,18 +13,27 @@ use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
 use ZtdQuery\Platform\MySql\Sql\Analysis\TokenDecoder;
 
 /**
- * Reads the clauses of a LOAD DATA statement from its syntax.
+ * Reads the clauses of a LOAD DATA LOCAL statement from its syntax.
+ *
+ * Only `LOCAL` input is read: the client sends its own file, which is the file ZTD can read. Without `LOCAL` the
+ * server reads a file on its own host, where `secure_file_priv` and the `FILE` privilege allow it, and no rewrite can
+ * read that file, so such a statement is refused before anything else about it is looked at.
  *
  * @visibility ZtdQuery\Platform\MySql
  */
 final class LoadDataStatement
 {
+    /**
+     * What a LOAD DATA without LOCAL is refused as.
+     */
+    public const SERVER_FILE = 'LOAD DATA without LOCAL cannot be simulated';
+
     private Node $load;
 
     /**
      * Reads the statement's literals and names with the given decoder.
      *
-     * @throws UnsupportedSqlException When the statement is not LOAD DATA, or loads XML.
+     * @throws UnsupportedSqlException When the statement is not LOAD DATA, loads XML, or reads a file on the server.
      */
     public function __construct(private Statement $statement, private TokenDecoder $decoder, private string $sql)
     {
@@ -33,6 +42,9 @@ final class LoadDataStatement
             throw new UnsupportedSqlException($sql, 'Only LOAD DATA can be simulated');
         }
         $this->load = $load;
+        if (!$this->has('opt_local')) {
+            throw new UnsupportedSqlException($sql, self::SERVER_FILE);
+        }
     }
 
     /**
@@ -60,18 +72,14 @@ final class LoadDataStatement
     }
 
     /**
-     * Returns how the statement treats a row that collides on a key: REPLACE, IGNORE or null to fail.
+     * Returns how the statement treats a row that collides on a key: REPLACE, or IGNORE.
      *
-     * LOCAL input is read as IGNORE, as MySQL cannot stop the client sending the rest of the file.
+     * LOCAL input is read as IGNORE unless REPLACE is given, as MySQL cannot stop the client sending the rest of the
+     * file.
      */
-    public function duplicates(): ?string
+    public function duplicates(): string
     {
-        $mode = ($this->load->find('opt_duplicate')[0] ?? null)?->firstToken()?->name;
-        return match (true) {
-            $mode === 'REPLACE_SYM' => 'REPLACE',
-            $mode === 'IGNORE_SYM', $this->has('opt_local') => 'IGNORE',
-            default => null,
-        };
+        return ($this->load->find('opt_duplicate')[0] ?? null)?->firstToken()?->name === 'REPLACE_SYM' ? 'REPLACE' : 'IGNORE';
     }
 
     /**

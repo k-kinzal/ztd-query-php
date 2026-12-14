@@ -82,7 +82,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY '\\\\'"
             . " LINES STARTING BY '>' TERMINATED BY '\\r\\n' IGNORE 1 LINES (id, @raw)"
             . ' SET name = UPPER(@raw)';
@@ -91,7 +91,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
 
         $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
-        self::assertStringStartsWith('INSERT INTO `items` (`id`, `name`) VALUES ', $projected);
+        self::assertStringStartsWith('INSERT IGNORE INTO `items` (`id`, `name`) VALUES ', $projected);
         self::assertStringContainsString("UPPER(CAST('Alice, A' AS CHAR))", $projected);
         self::assertStringContainsString("UPPER(CAST('NULL' AS CHAR))", $projected);
         self::assertStringContainsString("(CAST('1' AS CHAR)", $projected);
@@ -117,7 +117,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path)
             . "' REPLACE INTO TABLE items (id, name)";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
@@ -145,7 +145,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items IGNORE 1 LINES";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
@@ -175,7 +175,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
@@ -202,13 +202,13 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
         $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
-        self::assertStringStartsWith('INSERT INTO `items` (`id`, `name`) VALUES ', $projected);
+        self::assertStringStartsWith('INSERT IGNORE INTO `items` (`id`, `name`) VALUES ', $projected);
         self::assertStringEndsWith("(CAST('1' AS CHAR), CAST('Alice' AS CHAR))", $projected);
         self::assertStringNotContainsString('`doubled`', $projected);
     }
@@ -226,7 +226,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY)');
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' IGNORE INTO TABLE items";
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' IGNORE INTO TABLE items";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
@@ -268,7 +268,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items (doubled)";
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items (doubled)";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
@@ -295,7 +295,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
@@ -323,7 +323,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY '\\\\'";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
@@ -353,7 +353,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items (id, @Raw, source) SET name = UPPER(@RAW), note = CONCAT(@raw, '!')";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
@@ -369,11 +369,48 @@ final class MySqlLoadDataProjectorTest extends TestCase
     public function testRejectsAMissingTargetBeforeReadingTheInput(): void
     {
         $parser = new MySqlStatementAnalyzer();
-        $sql = "LOAD DATA INFILE '/path/that/does/not/exist' INTO TABLE items";
+        $sql = "LOAD DATA LOCAL INFILE '/path/that/does/not/exist' INTO TABLE items";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
         self::expectException(UnknownSchemaException::class);
+
+        (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->project($statement, $sql);
+    }
+
+    #[TestWith(["LOAD DATA INFILE '%s' INTO TABLE items"])]
+    #[TestWith(["LOAD DATA LOW_PRIORITY INFILE '%s' INTO TABLE items"])]
+    #[TestWith(["LOAD DATA CONCURRENT INFILE '%s' REPLACE INTO TABLE items"])]
+    public function testRefusesALoadWithoutLocalEvenWhenTheClientHoldsTheFile(string $template): void
+    {
+        $stream = tmpfile();
+        self::assertIsResource($stream);
+        self::assertSame(2, fwrite($stream, "1\n"));
+        $metadata = stream_get_meta_data($stream);
+        $path = $metadata['uri'] ?? null;
+        self::assertIsString($path);
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY)');
+        self::assertNotNull($definition);
+        $registry->register('items', $definition);
+        $sql = sprintf($template, str_replace("'", "''", $path));
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage(LoadDataStatement::SERVER_FILE);
+
+        (new MySqlLoadDataProjector($registry))->project($statement, $sql);
+    }
+
+    public function testRefusesALoadWithoutLocalBeforeLookingUpItsTable(): void
+    {
+        $sql = "LOAD DATA LOW_PRIORITY INFILE 'text' INTO TABLE _sqlfaker_identifier";
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage(LoadDataStatement::SERVER_FILE);
 
         (new MySqlLoadDataProjector(new TableDefinitionRegistry()))->project($statement, $sql);
     }
@@ -386,7 +423,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         self::assertNotNull($definition);
         $registry->register('items', $definition);
         $path = sys_get_temp_dir();
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
@@ -410,13 +447,13 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY)');
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items ()";
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items ()";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
         $projected = (new MySqlLoadDataProjector($registry))->project($statement, $sql);
 
-        self::assertStringStartsWith('INSERT INTO `items` (`id`) VALUES ', $projected);
+        self::assertStringStartsWith('INSERT IGNORE INTO `items` (`id`) VALUES ', $projected);
     }
 
     public function testFieldStateHandlesFirstFieldEnclosuresAndFinalEscapeBoundaries(): void
@@ -436,7 +473,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY '\\\\'";
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
@@ -472,7 +509,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path)
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path)
             . "' INTO TABLE items (id, @raw, @version)"
             . ' SET name = CONCAT(@@version, @raw, @ + @raw, @missing, @raw)';
         $statement = $parser->analyze($sql);
@@ -509,7 +546,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT, name VARCHAR(20))');
         self::assertNotNull($definition);
         $registry->register('items', $definition);
-        $sql = "LOAD DATA INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items " . $clause;
+        $sql = "LOAD DATA LOCAL INFILE '" . str_replace("'", "''", $path) . "' INTO TABLE items " . $clause;
         $statement = $parser->analyze($sql);
         self::assertNotNull($statement);
 
@@ -553,7 +590,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
     {
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, Name VARCHAR(50))');
         self::assertNotNull($definition);
-        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (id, @raw) SET name = UPPER(@raw)";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/items.tsv' INTO TABLE items (id, @raw) SET name = UPPER(@raw)";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
 
@@ -569,7 +606,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
     {
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50))');
         self::assertNotNull($definition);
-        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (id) SET name = 'a', NAME = 'b'";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/items.tsv' INTO TABLE items (id) SET name = 'a', NAME = 'b'";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
         $load = new LoadDataStatement($statement, new TokenDecoder(), $sql);
@@ -605,7 +642,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
     {
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50), note TEXT, score INT)');
         self::assertNotNull($definition);
-        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (score, @raw, id) SET name = @raw";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/items.tsv' INTO TABLE items (score, @raw, id) SET name = @raw";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
         $projector = new MySqlLoadDataProjector(new TableDefinitionRegistry());
@@ -619,7 +656,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
     {
         $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50), note TEXT, tag TEXT)');
         self::assertNotNull($definition);
-        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (id, @raw, note, @missing) SET name = CONCAT(@RAW, '!'), tag = COALESCE(@missing, @unset)";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/items.tsv' INTO TABLE items (id, @raw, note, @missing) SET name = CONCAT(@RAW, '!'), tag = COALESCE(@missing, @unset)";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
         $projector = new MySqlLoadDataProjector(new TableDefinitionRegistry());
@@ -638,7 +675,7 @@ final class MySqlLoadDataProjectorTest extends TestCase
 
     public function testRowGivesAColumnWithoutAFieldItsDefault(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/items.tsv' INTO TABLE items (id, name)";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/items.tsv' INTO TABLE items (id, name)";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
 
@@ -648,10 +685,9 @@ final class MySqlLoadDataProjectorTest extends TestCase
         );
     }
 
-    #[TestWith([null, 'INSERT INTO '])]
     #[TestWith(['REPLACE', 'REPLACE INTO '])]
     #[TestWith(['IGNORE', 'INSERT IGNORE INTO '])]
-    public function testInsertWritesEveryRowWithDefaultForAMissingColumn(?string $duplicates, string $prefix): void
+    public function testInsertWritesEveryRowWithDefaultForAMissingColumn(string $duplicates, string $prefix): void
     {
         self::assertSame(
             $prefix . "`my``items` (`id`, `name`) VALUES (1, 'a'), (2, DEFAULT)",
