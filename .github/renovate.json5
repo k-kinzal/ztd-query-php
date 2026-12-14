@@ -32,7 +32,7 @@
       description: 'Resolve library and development updates against the PHP 8.1 platform used by the committed locks.',
       matchManagers: ['composer'],
       matchFileNames: ['composer.json', 'packages/*/composer.json'],
-      constraints: { php: '~8.1.0' },
+      constraints: { php: '~8.6.0' },
     },
     {
       description: 'Major updates need a human review before they are merged.',
