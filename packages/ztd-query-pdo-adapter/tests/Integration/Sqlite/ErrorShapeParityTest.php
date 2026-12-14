@@ -34,6 +34,9 @@ final class ErrorShapeParityTest extends TestCase
             'string never closed' => "SELECT 'abc",
             'table that already exists' => 'CREATE TABLE t (id INT)',
             'STRICT column given text' => "INSERT INTO s VALUES (1, 'high')",
+            'STRICT column given text on the second row' => "INSERT INTO s VALUES (1, 5), (2, 'high')",
+            'STRICT column given text on the second row of a query' => "INSERT INTO s SELECT 1, 5 UNION ALL SELECT 2, 'high'",
+            'rowid given text on the second row' => "INSERT INTO t VALUES (5, 50, 'x'), ('six', 60, 'y')",
         ]);
     }
 

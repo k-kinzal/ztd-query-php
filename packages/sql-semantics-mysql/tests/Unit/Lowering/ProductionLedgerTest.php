@@ -5,16 +5,22 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use SqlParser\Parser\Node;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
 use SqlSemantics\Platform\MySql\Lowering\ProductionLedger;
 use SqlSemantics\Platform\MySql\Lowering\Productions;
 use SqlSemantics\Platform\MySql\Platform;
 
 #[CoversClass(ProductionLedger::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(Productions::class)]
+#[UsesClass(Platform::class)]
 final class ProductionLedgerTest extends TestCase
 {
     public function testAllReturnsCompleteDeduplicatedProductionSignatures(): void

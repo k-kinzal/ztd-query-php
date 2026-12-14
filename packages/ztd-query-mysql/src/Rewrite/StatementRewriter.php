@@ -99,7 +99,7 @@ final class StatementRewriter
             if ($catalog->knowsRelations()) {
                 $validator->assertNoMissingTable($statement, $originalSql);
             }
-            throw new UnsupportedSqlException($originalSql, 'Statement type not supported');
+            throw UnsupportedSqlException::notSimulated($originalSql);
         }
         if ($this->guard->runsAsWritten($statement)) {
             $this->database?->ranAsWritten($statement);

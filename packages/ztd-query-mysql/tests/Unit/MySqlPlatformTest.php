@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use Fuzz\Target\BehaviorTarget;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Connection\ConnectionInterface;
+use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\StatementInterface;
+use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Connection\MySqlSessionSqlModeReflector;
 use ZtdQuery\Platform\MySql\Connection\Result\MySqlResultColumnTypeResolver;
 use ZtdQuery\Platform\MySql\MySqlPlatform;
@@ -164,5 +169,42 @@ final class MySqlPlatformTest extends TestCase
     public function testResultColumnTypeResolverDescribesTheDialect(): void
     {
         self::assertInstanceOf(MySqlResultColumnTypeResolver::class, (new MySqlPlatform())->resultColumnTypeResolver());
+    }
+
+    #[CoversNothing]
+    public function testFuzzTargetNamesARefusalOfWhatZtdNeverSimulatesApart(): void
+    {
+        $refusal = DatabaseException::refusing(UnsupportedSqlException::notSimulated('GRANT `name` TO CURRENT_USER'));
+
+        self::assertSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], (new BehaviorTarget('mysql:host=127.0.0.1'))->rejection($refusal));
+    }
+
+    #[CoversNothing]
+    public function testFuzzTargetNamesTheRefusalOfLoadDataWithoutLocalApart(): void
+    {
+        $refusal = DatabaseException::refusing(new UnsupportedSqlException("LOAD DATA INFILE '/tmp/a' INTO TABLE items", 'LOAD DATA without LOCAL cannot be simulated'));
+
+        self::assertSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], (new BehaviorTarget('mysql:host=127.0.0.1'))->rejection($refusal));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function providerRefusalsOfWhatZtdSimulates(): iterable
+    {
+        yield 'several statements' => ['Multi-statement'];
+        yield 'no statement' => ['Empty or unparseable'];
+        yield 'a statement it cannot analyze' => ['Cannot analyze'];
+        yield 'a write it cannot project' => ['Statement type not supported by transformer'];
+        yield 'unsupported syntax of a simulated kind' => ['Unsupported ALTER TABLE operation'];
+    }
+
+    #[CoversNothing]
+    #[DataProvider('providerRefusalsOfWhatZtdSimulates')]
+    public function testFuzzTargetComparesEveryOtherRefusal(string $category): void
+    {
+        $refusal = DatabaseException::refusing(new UnsupportedSqlException('SELECT 1', $category));
+
+        self::assertNotSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], (new BehaviorTarget('mysql:host=127.0.0.1'))->rejection($refusal));
     }
 }

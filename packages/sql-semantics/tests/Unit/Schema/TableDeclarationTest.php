@@ -6,15 +6,23 @@ namespace Tests\Unit\Schema;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\DeclaredTypeParser;
 use SqlSemantics\Nullability;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\TableDeclaration;
+use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(TableDeclaration::class)]
+#[UsesClass(QualifiedName::class)]
+#[UsesClass(DeclaredTypeParser::class)]
+#[UsesClass(ColumnDeclaration::class)]
+#[UsesClass(TypeCategory::class)]
+#[UsesClass(TypeHint::class)]
 #[Small]
 final class TableDeclarationTest extends TestCase
 {

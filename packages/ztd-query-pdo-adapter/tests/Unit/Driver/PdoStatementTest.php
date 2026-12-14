@@ -13,6 +13,7 @@ use ZtdQuery\Connection\StatementInterface;
 use ZtdQuery\Schema\ColumnTypeFamily;
 
 #[CoversClass(PdoStatement::class)]
+#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Adapter\Pdo\Driver\UnraisedError::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Adapter\Pdo\ZtdPdoException::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Adapter\Pdo\ZtdPdoStatement::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Adapter\Pdo\ZtdPdo::class)]
@@ -135,5 +136,50 @@ final class PdoStatementTest extends TestCase
         $statement = $native->query('SELECT 7 AS "12", 1.5 AS amount, NULL AS optional');
         self::assertNotFalse($statement);
         self::assertSame([[12 => 7, 'amount' => 1.5, 'optional' => null]], (new PdoStatement($statement))->fetchAll());
+    }
+
+    public function testFetchAllFailsWhenARowAfterTheFirstFailsInExceptionMode(): void
+    {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $native = $pdo->query("SELECT CASE WHEN x = 2 THEN json_extract('{}', 'no path ' || x) ELSE x END AS v FROM (SELECT 1 AS x UNION ALL SELECT 2)");
+        self::assertNotFalse($native);
+
+        try {
+            (new PdoStatement($native))->fetchAll();
+            self::fail('A failing row must fail the read.');
+        } catch (\ZtdQuery\Connection\Exception\DatabaseException $exception) {
+            $cause = $exception->getPrevious();
+            self::assertInstanceOf(PDOException::class, $cause);
+            self::assertNotInstanceOf(\ZtdQuery\Adapter\Pdo\Driver\UnraisedError::class, $cause);
+            self::assertSame(1, $exception->getDriverErrorCode());
+            self::assertSame(['HY000', 1, "bad JSON path: 'no path 2'"], $cause->errorInfo);
+        }
+    }
+
+    public function testFetchAllFailsWhenARowAfterTheFirstFailsInSilentMode(): void
+    {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+        $native = $pdo->query("SELECT CASE WHEN x = 2 THEN json_extract('{}', 'no path ' || x) ELSE x END AS v FROM (SELECT 1 AS x UNION ALL SELECT 2)");
+        self::assertNotFalse($native);
+
+        try {
+            (new PdoStatement($native))->fetchAll();
+            self::fail('A failing row must fail the read, even where the driver answers false for it.');
+        } catch (\ZtdQuery\Connection\Exception\DatabaseException $exception) {
+            $cause = $exception->getPrevious();
+            self::assertInstanceOf(\ZtdQuery\Adapter\Pdo\Driver\UnraisedError::class, $cause);
+            self::assertSame(1, $exception->getDriverErrorCode());
+            self::assertSame('HY000', $cause->getCode());
+            self::assertSame(['HY000', 1, "bad JSON path: 'no path 2'"], $cause->errorInfo);
+        }
+    }
+
+    public function testFetchAllAnswersEveryRowWhenNoRowFailsInSilentMode(): void
+    {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+        $native = $pdo->query('SELECT 1 AS v UNION ALL SELECT 2');
+        self::assertNotFalse($native);
+
+        self::assertSame([['v' => 1], ['v' => 2]], (new PdoStatement($native))->fetchAll());
     }
 }
