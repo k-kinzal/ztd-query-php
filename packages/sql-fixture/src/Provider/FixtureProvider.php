@@ -80,7 +80,7 @@ class FixtureProvider extends SqlSchemaProvider
      *
      * @template T of object
      * @param string $createTableSql CREATE TABLE SQL statement
-     * @param array<string, mixed> $overrides Override values
+     * @param array<mixed> $overrides Override values, keyed by column name
      * @param class-string<T>|null $className Deserialization target class
      * @param string|null $dialect SQL dialect for this specific call (overrides constructor default)
      * @param string|null $version Version tag for this specific call (overrides constructor default; the default of the dialect when only the dialect is overridden)

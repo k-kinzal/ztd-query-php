@@ -201,6 +201,29 @@ final class FixtureProviderTest extends TestCase
     }
 
     #[Test]
+    #[\PHPUnit\Framework\Attributes\DataProvider('providerChoiceDialects')]
+    public function testFixtureOverridesColumnsNamedByDecimalIntegers(string $dialect): void
+    {
+        $provider = new FixtureProvider(Factory::create(), dialect: $dialect);
+        $quote = $dialect === 'mysql' ? '`' : '"';
+        $sql = "CREATE TABLE t ({$quote}0{$quote} INT NOT NULL, {$quote}12{$quote} VARCHAR(3))";
+        $row = $provider->fixture($sql, ['0' => 5, 12 => 'x']);
+        self::assertSame(['0', '12'], array_map(strval(...), array_keys($row)));
+        self::assertSame([5, 'x'], array_values($row));
+        self::assertSame($row, $provider->fixture($sql, $row));
+    }
+
+    #[Test]
+    public function testFixturesRelatesColumnsNamedByDecimalIntegers(): void
+    {
+        $provider = new FixtureProvider(Factory::create(), dialect: 'sqlite');
+        $provider->registerSchema('CREATE TABLE u ("0" INTEGER PRIMARY KEY)');
+        $provider->registerSchema('CREATE TABLE c ("7" INTEGER NOT NULL)');
+        $fixtures = $provider->fixtures('u."0" < c."7"', ['u' => ['0' => 9], 'c' => 2]);
+        self::assertSame([[7 => 9], [7 => 9]], $fixtures->rows('c'));
+    }
+
+    #[Test]
     public function testFixtureHydratesClass(): void
     {
         $target = new class (0, '') {

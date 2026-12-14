@@ -48,6 +48,13 @@ final class TableSchemaTest extends TestCase
     }
 
     #[Test]
+    public function testGetColumnNamesReturnsADecimalIntegerNameAsAString(): void
+    {
+        $names = (new \SqlFixture\Platform\Sqlite\SqliteSchemaParser())->parse('CREATE TABLE t ("0" INT, b INT)')->getColumnNames();
+        self::assertSame(['0', 'b'], $names);
+    }
+
+    #[Test]
     public function testProperties(): void
     {
         $schema = new TableSchema('users', ['id' => new ColumnDefinition('id', 'INT'), 'name' => new ColumnDefinition('name', 'VARCHAR', length: 255), 'email' => new ColumnDefinition('email', 'VARCHAR', length: 255)], ['id']);

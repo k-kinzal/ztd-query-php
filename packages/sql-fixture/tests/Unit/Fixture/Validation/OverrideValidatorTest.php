@@ -25,4 +25,11 @@ final class OverrideValidatorTest extends TestCase
         (new Subject())->assertOverridesFitSchema($schema, ['id' => 10, 'name' => null]);
         self::assertSame(['id', 'name'], array_keys($schema->columns));
     }
+
+    public function testAssertOverridesFitSchemaReadsAnIntegerKeyAsTheColumnNameItSpells(): void
+    {
+        $schema = (new \SqlFixture\Platform\Sqlite\SqliteSchemaParser())->parse('CREATE TABLE a ("0" INT, "12" TEXT)');
+        (new Subject())->assertOverridesFitSchema($schema, ['0' => 1, 12 => null]);
+        self::assertSame(['0', '12'], $schema->getColumnNames());
+    }
 }

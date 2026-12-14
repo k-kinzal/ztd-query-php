@@ -6,6 +6,9 @@ namespace SqlFixture\Fixture\Generation;
 
 /**
  * Combines fixed values without silently breaking an existing relation.
+ *
+ * Keys are kept as they are: a column whose name is a decimal integer has an integer key, which array_merge()
+ * would renumber.
  * @visibility root
  */
 final class RowBindings
@@ -25,6 +28,6 @@ final class RowBindings
                 throw new RelationValueException($table, $column);
             }
         }
-        return array_merge($inherited, $overrides);
+        return array_replace($inherited, $overrides);
     }
 }
