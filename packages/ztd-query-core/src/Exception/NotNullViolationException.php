@@ -37,8 +37,10 @@ final class NotNullViolationException extends SimulationException
      * @param StoredRow $row The row holding the NULL, by column, or empty when it is not known
      * @param bool $altered Whether the statement changed what the table declares, so that a row it already held
      *     breaks the constraint, rather than writing a row that breaks it
+     * @param bool $omitted Whether the statement left the column out, or wrote DEFAULT, and the column has no
+     *     default, rather than writing NULL to it
      */
-    public function __construct(string $sql, string $tableName, string $columnName, private readonly array $row = [], private readonly bool $altered = false)
+    public function __construct(string $sql, string $tableName, string $columnName, private readonly array $row = [], private readonly bool $altered = false, private readonly bool $omitted = false)
     {
         parent::__construct(sprintf("Column '%s' in table '%s' cannot be NULL.", $columnName, $tableName));
         $this->sql = $sql;
@@ -88,5 +90,14 @@ final class NotNullViolationException extends SimulationException
     public function isAltered(): bool
     {
         return $this->altered;
+    }
+
+    /**
+     * Whether the statement left the column out, or wrote DEFAULT, and the column has no default, rather than
+     * writing NULL to it; some databases refuse that with another error.
+     */
+    public function isOmitted(): bool
+    {
+        return $this->omitted;
     }
 }

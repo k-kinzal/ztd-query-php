@@ -64,4 +64,12 @@ final class NotNullViolationExceptionTest extends TestCase
 
         self::assertTrue($exception->isAltered());
     }
+
+    public function testIsOmittedTellsAColumnTheStatementLeftOutFromOneItWroteNullTo(): void
+    {
+        self::assertSame(
+            [false, true],
+            [(new NotNullViolationException('INSERT', 't', 'c'))->isOmitted(), (new NotNullViolationException('INSERT', 't', 'c', omitted: true))->isOmitted()],
+        );
+    }
 }

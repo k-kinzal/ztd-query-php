@@ -37,6 +37,7 @@ use ZtdQuery\Schema\TableDefinition;
  *     columnDefaults?: array<string, string>,
  *     identityStrategies?: array<string, IdentityGenerationStrategy>,
  *     generatedExpressions?: array<string, string>,
+ *     notNullColumns?: list<string>,
  *     partitioning?: TablePartitioning|null,
  *     sourceSql?: string,
  *     storageTable?: string
