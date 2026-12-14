@@ -8,6 +8,7 @@ use PDO;
 use PDOException;
 use PDOStatement;
 use Throwable;
+use ZtdQuery\Adapter\Pdo\Driver\UnraisedError;
 use ZtdQuery\Adapter\Pdo\ZtdPdoException;
 use ZtdQuery\Exception\Database\DatabaseError;
 
@@ -67,10 +68,15 @@ final class PdoError
 
     /**
      * Answers the error a PDOException reports.
+     *
+     * An error the driver recorded without raising it carries no message, and is worded from its information.
      */
     public static function fromException(PDOException $exception): self
     {
         $info = self::reportedBy($exception);
+        if ($exception instanceof UnraisedError && $info !== null) {
+            return self::fromInfo($info, $exception);
+        }
 
         return new self($info ?? [(string) $exception->getCode(), null, null], $exception->getMessage(), $exception);
     }

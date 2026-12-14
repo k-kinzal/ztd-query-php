@@ -56,16 +56,37 @@ final class PdoStatement implements StatementInterface
 
     /**
      * {@inheritDoc}
+     *
+     * A database that computes rows as they are read, as SQLite does, can fail on a row after the first, so a
+     * read can fail after execute() succeeded: the driver raises the error in ERRMODE_EXCEPTION, and otherwise
+     * records it and answers false as if the rows had run out. Either way the read fails, as the statement
+     * fails natively, and the rows read before the failure are not answered.
+     *
+     * @throws DatabaseException When the database fails while the rows are read.
      */
     public function fetchAll(): array
     {
         $rows = [];
-        while (($row = $this->statement->fetch(PDO::FETCH_ASSOC)) !== false) {
-            $columns = [];
-            foreach ($row as $name => $value) {
-                $columns["{$name}"] = $value;
+        $failure = null;
+        try {
+            while (($row = $this->statement->fetch(PDO::FETCH_ASSOC)) !== false) {
+                $columns = [];
+                foreach ($row as $name => $value) {
+                    $columns["{$name}"] = $value;
+                }
+                $rows[] = $columns;
             }
-            $rows[] = $columns;
+        } catch (PDOException $e) {
+            $failure = $e;
+        }
+        $failure ??= UnraisedError::recordedBy($this->statement);
+        if ($failure !== null) {
+            throw new DatabaseException(
+                $failure->getMessage(),
+                is_int($failure->errorInfo[1] ?? null) ? $failure->errorInfo[1] : null,
+                (int) $failure->getCode(),
+                $failure
+            );
         }
 
         return $rows;

@@ -6,19 +6,36 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\Parser\Node;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisContext;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
+use SqlSemantics\Platform\Sqlite\Lowering\Analyzer;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\CompoundOrderBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\FromBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\SchemaTables;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableBodyChecker;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableConstraintBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableDefinitionBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\Sqlite\Lowering\BindingVerifier;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
+use SqlSemantics\Platform\Sqlite\Lowering\ProductionLedger;
+use SqlSemantics\Platform\Sqlite\Lowering\Productions;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
 use SqlSemantics\Platform\Sqlite\Platform;
 use SqlSemantics\Platform\Sqlite\Semantics;
+use SqlSemantics\Platform\Sqlite\Statement;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\Catalog;
@@ -28,6 +45,29 @@ use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(CompoundOrderBinder::class)]
+#[UsesClass(AnalysisContext::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(Analyzer::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(SchemaTables::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(TableBodyChecker::class)]
+#[UsesClass(TableConstraintBinder::class)]
+#[UsesClass(TableDefinitionBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(BindingVerifier::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(ProductionLedger::class)]
+#[UsesClass(Productions::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(Platform::class)]
+#[UsesClass(Semantics::class)]
+#[UsesClass(Statement::class)]
 final class CompoundOrderBinderTest extends TestCase
 {
     /**

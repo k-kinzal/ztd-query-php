@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
+use SqlParser\Lexer\Token;
 use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
@@ -73,6 +74,7 @@ final class FromBinder
             'joined_table', 'join_table' => $this->bindJoinedTable($node, $scope, $writeTargets),
             'table_reference', 'table_factor', 'joined_table_parens', 'single_table_parens', 'join_table_list', 'derived_table_list', 'esc_table_ref', 'esc_table_reference', 'table_reference_list_parens' => $this->bindWrapper($node, $scope, $writeTargets),
             'table_ident' => $this->bindBareTableIdent($node, $scope, null, $writeTargets),
+            'table_function' => $this->bindJsonTable($node, $scope),
             default => $this->bindWrapper($node, $scope, $writeTargets),
         };
     }
@@ -82,8 +84,9 @@ final class FromBinder
      */
     public function bindWrapper(Node $node, Scope $scope, bool $writeTargets): Scope
     {
-        if ($node->name === 'table_factor' && NameCodec::hasKeyword($node, 'JSON_TABLE')) {
-            return $this->bindJsonTable($node, $scope);
+        $tableFunction = NameCodec::firstChild($node, ['table_function']);
+        if ($node->name === 'table_factor' && $tableFunction !== null) {
+            return $this->bindJsonTable($tableFunction, $scope);
         }
         if ($node->name === 'table_factor' && NameCodec::firstChild($node, ['select_derived_union']) !== null) {
             return $this->selectBinder->legacyBinder()->bindParenthesizedFactor($node, $scope, $writeTargets);
@@ -163,12 +166,15 @@ final class FromBinder
     }
 
     /**
-     * Binds a derived subquery table `(SELECT ...) [AS] alias [(col_list)]`.
+     * Binds a derived subquery table `[LATERAL] (SELECT ...) [AS] alias [(col_list)]`.
+     *
+     * A `LATERAL` subquery sees the relations of `$lateralScope` (by default `$scope`): the tables before it in the
+     * same FROM clause, a join's left operand included.
      */
-    public function bindDerivedTable(Node $node, Scope $scope): Scope
+    public function bindDerivedTable(Node $node, Scope $scope, ?Scope $lateralScope = null): Scope
     {
         $subquery = NameCodec::firstChild($node, ['table_subquery', 'subquery', 'select_init', 'query_expression_parens']);
-        $lateral = NameCodec::hasKeyword($node, 'LATERAL');
+        $lateral = self::isLateral($node);
         $aliasNode = NameCodec::firstChild($node, ['opt_table_alias', 'table_alias', 'ident']);
         $alias = $aliasNode !== null ? (NameCodec::alias($aliasNode) ?? '') : '';
         $bodyNode = $subquery !== null ? NameCodec::unwrapQueryBody($subquery) : $node;
@@ -178,7 +184,7 @@ final class FromBinder
             $scope->scopeId,
             $alias !== '' ? $alias : null,
         );
-        $subScope = $lateral ? $scope->child($derivedScopeId) : $scope->withoutSiblings($derivedScopeId);
+        $subScope = $lateral ? ($lateralScope ?? $scope)->child($derivedScopeId) : $scope->withoutSiblings($derivedScopeId);
         $shape = $subquery !== null ? ($this->selectBinder->bindQuery($subquery, $subScope) ?? new RowShape([], false)) : new RowShape([], false);
         $colAliases = $this->cteBinder->extractDerivedColumns($node);
         $finalShape = $this->cteBinder->applyColumnAliases($shape, $colAliases);
@@ -191,18 +197,59 @@ final class FromBinder
     }
 
     /**
-     * Binds a `JSON_TABLE(...) AS alias` table factor.
+     * Binds a `table_function` node, `JSON_TABLE(expr, path COLUMNS (...)) AS alias`, into a scope.
+     *
+     * The relation is named by its alias and exposes the columns of its `COLUMNS` clause, nested paths included. The
+     * JSON argument is bound against `$argumentScope` (by default `$scope`): MySQL lets it reference the tables before
+     * it in the same FROM clause, a join's left operand included, as a lateral reference.
      */
-    public function bindJsonTable(Node $node, Scope $scope): Scope
+    public function bindJsonTable(Node $node, Scope $scope, ?Scope $argumentScope = null): Scope
     {
         $expr = NameCodec::firstChild($node, ['expr']);
         if ($expr !== null) {
-            $this->exprBinder->bind($expr, $scope);
+            $this->exprBinder->bind($expr, $argumentScope ?? $scope);
         }
         $aliasNode = NameCodec::firstChild($node, ['opt_table_alias', 'table_alias']);
         $alias = $aliasNode !== null ? (NameCodec::alias($aliasNode) ?? '') : '';
+        $columns = NameCodec::firstChild($node, ['columns_clause']);
+        $relation = VisibleRelation::jsonTable($alias, $columns);
+        $this->cteBinder->checkDuplicateColumns($relation->shape, NameCodec::spanOf($node));
+        if ($alias !== '' && $scope->hasLocalAlias($alias)) {
+            $this->builder->addError(DiagnosticCode::DuplicateAlias, sprintf("Not unique table/alias: '%s'.", $alias), NameCodec::spanOf($node));
+        }
 
-        return $scope->withRelation(new VisibleRelation($alias, new RowShape([], false)));
+        return $scope->withRelation($relation);
+    }
+
+    /**
+     * Finds the lateral table factor a join operand consists of, through its table reference wrappers: a
+     * `JSON_TABLE` (`table_function`) or a `LATERAL` derived table, whose body may reference the left operand.
+     */
+    public static function lateralFactorOf(Node $operand): ?Node
+    {
+        if ($operand->name === 'table_function' || ($operand->name === 'derived_table' && self::isLateral($operand))) {
+            return $operand;
+        }
+        if (!in_array($operand->name, ['table_reference', 'table_factor', 'esc_table_reference'], true)) {
+            return null;
+        }
+        $nodes = array_values(array_filter($operand->children, static fn (Node|Token $child): bool => $child instanceof Node));
+
+        return count($nodes) === 1 ? self::lateralFactorOf($nodes[0]) : null;
+    }
+
+    /**
+     * Reports whether a derived table is written `LATERAL`; a `LATERAL` inside its subquery does not count.
+     */
+    public static function isLateral(Node $derived): bool
+    {
+        foreach ($derived->children as $child) {
+            if ($child instanceof Token && strtoupper($child->text) === 'LATERAL') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -235,7 +282,7 @@ final class FromBinder
         if ($rightJoin) {
             $leftScope = $leftScope->withAllRelationsNullable();
         }
-        $rightOnly = $this->bindTableItem($operands[1], new Scope($scope->catalog, $scope->ctes, [], $scope->parent, $scope->scopeId, $scope->derivedIgnoresDatabase), $writeTargets);
+        $rightOnly = $this->bindRightOperand($operands[1], $scope, $rightJoin ? $scope->withoutSiblings() : $leftScope, $writeTargets);
         if ($leftJoin) {
             $rightOnly = $rightOnly->withAllRelationsNullable();
         }
@@ -254,6 +301,23 @@ final class FromBinder
         }
 
         return $combined;
+    }
+
+    /**
+     * Binds the right operand of a join into a scope of its own relations, the ones `USING`, `NATURAL` and outer-join
+     * nullability apply to. A `JSON_TABLE` or `LATERAL` derived table there reads the relations of `$lateralScope`:
+     * the left operand's, except in a `RIGHT JOIN`, where MySQL rejects such a reference.
+     */
+    public function bindRightOperand(Node $operand, Scope $scope, Scope $lateralScope, bool $writeTargets): Scope
+    {
+        $rightScope = new Scope($scope->catalog, $scope->ctes, [], $scope->parent, $scope->scopeId, $scope->derivedIgnoresDatabase);
+        $lateral = self::lateralFactorOf($operand);
+
+        return match ($lateral?->name) {
+            'table_function' => $this->bindJsonTable($lateral, $rightScope, $lateralScope),
+            'derived_table' => $this->bindDerivedTable($lateral, $rightScope, $lateralScope),
+            default => $this->bindTableItem($operand, $rightScope, $writeTargets),
+        };
     }
 
     /**

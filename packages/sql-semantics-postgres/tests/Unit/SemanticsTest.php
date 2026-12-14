@@ -8,6 +8,7 @@ use Fuzz\Target\RoundTripTarget;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\QueryScopeKind;
@@ -21,14 +22,73 @@ use SqlSemantics\Clause\MergeClause;
 use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Platform\PostgreSql\Contract\AnalysisContext;
+use SqlSemantics\Platform\PostgreSql\Contract\GrammarRelease;
+use SqlSemantics\Platform\PostgreSql\Contract\LanguageProfile;
 use SqlSemantics\Platform\PostgreSql\Contract\SemanticException;
+use SqlSemantics\Platform\PostgreSql\Contract\Splitter;
+use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlClauseBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprClauseBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\FromBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\FunctionCallBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\JoinCoalescer;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\MergeClauseBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\TableConstraintBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\PostgreSql\Lowering\BindingVerifier;
+use SqlSemantics\Platform\PostgreSql\Lowering\ConstraintTiming;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
+use SqlSemantics\Platform\PostgreSql\Lowering\ProductionLedger;
+use SqlSemantics\Platform\PostgreSql\Lowering\Productions;
+use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
+use SqlSemantics\Platform\PostgreSql\Platform;
 use SqlSemantics\Platform\PostgreSql\Semantics;
+use SqlSemantics\Platform\PostgreSql\Statement;
 use SqlSemantics\Schema\GeneratedStorage;
 use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\Schema\SchemaEffectKind;
 use SqlSemantics\StatementKind;
 
 #[CoversClass(Semantics::class)]
+#[UsesClass(AnalysisContext::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(Splitter::class)]
+#[UsesClass(Analyzer::class)]
+#[UsesClass(CteBinder::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(DmlBinder::class)]
+#[UsesClass(DmlClauseBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(ExprClauseBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(JoinCoalescer::class)]
+#[UsesClass(MergeClauseBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(TableConstraintBinder::class)]
+#[UsesClass(TableDefinitionBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(BindingVerifier::class)]
+#[UsesClass(ConstraintTiming::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(ProductionLedger::class)]
+#[UsesClass(Productions::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(Platform::class)]
+#[UsesClass(Statement::class)]
+#[UsesClass(SemanticException::class)]
+#[UsesClass(FunctionCallBinder::class)]
 final class SemanticsTest extends TestCase
 {
     public function testProfileReturnsLanguageProfile(): void

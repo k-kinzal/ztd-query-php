@@ -41,6 +41,8 @@ final class ErrorShapeParityTest extends TestCase
             'statement that ends too early' => 'SELECT 1 FROM',
             'syntax error on a later line' => "SELECT 1\nFROM t\nWHERE WHERE",
             'table that already exists' => 'CREATE TABLE t (id INT)',
+            'value for a GENERATED ALWAYS identity column' => "INSERT INTO g (id, name) VALUES (1, 'x')",
+            'UPDATE of a GENERATED ALWAYS identity column' => 'UPDATE g SET id = 2',
         ]);
     }
 
@@ -56,6 +58,7 @@ final class ErrorShapeParityTest extends TestCase
         $schema = [
             'CREATE TABLE t (id INT PRIMARY KEY, k INT UNIQUE, name TEXT NOT NULL)',
             'CREATE TABLE c (id INT PRIMARY KEY, pid INT REFERENCES t (id))',
+            'CREATE TABLE g (id INT GENERATED ALWAYS AS IDENTITY, name TEXT)',
         ];
         $rows = ["INSERT INTO t VALUES (1, 10, 'a')", 'INSERT INTO c VALUES (1, 1)'];
 
