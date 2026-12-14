@@ -1287,4 +1287,123 @@ final class ReferentialIntegrityEnforcerTest extends TestCase
 
         $enforcer->assertDeferredHold($start, $store, 'COMMIT');
     }
+
+    public function testSynchronizeChecksAReferenceAgainstTheTableATemporaryTableHides(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []));
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'])],
+        ));
+        $store = new ShadowStore();
+        $store->set('parents', [['id' => 1]]);
+        $store->set('children', []);
+        $registry->register('parents', new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []), true);
+        $store->hide('parents');
+        $store->set('parents', [['id' => 2]]);
+        $before = $store->snapshot();
+        $mutation = new InsertMutation('children');
+        $mutation->apply($store, [['id' => 10, 'parent_id' => 1]]);
+
+        (new ReferentialIntegrityEnforcer($registry))->synchronize($before, $store, $mutation, [['id' => 10, 'parent_id' => 1]], 'INSERT');
+
+        self::assertSame([[['id' => 10, 'parent_id' => 1]], [['id' => 2]], true], [$store->get('children'), $store->get('parents'), $registry->isTemporary('parents')]);
+    }
+
+    public function testSynchronizeFollowsNoKeyFromAWriteToATemporaryTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $parent = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        $registry->register('parents', $parent);
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], onDelete: ReferentialAction::Cascade)],
+        ));
+        $store = new ShadowStore();
+        $store->set('parents', [['id' => 1]]);
+        $store->set('children', [['id' => 10, 'parent_id' => 1]]);
+        $registry->register('parents', $parent, true);
+        $store->hide('parents');
+        $store->set('parents', [['id' => 1]]);
+        $before = $store->snapshot();
+        $mutation = new DeleteMutation('parents', ['id']);
+        $mutation->apply($store, [['id' => 1]]);
+
+        (new ReferentialIntegrityEnforcer($registry))->synchronize($before, $store, $mutation, [['id' => 1]], 'DELETE');
+
+        self::assertSame([[['id' => 10, 'parent_id' => 1]], []], [$store->get('children'), $store->get('parents')]);
+    }
+
+    public function testSynchronizeCascadesIntoTheTableATemporaryTableHides(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $parent = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        $registry->register('parents', $parent);
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'], onDelete: ReferentialAction::Cascade)],
+        ));
+        $store = new ShadowStore();
+        $store->set('parents', [['id' => 1]]);
+        $store->set('children', [['id' => 10, 'parent_id' => 1], ['id' => 11, 'parent_id' => null]]);
+        $registry->register('children', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+        $store->hide('children');
+        $store->set('children', [['v' => 99]]);
+        $before = $store->snapshot();
+        $mutation = new DeleteMutation('parents', ['id']);
+        $mutation->apply($store, [['id' => 1]]);
+
+        (new ReferentialIntegrityEnforcer($registry))->synchronize($before, $store, $mutation, [['id' => 1]], 'DELETE');
+
+        self::assertSame([[['v' => 99]], [['id' => 11, 'parent_id' => null]]], [$store->get('children'), $store->hidden('children')]);
+    }
+
+    public function testSwapHiddenExchangesTheTemporaryTablesWithTheTablesTheyHide(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $parent = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        $registry->register('parents', $parent);
+        $registry->register('parents', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+        $before = new ShadowStore();
+        $before->set('parents', [['id' => 1]]);
+        $before->hide('parents');
+        $after = $before->snapshot();
+        $enforcer = new ReferentialIntegrityEnforcer($registry);
+
+        $enforcer->swapHidden($before, $after);
+        $swapped = [$registry->get('parents'), $before->get('parents'), $after->get('parents')];
+        $enforcer->swapHidden($before, $after);
+
+        self::assertSame([$parent, [['id' => 1]], [['id' => 1]]], $swapped);
+        self::assertSame([[], []], [$before->get('parents'), $after->get('parents')]);
+    }
+
+    public function testDeclaresForeignKeysCountsATableATemporaryTableHides(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('children', new TableDefinition(
+            ['id', 'parent_id'],
+            ['id' => 'INT', 'parent_id' => 'INT'],
+            ['id'],
+            ['id'],
+            [],
+            foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'])],
+        ));
+        $registry->register('children', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+
+        self::assertTrue((new ReferentialIntegrityEnforcer($registry))->declaresForeignKeys());
+    }
 }

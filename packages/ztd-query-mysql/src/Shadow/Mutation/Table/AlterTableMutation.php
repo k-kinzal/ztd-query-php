@@ -21,6 +21,11 @@ use ZtdQuery\Shadow\ShadowStore;
  * table holds them. MySQL copies them into the changed table and refuses the statement when one of them breaks what
  * the table now declares, so they are checked before anything is registered, and a refused statement leaves the
  * table as it was. A temporary table stays temporary, under its new name as well.
+ *
+ * A temporary table and a table that is not temporary may share a name, and the temporary table hides the other one.
+ * Renaming a temporary table puts back what it hid under its old name and hides the table of its new name; renaming
+ * a table that is not temporary to the name of a temporary table leaves it hidden. Only a table of the same kind
+ * makes the new name taken.
  */
 final class AlterTableMutation implements ShadowMutation
 {
@@ -46,17 +51,34 @@ final class AlterTableMutation implements ShadowMutation
      */
     public function apply(ShadowStore $store, array $rows): void
     {
-        if (strcasecmp($this->sourceTable, $this->targetTable) !== 0 && $this->registry->has($this->targetTable)) {
+        $temporary = $this->registry->isTemporary($this->sourceTable);
+        if (
+            strcasecmp($this->sourceTable, $this->targetTable) !== 0
+            && ($temporary ? $this->registry->isTemporary($this->targetTable) : $this->registry->hasBaseTable($this->targetTable))
+        ) {
             throw new TableAlreadyExistsException($this->sql, $this->targetTable);
         }
         (new AlteredTableRows($this->registry, $this->targetTable, $this->sql))
             ->assertAccepted($this->registry->get($this->sourceTable), $this->definition, $rows, $store);
-        $temporary = $this->registry->isTemporary($this->sourceTable);
         $this->registry->markRemoved($this->sourceTable);
-        $this->registry->register($this->targetTable, $this->definition, $temporary);
+        if ($temporary) {
+            $store->reveal($this->sourceTable);
+            $store->hide($this->targetTable);
+            $this->registry->register($this->targetTable, $this->definition, true);
+            $store->set($this->targetTable, $rows);
+
+            return;
+        }
         if ($this->sourceTable !== $this->targetTable) {
             $store->remove($this->sourceTable);
         }
+        if ($this->registry->isTemporary($this->targetTable)) {
+            $this->registry->registerHidden($this->targetTable, $this->definition);
+            $store->setHidden($this->targetTable, $rows);
+
+            return;
+        }
+        $this->registry->register($this->targetTable, $this->definition);
         $store->set($this->targetTable, $rows);
     }
 

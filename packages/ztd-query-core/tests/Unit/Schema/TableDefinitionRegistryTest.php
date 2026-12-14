@@ -347,4 +347,150 @@ final class TableDefinitionRegistryTest extends TestCase
 
         self::assertFalse($snapshot->isTemporary('scratch'));
     }
+
+    public function testATemporaryTableHidesTheTableOfItsNameUntilItIsDropped(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id', 'name'], ['id' => 'INT', 'name' => 'TEXT'], [], [], []);
+        $temporary = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('users', $users);
+        $registry->register('users', $temporary, true);
+        $whileHidden = [$registry->get('users'), $registry->isTemporary('users'), $registry->hasBaseTable('users')];
+
+        $registry->markRemoved('users');
+
+        self::assertSame([$temporary, true, true], $whileHidden);
+        self::assertSame([$users, false, false], [$registry->get('users'), $registry->isTemporary('users'), $registry->isRemoved('users')]);
+    }
+
+    public function testDroppingATemporaryTableThatHidNothingLeavesNothing(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+
+        $registry->markRemoved('scratch');
+
+        self::assertSame([false, false, []], [$registry->has('scratch'), $registry->isRemoved('scratch'), $registry->getAllRemoved()]);
+    }
+
+    public function testDroppingATemporaryTableOfADroppedTableLeavesItDropped(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('users', $users);
+        $registry->markRemoved('users');
+        $registry->register('users', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+        $whileHidden = [$registry->isRemoved('users'), $registry->hasBaseTable('users')];
+
+        $registry->markRemoved('users');
+
+        self::assertSame([false, false], $whileHidden);
+        self::assertSame([false, true, ['users' => $users]], [$registry->has('users'), $registry->isRemoved('users'), $registry->getAllRemoved()]);
+    }
+
+    public function testReplacingATemporaryTableWithAnotherKeepsWhatItHid(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('users', $users);
+        $registry->register('users', new TableDefinition(['a'], ['a' => 'INT'], [], [], []), true);
+        $registry->register('users', new TableDefinition(['b'], ['b' => 'INT'], [], [], []), true);
+
+        $registry->markRemoved('users');
+
+        self::assertSame($users, $registry->get('users'));
+    }
+
+    public function testRegisterHiddenRegistersATableUnderTheTemporaryTableOfItsName(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $temporary = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $hidden = new TableDefinition(['id', 'v'], ['id' => 'INT', 'v' => 'INT'], [], [], []);
+        $registry->register('t', $temporary, true);
+        $before = $registry->hasBaseTable('t');
+
+        $registry->registerHidden('t', $hidden);
+        $whileHidden = [$registry->get('t'), $registry->hasBaseTable('t')];
+        $registry->markRemoved('t');
+
+        self::assertSame([false, $temporary, true], [$before, ...$whileHidden]);
+        self::assertSame([$hidden, false], [$registry->get('t'), $registry->isTemporary('t')]);
+    }
+
+    public function testHasBaseTableAnswersForATableThatIsNotTemporary(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+
+        self::assertSame(
+            [true, false, false],
+            [$registry->hasBaseTable('users'), $registry->hasBaseTable('scratch'), $registry->hasBaseTable('nosuch')],
+        );
+    }
+
+    public function testRestorePutsBackWhatATemporaryTableHid(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('users', $users);
+        $registry->register('users', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+        $snapshot = $registry->snapshot();
+        $registry->markRemoved('users');
+        $registry->markRemoved('users');
+
+        $registry->restore($snapshot);
+        $registry->markRemoved('users');
+
+        self::assertSame($users, $registry->get('users'));
+    }
+
+    public function testUseNamespaceKeepsWhatTheTemporaryTablesOfEachNamespaceHide(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('users', $users);
+        $registry->register('users', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+        $registry->useNamespace('b');
+        $registry->register('users', new TableDefinition(['w'], ['w' => 'INT'], [], [], []), true);
+        $registry->markRemoved('users');
+        $inB = $registry->has('users');
+
+        $registry->useNamespace(null);
+        $registry->markRemoved('users');
+
+        self::assertSame([false, $users], [$inB, $registry->get('users')]);
+    }
+
+    public function testUnregisterForgetsWhatATemporaryTableHid(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+        $registry->register('users', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+
+        $registry->unregister('users');
+
+        self::assertSame([false, false, false], [$registry->has('users'), $registry->isTemporary('users'), $registry->hasBaseTable('users')]);
+    }
+
+    public function testSwapHiddenExchangesEveryTemporaryTableWithWhatItHidesAndBack(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $dropped = new TableDefinition(['d'], ['d' => 'INT'], [], [], []);
+        $temporary = new TableDefinition(['v'], ['v' => 'INT'], [], [], []);
+        $registry->register('users', $users);
+        $registry->register('users', $temporary, true);
+        $registry->register('dropped', $dropped);
+        $registry->markRemoved('dropped');
+        $registry->register('dropped', $temporary, true);
+        $registry->register('scratch', $temporary, true);
+
+        $registry->swapHidden();
+        $swapped = [$registry->get('users'), $registry->has('scratch'), $registry->isRemoved('dropped'), $registry->isTemporary('users')];
+        $registry->swapHidden();
+
+        self::assertSame([$users, false, true, true], $swapped);
+        self::assertSame([$temporary, $temporary, false], [$registry->get('users'), $registry->get('scratch'), $registry->isRemoved('dropped')]);
+    }
 }

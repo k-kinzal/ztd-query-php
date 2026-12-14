@@ -4,8 +4,15 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Schema;
 
+use LogicException;
+
 /**
  * Stores TableDefinition instances keyed by table name.
+ *
+ * A name has two levels. A temporary table hides the table of its name, as a MySQL temporary table hides the table
+ * of the same name until it is dropped: while it is there, every lookup of the name answers the temporary table, and
+ * the table it hides, the definition or the record that the table was dropped, is kept aside. Dropping the temporary
+ * table puts it back.
  */
 final class TableDefinitionRegistry
 {
@@ -18,9 +25,11 @@ final class TableDefinitionRegistry
     private array $removedDefinitions = [];
 
     /**
-     * The tables the session created as temporary tables, which only a statement that drops temporary tables drops.
+     * The tables the session created as temporary tables, which only a statement that drops temporary tables drops,
+     * each with what it hides: the definition of the table of its name, and the definition of the table of its name
+     * that was dropped, either null when there is none.
      *
-     * @var array<string, true>
+     * @var array<string, array{?TableDefinition, ?TableDefinition}>
      */
     private array $temporary = [];
 
@@ -32,24 +41,73 @@ final class TableDefinitionRegistry
     /**
      * The tables of the other namespaces, keyed by namespace: the definitions, the removed ones and the temporary ones.
      *
-     * @var array<string, array{array<string, TableDefinition>, array<string, TableDefinition>, array<string, true>}>
+     * @var array<string, array{array<string, TableDefinition>, array<string, TableDefinition>, array<string, array{?TableDefinition, ?TableDefinition}>}>
      */
     private array $namespaces = [];
 
     /**
      * Register or replace a table definition.
      *
+     * A temporary table hides the table of its name, which {@see self::markRemoved()} puts back. Replacing a
+     * temporary table with another keeps what the first one hid; replacing it with a table that is not temporary
+     * forgets that.
+     *
      * @param bool $temporary Whether the table is a temporary table; replacing a definition replaces this as well
      */
     public function register(string $tableName, TableDefinition $definition, bool $temporary = false): void
     {
-        $this->definitions[$tableName] = $definition;
-        unset($this->removedDefinitions[$tableName]);
         if ($temporary) {
-            $this->temporary[$tableName] = true;
+            $this->temporary[$tableName] ??= [$this->definitions[$tableName] ?? null, $this->removedDefinitions[$tableName] ?? null];
         } else {
             unset($this->temporary[$tableName]);
         }
+        $this->definitions[$tableName] = $definition;
+        unset($this->removedDefinitions[$tableName]);
+    }
+
+    /**
+     * Registers a table that is not temporary under the temporary table of its name, which keeps hiding it.
+     *
+     * This is what MySQL's CREATE TABLE does when a temporary table has the name: the new table is there once the
+     * temporary table is dropped.
+     *
+     * @throws LogicException When no temporary table has the name
+     */
+    public function registerHidden(string $tableName, TableDefinition $definition): void
+    {
+        if (!$this->isTemporary($tableName)) {
+            throw new LogicException("No temporary table '{$tableName}' hides a table.");
+        }
+        $this->temporary[$tableName] = [$definition, null];
+    }
+
+    /**
+     * Exchanges every temporary table with what it hides; calling it again exchanges them back.
+     *
+     * While they are exchanged, every lookup of a name answers the table that is not temporary, or nothing when
+     * there is none, as a foreign key does: MySQL refers to a table that is not temporary, whatever temporary
+     * table hides it. Whether a name is temporary stays as it was.
+     */
+    public function swapHidden(): void
+    {
+        foreach ($this->temporary as $tableName => [$hidden, $removed]) {
+            $this->temporary[$tableName] = [$this->definitions[$tableName] ?? null, $this->removedDefinitions[$tableName] ?? null];
+            unset($this->definitions[$tableName], $this->removedDefinitions[$tableName]);
+            if ($hidden !== null) {
+                $this->definitions[$tableName] = $hidden;
+            }
+            if ($removed !== null) {
+                $this->removedDefinitions[$tableName] = $removed;
+            }
+        }
+    }
+
+    /**
+     * Reports whether a table that is not temporary has the name, whether or not a temporary table hides it.
+     */
+    public function hasBaseTable(string $tableName): bool
+    {
+        return $this->isTemporary($tableName) ? $this->temporary[$tableName][0] !== null : $this->has($tableName);
     }
 
     /**
@@ -57,7 +115,7 @@ final class TableDefinitionRegistry
      */
     public function isTemporary(string $tableName): bool
     {
-        return isset($this->temporary[$tableName]);
+        return array_key_exists($tableName, $this->temporary);
     }
 
     /**
@@ -187,7 +245,7 @@ final class TableDefinitionRegistry
     }
 
     /**
-     * Remove a registered table.
+     * Remove a registered table, and what a temporary table of the name hides.
      */
     public function unregister(string $tableName): void
     {
@@ -199,10 +257,21 @@ final class TableDefinitionRegistry
     /**
      * Mark removed.
      *
+     * A temporary table is not marked removed: the name is again what the temporary table hid, a table, a table
+     * that was dropped, or nothing.
+     *
      * @param string $tableName
      */
     public function markRemoved(string $tableName): void
     {
+        if ($this->isTemporary($tableName)) {
+            [$hidden, $removed] = $this->temporary[$tableName];
+            unset($this->temporary[$tableName], $this->definitions[$tableName], $this->removedDefinitions[$tableName]);
+            $this->definitions += $hidden === null ? [] : [$tableName => $hidden];
+            $this->removedDefinitions += $removed === null ? [] : [$tableName => $removed];
+
+            return;
+        }
         $definition = $this->definitions[$tableName] ?? null;
         if ($definition === null) {
             return;
@@ -210,6 +279,5 @@ final class TableDefinitionRegistry
 
         $this->removedDefinitions[$tableName] = $definition;
         unset($this->definitions[$tableName]);
-        unset($this->temporary[$tableName]);
     }
 }

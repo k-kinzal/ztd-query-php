@@ -14,6 +14,10 @@ use ZtdQuery\Shadow\ShadowStore;
 /**
  * Applies CREATE TABLE ... LIKE ... operation to the virtual schema.
  * This mutation copies the TableDefinition from an existing table to a new table.
+ *
+ * A temporary copy hides the table of its name until it is dropped, and only another temporary table of the name
+ * stops it from being created. A copy that is not temporary is refused only for another table that is not
+ * temporary; created under a temporary table of its name, it stays hidden.
  */
 final class CreateTableLikeMutation implements ShadowMutation
 {
@@ -60,7 +64,7 @@ final class CreateTableLikeMutation implements ShadowMutation
      */
     public function apply(ShadowStore $store, array $rows): void
     {
-        if ($this->registry->has($this->tableName)) {
+        if ($this->temporary ? $this->registry->isTemporary($this->tableName) : $this->registry->hasBaseTable($this->tableName)) {
             if ($this->ifNotExists) {
                 return;
             }
@@ -71,8 +75,18 @@ final class CreateTableLikeMutation implements ShadowMutation
         if ($sourceDefinition === null) {
             throw new RuntimeException("Source table '{$this->sourceTableName}' does not exist.");
         }
+        $definition = $this->copy === null ? $sourceDefinition : ($this->copy)($sourceDefinition);
 
-        $this->registry->register($this->tableName, $this->copy === null ? $sourceDefinition : ($this->copy)($sourceDefinition), $this->temporary);
+        if (!$this->temporary && $this->registry->isTemporary($this->tableName)) {
+            $this->registry->registerHidden($this->tableName, $definition);
+            $store->setHidden($this->tableName, []);
+
+            return;
+        }
+        if ($this->temporary) {
+            $store->hide($this->tableName);
+        }
+        $this->registry->register($this->tableName, $definition, $this->temporary);
         $store->ensure($this->tableName);
     }
 

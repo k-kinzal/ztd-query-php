@@ -14,7 +14,8 @@ use ZtdQuery\Shadow\ShadowStore;
  * This mutation marks a table as removed from the virtual schema and clears its rows.
  *
  * A statement that drops only temporary tables (MySQL's DROP TEMPORARY TABLE) treats a table that is not temporary
- * as one that does not exist.
+ * as one that does not exist. A temporary table is dropped before the table it hides, which is then there again with
+ * its definition and rows; a temporary table that hid nothing leaves nothing behind.
  */
 final class DropTableMutation implements ShadowMutation
 {
@@ -61,6 +62,12 @@ final class DropTableMutation implements ShadowMutation
             throw new SchemaNotFoundException($this->sourceSql, $this->tableName);
         }
 
+        if ($this->registry->isTemporary($this->tableName)) {
+            $this->registry->markRemoved($this->tableName);
+            $store->reveal($this->tableName);
+
+            return;
+        }
         $this->registry->markRemoved($this->tableName);
         $store->remove($this->tableName);
     }

@@ -18,6 +18,11 @@ use ZtdQuery\Shadow\ShadowTableState;
  * A created table starts empty. Rows the shadow holds under the name from
  * writes to a table nothing declared are not the new table's rows, so they are
  * cleared; rows a caller set up as the table's fixture are kept.
+ *
+ * A temporary table hides the table of its name until it is dropped, and only
+ * another temporary table of the name stops it from being created. A table
+ * that is not temporary is refused only for another table that is not
+ * temporary; created under a temporary table of its name, it stays hidden.
  */
 final class CreateTableMutation implements ShadowMutation
 {
@@ -59,14 +64,26 @@ final class CreateTableMutation implements ShadowMutation
      */
     public function apply(ShadowStore $store, array $rows): void
     {
-        if ($this->registry->has($this->tableName)) {
+        if ($this->temporary ? $this->registry->isTemporary($this->tableName) : $this->registry->hasBaseTable($this->tableName)) {
             if ($this->ifNotExists) {
                 return;
             }
             throw new TableAlreadyExistsException($this->sourceSql, $this->tableName);
         }
 
+        if (!$this->temporary && $this->registry->isTemporary($this->tableName)) {
+            if ($this->definition !== null) {
+                $this->registry->registerHidden($this->tableName, $this->definition);
+            }
+            $store->setHidden($this->tableName, []);
+
+            return;
+        }
+
         if ($this->definition !== null) {
+            if ($this->temporary) {
+                $store->hide($this->tableName);
+            }
             $this->registry->register($this->tableName, $this->definition, $this->temporary);
         }
 

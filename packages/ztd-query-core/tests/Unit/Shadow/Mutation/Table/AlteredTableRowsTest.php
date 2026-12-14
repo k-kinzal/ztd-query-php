@@ -112,6 +112,26 @@ final class AlteredTableRowsTest extends TestCase
             ->assertAccepted($before, $after, [['id' => 1, 'parent_id' => 1], ['id' => 2, 'parent_id' => 99]], $store);
     }
 
+    public function testAssertAcceptedChecksAnAddedForeignKeyAgainstTheTableATemporaryTableHides(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('p', new TableDefinition(['id'], [], ['id'], ['id'], []));
+        $registry->register('p', new TableDefinition(['id'], [], ['id'], ['id'], []), true);
+        $store = new ShadowStore();
+        $store->set('p', [['id' => 1]]);
+        $store->hide('p');
+        $store->set('p', [['id' => 2]]);
+        $before = new TableDefinition(['id', 'parent_id'], [], ['id'], ['id'], []);
+        $after = new TableDefinition(['id', 'parent_id'], [], ['id'], ['id'], [], foreignKeys: [
+            'ch_ibfk_1' => new ForeignKeyDefinition(['parent_id'], 'p', ['id']),
+        ]);
+
+        (new AlteredTableRows($registry, 'ch', 'ALTER TABLE ch ADD FOREIGN KEY (parent_id) REFERENCES p(id)'))
+            ->assertAccepted($before, $after, [['id' => 1, 'parent_id' => 1]], $store);
+
+        self::assertSame([[['id' => 2]], true], [$store->get('p'), $registry->isTemporary('p')]);
+    }
+
     public function testAssertAcceptedLeavesAForeignKeyTheStatementKeepsUnchecked(): void
     {
         $foreignKey = new ForeignKeyDefinition(['parent_id'], 'p', ['id']);

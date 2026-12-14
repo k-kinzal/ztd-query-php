@@ -28,6 +28,10 @@ use ZtdQuery\Shadow\Mutation\ShadowMutation;
  * commit refuses what is still dangling then. What a key declares ON DELETE
  * or ON UPDATE is still carried out at once.
  *
+ * A key refers to tables that are not temporary, so a temporary table that
+ * hides a parent or a child is out of sight while keys are followed: the key
+ * reads and writes the table it hides.
+ *
  * @phpstan-import-type Row from TableDefinition
  */
 final class ReferentialIntegrityEnforcer
@@ -74,23 +78,48 @@ final class ReferentialIntegrityEnforcer
         $ends = new ForeignKeyEnds($this->registry);
         $cascade = new ForeignKeyCascade($ends, deferring: $deferring);
 
-        $pending = (new TableTransitions($this->registry))->of($before, $after, $mutation, $resultRows);
-        while ($pending !== []) {
-            $parent = array_shift($pending);
-            foreach ($this->registry->getAll() as $childTable => $childDefinition) {
-                foreach ($childDefinition->foreignKeys as $constraintName => $foreignKey) {
-                    if (strcasecmp($foreignKey->referencedTable, $parent->table) !== 0) {
-                        continue;
-                    }
-                    $child = $cascade->of($after, $childTable, $constraintName, $foreignKey, $parent, $sql);
-                    if ($child !== null) {
-                        $pending[] = $child;
+        $this->swapHidden($before, $after);
+        try {
+            $pending = (new TableTransitions($this->registry))->of($before, $after, $mutation, $resultRows);
+            while ($pending !== []) {
+                $parent = array_shift($pending);
+                foreach ($this->registry->getAll() as $childTable => $childDefinition) {
+                    foreach ($childDefinition->foreignKeys as $constraintName => $foreignKey) {
+                        if (strcasecmp($foreignKey->referencedTable, $parent->table) !== 0) {
+                            continue;
+                        }
+                        $child = $cascade->of($after, $childTable, $constraintName, $foreignKey, $parent, $sql);
+                        if ($child !== null) {
+                            $pending[] = $child;
+                        }
                     }
                 }
             }
-        }
 
-        (new ForeignKeyIntegrity($this->registry, $ends))->assertHolds($after, $sql, $before, $deferring ? false : null);
+            (new ForeignKeyIntegrity($this->registry, $ends))->assertHolds($after, $sql, $before, $deferring ? false : null);
+        } finally {
+            $this->swapHidden($before, $after);
+        }
+    }
+
+    /**
+     * Exchanges the temporary tables with the tables they hide, in the definitions and in both shadows, or exchanges
+     * them back.
+     *
+     * A foreign key refers to tables that are not temporary: MySQL accepts none on a temporary table, and a
+     * temporary table that hides a parent or a child leaves the key referring to the table it hides. While they are
+     * exchanged, the temporary tables are out of sight, and a write to one changes no row a key sees.
+     *
+     * @param ShadowStore $before Shadow as it was
+     * @param ShadowStore $after Shadow as it became
+     */
+    public function swapHidden(ShadowStore $before, ShadowStore $after): void
+    {
+        $this->registry->swapHidden();
+        $after->swapHidden();
+        if ($before !== $after) {
+            $before->swapHidden();
+        }
     }
 
     /**
@@ -111,20 +140,33 @@ final class ReferentialIntegrityEnforcer
             return;
         }
 
-        (new ForeignKeyIntegrity($this->registry, new ForeignKeyEnds($this->registry)))->assertHolds($store, $sql, $start, true);
+        $this->swapHidden($start, $store);
+        try {
+            (new ForeignKeyIntegrity($this->registry, new ForeignKeyEnds($this->registry)))->assertHolds($store, $sql, $start, true);
+        } finally {
+            $this->swapHidden($start, $store);
+        }
     }
 
     /**
      * Reports whether any table declares a foreign key, so that nothing is asked of a session where none could apply.
+     *
+     * A table a temporary table hides counts, and a temporary table does not, since keys see the tables that are not
+     * temporary.
      */
     public function declaresForeignKeys(): bool
     {
-        foreach ($this->registry->getAll() as $definition) {
-            if ($definition->foreignKeys !== []) {
-                return true;
+        $this->registry->swapHidden();
+        try {
+            foreach ($this->registry->getAll() as $definition) {
+                if ($definition->foreignKeys !== []) {
+                    return true;
+                }
             }
-        }
 
-        return false;
+            return false;
+        } finally {
+            $this->registry->swapHidden();
+        }
     }
 }
