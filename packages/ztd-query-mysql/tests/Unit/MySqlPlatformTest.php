@@ -18,6 +18,7 @@ use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Connection\MySqlSessionSqlModeReflector;
 use ZtdQuery\Platform\MySql\Connection\Result\MySqlResultColumnTypeResolver;
 use ZtdQuery\Platform\MySql\MySqlPlatform;
+use ZtdQuery\Platform\MySql\Rewrite\LoadData\LoadDataStatement;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlRewriter;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
@@ -182,7 +183,7 @@ final class MySqlPlatformTest extends TestCase
     #[CoversNothing]
     public function testFuzzTargetNamesTheRefusalOfLoadDataWithoutLocalApart(): void
     {
-        $refusal = DatabaseException::refusing(new UnsupportedSqlException("LOAD DATA INFILE '/tmp/a' INTO TABLE items", 'LOAD DATA without LOCAL cannot be simulated'));
+        $refusal = DatabaseException::refusing(UnsupportedSqlException::notSimulated("LOAD DATA INFILE '/tmp/a' INTO TABLE items", LoadDataStatement::SERVER_FILE));
 
         self::assertSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], (new BehaviorTarget('mysql:host=127.0.0.1'))->rejection($refusal));
     }

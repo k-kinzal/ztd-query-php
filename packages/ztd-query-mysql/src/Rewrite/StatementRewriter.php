@@ -90,6 +90,9 @@ final class StatementRewriter
         if ($statement === null) {
             throw new UnsupportedSqlException($originalSql, 'Cannot analyze', $this->analyzer->failure($stmtSql, $context));
         }
+        if ($this->guard->loadsData($statement)) {
+            return $this->rewriteStatement((new MySqlLoadDataProjector($this->registry, $this->analyzer->decoder()))->project($statement, $stmtSql), $originalSql);
+        }
         $kind = $this->guard->kindOf($statement);
         $validator = new StatementValidator();
         if ($kind === null) {
@@ -101,9 +104,6 @@ final class StatementRewriter
         if ($this->guard->runsAsWritten($statement)) {
             $this->database?->ranAsWritten($statement);
             return new RewritePlan($stmtSql, QueryKind::READ);
-        }
-        if ($this->guard->loadsData($statement)) {
-            return $this->rewriteStatement((new MySqlLoadDataProjector($this->registry, $this->analyzer->decoder()))->project($statement, $stmtSql), $originalSql);
         }
         $this->database?->assertNoTableOfAnotherDatabase($statement, $originalSql);
         if ($kind === QueryKind::READ || $kind === QueryKind::WRITE_SIMULATED) {
