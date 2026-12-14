@@ -63,7 +63,6 @@ final class IterationTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame('axby', $resolvedValue->native());
     }
 }

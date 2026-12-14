@@ -48,14 +48,14 @@ final class Badges
     public function read(Node $node, stdClass $item): void
     {
         foreach ($node->children() as $image) {
-            if ($image instanceof Newline || ($image instanceof Text && trim($image->getLiteral()) === '')) {
+            if ($image instanceof Newline || ($image instanceof Text && trim($image->getLiteral(), " \n\r\t\v\x00") === '')) {
                 continue;
             }
             if (!$image instanceof Image || $image->getUrl() === '') {
                 throw new InvalidInputException('The badge row must contain only images with nonempty destinations.');
             }
             $value = Nodes::text($image);
-            if (trim($value) === '') {
+            if (trim($value, " \n\r\t\v\x00") === '') {
                 throw new InvalidInputException('Badge alt text must contain its attribute value.');
             }
             $field = self::field($image->getUrl(), $image->getTitle());

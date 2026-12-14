@@ -38,14 +38,14 @@ final class PlanStatements
                 }
             }
             if ($stack === [] && in_array($character, [',', "\n", ';'], true)) {
-                $statements[] = trim(substr($plan, $start, $offset - $start));
+                $statements[] = trim(substr($plan, $start, $offset - $start), " \n\r\t\v\x00");
                 $start = $offset + 1;
             }
         }
         if ($stack !== []) {
             throw new UnbalancedBracketsException($plan);
         }
-        $statements[] = trim(substr($plan, $start));
+        $statements[] = trim(substr($plan, $start), " \n\r\t\v\x00");
         return array_filter($statements, static fn (string $statement): bool => $statement !== '');
     }
 

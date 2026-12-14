@@ -76,7 +76,7 @@ final class TypeShape
      */
     public static function normalize(string $name): string
     {
-        $trimmed = ltrim(trim($name), '\\');
+        $trimmed = ltrim(trim($name, " \n\r\t\v\x00"), '\\');
         $lower = strtolower($trimmed);
 
         if ($lower === 'boolean') {

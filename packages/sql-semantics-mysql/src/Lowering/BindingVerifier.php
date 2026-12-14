@@ -160,7 +160,7 @@ final class BindingVerifier
                 }
             }
             if (!$covered) {
-                throw new RuntimeException('MySQL table in a FROM or JOIN item was not bound: ' . trim($ident->toString()));
+                throw new RuntimeException('MySQL table in a FROM or JOIN item was not bound: ' . trim($ident->toString(), " \n\r\t\v\x00"));
             }
         }
     }

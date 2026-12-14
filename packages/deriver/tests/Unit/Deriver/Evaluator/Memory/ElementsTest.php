@@ -66,7 +66,6 @@ final class ElementsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(['x' => ['y' => 3, 'z' => 2]], $resolvedValue->native());
     }
     public function testMutatePreservesNestedCompoundAndUnset(): void

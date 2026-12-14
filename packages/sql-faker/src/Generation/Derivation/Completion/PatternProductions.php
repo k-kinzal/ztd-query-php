@@ -35,7 +35,10 @@ final class PatternProductions
     }
 
     /**
+     * Answers the productions that match, remembering the match on this object.
+     *
      * @return list<Production>
+     * @phpstan-impure
      */
     public function matching(string $name, ?ProductionPattern $pattern): array
     {

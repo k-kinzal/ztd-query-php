@@ -76,7 +76,7 @@ final class DescribedReads
         if (array_filter($plan->resultColumns(), static fn (?ResultColumnOrigin $origin): bool => $origin !== null) === []) {
             return null;
         }
-        $charset = mysqli_get_charset($this->execution->native());
+        $charset = $this->execution->charset();
         $bytes = $charset === null ? 1 : (get_object_vars($charset)['max_length'] ?? 1);
         $columns = (new ResultColumns())->of($plan, $this->execution->executor()->session()->registry(), is_int($bytes) ? max(1, $bytes) : 1);
 

@@ -75,7 +75,7 @@ final class KeywordHash
         }
         $keywords = [];
         foreach ($matches as $match) {
-            $features = preg_split('/\s*\|\s*/', trim($match[3]));
+            $features = preg_split('/\s*\|\s*/', trim($match[3], " \n\r\t\v\x00"));
             if ($features !== false && $this->compiledIn($features)) {
                 $keywords[$match[1]] = $match[2];
             }

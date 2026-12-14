@@ -33,7 +33,8 @@ final class MethodBinding implements IndexedDispatchProvider
         public readonly array $assumptions = [],
         public readonly bool $static = false,
     ) {
-        if (trim($method) === '' || $targets === [] || in_array('', array_map('trim', $targets), true) || $exhaustive && ($assumptions === [] || in_array('', array_map('trim', $assumptions), true))) {
+        $trim = static fn (string $value): string => trim($value, " \n\r\t\v\x00");
+        if ($trim($method) === '' || $targets === [] || in_array('', array_map($trim, $targets), true) || $exhaustive && ($assumptions === [] || in_array('', array_map($trim, $assumptions), true))) {
             throw new InvalidInputException('A binding requires a method, targets and assumptions for an exhaustive decision.');
         }
     }

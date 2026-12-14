@@ -58,6 +58,8 @@ final class ResourceLoader
      * @return string The document
      *
      * @throws RuntimeException When the document cannot be read, exceeds the limit or its digest differs
+     *
+     * @phpstan-impure
      */
     public function read(Source $source, string $directory, bool $live): string
     {
@@ -81,6 +83,8 @@ final class ResourceLoader
      * @return string The document
      *
      * @throws RuntimeException When the resource cannot be read or exceeds 16 MiB
+     *
+     * @phpstan-impure
      */
     public function fetch(string $uri): string
     {

@@ -31,11 +31,11 @@ final class TablePartitionRelation
      */
     public function __construct(string $parentTable, ?string $predicate)
     {
-        $parentTable = trim($parentTable);
+        $parentTable = trim($parentTable, " \n\r\t\v\x00");
         if ($parentTable === '') {
             throw new InvalidDefinitionException('Partition parent table must not be empty.');
         }
-        if ($predicate !== null && trim($predicate) === '') {
+        if ($predicate !== null && trim($predicate, " \n\r\t\v\x00") === '') {
             throw new InvalidDefinitionException('Partition predicate must not be empty.');
         }
 

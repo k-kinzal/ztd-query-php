@@ -62,7 +62,6 @@ final class ArgumentsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame([1, 2], $resolvedValue->native());
     }
     public function testBindPreservesVariadicNames(): void
@@ -93,7 +92,6 @@ final class ArgumentsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(['x' => 2, 'y' => 3], $resolvedValue->native());
     }
 }

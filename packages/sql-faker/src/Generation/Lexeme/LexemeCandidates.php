@@ -27,7 +27,10 @@ final class LexemeCandidates
     }
 
     /**
+     * Walks the caller-supplied candidates. The closure may observe each walk.
+     *
      * @return iterable<int, LexemeSequence>
+     * @phpstan-impure
      */
     public function sequences(): iterable
     {

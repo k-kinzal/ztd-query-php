@@ -49,6 +49,9 @@ final class TokenGenerator
 
     /**
      * Produces the selected terminal occurrences and their grammar provenance.
+     * Preparation and the latest scope are kept on this generator, so each call derives again.
+     *
+     * @phpstan-impure
      * @param GenerationPlan<bool> $plan
      * @param (Closure(int, non-empty-list<Production>): ?int)|null $choose
      * @throws \SqlFaker\Generation\Exception\GenerationException When the grammar cannot complete the plan

@@ -30,7 +30,7 @@ final class DdlFile
         $content = preg_replace('/--.*$/m', '', $content);
         $content = preg_replace('/\/\*.*?\*\//s', '', $content ?? '');
 
-        if ($content === null || trim($content) === '') {
+        if ($content === null || trim($content, " \n\r\t\v\x00") === '') {
             return null;
         }
 

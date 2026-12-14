@@ -120,7 +120,7 @@ final class MySqlResultField
      */
     public function type(string $nativeType, int $characterBytes): ?array
     {
-        $declared = strtoupper(trim($nativeType));
+        $declared = strtoupper(trim($nativeType, " \n\r\t\v\x00"));
         if (preg_match('/^([A-Z0-9]+(?: PRECISION| VARYING)?)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?/', $declared, $match) !== 1) {
             return null;
         }

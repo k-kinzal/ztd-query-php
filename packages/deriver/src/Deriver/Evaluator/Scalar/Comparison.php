@@ -70,7 +70,7 @@ final class Comparison
             default => ['string', 'mixed', 'scalar', 'numeric', 'callable', 'array-key'],
         };
         foreach (explode('|', $type) as $member) {
-            $member = strtolower(ltrim(trim($member), '\\'));
+            $member = strtolower(ltrim(trim($member, " \n\r\t\v\x00"), '\\'));
             if ($member === '') {
                 return null;
             }

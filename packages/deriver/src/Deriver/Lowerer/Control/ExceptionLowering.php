@@ -53,7 +53,7 @@ final class ExceptionLowering
             $g->end($g->terminators[$g->current] ?? new Terminator(\Deriver\Deriver\Lowerer\Graph\TerminatorKind::LeaveTry));
         }
         $finallyBlocks = [];
-        if ($node->finally !== null && $finally !== null) {
+        if ($node->finally !== null) {
             $g->current = $finally;
             $finallyBlocks = $this->scoped("region:$region:finally", ScopeKind::Finally, $depth, $node->finally->stmts);
             $g->end($g->terminators[$g->current] ?? new Terminator(\Deriver\Deriver\Lowerer\Graph\TerminatorKind::Resume));

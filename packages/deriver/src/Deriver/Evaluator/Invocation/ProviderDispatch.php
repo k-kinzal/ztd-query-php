@@ -133,7 +133,7 @@ final class ProviderDispatch
             if (!$decision->exhaustive && $decision->targets === [] && $decision->assumptions === []) {
                 continue;
             }
-            if ($closed || $decision->exhaustive && ($results !== [] || $decision->assumptions === [] || in_array('', array_map('trim', $decision->assumptions), true))) {
+            if ($closed || $decision->exhaustive && ($results !== [] || $decision->assumptions === [] || in_array('', array_map(static fn (string $value): string => trim($value, " \n\r\t\v\x00"), $decision->assumptions), true))) {
                 throw new EvaluationContractException('An exhaustive dispatch binding must supply assumptions and be the only matching provider.');
             }
             $closed = $decision->exhaustive;
@@ -143,7 +143,7 @@ final class ProviderDispatch
                 $uncertain = $uncertain || (new Interruption())->reason($input) !== null;
             }
             foreach ($decision->targets as $target) {
-                if (trim($target->symbol) === '') {
+                if (trim($target->symbol, " \n\r\t\v\x00") === '') {
                     throw new EvaluationContractException('Dispatch targets require a nonempty symbol.');
                 }
                 $truth = $target->condition === null ? true : (new Operations())->truth($target->condition);

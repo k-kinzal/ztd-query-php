@@ -70,7 +70,7 @@ final class Configuration
             }
             $patterns[$key] = [];
             foreach ($items as $item) {
-                if (!is_string($item) || trim($item) === '' || str_contains($item, "\0")) {
+                if (!is_string($item) || trim($item, " \n\r\t\v\x00") === '' || str_contains($item, "\0")) {
                     throw new ConfigurationException($key . ' must contain nonempty strings without null bytes.');
                 }
                 $patterns[$key][] = $item;

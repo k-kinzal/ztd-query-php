@@ -67,7 +67,6 @@ final class CallbacksTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame([2, 3], $resolvedValue->native());
     }
     public function testMapManyPreservesLongestInput(): void
@@ -98,7 +97,6 @@ final class CallbacksTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame([[1, 3], [2, null]], $resolvedValue->native());
     }
     public function testSortUsesTheCapturedComparator(): void
@@ -129,7 +127,6 @@ final class CallbacksTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame([1, 2, 3], $resolvedValue->native());
     }
     public function testResidualKeepsItsCallbackAndOperands(): void

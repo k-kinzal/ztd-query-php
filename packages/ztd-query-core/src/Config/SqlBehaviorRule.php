@@ -44,7 +44,7 @@ final class SqlBehaviorRule
             return preg_match($this->pattern, $sql) === 1;
         }
 
-        $normalizedSql = strtoupper(trim($sql));
+        $normalizedSql = strtoupper(trim($sql, " \n\r\t\v\x00"));
 
         return str_starts_with($normalizedSql, strtoupper($this->pattern));
     }

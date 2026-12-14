@@ -23,7 +23,7 @@ final class TablePartitioning
     {
         $normalized = [];
         foreach ($selectionPredicates as $name => $predicate) {
-            if (trim($name) === '' || trim($predicate) === '') {
+            if (trim($name, " \n\r\t\v\x00") === '' || trim($predicate, " \n\r\t\v\x00") === '') {
                 throw new InvalidDefinitionException('Partition names and predicates must not be empty.');
             }
             $normalized[strtolower($name)] = $predicate;

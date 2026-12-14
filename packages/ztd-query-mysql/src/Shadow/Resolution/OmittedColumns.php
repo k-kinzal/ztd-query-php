@@ -63,7 +63,7 @@ final class OmittedColumns
                 return [];
             }
             foreach ($row->valueSpans as $index => $span) {
-                if (strcasecmp(trim($span->slice($source)), 'DEFAULT') === 0) {
+                if (strcasecmp(trim($span->slice($source), " \n\r\t\v\x00"), 'DEFAULT') === 0) {
                     unset($columns[$index]);
                 }
             }

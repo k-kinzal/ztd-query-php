@@ -39,7 +39,7 @@ final class TableConstraintBinder
         if ($expr !== null) {
             $span = NameCodec::spanOf($expr);
 
-            return [trim($span->slice($sql)), $span];
+            return [trim($span->slice($sql), " \n\r\t\v\x00"), $span];
         }
         $elements = [];
         $seenDefault = false;
@@ -61,7 +61,7 @@ final class TableConstraintBinder
         }
         $span = NameCodec::coverSpan($elements);
 
-        return [trim($span->slice($sql)), $span];
+        return [trim($span->slice($sql), " \n\r\t\v\x00"), $span];
     }
 
     /**
@@ -73,7 +73,7 @@ final class TableConstraintBinder
     {
         $expr = NameCodec::childNode($generated, 'expr');
         $span = $expr !== null ? NameCodec::spanOf($expr) : null;
-        $text = $span !== null ? trim($span->slice($sql)) : null;
+        $text = $span !== null ? trim($span->slice($sql), " \n\r\t\v\x00") : null;
         $storage = GeneratedStorage::Virtual;
         foreach ($generated->children as $child) {
             if ($child instanceof Token && strtoupper($child->text) === 'STORED') {
@@ -134,7 +134,7 @@ final class TableConstraintBinder
                 $expr = NameCodec::childNode($ccons, 'expr');
                 if ($expr !== null) {
                     $exprSpan = NameCodec::spanOf($expr);
-                    $checks[] = new CheckConstraint($pendingName, trim($exprSpan->slice($sql)), $exprSpan, $span, $columnName);
+                    $checks[] = new CheckConstraint($pendingName, trim($exprSpan->slice($sql), " \n\r\t\v\x00"), $exprSpan, $span, $columnName);
                 }
                 $pendingName = null;
             }
@@ -258,7 +258,7 @@ final class TableConstraintBinder
         }
         $exprSpan = NameCodec::spanOf($expr);
 
-        return new CheckConstraint($name, trim($exprSpan->slice($sql)), $exprSpan, $span);
+        return new CheckConstraint($name, trim($exprSpan->slice($sql), " \n\r\t\v\x00"), $exprSpan, $span);
     }
 
     /**
@@ -346,7 +346,7 @@ final class TableConstraintBinder
             $tokens = $expr->tokens();
             $cols[] = count($tokens) === 1
                 ? NameCodec::unquote($tokens[0]->text)
-                : trim(NameCodec::spanOf($expr)->slice($sql));
+                : trim(NameCodec::spanOf($expr)->slice($sql), " \n\r\t\v\x00");
         }
 
         return $cols;

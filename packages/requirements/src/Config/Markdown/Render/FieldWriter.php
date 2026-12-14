@@ -35,7 +35,7 @@ final class FieldWriter
             return Nodes::escape($value);
         }
         if ($name === 'metadata') {
-            return rtrim((new MetadataWriter())->write($value));
+            return rtrim((new MetadataWriter())->write($value), " \n\r\t\v\x00");
         }
         $rows = [];
         foreach (Fields::sequence($value, $name) as $entry) {

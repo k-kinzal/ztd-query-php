@@ -27,7 +27,7 @@ final class ConditionOrder
      */
     public function accept(string $clause): void
     {
-        if (preg_match('/^(where|while|when|if)\s+(.+)$/isuD', trim($clause), $match) !== 1 || !Wording::hasContent($match[2])) {
+        if (preg_match('/^(where|while|when|if)\s+(.+)$/isuD', trim($clause, " \n\r\t\v\x00"), $match) !== 1 || !Wording::hasContent($match[2])) {
             throw new InvalidInputException('EARS: each condition needs Where, While, When or If and nonempty text.');
         }
         $keyword = strtolower($match[1]);

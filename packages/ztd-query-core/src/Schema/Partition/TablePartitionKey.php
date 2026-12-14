@@ -24,7 +24,7 @@ final class TablePartitionKey
         public readonly array $expressions,
     ) {
         foreach ($expressions as $expression) {
-            if (trim($expression) === '') {
+            if (trim($expression, " \n\r\t\v\x00") === '') {
                 throw new InvalidDefinitionException('Partition key expressions must not be empty.');
             }
         }

@@ -26,7 +26,7 @@ final class PartialUniqueIndex
         array $columns,
         public readonly string $predicate,
     ) {
-        if (trim($name) === '' || $columns === [] || trim($predicate) === '') {
+        if (trim($name, " \n\r\t\v\x00") === '' || $columns === [] || trim($predicate, " \n\r\t\v\x00") === '') {
             throw new InvalidDefinitionException('Partial unique indexes require a name, columns, and predicate.');
         }
         $this->columns = $columns;

@@ -20,7 +20,7 @@ final class Writer
      */
     public function token(Token $token, string $separator): void
     {
-        if (trim($token->leading) !== '') {
+        if (trim($token->leading, " \n\r\t\v\x00") !== '') {
             $this->text .= $token->leading;
         } elseif ($token->text !== '') {
             $this->text .= $this->text === '' ? ltrim($separator, "\r\n") : $separator;
@@ -33,6 +33,6 @@ final class Writer
      */
     public function finish(string $trailing): string
     {
-        return $this->text . (trim($trailing) === '' ? '' : $trailing);
+        return $this->text . (trim($trailing, " \n\r\t\v\x00") === '' ? '' : $trailing);
     }
 }

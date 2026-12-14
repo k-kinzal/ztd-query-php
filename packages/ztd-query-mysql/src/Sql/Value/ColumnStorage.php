@@ -87,7 +87,7 @@ final class ColumnStorage
     public function assign(string $expression, string $column, ColumnDeclaration $type): string
     {
         $stored = (new StorageDeclaration())->of($type);
-        if ($stored === null || strcasecmp(trim($expression), 'NULL') === 0) {
+        if ($stored === null || strcasecmp(trim($expression, " \n\r\t\v\x00"), 'NULL') === 0) {
             return $this->render($expression, $type);
         }
         $quoter = new MySqlIdentifierQuoter();

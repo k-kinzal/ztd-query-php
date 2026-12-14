@@ -291,14 +291,13 @@ class ShadowStore
         $currentRows = $this->fixtures[$tableName]->rows;
 
         foreach ($updatedRows as $updatedRow) {
-            foreach ($currentRows as &$currentRow) {
+            foreach ($currentRows as $index => $currentRow) {
                 if ($this->match->identifies($currentRow, $updatedRow, $primaryKeys)) {
-                    $currentRow = $updatedRow;
+                    $currentRows[$index] = $updatedRow;
                     break;
                 }
             }
         }
-        unset($currentRow);
         $this->fixtures[$tableName] = new RowSet($currentRows);
     }
 

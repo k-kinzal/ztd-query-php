@@ -62,7 +62,6 @@ final class PropertiesTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(3, $resolvedValue->native());
         self::assertSame(['B::__construct' => 1], $e->context->bodies);
     }

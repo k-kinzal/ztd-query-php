@@ -24,7 +24,7 @@ final class Validator
      */
     public function validate(string $statement): void
     {
-        $text = (new LiteralMask())->apply(trim($statement));
+        $text = (new LiteralMask())->apply(trim($statement, " \n\r\t\v\x00"));
         $clauses = preg_split('/,\s*(?=(?:where|while|when|if|then\s+the|the)\b)/iu', $text);
         if ($clauses === false || $clauses === []) {
             throw new InvalidInputException('EARS: cannot read clauses.');

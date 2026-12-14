@@ -113,8 +113,6 @@ final class GuardsTest extends TestCase
         }, []);
         self::assertCount(2, $values);
         $values = array_values($values);
-        self::assertInstanceOf(Term::class, $values[0]);
-        self::assertInstanceOf(Term::class, $values[1]);
         self::assertSame(\Deriver\Deriver\Evaluator\TermKind::Call, $values[0]->kind);
         self::assertSame(2, $values[1]->native());
     }

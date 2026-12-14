@@ -56,7 +56,7 @@ final class FunctionArgumentRuleTest extends TestCase
                 $trace->expand(0, new Production([new NonTerminal($name), new Terminal('LP'), new NonTerminal('exprlist'), new Terminal('RP'), new Terminal('TAIL')]), 0);
                 $trace->expand(0, new Production([new Terminal('NAME')]), 0);
                 $trace->expand(2, new Production([new NonTerminal('nexprlist')]), 0);
-                for ($remaining = $count; $remaining > 1; --$remaining) {
+                for ($argument = 1; $argument < $count; ++$argument) {
                     $trace->expand(2, new Production([new NonTerminal('nexprlist'), new Terminal('COMMA'), new NonTerminal('expr')]), 0);
                 }
                 $trace->expand(2, new Production([new NonTerminal('expr')]), 1);

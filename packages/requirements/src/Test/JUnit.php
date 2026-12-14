@@ -34,7 +34,7 @@ final class JUnit
             if ($xml === false || stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
                 return new TestResult('error', 0, 'Unsafe or unreadable JUnit report.');
             }
-            if (trim($xml) === '') {
+            if (trim($xml, " \n\r\t\v\x00") === '') {
                 return new TestResult('error', 0, 'Malformed JUnit report.');
             }
             $document = new DOMDocument();
@@ -64,8 +64,8 @@ final class JUnit
             $failed = $failed || ($defects !== false && $defects->length > 0);
         }
         if ($count === 0) {
-            return new TestResult('error', 0, 'No executed tests in fresh JUnit reports. ' . trim($output));
+            return new TestResult('error', 0, 'No executed tests in fresh JUnit reports. ' . trim($output, " \n\r\t\v\x00"));
         }
-        return new TestResult($exitCode === 0 && !$failed ? 'passed' : 'failed', $count, $exitCode === 0 && !$failed ? '' : trim($output));
+        return new TestResult($exitCode === 0 && !$failed ? 'passed' : 'failed', $count, $exitCode === 0 && !$failed ? '' : trim($output, " \n\r\t\v\x00"));
     }
 }

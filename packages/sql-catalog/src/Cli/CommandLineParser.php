@@ -122,7 +122,7 @@ final class CommandLineParser
             throw new InvalidCommandLineException(sprintf('Option "%s" needs a value.', $argument));
         }
         foreach ($option === 'config' ? [$value] : explode(',', $value) as $part) {
-            $values[$option][] = trim($part);
+            $values[$option][] = trim($part, " \n\r\t\v\x00");
         }
 
         return $inline === null ? $index + 1 : $index;

@@ -67,7 +67,7 @@ final class Fields
     public static function text(array $data, string $key, ?string $default = null): string
     {
         $value = $data[$key] ?? $default;
-        if (!is_string($value) || trim($value) === '') {
+        if (!is_string($value) || trim($value, " \n\r\t\v\x00") === '') {
             throw new InvalidInputException("$key must be a nonempty string.");
         }
         return $value;
@@ -106,7 +106,7 @@ final class Fields
     {
         $result = [];
         foreach (self::sequence($value, $context) as $entry) {
-            if (!is_string($entry) || trim($entry) === '') {
+            if (!is_string($entry) || trim($entry, " \n\r\t\v\x00") === '') {
                 throw new InvalidInputException("$context must contain nonempty strings.");
             }
             $result[] = $entry;

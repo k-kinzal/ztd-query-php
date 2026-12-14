@@ -220,7 +220,7 @@ final class TableConstraintBinder
     {
         $exprNode = NameCodec::firstChild($attrNode, ['expr', 'now_or_signed_literal', 'signed_literal_or_null', 'signed_literal', 'literal', 'now']);
         if ($exprNode !== null) {
-            $text = trim($exprNode->toString());
+            $text = trim($exprNode->toString(), " \n\r\t\v\x00");
 
             return [$text !== '' ? $text : null, NameCodec::spanOf($exprNode)];
         }
@@ -236,7 +236,7 @@ final class TableConstraintBinder
             if ($child instanceof Token && ($child->text === '(' || $child->text === ')')) {
                 continue;
             }
-            $text = trim($child instanceof Node ? $child->toString() : $child->text);
+            $text = trim($child instanceof Node ? $child->toString() : $child->text, " \n\r\t\v\x00");
             if ($text !== '') {
                 return [$text, NameCodec::spanOf($child)];
             }
@@ -264,7 +264,7 @@ final class TableConstraintBinder
             return [$storage, null, null];
         }
 
-        return [$storage, trim($exprNode->toString()), NameCodec::spanOf($exprNode)];
+        return [$storage, trim($exprNode->toString(), " \n\r\t\v\x00"), NameCodec::spanOf($exprNode)];
     }
 
     /**
@@ -335,7 +335,7 @@ final class TableConstraintBinder
      */
     public static function mapReferentialAction(string $raw): ?ReferentialAction
     {
-        $normalized = strtoupper(trim((string) preg_replace('/\s+/', ' ', $raw)));
+        $normalized = strtoupper(trim((string) preg_replace('/\s+/', ' ', $raw), " \n\r\t\v\x00"));
 
         return match ($normalized) {
             'CASCADE' => ReferentialAction::Cascade,
@@ -357,7 +357,7 @@ final class TableConstraintBinder
             return null;
         }
 
-        return new CheckConstraint($name, trim($exprNode->toString()), NameCodec::spanOf($exprNode), $span);
+        return new CheckConstraint($name, trim($exprNode->toString(), " \n\r\t\v\x00"), NameCodec::spanOf($exprNode), $span);
     }
 
     /**

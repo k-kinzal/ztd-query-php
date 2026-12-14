@@ -138,6 +138,9 @@ class ZtdMysqli extends mysqli
      *
      * The affected_rows property is the one the server reported for the SQL ZTD ran,
      * which for a simulated write is the statement that read its rows back.
+     * A later statement reports its own count.
+     *
+     * @phpstan-impure
      */
     public function lastAffectedRows(): int
     {
@@ -392,7 +395,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function get_charset(): ?object
     {
-        return mysqli_get_charset($this->execution->native());
+        return $this->execution->charset();
     }
 
     /**

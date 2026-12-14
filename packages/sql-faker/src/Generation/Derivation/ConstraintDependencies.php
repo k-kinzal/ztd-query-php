@@ -43,6 +43,8 @@ final class ConstraintDependencies
 
     /**
      * Caches by the remaining constraint targets, independently of their exact pattern or counter values.
+     *
+     * @phpstan-impure
      * @param GenerationPlan<bool> $plan
      * @param array<string, int> $occurrences
      * @return array<string, true>

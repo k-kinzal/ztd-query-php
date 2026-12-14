@@ -355,7 +355,7 @@ final class SelectBinder
             }
         }
 
-        return trim($expr->text($sql));
+        return trim($expr->text($sql), " \n\r\t\v\x00");
     }
 
     /**

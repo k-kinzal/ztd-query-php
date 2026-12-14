@@ -37,12 +37,12 @@ final class TypeMapper
      */
     public static function fromDeclaredType(?string $declaredType): TypeHint
     {
-        if ($declaredType === null || trim($declaredType) === '') {
+        if ($declaredType === null || trim($declaredType, " \n\r\t\v\x00") === '') {
             return TypeHint::unknown();
         }
-        $normalized = strtolower(trim($declaredType));
+        $normalized = strtolower(trim($declaredType, " \n\r\t\v\x00"));
         $base = preg_replace('/\s*\([^)]*\)/', '', $normalized) ?? $normalized;
-        $base = trim(preg_replace('/\s+/', ' ', $base) ?? $base);
+        $base = trim(preg_replace('/\s+/', ' ', $base) ?? $base, " \n\r\t\v\x00");
         $parsed = TypeHint::fromDeclaredType($declaredType);
         if (str_ends_with($base, '[]') || str_ends_with($base, '[ ]') || str_contains($base, ' array')) {
             return new TypeHint(TypeCategory::Text, $declaredType, $parsed->length, $parsed->precision, $parsed->scale, $parsed->unsigned, $parsed->enumValues);
@@ -56,10 +56,10 @@ final class TypeMapper
      */
     public static function isSerialType(?string $declaredType): bool
     {
-        if ($declaredType === null || trim($declaredType) === '') {
+        if ($declaredType === null || trim($declaredType, " \n\r\t\v\x00") === '') {
             return false;
         }
-        $base = strtolower(trim($declaredType));
+        $base = strtolower(trim($declaredType, " \n\r\t\v\x00"));
 
         return in_array($base, ['smallserial', 'serial2', 'serial', 'serial4', 'bigserial', 'serial8'], true);
     }

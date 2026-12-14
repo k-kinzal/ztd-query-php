@@ -27,7 +27,7 @@ final class ChoiceSyntax
         if (preg_match('/^choice\s+(.+?)\s*\{/s', $source, $match) !== 1) {
             throw new UnexpectedPlanTokenException($source, 0, 'choice table.column { ... }');
         }
-        $choice = RelationChoice::on(trim($match[1]));
+        $choice = RelationChoice::on(trim($match[1], " \n\r\t\v\x00"));
         $cursor = new RelationCursor($source, strlen($match[0]));
         $cursor->skipWhitespace();
         while ($cursor->peek() !== '}') {
@@ -69,7 +69,7 @@ final class ChoiceSyntax
         if ($cursor->peek() === null) {
             throw new UnexpectedPlanTokenException($cursor->source, $cursor->offset, "'}' after the branch relations");
         }
-        $body = trim(substr($cursor->source, $start, $cursor->offset++ - $start));
+        $body = trim(substr($cursor->source, $start, $cursor->offset++ - $start), " \n\r\t\v\x00");
         if ($body === '') {
             return [];
         }

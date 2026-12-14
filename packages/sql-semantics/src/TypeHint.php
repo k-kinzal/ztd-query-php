@@ -54,10 +54,10 @@ final class TypeHint
      */
     public static function fromDeclaredType(?string $declaredType, bool $backslashEscapes = true): self
     {
-        if ($declaredType === null || trim($declaredType) === '') {
+        if ($declaredType === null || trim($declaredType, " \n\r\t\v\x00") === '') {
             return self::unknown();
         }
 
-        return DeclaredTypeParser::parse(trim($declaredType), $backslashEscapes);
+        return DeclaredTypeParser::parse(trim($declaredType, " \n\r\t\v\x00"), $backslashEscapes);
     }
 }

@@ -17,7 +17,7 @@ final class MySqlColumnTypeMapper
      */
     public function map(string $nativeType): ColumnDeclaration
     {
-        $normalized = strtoupper(trim($nativeType));
+        $normalized = strtoupper(trim($nativeType, " \n\r\t\v\x00"));
         $baseType = substr($normalized, 0, strcspn($normalized, "( \t\r\n"));
 
         $family = match ($baseType) {

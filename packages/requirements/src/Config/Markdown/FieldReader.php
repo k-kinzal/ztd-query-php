@@ -198,7 +198,7 @@ final class FieldReader
         }
         $result = [];
         foreach ($node->children() as $image) {
-            if ($image instanceof Newline || ($image instanceof Text && trim($image->getLiteral()) === '')) {
+            if ($image instanceof Newline || ($image instanceof Text && trim($image->getLiteral(), " \n\r\t\v\x00") === '')) {
                 continue;
             }
             if (!$image instanceof Image || $image->getUrl() === '') {
