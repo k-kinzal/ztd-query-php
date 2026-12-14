@@ -210,7 +210,6 @@ final class OracleTarget
             'duplicate create table column' => 'CREATE TABLE dup_t (id INT, ID INT)',
             'delete target naming no table' => 'DELETE x FROM orders',
             'delete target naming an aliased table by its name' => 'DELETE orders FROM orders o',
-            'delete target naming a table of a subquery' => 'DELETE users FROM orders WHERE user_id IN (SELECT id FROM users)',
             'delete target listed twice' => 'DELETE orders, orders FROM orders',
         ];
         if ($this->supportsGeneratedColumns) {
@@ -225,6 +224,7 @@ final class OracleTarget
             $queries['cte as update target'] = "WITH c AS (SELECT id, name FROM users) UPDATE c SET name = 'x'";
             $queries['cte as delete target'] = 'WITH c AS (SELECT id FROM users) DELETE FROM c';
             $queries['delete target naming a cte the from clause does not read'] = 'WITH c AS (SELECT id FROM users) DELETE c FROM orders';
+            $queries['delete target naming a table of a subquery'] = 'DELETE users FROM orders WHERE user_id IN (SELECT id FROM users)';
             $queries['check on an unknown column'] = 'CREATE TABLE chk_t (id INT, CHECK (nosuch > 0))';
         }
 
