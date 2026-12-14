@@ -23,6 +23,17 @@ final class MysqliServer
     }
 
     /**
+     * A new native connection to the server, whose sql_mode has the modes added.
+     */
+    public static function connectWithModes(string $sqlMode): mysqli
+    {
+        $connection = self::connect();
+        $connection->query("SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), NULLIF('" . $connection->real_escape_string($sqlMode) . "', ''))");
+
+        return $connection;
+    }
+
+    /**
      * The host, user, password, database and port of the server, in the order mysqli takes them.
      *
      * @return array{string, string, string, string, int}

@@ -41,6 +41,9 @@ final class BindingVerifier
     /**
      * Verifies that scopes are 1-based, form a valid parent tree, and cover every scopeId reference.
      *
+     * A CommonTable scope must carry the CTE name as its label. The name may be zero-length, because MySQL accepts
+     * `WITH `` AS (SELECT 1) SELECT 2`, so only a missing label is an error.
+     *
      * @throws RuntimeException When scope identifiers or references are inconsistent
      */
     public static function verifyScopes(StatementAnalysis $analysis): void
@@ -53,7 +56,7 @@ final class BindingVerifier
             if ($scope->parentId !== null && !isset($scopeIds[$scope->parentId])) {
                 throw new RuntimeException('Query scope parent id not found: ' . $scope->parentId);
             }
-            if ($scope->kind === QueryScopeKind::CommonTable && ($scope->label === null || $scope->label === '')) {
+            if ($scope->kind === QueryScopeKind::CommonTable && $scope->label === null) {
                 throw new RuntimeException('CommonTable scope missing label for scope id: ' . $scope->id);
             }
             $scopeIds[$scope->id] = true;
@@ -112,7 +115,7 @@ final class BindingVerifier
         if ($stmt === null || in_array($stmt->name, ['explain_stmt', 'describe_stmt', 'describe'], true)) {
             return;
         }
-        if (in_array($stmt->name, ['insert_stmt', 'insert', 'replace_stmt', 'replace', 'update_stmt', 'update', 'delete_stmt', 'delete'], true) && (!in_array($analysis->kind, [StatementKind::Insert, StatementKind::Replace, StatementKind::Update, StatementKind::Delete], true) || ($analysis->writeClauses === [] && !self::reportsNonUpdatableTarget($analysis)))) {
+        if (in_array($stmt->name, ['insert_stmt', 'insert', 'replace_stmt', 'replace', 'update_stmt', 'update', 'delete_stmt', 'delete'], true) && (!in_array($analysis->kind, [StatementKind::Insert, StatementKind::Replace, StatementKind::Update, StatementKind::Delete], true) || ($analysis->writeClauses === [] && !self::reportsRejectedTarget($analysis)))) {
             throw new RuntimeException('MySQL DML statement was not bound with write clauses.');
         }
         if ($analysis->kind === StatementKind::CreateTable && $stmt->find('field_def') !== [] && (count($analysis->declarations) !== 1 || $analysis->declarations[0]->columns === [])) {
@@ -131,11 +134,14 @@ final class BindingVerifier
 
     /**
      * Answers whether the analysis reports a target the statement cannot write, which leaves the statement without a write clause.
+     *
+     * Such a target is a CTE or a derived table (`NonUpdatableTarget`), or a target of a multi-table `DELETE` that names
+     * no table of its `FROM` clause (`UnknownDeleteTarget`), that is listed twice, or that names two (`DuplicateAlias`).
      */
-    public static function reportsNonUpdatableTarget(StatementAnalysis $analysis): bool
+    public static function reportsRejectedTarget(StatementAnalysis $analysis): bool
     {
         foreach ($analysis->diagnostics as $diagnostic) {
-            if ($diagnostic->code === DiagnosticCode::NonUpdatableTarget) {
+            if (in_array($diagnostic->code, [DiagnosticCode::NonUpdatableTarget, DiagnosticCode::UnknownDeleteTarget, DiagnosticCode::DuplicateAlias], true)) {
                 return true;
             }
         }

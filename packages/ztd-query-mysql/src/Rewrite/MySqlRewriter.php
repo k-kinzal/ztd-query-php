@@ -14,6 +14,7 @@ use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
 use ZtdQuery\Platform\MySql\Rewrite\Error\MySqlErrors;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaReflector;
+use ZtdQuery\Platform\MySql\Shadow\MySqlAutoIncrementCounter;
 use ZtdQuery\Platform\MySql\Shadow\MySqlInsertId;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
@@ -33,6 +34,7 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\Mutation\InsertIdDialect;
 use ZtdQuery\Shadow\Mutation\MutationImpact;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Sql\TransactionStatement;
 
@@ -184,7 +186,9 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
     }
 
     /**
-     * Commits the state a rewrite reserved, such as AUTO_INCREMENT values, after its plan has run.
+     * Commits the state a rewrite reserved, such as AUTO_INCREMENT values, after its plan has run, and moves the
+     * AUTO_INCREMENT counter where MySQL's stands after the statement: past every key its rows hold, generated or
+     * given, and past the keys it reserved but did not use ({@see MySqlAutoIncrementCounter}).
      *
      * @visibility public
      * @example Commit rewrite state after execution
@@ -193,9 +197,13 @@ final class MySqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
      *     $rewriter->commitRewriteState();
      *     $rewriter->rewrite('SELECT 2')->sql() // => 'SELECT 2'
      */
-    public function commitRewriteState(): void
+    public function commitRewriteState(GeneratedKeys $generated = new GeneratedKeys()): void
     {
-        $this->identities->commitProjection();
+        $next = (new MySqlAutoIncrementCounter())->after($generated);
+        if ($generated->table !== null && $generated->column !== null && $next !== null) {
+            $this->identities->observe($generated->table, $generated->column, $next - 1);
+        }
+        $this->identities->commitProjection($generated);
     }
 
     /**

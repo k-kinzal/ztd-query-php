@@ -9,9 +9,9 @@ use SqlSemantics\Clause\InsertSourceKind;
 use ZtdQuery\Schema\TableDefinition;
 
 /**
- * Finds the NOT NULL columns without a default that an INSERT leaves out.
+ * Finds the NOT NULL columns without a default that an INSERT or REPLACE leaves out.
  *
- * MySQL gives a column an INSERT leaves out, or writes DEFAULT to, the column's default. A NOT NULL column without
+ * MySQL gives a column an INSERT or REPLACE leaves out, or writes DEFAULT to, the column's default. A NOT NULL column without
  * one, which is neither AUTO_INCREMENT nor generated, has none: in strict mode MySQL refuses the row with 1364
  * ("Field '...' doesn't have a default value"), after the NULLs the statement writes, which it refuses with 1048.
  *

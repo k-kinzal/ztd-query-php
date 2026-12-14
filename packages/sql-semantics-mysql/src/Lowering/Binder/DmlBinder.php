@@ -18,6 +18,7 @@ use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Binding\WriteTarget;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Dml\DeleteTargets;
 use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Span;
@@ -166,6 +167,7 @@ final class DmlBinder
         $body = NameCodec::firstChild($node, ['single_multi']) ?? $node;
         $tableList = NameCodec::firstChild($body, ['table_reference_list', 'join_table_list']);
         $singleTable = NameCodec::firstChild($body, ['table_ident']);
+        $position = count($this->builder->diagnostics);
         if ($tableList !== null) {
             $deleteScope = $this->selectBinder->fromBinder()->bindFromClause($tableList, $activeScope);
         } elseif ($singleTable !== null) {
@@ -176,13 +178,7 @@ final class DmlBinder
             $deleteScope = $activeScope;
         }
         $this->selectBinder->clauseBinder()->bindClauses($body, $deleteScope);
-        $targetAliases = $this->extractDeleteTargetAliases($body);
-        $targets = [];
-        foreach ($deleteScope->relations as $idx => $rel) {
-            if ($targetAliases === [] || in_array($rel->alias, $targetAliases, true)) {
-                $targets[$idx] = [];
-            }
-        }
+        $targets = (new DeleteTargets($this->builder))->match($body, $deleteScope, $position);
         $targetRefs = $this->bindWriteTargets($node, $deleteScope, $targets, WriteKind::Delete);
         if ($targetRefs !== []) {
             $this->builder->addWriteClause(DmlClauseBinder::buildDeleteClause($node, $targetRefs, $activeScope->scopeId));
@@ -406,25 +402,5 @@ final class DmlBinder
         foreach ($colNames as $colName) {
             $this->checkGeneratedColumnWrite($targetRel, $colName, $span, false);
         }
-    }
-
-    /**
-     * Extracts target alias names listed in a multi-table `DELETE t1, t2 FROM ...` statement.
-     *
-     * @return list<string>
-     */
-    public function extractDeleteTargetAliases(Node $deleteNode): array
-    {
-        $refList = NameCodec::firstChild($deleteNode, ['table_alias_ref_list', 'table_wild_list']);
-        if ($refList === null) {
-            return [];
-        }
-        $aliases = [];
-        foreach (NameCodec::flattenList($refList, ['table_ident_opt_wild', 'table_wild_one']) as $item) {
-            [, $name] = NameCodec::tableIdent($item);
-            $aliases[] = $name;
-        }
-
-        return $aliases;
     }
 }

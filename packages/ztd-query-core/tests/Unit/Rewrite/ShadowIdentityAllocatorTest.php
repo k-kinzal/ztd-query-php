@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 
 #[CoversClass(ShadowIdentityAllocator::class)]
+#[UsesClass(GeneratedKeys::class)]
 final class ShadowIdentityAllocatorTest extends TestCase
 {
     public function testMaxValueIdentityAdvancesPastRowsAndSurvivesDeletion(): void
@@ -220,31 +223,20 @@ final class ShadowIdentityAllocatorTest extends TestCase
         self::assertSame(['id' => 1], $allocator->allocateMissing('order', $strategies, [], []));
     }
 
-    public function testFirstGeneratedAnswersTheFirstValueTheProjectionHandedOut(): void
-    {
-        $allocator = new ShadowIdentityAllocator();
-        $strategies = ['id' => IdentityGenerationStrategy::Sequence];
-        $allocator->beginProjection();
-        $none = $allocator->firstGenerated();
-        $allocator->allocateMissing('order', $strategies, ['id'], []);
-        $provided = $allocator->firstGenerated();
-        $allocator->allocateMissing('order', $strategies, [], []);
-        $allocator->allocateMissing('order', $strategies, [], []);
-
-        self::assertSame([null, null, 1], [$none, $provided, $allocator->firstGenerated()]);
-    }
-
-    public function testFirstGeneratedAnswersTheStartOfTheRowsAQueryNumbersAndForgetsItWithTheNextProjection(): void
+    public function testCommitProjectionMovesTheCounterPastTheLargestKeyTheRowsHold(): void
     {
         $allocator = new ShadowIdentityAllocator();
         $strategies = ['id' => IdentityGenerationStrategy::MaxValue];
         $allocator->beginProjection();
-        $allocator->allocateSelectStarts('order', $strategies, [], [['id' => 3]]);
-        $started = $allocator->firstGenerated();
-
+        $allocator->commitProjection(new GeneratedKeys('order', 'id', 0, [[3, true], [7, false]]));
+        $allocator->beginProjection();
+        $moved = $allocator->allocateMissing('order', $strategies, [], []);
+        $allocator->commitProjection(new GeneratedKeys('order', 'id', 0, [[2, false]]));
+        $allocator->commitProjection(new GeneratedKeys('order', 'id'));
+        $allocator->commitProjection(new GeneratedKeys());
         $allocator->beginProjection();
 
-        self::assertSame([4, null], [$started, $allocator->firstGenerated()]);
+        self::assertSame([['id' => 8], ['id' => 9]], [$moved, $allocator->allocateMissing('order', $strategies, [], [])]);
     }
 
     public function testAllocateMissingLeavesAColumnTheStatementWroteAlone(): void

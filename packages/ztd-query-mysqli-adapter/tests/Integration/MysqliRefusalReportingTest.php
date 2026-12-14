@@ -31,6 +31,8 @@ final class MysqliRefusalReportingTest extends TestCase
             'missing parent row' => ['INSERT INTO orders VALUES (1, 99)', $reported],
             'syntax error' => ['SELEC 1', $reported],
             'table that exists' => ['CREATE TABLE users (id INT PRIMARY KEY)', $reported],
+            'DELETE target naming no table' => ['DELETE x FROM users', $reported],
+            'DELETE target naming an aliased table by its name' => ['DELETE users FROM users AS u', $reported],
             'unknown column, which MySQL rejects' => ['SELECT nope FROM users', array_values(array_diff($reported, ['origins']))],
         ];
         $modes = ['strict' => MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT, 'off' => MYSQLI_REPORT_OFF, 'error' => MYSQLI_REPORT_ERROR];

@@ -6,6 +6,7 @@ namespace ZtdQuery\Schema;
 
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
+use ZtdQuery\Schema\Key\IdentityGeneration;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\PartialUniqueIndex;
 use ZtdQuery\Schema\Partition\TablePartitioning;
@@ -74,6 +75,12 @@ final class TableDefinition
     public readonly array $checkConstraints;
 
     /**
+     * @var array<string, IdentityGeneration> Column name => when the database numbers it, for the columns declared
+     *     as identity columns; a column numbered some other way, such as by a sequence its default draws from, is not one
+     */
+    public readonly array $identityGenerations;
+
+    /**
      * @param list<string> $columns Column names in declaration order.
      * @param array<string, string> $columnTypes Column name => MySQL type string.
      * @param list<string> $primaryKeys Primary key column names.
@@ -89,6 +96,7 @@ final class TableDefinition
      * @param TablePartitionRelation|null $partitionRelation Parent partition relationship.
      * @param array<string, PartialUniqueIndex> $partialUniqueIndexes Partial unique indexes keyed by name.
      * @param list<CheckConstraint> $checkConstraints CHECK constraints in declaration order.
+     * @param array<string, IdentityGeneration> $identityGenerations Column name => when the database numbers it, for identity columns.
      */
     public function __construct(
         public readonly array $columns,
@@ -106,6 +114,7 @@ final class TableDefinition
         ?TablePartitionRelation $partitionRelation = null,
         array $partialUniqueIndexes = [],
         array $checkConstraints = [],
+        array $identityGenerations = [],
     ) {
         $this->typedColumns = $typedColumns;
         $this->columnDefaults = $columnDefaults;
@@ -117,6 +126,7 @@ final class TableDefinition
         $this->partitionRelation = $partitionRelation;
         $this->partialUniqueIndexes = $partialUniqueIndexes;
         $this->checkConstraints = $checkConstraints;
+        $this->identityGenerations = $identityGenerations;
     }
 
     /**
@@ -153,6 +163,7 @@ final class TableDefinition
             $this->partitionRelation,
             $this->partialUniqueIndexes,
             $this->checkConstraints,
+            $this->identityGenerations,
         );
     }
 
@@ -180,6 +191,7 @@ final class TableDefinition
             $this->partitionRelation,
             $this->partialUniqueIndexes,
             $this->checkConstraints,
+            $this->identityGenerations,
         );
     }
 
@@ -207,6 +219,7 @@ final class TableDefinition
             $partitionRelation,
             $this->partialUniqueIndexes,
             $this->checkConstraints,
+            $this->identityGenerations,
         );
     }
 
@@ -237,6 +250,7 @@ final class TableDefinition
             $this->partitionRelation,
             $indexes,
             $this->checkConstraints,
+            $this->identityGenerations,
         );
     }
     /**
@@ -263,6 +277,35 @@ final class TableDefinition
             $this->partitionRelation,
             $this->partialUniqueIndexes,
             $checkConstraints,
+            $this->identityGenerations,
+        );
+    }
+
+    /**
+     * With identity generations.
+     *
+     * @param array<string, IdentityGeneration> $identityGenerations Column name => when the database numbers it, for identity columns
+     * @return self
+     */
+    public function withIdentityGenerations(array $identityGenerations): self
+    {
+        return new self(
+            $this->columns,
+            $this->columnTypes,
+            $this->primaryKeys,
+            $this->notNullColumns,
+            $this->uniqueConstraints,
+            $this->typedColumns,
+            $this->columnDefaults,
+            $this->identityStrategies,
+            $this->generatedExpressions,
+            $this->foreignKeys,
+            $this->partitioning,
+            $this->partitionKey,
+            $this->partitionRelation,
+            $this->partialUniqueIndexes,
+            $this->checkConstraints,
+            $identityGenerations,
         );
     }
 }

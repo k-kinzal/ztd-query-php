@@ -148,6 +148,21 @@ final class StatementExecution implements StatementInterface
     }
 
     /**
+     * Return what PDOStatement::getColumnMeta() reports for the column at the position of the result.
+     *
+     * The driver's metadata is reported, except for a column read as it is from a session table, which the
+     * prepared query describes as the driver describes the table's column.
+     *
+     * @return array{name: string, table?: string, native_type?: string, len: int, flags: array<int, string>, precision: int<0, max>, pdo_type: 0|1|2|3|4|5|6|536870912|1073741824|2147483648}|false
+     */
+    public function columnMeta(int $column): array|false
+    {
+        $meta = $this->statement->getColumnMeta($column);
+
+        return $meta === false || $this->prepared === null ? $meta : $this->prepared->columnMeta($meta, $this->plan, $column, $this->statement->columnCount());
+    }
+
+    /**
      * Return the result of shadow post-processing, when the query required it.
      */
     public function result(): ?ExecuteResult
@@ -173,10 +188,25 @@ final class StatementExecution implements StatementInterface
 
     /**
      * {@inheritDoc}
+     *
+     * The rows are read without letting the driver raise what reading them fails with, as the statement was
+     * executed, so that a failure on a row after the first is raised once, under the method the application
+     * called, as execute() raises a failure of the statement.
+     *
+     * @throws DatabaseException When the database fails while the rows are read.
      */
     public function fetchAll(): array
     {
-        return (new PdoStatement($this->statement))->fetchAll();
+        $statement = new PdoStatement($this->statement);
+        if ($this->reporting === null) {
+            return $statement->fetchAll();
+        }
+        $rows = [];
+        $this->reporting->silently(static function () use ($statement, &$rows): void {
+            $rows = $statement->fetchAll();
+        });
+
+        return $rows;
     }
 
     /**

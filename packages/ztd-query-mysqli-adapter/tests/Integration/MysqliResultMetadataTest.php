@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use mysqli_result;
+use mysqli_stmt;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Large;
@@ -139,6 +140,31 @@ final class MysqliResultMetadataTest extends TestCase
             self::assertSame($expected, MysqliFields::of($actual));
         } finally {
             $raw->query('DROP TABLE IF EXISTS meta');
+            $raw->close();
+        }
+    }
+
+    public function testAPreparedStatementsResultReportsTheMetadataOfTheCte(): void
+    {
+        $raw = MysqliServer::connect();
+        try {
+            $ztd = ZtdMysqli::fromMysqli($raw);
+            $ztd->query('CREATE TABLE meta (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL)');
+            $ztd->query("INSERT INTO meta (name) VALUES ('a')");
+            $statement = $ztd->prepare('SELECT id, name FROM meta WHERE id > ?');
+            self::assertInstanceOf(mysqli_stmt::class, $statement);
+            self::assertTrue($statement->execute([0]));
+            $metadata = $statement->result_metadata();
+            $result = $statement->get_result();
+            self::assertInstanceOf(mysqli_result::class, $metadata);
+            self::assertInstanceOf(mysqli_result::class, $result);
+
+            $described = static fn (array $field): array => [$field['type'], $field['orgtable'], $field['db']];
+            self::assertSame(
+                [[[MYSQLI_TYPE_LONGLONG, '', ''], [MYSQLI_TYPE_VAR_STRING, '', '']], [[MYSQLI_TYPE_LONGLONG, '', ''], [MYSQLI_TYPE_VAR_STRING, '', '']]],
+                [array_map($described, MysqliFields::of($metadata)), array_map($described, MysqliFields::of($result))],
+            );
+        } finally {
             $raw->close();
         }
     }

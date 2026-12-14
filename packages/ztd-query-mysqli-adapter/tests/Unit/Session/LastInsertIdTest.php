@@ -14,8 +14,6 @@ use ZtdQuery\Adapter\Mysqli\Driver\MysqliConnection;
 use ZtdQuery\Adapter\Mysqli\Session\ConnectionExecution;
 use ZtdQuery\Adapter\Mysqli\Session\LastInsertId;
 use ZtdQuery\Adapter\Mysqli\Session\MysqliResultProcessor;
-use ZtdQuery\Rewrite\QueryKind;
-use ZtdQuery\Rewrite\RewritePlan;
 
 #[CoversClass(LastInsertId::class)]
 #[Large]
@@ -61,11 +59,11 @@ final class LastInsertIdTest extends TestCase
     {
         $native = MysqliServer::connect();
         try {
-            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 4), '0');
+            LastInsertId::remember($native, 4, '0');
             $none = LastInsertId::of($native);
-            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 4), '4');
-            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 5), '1');
-            LastInsertId::remember($native, new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED), '0');
+            LastInsertId::remember($native, 4, '4');
+            LastInsertId::remember($native, 5, '1');
+            LastInsertId::remember($native, null, '0');
 
             self::assertSame([0, 4], [$none, LastInsertId::of($native)]);
         } finally {

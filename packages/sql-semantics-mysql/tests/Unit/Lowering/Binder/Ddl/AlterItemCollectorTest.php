@@ -6,17 +6,34 @@ namespace Tests\Unit\Lowering\Binder\Ddl;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\AlterItemCollector;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\AlterTableChanges;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\TableConstraintBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\Platform\MySql\Lowering\NameCodec;
+use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(AlterItemCollector::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(AlterTableChanges::class)]
+#[UsesClass(ColumnAttributes::class)]
+#[UsesClass(TableConstraintBinder::class)]
+#[UsesClass(TableDefinitionBinder::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(Platform::class)]
 final class AlterItemCollectorTest extends TestCase
 {
     public function testCollectSkipsItemsThatChangeNoColumnOrNamedKey(): void

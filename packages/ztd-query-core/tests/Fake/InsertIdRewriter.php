@@ -6,18 +6,25 @@ namespace Tests\Fake;
 
 use ZtdQuery\Rewrite\MultiRewritePlan;
 use ZtdQuery\Rewrite\RewritePlan;
+use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\InsertIdDialect;
 use ZtdQuery\Shadow\Mutation\MutationImpact;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Sql\TransactionStatement;
 
 /**
  * Rewrites as the rewriter it wraps does, and reports as the identity what it was asked with, so a test can see
- * what reached the dialect.
+ * what reached the dialect; it keeps the keys its state was last committed with.
  */
-final class InsertIdRewriter implements SqlRewriter, InsertIdDialect
+final class InsertIdRewriter implements SqlRewriter, InsertIdDialect, RewriteStateCommitter
 {
+    /**
+     * The keys the state was last committed with, or null before it is committed.
+     */
+    public ?GeneratedKeys $committed = null;
+
     /**
      * @param SqlRewriter $rewriter Rewriter every statement goes to
      */
@@ -81,5 +88,13 @@ final class InsertIdRewriter implements SqlRewriter, InsertIdDialect
             $column !== null ? $impact->newRowCount($column) : -1,
             implode(',', $table->columns),
         );
+    }
+
+    /**
+     * Keeps the keys the state is committed with.
+     */
+    public function commitRewriteState(GeneratedKeys $generated = new GeneratedKeys()): void
+    {
+        $this->committed = $generated;
     }
 }

@@ -16,6 +16,7 @@ use ZtdQuery\Shadow\Mutation\MutationImpact;
 use ZtdQuery\Shadow\Mutation\Row\ResultSetMutation;
 use ZtdQuery\Shadow\Mutation\RowCheckedMutation;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 
 /**
  * Writes one simulated statement into the shadow, all of it or none of it.
@@ -52,15 +53,18 @@ final class ShadowApplication
     /**
      * Writes a mutation into the shadow and answers what it came to.
      *
+     * The rewriter's own state is committed with the keys the rows hold, once an insert is written.
+     *
      * @param ShadowMutation $mutation Mutation to write
-     * @param ResultSet $resultSet What the rewritten statement read back
+     * @param ResultSet $resultSet What the rewritten statement read back, without the marker of generated keys
      * @param string $sql Statement being simulated, for the refusal
+     * @param GeneratedKeys $generated The keys the rows hold, read off the rows the statement produced
      *
      * @return MutationImpact What the statement came to
      *
      * @throws DatabaseException When the shadow refuses the statement
      */
-    public function apply(ShadowMutation $mutation, ResultSet $resultSet, string $sql): MutationImpact
+    public function apply(ShadowMutation $mutation, ResultSet $resultSet, string $sql, GeneratedKeys $generated = new GeneratedKeys()): MutationImpact
     {
         $before = $this->shadowStore->get($mutation->tableName());
         $snapshot = $this->shadowStore->snapshot();
@@ -95,7 +99,7 @@ final class ShadowApplication
             $this->shadowStore->get($mutation->tableName()),
         );
         if ($impact->isInsertLike() && $this->rewriter instanceof RewriteStateCommitter) {
-            $this->rewriter->commitRewriteState();
+            $this->rewriter->commitRewriteState($generated);
         }
 
         return $impact;
@@ -133,7 +137,7 @@ final class ShadowApplication
      *
      * @param ShadowMutation $mutation Mutation that was written
      * @param MutationImpact $impact What it came to
-     * @param int|null $generatedKey The first key the statement generated, as its rewrite plan tells it
+     * @param int|null $generatedKey The first key the statement generated, read off the rows it produced
      *
      * @return string|null The identity, or null when nothing was inserted or nothing was numbered
      */

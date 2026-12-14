@@ -6,12 +6,15 @@ namespace Tests\Unit\Schema;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\IndexDeclaration;
 use SqlSemantics\Span;
 
 #[CoversClass(IndexDeclaration::class)]
+#[UsesClass(QualifiedName::class)]
+#[UsesClass(Span::class)]
 #[Small]
 final class IndexDeclarationTest extends TestCase
 {
