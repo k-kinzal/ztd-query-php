@@ -6,12 +6,14 @@ namespace Tests\Unit\Clause;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Clause\WriteClause;
 use SqlSemantics\Span;
 
 #[CoversClass(WriteClause::class)]
+#[UsesClass(Span::class)]
 #[Small]
 final class WriteClauseTest extends TestCase
 {

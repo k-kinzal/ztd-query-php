@@ -235,6 +235,51 @@ final class MySqlRewriterTest extends TestCase
         $rewriter->rewrite($sql);
     }
 
+    #[TestWith(["LOAD DATA INFILE '%s' INTO TABLE t"])]
+    #[TestWith(["LOAD DATA LOW_PRIORITY INFILE '%s' INTO TABLE nosuch"])]
+    #[TestWith(["LOAD DATA CONCURRENT INFILE '%s' IGNORE INTO TABLE t"])]
+    public function testRewriteRefusesALoadWithoutLocalBeforeLookingUpItsTable(string $template): void
+    {
+        $stream = tmpfile();
+        self::assertIsResource($stream);
+        self::assertSame(4, fwrite($stream, "1\t2\n"));
+        $path = stream_get_meta_data($stream)['uri'] ?? null;
+        self::assertIsString($path);
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        try {
+            $rewriter->rewrite(sprintf($template, $path));
+            self::fail('A LOAD DATA without LOCAL was simulated.');
+        } catch (UnsupportedSqlException $refusal) {
+            self::assertSame('LOAD DATA without LOCAL cannot be simulated', $refusal->getCategory());
+            self::assertTrue($refusal->isNotSimulated());
+        }
+    }
+
+    public function testRewriteSimulatesALocalLoadAsTheInsertOfTheClientsFile(): void
+    {
+        $stream = tmpfile();
+        self::assertIsResource($stream);
+        self::assertSame(4, fwrite($stream, "1\t2\n"));
+        $path = stream_get_meta_data($stream)['uri'] ?? null;
+        self::assertIsString($path);
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite(sprintf("LOAD DATA LOCAL INFILE '%s' INTO TABLE t", $path));
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertInstanceOf(InsertMutation::class, $plan->mutation());
+        self::assertSame('t', $plan->mutation()->tableName());
+    }
+
     #[TestWith(['SELECT * FROM t', 't'])]
     #[TestWith(['SELECT * FROM T', 'T'])]
     #[TestWith(['SELECT * FROM test.t', 't'])]

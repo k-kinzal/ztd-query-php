@@ -12,6 +12,7 @@ use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
+use ZtdQuery\Schema\Key\IdentityGeneration;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\PartialUniqueIndex;
 use ZtdQuery\Schema\Partition\TablePartitioning;
@@ -173,5 +174,33 @@ final class TableDefinitionTest extends TestCase
         self::assertSame([$check], $definition->withPartitionKey(null)->checkConstraints);
         self::assertSame([$check], $definition->withPartitionRelation(null)->checkConstraints);
         self::assertSame([$check], $definition->withPartialUniqueIndex(new PartialUniqueIndex('p', ['qty'], 'qty > 0'))->checkConstraints);
+    }
+
+    public function testIdentityGenerationsDefaultToNone(): void
+    {
+        self::assertSame([], (new TableDefinition(['id'], [], ['id'], ['id'], []))->identityGenerations);
+    }
+
+    public function testWithIdentityGenerationsReplacesThemAndKeepsTheRest(): void
+    {
+        $definition = new TableDefinition(['id', 'n'], [], ['id'], ['id'], [], identityStrategies: ['id' => IdentityGenerationStrategy::Sequence], identityGenerations: ['id' => IdentityGeneration::Always]);
+
+        $replaced = $definition->withIdentityGenerations(['id' => IdentityGeneration::ByDefault]);
+
+        self::assertSame(['id' => IdentityGeneration::ByDefault], $replaced->identityGenerations);
+        self::assertSame(['id' => IdentityGenerationStrategy::Sequence], $replaced->identityStrategies);
+        self::assertSame(['id' => IdentityGeneration::Always], $definition->identityGenerations);
+    }
+
+    public function testCopiesKeepTheIdentityGenerations(): void
+    {
+        $generations = ['id' => IdentityGeneration::Always];
+        $definition = new TableDefinition(['id', 'qty'], [], ['id'], ['id'], [], identityGenerations: $generations);
+
+        self::assertSame($generations, $definition->withPartitioning(null)->identityGenerations);
+        self::assertSame($generations, $definition->withPartitionKey(null)->identityGenerations);
+        self::assertSame($generations, $definition->withPartitionRelation(null)->identityGenerations);
+        self::assertSame($generations, $definition->withPartialUniqueIndex(new PartialUniqueIndex('p', ['qty'], 'qty > 0'))->identityGenerations);
+        self::assertSame($generations, $definition->withCheckConstraints([])->identityGenerations);
     }
 }

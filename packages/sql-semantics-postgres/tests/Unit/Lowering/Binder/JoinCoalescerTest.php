@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\JoinCoalescer;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
 use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
@@ -19,6 +21,10 @@ use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(JoinCoalescer::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
 final class JoinCoalescerTest extends TestCase
 {
     public function testExtractCoalescedColumnsHandlesNaturalAndUsing(): void

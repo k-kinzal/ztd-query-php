@@ -5,12 +5,18 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Productions;
 use SqlSemantics\Platform\Sqlite\Platform;
 
 #[CoversClass(Productions::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(Platform::class)]
 final class ProductionsTest extends TestCase
 {
     public function testLoadReadsProductionsFile(): void

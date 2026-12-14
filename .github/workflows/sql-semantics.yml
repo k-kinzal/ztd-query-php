@@ -81,6 +81,43 @@ jobs:
         working-directory: packages/sql-semantics-sqlite
         run: *package-tests
 
+  # Infection starts with this coverage run and refuses to mutate when a test
+  # executes code its coverage metadata does not list. The test job above runs
+  # without coverage, so only this job enforces the metadata.
+  coverage-metadata:
+    name: Coverage metadata (${{ matrix.package }})
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [sql-semantics, sql-semantics-mysql, sql-semantics-postgres, sql-semantics-sqlite]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: ctype, date, dom, filter, hash, iconv, json, libxml, mbstring, pcntl, pcre, pdo, phar, reflection, simplexml, spl, tokenizer, xml, xmlwriter, zlib
+          coverage: pcov
+          ini-values: memory_limit=1G
+      - name: Install dependencies
+        uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # 4.0.0
+        with:
+          working-directory: packages/${{ matrix.package }}
+          dependency-versions: locked
+          composer-options: --prefer-dist
+          require-lock-file: true
+      - name: Run the unit tests with coverage as Infection does
+        run: >-
+          php -d memory_limit=4G vendor/bin/phpunit
+          --no-extensions --testsuite=unit
+          --coverage-xml build/coverage-xml --log-junit build/junit.xml
+
   oracle-postgres:
     name: Server oracle (PostgreSQL ${{ matrix.version }})
     runs-on: ubuntu-latest

@@ -109,7 +109,27 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new ReplaceMutation('users', ['id'], $definition->candidateKeys()),
+            new ReplaceMutation('users', ['id'], $definition->candidateKeys(), $definition, $sql),
+            (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
+        );
+    }
+
+    public function testResolveInsertOfAReplaceTellsTheMutationTheNotNullColumnsWithoutADefaultItLeavesOut(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, score INT NOT NULL)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $sql = 'REPLACE INTO users (id, name, score) VALUES (1, DEFAULT, 5)';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+
+        self::assertEquals(
+            new ReplaceMutation('users', ['id'], $definition->candidateKeys(), $definition, $sql, ['name']),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }

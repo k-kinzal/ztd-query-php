@@ -6,12 +6,14 @@ namespace Tests\Unit\Clause;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\MergeActionKind;
 use SqlSemantics\Clause\MergeWhenClause;
 use SqlSemantics\Span;
 
 #[CoversClass(MergeWhenClause::class)]
+#[UsesClass(Span::class)]
 #[Small]
 final class MergeWhenClauseTest extends TestCase
 {

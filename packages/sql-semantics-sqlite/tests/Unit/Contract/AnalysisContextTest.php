@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Contract;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\Sqlite\Contract\AnalysisContext;
@@ -22,6 +23,7 @@ use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(AnalysisContext::class)]
+#[UsesClass(LanguageProfile::class)]
 final class AnalysisContextTest extends TestCase
 {
     public function testWithTablesAddsTablesImmutably(): void

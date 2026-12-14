@@ -6,9 +6,13 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\SchemaTables;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
+use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\Catalog;
@@ -18,6 +22,9 @@ use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(SchemaTables::class)]
+#[UsesClass(TableDefinitionBinder::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(TypeMapper::class)]
 final class SchemaTablesTest extends TestCase
 {
     /**

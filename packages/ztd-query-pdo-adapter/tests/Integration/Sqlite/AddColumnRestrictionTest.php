@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\ClockReading;
 use Tests\Fake\PostgreSqlParity;
 use ZtdQuery\Adapter\Pdo\ZtdPdo;
 
@@ -66,7 +67,10 @@ final class AddColumnRestrictionTest extends TestCase
             PostgreSqlParity::outcome($native, 'INSERT INTO customers (id) VALUES (5)', true),
             PostgreSqlParity::outcome($ztd, 'INSERT INTO customers (id) VALUES (5)', true),
         );
-        self::assertSame(PostgreSqlParity::rows($native, 'SELECT * FROM customers'), PostgreSqlParity::rows($ztd, 'SELECT * FROM customers'));
+        self::assertSame(
+            ClockReading::withoutClock(PostgreSqlParity::rows($native, 'SELECT * FROM customers')),
+            ClockReading::withoutClock(PostgreSqlParity::rows($ztd, 'SELECT * FROM customers')),
+        );
     }
 
     public function testRefusalCarriesTheMessageSqliteRefusesWith(): void

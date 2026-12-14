@@ -6,12 +6,14 @@ namespace Tests\Unit\Binding;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\QueryScope;
 use SqlSemantics\Binding\QueryScopeKind;
 use SqlSemantics\Span;
 
 #[CoversClass(QueryScope::class)]
+#[UsesClass(Span::class)]
 #[Small]
 final class QueryScopeTest extends TestCase
 {

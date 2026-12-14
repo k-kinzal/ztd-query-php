@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\TableConstraintBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\Platform\MySql\Lowering\NameCodec;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Schema\CheckConstraint;
@@ -18,6 +23,13 @@ use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\Span;
 
 #[CoversClass(TableConstraintBinder::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(ColumnAttributes::class)]
+#[UsesClass(TableDefinitionBinder::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(Platform::class)]
 final class TableConstraintBinderTest extends TestCase
 {
     public function testExtractColumnConstraintsReadsDefaultAutoIncUniqueGeneratedAndFk(): void

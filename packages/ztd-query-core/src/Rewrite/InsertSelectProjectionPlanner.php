@@ -11,7 +11,8 @@ final class InsertSelectProjectionPlanner
 {
     /**
      * @param list<string> $tableColumns
-     * @param list<string> $insertColumns
+     * @param array<int, string> $insertColumns The column each field of the SELECT is written into, by the field's
+     *     position; a field written into no column, such as one an INSERT's OVERRIDING USER VALUE drops, is left out
      * @param array<string, string> $defaults
      * @param array<string, int> $generatedIdentityStarts
      * @return list<InsertSelectProjection>
