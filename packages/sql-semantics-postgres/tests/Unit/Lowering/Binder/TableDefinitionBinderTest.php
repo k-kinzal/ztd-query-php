@@ -5,13 +5,20 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\TableConstraintBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\Catalog;
@@ -20,6 +27,14 @@ use SqlSemantics\Span;
 use SqlSemantics\TypeCategory;
 
 #[CoversClass(TableDefinitionBinder::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(TableConstraintBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
 final class TableDefinitionBinderTest extends TestCase
 {
     public function testExtractColumnsHandlesPrimaryKeyAndGenerated(): void

@@ -6,6 +6,7 @@ namespace Tests\Unit\Schema;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\QualifiedName;
@@ -14,6 +15,8 @@ use SqlSemantics\Schema\CatalogLookup;
 use SqlSemantics\Schema\TableDeclaration;
 
 #[CoversClass(CatalogLookup::class)]
+#[UsesClass(QualifiedName::class)]
+#[UsesClass(TableDeclaration::class)]
 #[Small]
 final class CatalogLookupTest extends TestCase
 {

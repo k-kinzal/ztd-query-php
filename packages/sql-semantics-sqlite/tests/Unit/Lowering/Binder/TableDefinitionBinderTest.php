@@ -5,12 +5,25 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\FromBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\SchemaTables;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableBodyChecker;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableConstraintBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\TableDefinitionBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\Sqlite\Lowering\TypeMapper;
 use SqlSemantics\Platform\Sqlite\Platform;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
@@ -19,6 +32,21 @@ use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(TableDefinitionBinder::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(CteBinder::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(SchemaTables::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(TableBodyChecker::class)]
+#[UsesClass(TableConstraintBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(Platform::class)]
 final class TableDefinitionBinderTest extends TestCase
 {
     public function testBuildTableDeclarationExtractsColumnsAndRowid(): void

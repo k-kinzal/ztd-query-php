@@ -30,6 +30,8 @@ final class Session
     private bool $enabled = true;
     private bool $aborted = false;
     private ?string $lastInsertId = null;
+
+    private ?int $generatedKey = null;
     private readonly ShadowTransactions $transactions;
 
     /**
@@ -73,6 +75,25 @@ final class Session
     public function rememberInsertId(?string $identity): void
     {
         $this->lastInsertId = $identity ?? $this->lastInsertId;
+    }
+
+    /**
+     * Remember the first key the last simulated write generated, or null when it generated none.
+     */
+    public function rememberGeneratedKey(?int $key): void
+    {
+        $this->generatedKey = $key;
+    }
+
+    /**
+     * Answers the first key the last simulated write generated, read off the rows it produced, or null when it
+     * generated none.
+     *
+     * It is what MySQL's LAST_INSERT_ID() takes after the write, when the write inserted a row.
+     */
+    public function generatedKey(): ?int
+    {
+        return $this->generatedKey;
     }
 
     /**

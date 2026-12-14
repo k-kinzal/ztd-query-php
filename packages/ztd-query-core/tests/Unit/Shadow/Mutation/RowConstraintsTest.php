@@ -53,6 +53,45 @@ final class RowConstraintsTest extends TestCase
         $constraints->assertNoNullWhereNoneIsAllowed(['name' => null]);
     }
 
+    public function testNullRefusalRefusesANullTheStatementWritesBeforeOneInAColumnItLeavesOut(): void
+    {
+        $constraints = new RowConstraints(
+            new TableDefinition(['id', 'name', 'score'], [], ['id'], ['name', 'score'], []),
+            'users',
+            'REPLACE INTO users (id, score) VALUES (1, NULL)',
+        );
+
+        $refusal = $constraints->nullRefusal(['id' => 1, 'name' => null, 'score' => null], ['name']);
+
+        self::assertNotNull($refusal);
+        self::assertSame(['score', false], [$refusal->getColumnName(), $refusal->isOmitted()]);
+    }
+
+    public function testNullRefusalRefusesANullInAColumnTheStatementLeavesOutAsOmitted(): void
+    {
+        $constraints = new RowConstraints(
+            new TableDefinition(['id', 'name', 'score'], [], ['id'], ['name', 'score'], []),
+            'users',
+            'REPLACE INTO users (id, score) VALUES (1, 5)',
+        );
+
+        $refusal = $constraints->nullRefusal(['id' => 1, 'name' => null, 'score' => 5], ['name']);
+
+        self::assertNotNull($refusal);
+        self::assertSame(['name', true], [$refusal->getColumnName(), $refusal->isOmitted()]);
+    }
+
+    public function testNullRefusalLetsARowWithoutANullInSuchAColumnThrough(): void
+    {
+        $constraints = new RowConstraints(
+            new TableDefinition(['id', 'name'], [], ['id'], ['name'], []),
+            'users',
+            "REPLACE INTO users VALUES (1, 'a')",
+        );
+
+        self::assertNull($constraints->nullRefusal(['id' => 1, 'name' => 'a'], ['name']));
+    }
+
     public function testAssertNoDuplicateUniqueKeyRefusesARowCollidingWithOneAlreadyThere(): void
     {
         $constraints = new RowConstraints(

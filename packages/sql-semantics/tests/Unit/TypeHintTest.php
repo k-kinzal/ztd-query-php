@@ -6,11 +6,15 @@ namespace Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\DeclaredTypeParser;
 use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(TypeHint::class)]
+#[UsesClass(DeclaredTypeParser::class)]
+#[UsesClass(TypeCategory::class)]
 #[Small]
 final class TypeHintTest extends TestCase
 {

@@ -77,6 +77,14 @@ SELECT 1 AS id, 'Alice' AS name
 **Unsupported Syntax:**
 - `INSERT ... PARTITION (...)` - Writing into named partitions is not simulated
 
+**AUTO_INCREMENT keys:**
+
+An `INSERT` or `REPLACE` gives an `AUTO_INCREMENT` column the key MySQL would give it, in every form: a row that leaves the column out, gives it `DEFAULT`, `NULL`, or `0` (unless `sql_mode` has `NO_AUTO_VALUE_ON_ZERO`) gets the next key. This holds when the value is only known as the statement runs, such as a parameter bound to `NULL` or `0`, an expression, or a row of `INSERT ... SELECT`.
+
+The keys the statement generated are read off the rows it produced, so after it:
+- `PDO::lastInsertId()` and `ZtdMysqli::lastInsertId()` report the key MySQL reports: the first key generated for the statement, otherwise the key of the last row it wrote, otherwise `0`. `SELECT LAST_INSERT_ID()` through `ZtdMysqli` answers the first generated key once a row was inserted with it.
+- The table's counter moves as MySQL's does: past every key a row holds, generated or given (also through a parameter or an expression), and past the keys MySQL reserved for the statement but did not use. MySQL first reserves as many keys as `VALUES` lists rows, or one key for the rows of a query. When a row needs a key past what was reserved, because the keys were used up or a given key moved the counter past them, MySQL reserves as many keys as rows of the listed count are still to come, or else twice as many as the time before. So `INSERT INTO t (id, name) VALUES (7, 'a'), (NULL, 'b')` leaves the next key at 10, `VALUES (NULL, 'a'), (5, 'b'), (NULL, 'c')` leaves it at 7, and an `INSERT ... SELECT` of two generated rows skips one key. A key is not reused after its row is deleted.
+
 ### REPLACE
 
 | Mode | Behavior |
@@ -170,7 +178,44 @@ so `LIMIT` removes the first rows in that order: see [Row Order](#row-order).
 **Supported Syntax:**
 - `TRUNCATE TABLE ...`
 
-### CALL / DO / HANDLER / LOAD DATA
+### LOAD DATA
+
+| Statement | Mode | Behavior |
+|-----------|------|----------|
+| `LOAD DATA LOCAL INFILE` | Rewrite | Read the file on the client, as MySQL reads `LOCAL` input, and simulate the INSERT of its rows |
+| `LOAD DATA INFILE` (without `LOCAL`) | Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception) |
+| `LOAD XML` | Unsupported | Follows Unsupported SQL behavior (ignore/notice/exception) |
+
+With `LOCAL`, the client sends its own file, so the file ZTD reads is the file MySQL would load. Each line becomes a
+row, written as an `INSERT IGNORE`, or as a `REPLACE` when the statement says `REPLACE`: MySQL reads `LOCAL` input
+as if `IGNORE` were given, because it cannot stop the client sending the rest of the file.
+
+Without `LOCAL`, MySQL reads the file on the server host, only where `secure_file_priv` allows the path and the
+account has the `FILE` privilege, and refuses the statement otherwise. ZTD never reads the server's file, so it cannot
+reproduce the load: the statement is refused as unsupported, with the category `LOAD DATA without LOCAL cannot be
+simulated`, for which `isNotSimulated()` answers true, before its table is looked up, so a table the session does
+not know is not reported as unknown.
+
+**Supported Syntax (with `LOCAL`):**
+- `LOAD DATA LOCAL INFILE '...' INTO TABLE ...` - Tab-separated fields and newline-terminated lines by default
+- `REPLACE` / `IGNORE` - Replace or skip a row that collides on a key
+- `FIELDS` (or `COLUMNS`) `TERMINATED BY`, `[OPTIONALLY] ENCLOSED BY`, `ESCAPED BY`
+- `LINES STARTING BY`, `LINES TERMINATED BY`
+- `IGNORE n LINES` / `IGNORE n ROWS` - Skip the first lines of the file
+- `(col_or_@var, ...)` - The columns and user variables each field is read into
+- `SET col = expr` - Assignments that may read the user variables of the line
+- `LOW_PRIORITY`, `CONCURRENT` - Hints (ignored)
+
+**Unsupported Syntax:**
+- `LOAD DATA INFILE` without `LOCAL` - The server's file cannot be read
+- `LOAD XML` - XML input is not simulated
+- `PARTITION (...)` - Loading into named partitions is not simulated
+- `CHARACTER SET` - Converting the file from another character set is not simulated
+- Fixed-row input (`FIELDS TERMINATED BY ''` or `LINES TERMINATED BY ''`), and an enclosure or escape longer than one byte
+- Assigning a generated column, or naming a column the table does not have
+- A file the client cannot read
+
+### CALL / DO / HANDLER
 
 | Mode | Behavior |
 |------|----------|
@@ -180,7 +225,6 @@ so `LIMIT` removes the first rows in that order: see [Row Order](#row-order).
 - `CALL` - Stored procedure results cannot be predicted
 - `DO` - Expression execution has no visible output
 - `HANDLER` - Low-level table access
-- `LOAD DATA` - Bulk loading from files
 
 ---
 
@@ -492,6 +536,22 @@ $pdo->exec('UPDATE users SET unknown_col = 1');
 // Throws InvalidStatementException before any DB execution
 ```
 
+#### Unknown DELETE Target
+
+A multi-table DELETE lists the tables it deletes from (`DELETE t1, t2 FROM ...`, `DELETE FROM t1, t2 USING ...`), and each must name a table of its FROM or USING clause, matched as MySQL matches it:
+
+- A table with an alias, a CTE, a derived table or a `JSON_TABLE` is named by its alias, and only by a target without a database: `DELETE o FROM users AS o`.
+- A table without an alias is named by its name, in its database: `DELETE users FROM users` and `DELETE shop.users FROM users`, with `shop` the current database.
+- Names are compared case-sensitively.
+
+ZTD refuses a target that names no table of the clause, such as `DELETE users FROM users AS u`, `DELETE x FROM users`, or a CTE the clause does not read, as MySQL does: `Unknown table 'x' in MULTI DELETE` (SQLSTATE `42S02`, error 1109). MySQL checks the targets before it opens any table, so the refusal comes before an unknown table or column of the statement, and whether the session knows the tables or not. The refusal is an `InvalidStatementException` with the reason `unknown_delete_target`, which carries the SQLSTATE and the error code, so that the PDO and mysqli adapters raise it as `PDOException` and `mysqli_sql_exception`. A target listed twice, or that names two tables, is refused with the reason `duplicate_alias`, as MySQL refuses it with error 1066.
+
+```php
+// Schema: users (id INT)
+$pdo->exec('DELETE users FROM users AS u');
+// Throws PDOException: SQLSTATE[42S02]: Base table or view not found: 1109 Unknown table 'users' in MULTI DELETE
+```
+
 #### Table/Column Already Exists
 
 | Operation | Detection | Behavior |
@@ -581,11 +641,16 @@ INSERT INTO users (id, department_id) VALUES (1, 999)
 
 | Scenario | Detection | Behavior |
 |----------|-----------|----------|
-| INSERT with NULL in NOT NULL column | ZTD | `NotNullViolationException` |
+| INSERT or REPLACE with NULL in NOT NULL column | ZTD | `NotNullViolationException`; reported as `Column '<name>' cannot be null` (SQLSTATE `23000`, error 1048) |
+| INSERT or REPLACE leaving out, or writing DEFAULT to, a NOT NULL column without a default, in strict mode | ZTD | `NotNullViolationException`; reported as `Field '<name>' doesn't have a default value` (SQLSTATE `HY000`, error 1364) |
 | UPDATE setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
 | `ON DUPLICATE KEY UPDATE` setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
 
+A NULL the statement writes is reported before a column it leaves out, as MySQL reports them. A REPLACE refused for either leaves the rows it would have replaced in place. Outside strict mode (`sql_mode` without `STRICT_TRANS_TABLES` or `STRICT_ALL_TABLES`), and for `INSERT IGNORE`, a NOT NULL column without a default that the statement leaves out holds its type's implicit default (0, the empty string, the first ENUM member, or a zero date or time).
+
 With `IGNORE`, MySQL writes the column's implicit default in place of the NULL and warns; ZTD does not model the implicit default and keeps the NULL.
+
+Outside strict mode, MySQL also writes the implicit default in place of a NULL in an INSERT or REPLACE of several rows or from a SELECT; ZTD refuses the row instead. A statement that writes NULL to a column in one row and DEFAULT to it in another is refused as if every row left the column out (error 1364); MySQL reports the first row it refuses (error 1048 when that row writes NULL), and outside strict mode writes the implicit default.
 
 **Design Decision:** ZTD validates NOT NULL constraints using SchemaRegistry metadata.
 
@@ -640,7 +705,7 @@ Limits:
 
 ### Data Type Errors
 
-ZTD has the server store each value an INSERT, REPLACE, UPDATE, ON DUPLICATE KEY UPDATE or LOAD DATA writes in a
+ZTD has the server store each value an INSERT, REPLACE, UPDATE, ON DUPLICATE KEY UPDATE or LOAD DATA LOCAL writes in a
 field declared with the column's type, so the value is converted, and refused, as MySQL converts and refuses a value
 it writes to that column under the session's `sql_mode`. A default is not converted again, as MySQL does not convert
 it either.

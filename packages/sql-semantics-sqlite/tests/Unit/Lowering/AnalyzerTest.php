@@ -6,16 +6,38 @@ namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Analyzer;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\FromBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\BindingVerifier;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
+use SqlSemantics\Platform\Sqlite\Lowering\ProductionLedger;
+use SqlSemantics\Platform\Sqlite\Lowering\Productions;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
 use SqlSemantics\Schema\Catalog;
 use SqlSemantics\StatementKind;
 
 #[CoversClass(Analyzer::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(Platform::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(BindingVerifier::class)]
+#[UsesClass(ProductionLedger::class)]
+#[UsesClass(Productions::class)]
 final class AnalyzerTest extends TestCase
 {
     public function testAnalyzeHandlesSelectAndControlStatements(): void

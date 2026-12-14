@@ -44,8 +44,8 @@ final class InsertProjectionTest extends TestCase
         $select = $projection->of($insert, SourceText::of($statement), $sql);
 
         self::assertSame(
-            'SELECT CAST(4 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign("'a'", 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`'
-            . ' UNION ALL SELECT CAST(5 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign(':__ztd_p1', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('5', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`',
+            'SELECT CAST(4 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign("'a'", 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`, 1 AS `__ztd_generated`'
+            . ' UNION ALL SELECT CAST(5 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign(':__ztd_p1', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('5', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`, 1 AS `__ztd_generated`',
             $select->select,
         );
         self::assertSame([], $select->ctes);
@@ -70,7 +70,7 @@ final class InsertProjectionTest extends TestCase
         $select = $projection->of($insert, SourceText::of($statement), $sql);
 
         self::assertSame(
-            'SELECT CAST(1 + ROW_NUMBER() OVER () - 1 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_0`', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`'
+            'SELECT CAST(1 + ROW_NUMBER() OVER () - 1 AS SIGNED) AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_0`', 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`, 1 AS `__ztd_generated`'
             . ' FROM `__ztd_insert_source`',
             $select->select,
         );
@@ -116,7 +116,7 @@ final class InsertProjectionTest extends TestCase
         );
 
         self::assertSame(
-            'SELECT CAST(1 AS SIGNED) AS `id`, CAST(NULL AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`',
+            'SELECT CAST(1 AS SIGNED) AS `id`, CAST(NULL AS CHAR) AS `name`, CAST(7 AS SIGNED) AS `age`, 1 AS `__ztd_generated`',
             $projection->of($insert, SourceText::of($statement), $sql)->select,
         );
     }
@@ -227,7 +227,7 @@ final class InsertProjectionTest extends TestCase
         );
 
         self::assertSame(
-            "SELECT CAST(10 AS SIGNED) AS `id`, CAST('n' AS CHAR) AS `name`, " . (new ColumnStorage(new MySqlCastRenderer()))->assign('2', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`',
+            "SELECT CAST(10 AS SIGNED) AS `id`, CAST('n' AS CHAR) AS `name`, " . (new ColumnStorage(new MySqlCastRenderer()))->assign('2', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`, 1 AS `__ztd_generated`',
             $projection->row(['age' => '2'], 'users', ['id', 'name', 'age']),
         );
     }
@@ -427,8 +427,9 @@ final class InsertProjectionTest extends TestCase
 
         $select = $projection->of($insert, SourceText::of($statement), $sql)->select;
 
-        self::assertStringContainsString('ROW_NUMBER() OVER () AS `__ztd_row` FROM `__ztd_insert_source`', $select);
+        self::assertStringContainsString('ROW_NUMBER() OVER () AS `__ztd_row`, 0 AS `__ztd_generated` FROM `__ztd_insert_source`', $select);
         self::assertStringStartsWith('SELECT CAST(COALESCE(`__ztd_keys_given_id`, `__ztd_keys_none_id` + GREATEST(0, ', $select);
+        self::assertStringContainsString(' AS SIGNED) AS `id`, (`__ztd_keys_given_id` IS NULL) AS `__ztd_generated`, `name` AS `name` FROM (', $select);
     }
 
     public function testMissingFillsANotNullColumnWithItsImplicitDefaultOnlyWhereMySqlDoes(): void

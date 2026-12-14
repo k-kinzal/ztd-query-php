@@ -8,6 +8,7 @@ use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 
 /**
  * Gives the rows of an INSERT the AUTO_INCREMENT keys MySQL would give them when the statement lists the column.
@@ -22,6 +23,9 @@ use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
  * it a parameter or an expression, the keys are computed as the statement runs. The rows carry their position as
  * `__ztd_row`, and a generated key is `n + max(before, max(k - m))`, where n rows have been given no key so far, and
  * the maximum is taken over each earlier row given key k after m rows given none.
+ *
+ * Either way, each row carries under {@see GeneratedKeys::MARKER} whether its key was generated, so the key MySQL
+ * reports for the statement, and how far its counter moves, are read off the rows the statement produced.
  *
  * @visibility ZtdQuery\Platform\MySql
  */
@@ -42,6 +46,39 @@ final class AutoIncrementKeys
     public function __construct(private ShadowIdentityAllocator $identities, private bool $zeroGenerates = true)
     {
         $this->quoter = new MySqlIdentifierQuoter();
+    }
+
+    /**
+     * Returns the AUTO_INCREMENT column of a table, whose rows carry whether their key was generated, or null when the
+     * table has none.
+     */
+    public function marked(ShadowRelations $relations, string $table): ?string
+    {
+        $relation = $relations->get($table);
+        $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
+
+        return array_key_first($strategies);
+    }
+
+    /**
+     * Returns the select-list item that tells whether a row's key was generated.
+     */
+    public function marker(string $generated): string
+    {
+        return $generated . ' AS ' . $this->quoter->quote(GeneratedKeys::MARKER);
+    }
+
+    /**
+     * Returns the select-list items that tell whether a row's key was generated, which a row has when its table has
+     * an AUTO_INCREMENT column.
+     *
+     * @param string|null $marked The AUTO_INCREMENT column, or null when the table has none
+     * @param array<string, int> $generated Each column the row is given a key for => the key, or its first for a query
+     * @return list<string>
+     */
+    public function marking(?string $marked, array $generated): array
+    {
+        return $marked === null ? [] : [$this->marker(isset($generated[$marked]) ? '1' : '0')];
     }
 
     /**
@@ -119,14 +156,15 @@ final class AutoIncrementKeys
 
     /**
      * Reads the rows of a SELECT that carry their position, with each computed key that generates replaced by the
-     * key MySQL would generate.
+     * key MySQL would generate, and whether the key of the marked column was generated.
      *
-     * @param list<string> $columns The columns of the rows, in order, without the position
+     * @param list<string> $columns The columns of the rows, in order, without the position or the marker
      * @param array<string, int> $before Each computed column => the largest key before the statement
      * @param array<string, string> $casts Each computed column => the cast of its key to the column's type, with `%s`
      *     for the key
+     * @param string|null $marked The column whose rows carry whether their key was generated, or null when none does
      */
-    public function sequence(WriteSelect $select, array $columns, array $before, array $casts): WriteSelect
+    public function sequence(WriteSelect $select, array $columns, array $before, array $casts, ?string $marked = null): WriteSelect
     {
         if ($before === []) {
             return $select;
@@ -149,7 +187,10 @@ final class AutoIncrementKeys
             $largest = 'COALESCE(MAX(' . $given . ' - ' . $none . ') OVER (' . $order . ' ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), ' . $start . ')';
             $key = 'COALESCE(' . $given . ', ' . $none . ' + GREATEST(' . $start . ', ' . $largest . '))';
             $selects[] = sprintf($casts[$column] ?? '%s', $key) . ' AS ' . $quoted;
+            $selects = $column === $marked ? [...$selects, $this->marker('(' . $given . ' IS NULL)')] : $selects;
         }
+        $marker = $this->quoter->quote(GeneratedKeys::MARKER);
+        $selects = $marked !== null && !array_key_exists($marked, $before) ? [...$selects, $this->marker($marker)] : $selects;
         $rows = $this->quoter->quote(self::SOURCE . '_rows');
         $numbered = $this->quoter->quote(self::SOURCE);
 

@@ -179,6 +179,8 @@ final class OracleTarget
             'multi-table update' => "UPDATE users u JOIN orders o ON u.id = o.user_id SET u.name = 'Buyer'",
             'delete simple' => 'DELETE FROM orders WHERE id = 10',
             'multi-table delete of one table' => 'DELETE o FROM orders o JOIN users u ON u.id = o.user_id',
+            'multi-table delete naming a table without alias' => 'DELETE orders FROM orders JOIN users u ON u.id = orders.user_id',
+            'multi-table delete with USING' => 'DELETE FROM o.* USING orders o JOIN users u ON u.id = o.user_id',
             'update assigning a column twice' => "UPDATE users SET name = 'a', name = 'b' WHERE id = 1",
         ];
 
@@ -206,6 +208,9 @@ final class OracleTarget
             'duplicate insert column' => 'INSERT INTO users (id, id) VALUES (9, 9)',
             'duplicate derived table column' => 'SELECT * FROM (SELECT 1 AS a, 2 AS a) d',
             'duplicate create table column' => 'CREATE TABLE dup_t (id INT, ID INT)',
+            'delete target naming no table' => 'DELETE x FROM orders',
+            'delete target naming an aliased table by its name' => 'DELETE orders FROM orders o',
+            'delete target listed twice' => 'DELETE orders, orders FROM orders',
         ];
         if ($this->supportsGeneratedColumns) {
             $queries['generated column update'] = 'UPDATE gen_items SET doubled = 20 WHERE id = 1';
@@ -218,6 +223,8 @@ final class OracleTarget
         if ($this->supportsMySql8Features) {
             $queries['cte as update target'] = "WITH c AS (SELECT id, name FROM users) UPDATE c SET name = 'x'";
             $queries['cte as delete target'] = 'WITH c AS (SELECT id FROM users) DELETE FROM c';
+            $queries['delete target naming a cte the from clause does not read'] = 'WITH c AS (SELECT id FROM users) DELETE c FROM orders';
+            $queries['delete target naming a table of a subquery'] = 'DELETE users FROM orders WHERE user_id IN (SELECT id FROM users)';
             $queries['check on an unknown column'] = 'CREATE TABLE chk_t (id INT, CHECK (nosuch > 0))';
         }
 

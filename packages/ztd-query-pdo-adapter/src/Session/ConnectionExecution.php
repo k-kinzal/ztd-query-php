@@ -33,6 +33,8 @@ final class ConnectionExecution
 
     private readonly ErrorState $errors;
 
+    private readonly ?MySqlColumnMeta $columnMeta;
+
     /**
      * The method PDO names in a warning about a statement prepare() refuses: PDO::query() while it prepares one.
      */
@@ -49,6 +51,7 @@ final class ConnectionExecution
         $this->executor = new QueryExecutor(new PdoConnection($pdo, $this->escaper), $resolvedPlatform, $config ?? ZtdConfig::default());
         $this->reporting = new ErrorReporting($pdo, $this->executor);
         $this->errors = new ErrorState();
+        $this->columnMeta = MySqlColumnMeta::forConnection($pdo, $this->executor, $this->reporting);
     }
 
     /**
@@ -109,7 +112,7 @@ final class ConnectionExecution
 
         $this->errors->clear();
         $native = $this->pdo;
-        $execution = new PreparedQuery($this->executor, $query, static fn (string $sql): PDOStatement|false => $native->prepare($sql, $options));
+        $execution = new PreparedQuery($this->executor, $query, static fn (string $sql): PDOStatement|false => $native->prepare($sql, $options), $this->columnMeta);
         try {
             $plan = $execution->rewrite();
             $compiled = $this->executor->platform()->parameterBindingCompiler()?->compile($plan->sql(), null);

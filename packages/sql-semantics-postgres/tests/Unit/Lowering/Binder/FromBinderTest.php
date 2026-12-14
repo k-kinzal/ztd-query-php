@@ -5,15 +5,22 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprClauseBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\FromBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\JoinCoalescer;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\Catalog;
@@ -23,6 +30,15 @@ use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(FromBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(ExprClauseBinder::class)]
+#[UsesClass(JoinCoalescer::class)]
+#[UsesClass(SelectBinder::class)]
 final class FromBinderTest extends TestCase
 {
     public function testBindFromClauseAddsVisibleRelations(): void

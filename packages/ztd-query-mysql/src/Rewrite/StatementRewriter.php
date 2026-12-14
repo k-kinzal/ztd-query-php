@@ -6,6 +6,7 @@ namespace ZtdQuery\Platform\MySql\Rewrite;
 
 use SqlSemantics\Clause\DeleteClause;
 use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Statement;
@@ -38,6 +39,7 @@ use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\ShadowStore;
 
 /**
@@ -90,20 +92,20 @@ final class StatementRewriter
         if ($statement === null) {
             throw new UnsupportedSqlException($originalSql, 'Cannot analyze', $this->analyzer->failure($stmtSql, $context));
         }
+        if ($this->guard->loadsData($statement)) {
+            return $this->rewriteStatement((new MySqlLoadDataProjector($this->registry, $this->analyzer->decoder()))->project($statement, $stmtSql), $originalSql);
+        }
         $kind = $this->guard->kindOf($statement);
         $validator = new StatementValidator();
         if ($kind === null) {
             if ($catalog->knowsRelations()) {
                 $validator->assertNoMissingTable($statement, $originalSql);
             }
-            throw new UnsupportedSqlException($originalSql, 'Statement type not supported');
+            throw UnsupportedSqlException::notSimulated($originalSql);
         }
         if ($this->guard->runsAsWritten($statement)) {
             $this->database?->ranAsWritten($statement);
             return new RewritePlan($stmtSql, QueryKind::READ);
-        }
-        if ($this->guard->loadsData($statement)) {
-            return $this->rewriteStatement((new MySqlLoadDataProjector($this->registry, $this->analyzer->decoder()))->project($statement, $stmtSql), $originalSql);
         }
         $this->database?->assertNoTableOfAnotherDatabase($statement, $originalSql);
         if ($kind === QueryKind::READ || $kind === QueryKind::WRITE_SIMULATED) {
@@ -121,6 +123,7 @@ final class StatementRewriter
             return $this->schemaChange($statement, $context, $stmtSql, $originalSql);
         }
         $validator->assertInsertable($statement, $originalSql, $catalog->knowsRelations());
+        $validator->assertDeleteTargets($statement, $originalSql);
         if ($catalog->knowsRelations()) {
             $validator->assertValid($statement, $originalSql);
         }
@@ -162,8 +165,26 @@ final class StatementRewriter
             $this->bound($shadowed->select($ctes, $select->ctes, $this->lenient($select->select, $statement)), $statement),
             QueryKind::WRITE_SIMULATED,
             $mutation,
-            generatedKey: $clause instanceof InsertClause ? $this->identities->firstGenerated() : null,
+            generatedKeys: $clause instanceof InsertClause ? $this->generatedKeys($relations, $clause) : new GeneratedKeys(),
         );
+    }
+
+    /**
+     * Returns the AUTO_INCREMENT column an INSERT or REPLACE writes, whose rows carry whether their key was generated,
+     * with how many rows the statement lists: those of `VALUES`, one for `SET` or `DEFAULT VALUES`, and none for the
+     * rows of a query, which MySQL cannot count before it runs.
+     */
+    public function generatedKeys(ShadowRelations $relations, InsertClause $insert): GeneratedKeys
+    {
+        $table = $relations->name($insert->target->name->name) ?? $insert->target->name->name;
+        $column = (new Projection\AutoIncrementKeys($this->identities))->marked($relations, $table);
+        $listed = match ($insert->sourceKind) {
+            InsertSourceKind::Values => count($insert->valueRows),
+            InsertSourceKind::Query => 0,
+            InsertSourceKind::Assignments, InsertSourceKind::DefaultValues => 1,
+        };
+
+        return $column === null ? new GeneratedKeys() : new GeneratedKeys($table, $column, $listed);
     }
 
     /**
@@ -239,6 +260,7 @@ final class StatementRewriter
             $relations->columns($table) ?? [],
             array_map('array_values', $keys),
             $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'],
+            $this->generatedKeys($relations, $insert)->column === null ? [] : [GeneratedKeys::MARKER],
         );
     }
 

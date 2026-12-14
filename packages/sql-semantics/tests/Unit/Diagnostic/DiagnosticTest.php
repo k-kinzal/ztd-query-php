@@ -6,6 +6,7 @@ namespace Tests\Unit\Diagnostic;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
@@ -13,6 +14,7 @@ use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Span;
 
 #[CoversClass(Diagnostic::class)]
+#[UsesClass(Span::class)]
 #[Small]
 final class DiagnosticTest extends TestCase
 {
