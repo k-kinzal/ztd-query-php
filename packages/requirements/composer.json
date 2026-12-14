@@ -14,12 +14,12 @@
         "ext-mbstring": "*",
         "league/commonmark": "^2.7",
         "opis/json-schema": "^2.6",
-        "symfony/console": "^6.4",
-        "symfony/css-selector": "^6.4",
-        "symfony/dom-crawler": "^6.4",
+        "symfony/console": "^8.0",
+        "symfony/css-selector": "^8.0",
+        "symfony/dom-crawler": "^8.0",
         "symfony/http-client": "^6.4",
-        "symfony/process": "^6.4",
-        "symfony/yaml": "^6.4"
+        "symfony/process": "^8.0",
+        "symfony/yaml": "^8.0"
     },
     "require-dev": {
         "behat/behat": "^3.14",
