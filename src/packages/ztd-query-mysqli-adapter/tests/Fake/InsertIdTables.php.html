@@ -51,11 +51,11 @@
 <span class="src-line" id="L13"><a class="ln" href="#L13">13</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">InsertIdTables</span></span>
 <span class="src-line" id="L14"><a class="ln" href="#L14">14</a>{</span>
 <span class="src-line" id="L15"><a class="ln" href="#L15">15</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L16"><a class="ln" href="#L16">16</a><span class="tok-com">     * Create the tables: numbered, whose id is AUTO_INCREMENT, and keyed, whose id is a plain primary key.</span></span>
+<span class="src-line" id="L16"><a class="ln" href="#L16">16</a><span class="tok-com">     * Create the tables: numbered, whose id is AUTO_INCREMENT and whose code is unique, and keyed, whose id is a plain primary key.</span></span>
 <span class="src-line" id="L17"><a class="ln" href="#L17">17</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L18"><a class="ln" href="#L18">18</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">create</span>(<span class="tok-id">mysqli</span> <span class="tok-var">$connection</span>): <span class="tok-id">void</span></span>
 <span class="src-line" id="L19"><a class="ln" href="#L19">19</a>    {</span>
-<span class="src-line" id="L20"><a class="ln" href="#L20">20</a>        <span class="tok-var">$connection</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&#039;CREATE TABLE numbered (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10))&#039;</span>);</span>
+<span class="src-line" id="L20"><a class="ln" href="#L20">20</a>        <span class="tok-var">$connection</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&#039;CREATE TABLE numbered (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10), code INT UNIQUE)&#039;</span>);</span>
 <span class="src-line" id="L21"><a class="ln" href="#L21">21</a>        <span class="tok-var">$connection</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&#039;CREATE TABLE keyed (id INT PRIMARY KEY, name VARCHAR(10))&#039;</span>);</span>
 <span class="src-line" id="L22"><a class="ln" href="#L22">22</a>    }</span>
 <span class="src-line" id="L23"><a class="ln" href="#L23">23</a></span>

@@ -95,22 +95,23 @@
 <span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        }</span>
 <span class="src-line" id="L58"><a class="ln" href="#L58">58</a>    }</span>
 <span class="src-line" id="L59"><a class="ln" href="#L59">59</a></span>
-<span class="src-line" id="L60"><a class="ln" href="#L60">60</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testRememberKeepsTheKeyOfAnInsertThatInsertedRowsOnly</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L60"><a class="ln" href="#L60">60</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testRememberKeepsTheKeyOfAnInsertThatInsertedARowWithItOnly</span>(): <span class="tok-id">void</span></span>
 <span class="src-line" id="L61"><a class="ln" href="#L61">61</a>    {</span>
 <span class="src-line" id="L62"><a class="ln" href="#L62">62</a>        <span class="tok-var">$native</span> = <span class="tok-id">MysqliServer</span>::<span class="tok-id">connect</span>();</span>
 <span class="src-line" id="L63"><a class="ln" href="#L63">63</a>        <span class="tok-kw">try</span> {</span>
-<span class="src-line" id="L64"><a class="ln" href="#L64">64</a>            <span class="tok-id">LastInsertId</span>::<span class="tok-id">remember</span>(<span class="tok-var">$native</span>, <span class="tok-kw">new</span> <span class="tok-id">RewritePlan</span>(<span class="tok-str">&#039;SELECT 1&#039;</span>, <span class="tok-id">QueryKind</span>::<span class="tok-id">WRITE_SIMULATED</span>, <span class="tok-id">generatedKey</span>: <span class="tok-num">4</span>), <span class="tok-num">0</span>);</span>
+<span class="src-line" id="L64"><a class="ln" href="#L64">64</a>            <span class="tok-id">LastInsertId</span>::<span class="tok-id">remember</span>(<span class="tok-var">$native</span>, <span class="tok-kw">new</span> <span class="tok-id">RewritePlan</span>(<span class="tok-str">&#039;SELECT 1&#039;</span>, <span class="tok-id">QueryKind</span>::<span class="tok-id">WRITE_SIMULATED</span>, <span class="tok-id">generatedKey</span>: <span class="tok-num">4</span>), <span class="tok-str">&#039;0&#039;</span>);</span>
 <span class="src-line" id="L65"><a class="ln" href="#L65">65</a>            <span class="tok-var">$none</span> = <span class="tok-id">LastInsertId</span>::<span class="tok-id">of</span>(<span class="tok-var">$native</span>);</span>
-<span class="src-line" id="L66"><a class="ln" href="#L66">66</a>            <span class="tok-id">LastInsertId</span>::<span class="tok-id">remember</span>(<span class="tok-var">$native</span>, <span class="tok-kw">new</span> <span class="tok-id">RewritePlan</span>(<span class="tok-str">&#039;SELECT 1&#039;</span>, <span class="tok-id">QueryKind</span>::<span class="tok-id">WRITE_SIMULATED</span>, <span class="tok-id">generatedKey</span>: <span class="tok-num">4</span>), <span class="tok-num">2</span>);</span>
-<span class="src-line" id="L67"><a class="ln" href="#L67">67</a>            <span class="tok-id">LastInsertId</span>::<span class="tok-id">remember</span>(<span class="tok-var">$native</span>, <span class="tok-kw">new</span> <span class="tok-id">RewritePlan</span>(<span class="tok-str">&#039;SELECT 1&#039;</span>, <span class="tok-id">QueryKind</span>::<span class="tok-id">WRITE_SIMULATED</span>), <span class="tok-num">1</span>);</span>
-<span class="src-line" id="L68"><a class="ln" href="#L68">68</a></span>
-<span class="src-line" id="L69"><a class="ln" href="#L69">69</a>            <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-num">0</span>, <span class="tok-num">4</span>], [<span class="tok-var">$none</span>, <span class="tok-id">LastInsertId</span>::<span class="tok-id">of</span>(<span class="tok-var">$native</span>)]);</span>
-<span class="src-line" id="L70"><a class="ln" href="#L70">70</a>        } <span class="tok-kw">finally</span> {</span>
-<span class="src-line" id="L71"><a class="ln" href="#L71">71</a>            <span class="tok-var">$native</span>-&gt;<span class="tok-id">close</span>();</span>
-<span class="src-line" id="L72"><a class="ln" href="#L72">72</a>        }</span>
-<span class="src-line" id="L73"><a class="ln" href="#L73">73</a>    }</span>
-<span class="src-line" id="L74"><a class="ln" href="#L74">74</a>}</span>
-<span class="src-line" id="L75"><a class="ln" href="#L75">75</a></span>
+<span class="src-line" id="L66"><a class="ln" href="#L66">66</a>            <span class="tok-id">LastInsertId</span>::<span class="tok-id">remember</span>(<span class="tok-var">$native</span>, <span class="tok-kw">new</span> <span class="tok-id">RewritePlan</span>(<span class="tok-str">&#039;SELECT 1&#039;</span>, <span class="tok-id">QueryKind</span>::<span class="tok-id">WRITE_SIMULATED</span>, <span class="tok-id">generatedKey</span>: <span class="tok-num">4</span>), <span class="tok-str">&#039;4&#039;</span>);</span>
+<span class="src-line" id="L67"><a class="ln" href="#L67">67</a>            <span class="tok-id">LastInsertId</span>::<span class="tok-id">remember</span>(<span class="tok-var">$native</span>, <span class="tok-kw">new</span> <span class="tok-id">RewritePlan</span>(<span class="tok-str">&#039;SELECT 1&#039;</span>, <span class="tok-id">QueryKind</span>::<span class="tok-id">WRITE_SIMULATED</span>, <span class="tok-id">generatedKey</span>: <span class="tok-num">5</span>), <span class="tok-str">&#039;1&#039;</span>);</span>
+<span class="src-line" id="L68"><a class="ln" href="#L68">68</a>            <span class="tok-id">LastInsertId</span>::<span class="tok-id">remember</span>(<span class="tok-var">$native</span>, <span class="tok-kw">new</span> <span class="tok-id">RewritePlan</span>(<span class="tok-str">&#039;SELECT 1&#039;</span>, <span class="tok-id">QueryKind</span>::<span class="tok-id">WRITE_SIMULATED</span>), <span class="tok-str">&#039;0&#039;</span>);</span>
+<span class="src-line" id="L69"><a class="ln" href="#L69">69</a></span>
+<span class="src-line" id="L70"><a class="ln" href="#L70">70</a>            <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([<span class="tok-num">0</span>, <span class="tok-num">4</span>], [<span class="tok-var">$none</span>, <span class="tok-id">LastInsertId</span>::<span class="tok-id">of</span>(<span class="tok-var">$native</span>)]);</span>
+<span class="src-line" id="L71"><a class="ln" href="#L71">71</a>        } <span class="tok-kw">finally</span> {</span>
+<span class="src-line" id="L72"><a class="ln" href="#L72">72</a>            <span class="tok-var">$native</span>-&gt;<span class="tok-id">close</span>();</span>
+<span class="src-line" id="L73"><a class="ln" href="#L73">73</a>        }</span>
+<span class="src-line" id="L74"><a class="ln" href="#L74">74</a>    }</span>
+<span class="src-line" id="L75"><a class="ln" href="#L75">75</a>}</span>
+<span class="src-line" id="L76"><a class="ln" href="#L76">76</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
