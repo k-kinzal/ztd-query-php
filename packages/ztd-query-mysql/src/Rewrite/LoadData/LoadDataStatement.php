@@ -43,7 +43,7 @@ final class LoadDataStatement
         }
         $this->load = $load;
         if (!$this->has('opt_local')) {
-            throw new UnsupportedSqlException($sql, self::SERVER_FILE);
+            throw UnsupportedSqlException::notSimulated($sql, self::SERVER_FILE);
         }
     }
 

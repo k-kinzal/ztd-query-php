@@ -256,6 +256,7 @@ final class MySqlRewriterTest extends TestCase
             self::fail('A LOAD DATA without LOCAL was simulated.');
         } catch (UnsupportedSqlException $refusal) {
             self::assertSame('LOAD DATA without LOCAL cannot be simulated', $refusal->getCategory());
+            self::assertTrue($refusal->isNotSimulated());
         }
     }
 

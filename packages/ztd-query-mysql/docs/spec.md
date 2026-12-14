@@ -178,7 +178,8 @@ as if `IGNORE` were given, because it cannot stop the client sending the rest of
 Without `LOCAL`, MySQL reads the file on the server host, only where `secure_file_priv` allows the path and the
 account has the `FILE` privilege, and refuses the statement otherwise. ZTD never reads the server's file, so it cannot
 reproduce the load: the statement is refused as unsupported, with the category `LOAD DATA without LOCAL cannot be
-simulated`, before its table is looked up, so a table the session does not know is not reported as unknown.
+simulated`, for which `isNotSimulated()` answers true, before its table is looked up, so a table the session does
+not know is not reported as unknown.
 
 **Supported Syntax (with `LOCAL`):**
 - `LOAD DATA LOCAL INFILE '...' INTO TABLE ...` - Tab-separated fields and newline-terminated lines by default

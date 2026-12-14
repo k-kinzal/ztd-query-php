@@ -288,12 +288,10 @@ final class BehaviorTarget implements ConnectionInterface
 
     /**
      * Answers whether ZTD refused a statement it never simulates, whatever the statement says.
-     * PR #1611 refuses LOAD DATA without LOCAL, which reads a file on the server, under its own category; until that
-     * refusal is made by UnsupportedSqlException::notSimulated(), its category is recognized here, in this one place.
      */
     public function isNotSimulated(UnsupportedSqlException $refusal): bool
     {
-        return $refusal->isNotSimulated() || $refusal->getCategory() === 'LOAD DATA without LOCAL cannot be simulated';
+        return $refusal->isNotSimulated();
     }
 
     /**
