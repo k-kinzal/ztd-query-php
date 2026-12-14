@@ -8,10 +8,14 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Platform\MySql\Statement;
 use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\TableAlreadyExistsException;
+use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\StatementRewriter;
 use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
@@ -250,6 +254,31 @@ final class StatementRewriterTest extends TestCase
         self::assertStringEndsWith('SELECT `id` AS `id` FROM `users` ORDER BY `users`.`id`', $plan->sql());
     }
 
+    #[TestWith(['8.0.44', 'OK'])]
+    #[TestWith(['9.1.0', "1824 Failed to open the referenced table 'nope'"])]
+    public function testDdlChecksACreateTableAsTheServerReleaseDoesBeforeItPlansIt(string $version, string $expected): void
+    {
+        $analyzer = new MySqlStatementAnalyzer($version);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter($analyzer, new MySqlQueryGuard($analyzer), new MySqlMutationResolver($store, $registry, $analyzer), $registry, $store, new ViewDefinitionSet(), new ShadowIdentityAllocator(), new MySqlCastRenderer());
+        $context = (new SessionCatalog($analyzer, $registry, $store, new ViewDefinitionSet()))->context();
+        $sql = 'CREATE TABLE t (a INT REFERENCES nope (id))';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        try {
+            $plan = $rewriter->ddl($statement, new StatementValidator(), $context, $sql, $sql);
+            self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
+            $outcome = 'OK';
+        } catch (InvalidStatementException $refusal) {
+            $error = $refusal->databaseError();
+            $outcome = $error === null ? $refusal->getReason() : $error->driverErrorCode . ' ' . $error->message;
+        }
+
+        self::assertSame($expected, $outcome);
+    }
+
     #[TestWith(['8.0.44', 'unknown_column', "Key column 'x' doesn't exist in table."])]
     #[TestWith(['8.4.7', 'unknown_column', "Key column 'x' doesn't exist in table."])]
     #[TestWith(['8.1.0', 'no_visible_column', 'A table must have at least one visible column.'])]
@@ -278,6 +307,77 @@ final class StatementRewriterTest extends TestCase
         $this->expectExceptionObject(new InvalidStatementException($sql, $reason, $message));
 
         $rewriter->rewriteStatement($sql, $sql);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function providerCreateTable(): iterable
+    {
+        $statements = [
+            ['CREATE TABLE _sqlfaker_identifier ( FOREIGN KEY ( _sqlfaker_identifier ) REFERENCES _sqlfaker_identifier ON DELETE RESTRICT )', "unknown_column Key column '_sqlfaker_identifier' doesn't exist in table.", '4028 A table must have at least one visible column.'],
+            ['CREATE TABLE t (a INT, KEY k (a), KEY k (x))', "1061 Duplicate key name 'k'", "1061 Duplicate key name 'k'"],
+            ['CREATE TABLE t (a INT, b INT, CONSTRAINT k FOREIGN KEY (a) REFERENCES items (id), CONSTRAINT k2 FOREIGN KEY (a) REFERENCES items (id), KEY k2 (b))', "1061 Duplicate key name 'k2'", "1061 Duplicate key name 'k2'"],
+            ['CREATE TABLE t (a INT, FOREIGN KEY (a) REFERENCES items)', "1239 Incorrect foreign key definition for 'foreign key without name': Key reference and table reference don't match", 'OK'],
+            ['CREATE TABLE t (a INT REFERENCES nope (id))', 'OK', "1824 Failed to open the referenced table 'nope'"],
+            ['CREATE TABLE t (a INT, CHECK (x > 0), b INT CHECK (a > 0))', "3813 Column check constraint 't_chk_2' references other column.", "3813 Column check constraint 't_chk_2' references other column."],
+            ['CREATE TABLE t (a INT, CONSTRAINT c CHECK (a > 0), CONSTRAINT c CHECK (a > 1), b INT AS (x))', "3822 Duplicate check constraint name 'c'.", "3822 Duplicate check constraint name 'c'."],
+            ['CREATE TABLE IF NOT EXISTS items (a INT, KEY k (a), KEY k (a))', 'OK', 'OK'],
+            ['CREATE TABLE IF NOT EXISTS items (a INT, CHECK (x > 0))', "3820 Check constraint 'items_chk_1' refers to non-existing column 'x'.", "3820 Check constraint 'items_chk_1' refers to non-existing column 'x'."],
+        ];
+        foreach ($statements as [$sql, $late, $early]) {
+            foreach (['8.0.44' => $late, '8.4.7' => $late, '9.1.0' => $early] as $version => $expected) {
+                yield "{$version}: {$sql}" => [$version, $sql, $expected];
+            }
+        }
+    }
+
+    #[DataProvider('providerCreateTable')]
+    public function testRewriteStatementRefusesACreateTableAtTheErrorTheServerReleaseReportsFirst(string $version, string $sql, string $expected): void
+    {
+        $analyzer = new MySqlStatementAnalyzer($version);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INTEGER PRIMARY KEY NOT NULL, value INTEGER, label VARCHAR(80))');
+        self::assertNotNull($definition);
+        $registry->register('items', $definition);
+        $rewriter = new StatementRewriter($analyzer, new MySqlQueryGuard($analyzer), new MySqlMutationResolver($store, $registry, $analyzer), $registry, $store, new ViewDefinitionSet(), new ShadowIdentityAllocator(), new MySqlCastRenderer());
+
+        try {
+            $rewriter->rewriteStatement($sql, $sql);
+            $outcome = 'OK';
+        } catch (InvalidStatementException $refusal) {
+            $error = $refusal->databaseError();
+            $outcome = $error === null ? $refusal->getReason() . ' ' . substr($refusal->getMessage(), strlen('ZTD Invalid Statement: ')) : $error->driverErrorCode . ' ' . $error->message;
+        } catch (UnsupportedSqlException) {
+            $outcome = 'unsupported';
+        } catch (RuntimeException $refusal) {
+            $outcome = $refusal instanceof TableAlreadyExistsException ? 'exists' : $refusal::class;
+        }
+
+        self::assertSame($expected, $outcome);
+    }
+
+    /**
+     * @param list<string>|null $columns
+     */
+    #[TestWith(['CREATE TABLE t (a INT) AS SELECT 1 AS a, items.* FROM items', ['a', 'id', 'value']])]
+    #[TestWith(['CREATE TABLE t AS SELECT 1', ['1']])]
+    #[TestWith(['CREATE TABLE t (a INT)', null])]
+    public function testQueryColumnsAnswersTheColumnsOfTheQueryOfCreateTableAsSelect(string $sql, ?array $columns): void
+    {
+        $analyzer = new MySqlStatementAnalyzer('8.4.7');
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE items (id INT PRIMARY KEY, value INT)');
+        self::assertNotNull($definition);
+        $registry->register('items', $definition);
+        $rewriter = new StatementRewriter($analyzer, new MySqlQueryGuard($analyzer), new MySqlMutationResolver($store, $registry, $analyzer), $registry, $store, new ViewDefinitionSet(), new ShadowIdentityAllocator(), new MySqlCastRenderer());
+        $context = (new SessionCatalog($analyzer, $registry, $store, new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        self::assertSame($columns, $rewriter->queryColumns($statement, $context));
     }
 
     public function testShadowed(): void

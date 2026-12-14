@@ -245,6 +245,69 @@ ZTD manages DDL virtually within SchemaRegistry. Physical database schema is nev
 - `CREATE TABLE ... AS SELECT ...` - Create from query result
 - `CREATE TEMPORARY TABLE ...` - Temporary table (treated as a normal table, except that `DROP TEMPORARY TABLE` drops only temporary tables)
 
+**Checks:**
+
+ZTD never sends a `CREATE TABLE` to MySQL. It refuses a statement MySQL would refuse, and reports the error MySQL
+reports first. The refusal is an `InvalidStatementException` that carries MySQL's SQLSTATE, error code and message.
+Two errors use the reasons ZTD gives them for any other statement instead: a column the table lacks
+(`unknown_column`) and a column declared twice (`duplicate_column`). MySQL 8.0.44, 8.4.7 and 9.1.0 check a statement
+that declares its columns in this order:
+
+1. `CHECK` constraints. First, one declared with a column that names another column: `Column check constraint
+   '<name>' references other column.` (error 3813). Then, one naming a column the table lacks: `Check constraint
+   '<name>' refers to non-existing column '<column>'.` (error 3820). Unnamed constraints are named
+   `<table>_chk_<n>`, in declaration order.
+2. A table that already exists. MySQL looks no further: it refuses the statement (`TableAlreadyExistsException`,
+   error 1050), or with `IF NOT EXISTS` does nothing, whatever else is wrong with the statement.
+3. A column declared twice (`duplicate_column`, error 1060).
+4. The keys, one at a time in declaration order, including the `PRIMARY KEY` and `UNIQUE` attributes of columns.
+   For each key, MySQL refuses:
+   1. a second primary key: `Multiple primary key defined` (error 1068);
+   2. a key named `PRIMARY` that is not the primary key: `Incorrect index name '<name>'` (error 1280);
+   3. a name an earlier key has: `Duplicate key name '<name>'` (error 1061);
+   4. a column the table lacks (`unknown_column`, error 1072), or a column named twice in the key: `Duplicate column
+      name '<column>'` (error 1060), checked in the order the key names its columns.
+
+   A key without a name takes the name of its first column, with the first suffix `_2`, `_3`, ... that no earlier
+   key has. A later key that gives itself that name is refused. A functional key without a name takes no name a
+   later key could repeat. A foreign key brings an index, named by its `CONSTRAINT` name, else by its index name,
+   else after its first column. MySQL drops that index when a key declared before it, or a later key that is not
+   such an index, begins with its columns; of two such indexes, it keeps the longer one, or else the later one.
+5. The foreign keys, one at a time in declaration order. For each, MySQL refuses:
+   1. a foreign key of a temporary table: `Cannot add foreign key constraint` (error 1215);
+   2. a foreign key that does not reference as many columns as it has: `Incorrect foreign key definition for
+      '<name>': Key reference and table reference don't match` (error 1239). The name is `foreign key without
+      name` when the constraint has no name;
+   3. a constraint name an earlier foreign key has: `Duplicate foreign key constraint name '<name>'` (error 1826);
+   4. a referenced table that does not exist: `Failed to open the referenced table '<table>'` (error 1824);
+   5. a referenced column the referenced table lacks: `Failed to add the foreign key constraint. Missing column
+      '<column>' for constraint '<name>' in the referenced table '<table>'` (error 3734).
+
+   An unnamed foreign key is named `<table>_ibfk_<n>`, counting unnamed foreign keys only. A table with an engine
+   other than InnoDB (`ENGINE = MyISAM`) keeps no foreign keys, so MySQL refuses only the first two. MySQL 8.0 to
+   8.4 ignore a column's `REFERENCES` attribute and refuse a foreign key that names no referenced columns. MySQL 9.0
+   and later make a foreign key of the attribute. When a foreign key names no referenced columns, they reference
+   the primary key of the referenced table, and refuse the foreign key with error 1239 when that table has no
+   primary key, does not exist, or has a primary key with a different number of columns.
+6. A table without a visible column: `A table must have at least one visible column.` (error 4028). MySQL 8.0 and
+   8.4 check this here. MySQL 8.1 to 8.3, and 9.0 and later, check it right after the `CHECK` constraints, before
+   looking for the table.
+7. A `CHECK` constraint name declared twice, ignoring letter case: `Duplicate check constraint name '<name>'.`
+   (error 3822).
+8. A column that a generated column's expression names but the table lacks (`unknown_column`).
+
+With 8.0 and 8.4, MySQL refuses `CREATE TABLE ... (columns) AS SELECT ...` with error 4028 when all its columns are
+`INVISIBLE` and its query returns no column under another name. ZTD refuses it too. ZTD does not simulate any other
+`CREATE TABLE` that declares columns as well as a query.
+
+ZTD checks foreign keys as MySQL does with `foreign_key_checks = 1`. ZTD does not check what depends on column types
+or on the indexes of the referenced table. Such statements are accepted where MySQL refuses them with these errors:
+- the referenced columns have no index (error 1822, or 6125 in 8.4 and later);
+- referencing and referenced columns have incompatible types (error 3780);
+- a `NOT NULL` column has `ON DELETE SET NULL` (error 1830);
+- a prefix length is given for a column that is not a string (error 1089);
+- a `FULLTEXT` key is on a column that is not a string (error 1283).
+
 ### ALTER TABLE
 
 | Mode | Behavior |

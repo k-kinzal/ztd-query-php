@@ -517,6 +517,24 @@ final class TableMutationResolverTest extends TestCase
         (new TableMutationResolver(new TableDefinitionRegistry(), $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
     }
 
+    public function testResolveCreateTableIfNotExistsOfATableThatExistsLeavesItsCheckNamesUnchecked(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (a INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $sql = 'CREATE TABLE IF NOT EXISTS t (a INT, CONSTRAINT c CHECK (a > 0), CONSTRAINT c CHECK (a < 9))';
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql)->apply(new ShadowStore(), []);
+
+        self::assertSame(['a'], $registry->get('t')?->columns);
+    }
+
     public function testResolveCreateTableLikeRenamesTheCopiedChecksAfterTheNewTable(): void
     {
         $analyzer = new MySqlStatementAnalyzer();

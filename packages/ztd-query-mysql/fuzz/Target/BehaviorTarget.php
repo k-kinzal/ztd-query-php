@@ -272,7 +272,18 @@ final class BehaviorTarget implements ConnectionInterface
                 return $state . ':' . (is_scalar($code) ? (string) $code : '') . ':' . $message;
             }
         }
-        return $failure::class . ':' . $failure->getMessage();
+        return ($failure instanceof DatabaseException ? $this->reported($failure) : null) ?? $failure::class . ':' . $failure->getMessage();
+    }
+
+    /**
+     * Words a refusal ZTD made in MySQL's place as a native error it does not classify is worded: its SQLSTATE, its
+     * code and its message, or null when the refusal does not carry what MySQL reports.
+     */
+    public function reported(InvalidStatementException|DatabaseException $refusal): ?string
+    {
+        $error = $refusal->databaseError();
+
+        return $error === null ? null : $error->sqlState . ':' . (string) $error->driverErrorCode . ':' . $error->message;
     }
 
     /**

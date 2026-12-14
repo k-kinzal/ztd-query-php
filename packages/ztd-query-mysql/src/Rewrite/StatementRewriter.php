@@ -15,12 +15,12 @@ use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\CreateTableChecks;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\RemovedTables;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\ResultColumnOrigins;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionDatabase;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
-use ZtdQuery\Platform\MySql\Rewrite\Analysis\VisibleColumnRule;
 use ZtdQuery\Platform\MySql\Rewrite\LoadData\MySqlLoadDataProjector;
 use ZtdQuery\Platform\MySql\Rewrite\Projection\WriteSelect;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowCtes;
@@ -118,9 +118,7 @@ final class StatementRewriter
             return new RewritePlan($this->bound($this->read($statement), $statement), QueryKind::READ, resultColumns: (new ResultColumnOrigins($this->registry, $this->analyzer->database()))->of($statement));
         }
         if ($kind === QueryKind::DDL_SIMULATED) {
-            (new VisibleColumnRule($this->analyzer->semantics()->profile()->grammar))->assertVisibleColumn($statement, $validator->errors($statement), $this->registry, $originalSql);
-            $validator->assertValid($statement, $originalSql);
-            return $this->schemaChange($statement, $context, $stmtSql, $originalSql);
+            return $this->ddl($statement, $validator, $context, $stmtSql, $originalSql);
         }
         $validator->assertInsertable($statement, $originalSql, $catalog->knowsRelations());
         $validator->assertDeleteTargets($statement, $originalSql);
@@ -265,6 +263,21 @@ final class StatementRewriter
     }
 
     /**
+     * Checks a simulated DDL statement as MySQL does, in MySQL's order, and plans its change of the schema.
+     *
+     * @throws UnsupportedSqlException When the change cannot be simulated.
+     * @throws UnknownSchemaException When the statement names a table the session does not know.
+     * @throws InvalidStatementException When MySQL refuses the statement.
+     */
+    public function ddl(Statement $statement, StatementValidator $validator, ?AnalysisContext $context, string $stmtSql, string $originalSql): RewritePlan
+    {
+        if ((new CreateTableChecks($this->analyzer->semantics()->profile()->grammar))->assertValid($statement, $validator->errors($statement), $this->registry, $originalSql, $this->queryColumns($statement, $context))) {
+            $validator->assertValid($statement, $originalSql);
+        }
+        return $this->schemaChange($statement, $context, $stmtSql, $originalSql);
+    }
+
+    /**
      * Builds the plan of a simulated CREATE TABLE, DROP TABLE or ALTER TABLE.
      *
      * @throws UnsupportedSqlException
@@ -290,6 +303,30 @@ final class StatementRewriter
             throw new UnsupportedSqlException($originalSql, 'Unsupported ALTER TABLE operation');
         }
         return new RewritePlan($this->read($select), QueryKind::DDL_SIMULATED, $mutation, affectedRowsMode: AffectedRowsMode::None);
+    }
+
+    /**
+     * Returns the names of the columns the query of `CREATE TABLE ... AS SELECT` returns, or null when the statement
+     * has no query or the query cannot be analyzed.
+     *
+     * @return list<string>|null
+     */
+    public function queryColumns(Statement $statement, ?AnalysisContext $context): ?array
+    {
+        $query = $statement->declarations()[0]->querySpan ?? null;
+        $shape = $query === null ? null : $this->analyzer->analyze(SourceText::of($statement)->slice($query), $context)?->shape();
+        if ($shape === null || !$shape->complete) {
+            return null;
+        }
+        $names = [];
+        foreach ($shape->fields as $field) {
+            if ($field->name === null) {
+                return null;
+            }
+            $names[] = $field->name;
+        }
+
+        return $names;
     }
 
     /**

@@ -55,7 +55,8 @@ final class TableMutationResolver
     /**
      * Resolves CREATE TABLE, CREATE TABLE ... LIKE and CREATE TABLE ... AS SELECT.
      *
-     * A table without a visible column is refused before, by {@see \ZtdQuery\Platform\MySql\Rewrite\Analysis\VisibleColumnRule}.
+     * The columns, keys and constraints the statement declares are checked before, by
+     * {@see \ZtdQuery\Platform\MySql\Rewrite\Analysis\CreateTableChecks}, which leaves a table that exists to this.
      * MySQL opens the table LIKE copies before it checks that the table it creates does not exist, so a missing
      * source is reported first, whether or not the statement says IF NOT EXISTS. The table is a temporary table only
      * when the statement says TEMPORARY, also when it copies a temporary table.
@@ -63,7 +64,7 @@ final class TableMutationResolver
      * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS.
      * @throws UnsupportedSqlException When CREATE TABLE ... AS SELECT also defines columns.
      * @throws UnknownSchemaException When the table LIKE copies does not exist.
-     * @throws InvalidStatementException When two CHECK constraints share a name.
+     * @throws InvalidStatementException When two CHECK constraints of a table that does not exist share a name.
      */
     public function resolveCreateTable(Statement $statement, SchemaEffect $effect, string $sql): ShadowMutation
     {
@@ -100,7 +101,9 @@ final class TableMutationResolver
             return new CreateTableAsSelectMutation($tableName, $columns, $this->registry, new ColumnType(ColumnTypeFamily::STRING, 'VARCHAR'), $effect->conditional, $temporary);
         }
         $definition = (new MySqlSchemaParser($this->analyzer))->fromStatement($statement);
-        (new AlteredChecks(new CheckConstraints($this->analyzer)))->distinct($definition->checkConstraints ?? [], $sql);
+        if (!$this->registry->has($tableName)) {
+            (new AlteredChecks(new CheckConstraints($this->analyzer)))->distinct($definition->checkConstraints ?? [], $sql);
+        }
 
         return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $effect->conditional, $temporary);
     }
