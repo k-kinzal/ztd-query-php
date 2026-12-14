@@ -75,7 +75,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/bison-parser",
-                "reference": "370abc2592b55c7b6bf2651a3d4eab734aad737f"
+                "reference": "1e27cda55e6b03d313a11cd39f4330a2aeac4697"
             },
             "require": {
                 "php": "^8.1"
@@ -83,7 +83,7 @@
             "require-dev": {
                 "behat/behat": "^3.14",
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/php-ai-toolkit": "dev-main",
                 "phpbench/phpbench": "^1.4",
@@ -197,7 +197,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/deriver",
-                "reference": "c340b2755b4c513b732814655e63ebec84fa3e2a"
+                "reference": "8b3526dfca9e938c35921ca82d26b2cadfb5abb2"
             },
             "require": {
                 "nikic/php-parser": "^5.9",
@@ -208,7 +208,7 @@
             "require-dev": {
                 "behat/behat": "^3.14",
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/php-ai-toolkit": "dev-main",
                 "mikey179/vfsstream": "^1.6",
@@ -329,7 +329,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/lemon-parser",
-                "reference": "530cb17ea4101e446e25c61bf94c647a8979661d"
+                "reference": "616fb488ef1fba0bfdc5b5b269ef63e635b4e171"
             },
             "require": {
                 "php": "^8.1"
@@ -337,7 +337,7 @@
             "require-dev": {
                 "behat/behat": "^3.14",
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/php-ai-toolkit": "dev-main",
                 "phpbench/phpbench": "^1.4",
@@ -451,7 +451,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-catalog",
-                "reference": "60d87a4c31ec4b4d1a795787650fddfc1d9b2256"
+                "reference": "cc3968a7b1c676f1df70fbe1c019c28175d3f3f7"
             },
             "require": {
                 "ext-json": "*",
@@ -464,7 +464,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "ext-pdo": "*",
                 "ext-pdo_sqlite": "*",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
@@ -596,7 +596,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-faker",
-                "reference": "f019bd8c81d5a0b9386c6e917f4355aae140de79"
+                "reference": "3d85ada7132345b6fe2f9566cf06aab66d53f38a"
             },
             "require": {
                 "fakerphp/faker": "^1.23",
@@ -604,7 +604,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/bison-parser": "dev-main",
                 "k-kinzal/container": "dev-main",
@@ -757,7 +757,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-fixture",
-                "reference": "b8f1fe5e7b40f404a614a3199fc602618bbf5411"
+                "reference": "c882f3e237ba239ed03ff80b7ddca0a54107614e"
             },
             "require": {
                 "fakerphp/faker": "^1.23",
@@ -770,7 +770,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/container": "dev-main",
                 "k-kinzal/php-ai-toolkit": "dev-main",
@@ -905,7 +905,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-formatter",
-                "reference": "a9c6b613ddd030c4ced4cf4d3f26e7d09d066e68"
+                "reference": "7600ac5793940dd1553ae3d21ffd894d0c80fd35"
             },
             "require": {
                 "k-kinzal/sql-parser": "dev-main",
@@ -913,7 +913,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "ext-pdo_sqlite": "*",
                 "fakerphp/faker": "^1.23",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
@@ -1133,14 +1133,14 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-parser",
-                "reference": "603fa297e913f2162a18b3b7aaf3209dd63c9af1"
+                "reference": "5e1b419026b351491cc3aa616350585fa9730a94"
             },
             "require": {
                 "php": "^8.1"
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "ext-zlib": "*",
                 "fakerphp/faker": "^1.23",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
@@ -1295,14 +1295,14 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-semantics",
-                "reference": "0d06e3abfdf327a680cf2b79c9e3178ac1bc476b"
+                "reference": "e39b3eebedacd6bbe6277743205c97f64fa8eb93"
             },
             "require": {
                 "php": "^8.1"
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/php-ai-toolkit": "dev-main",
                 "phpcompatibility/php-compatibility": "^10.0.0-alpha2",
@@ -1401,7 +1401,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-semantics-mysql",
-                "reference": "15e9dea730a3d91fd50bcb84d9638a864e7499a0"
+                "reference": "007a9cd93041a03460d58850f3d7f2765edc2099"
             },
             "require": {
                 "k-kinzal/sql-parser": "dev-main",
@@ -1410,7 +1410,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "fakerphp/faker": "^1.23",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/bison-parser": "dev-main",
@@ -1550,7 +1550,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-semantics-postgres",
-                "reference": "d23a7874b9bdf98331588d2ac7c8d119bc96c640"
+                "reference": "ffd5a3c93c45fad6c8f7729c8ead409088749de1"
             },
             "require": {
                 "k-kinzal/sql-parser": "dev-main",
@@ -1559,7 +1559,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "fakerphp/faker": "^1.23",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/bison-parser": "dev-main",
@@ -1699,7 +1699,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/sql-semantics-sqlite",
-                "reference": "5d069af32f5ed8f74b69488505fcb3c639895c1f"
+                "reference": "3cb4308d0b52fc70a19882388d21a75200b045c3"
             },
             "require": {
                 "k-kinzal/sql-parser": "dev-main",
@@ -1708,7 +1708,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "fakerphp/faker": "^1.23",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/lemon-parser": "dev-main",
@@ -1844,14 +1844,14 @@
             "dist": {
                 "type": "path",
                 "url": "packages/ztd-query-core",
-                "reference": "fc03560545164ab07fa3fb69b550d7d0cf504fce"
+                "reference": "92cc5351523f7569de8f3143be397d1ffa6e5fd8"
             },
             "require": {
                 "php": "^8.1"
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/php-ai-toolkit": "dev-main",
                 "nikic/php-fuzzer": "^0.0.11",
@@ -1977,7 +1977,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/ztd-query-mysql",
-                "reference": "242f35e27c35cbb9cfebae1c6a73ccd92c3d4c6e"
+                "reference": "9cf6f05ae6a212b39a20960f95e1990ef6875ad3"
             },
             "require": {
                 "k-kinzal/sql-parser": "dev-main",
@@ -1988,7 +1988,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/container": "dev-main",
                 "k-kinzal/php-ai-toolkit": "dev-main",
@@ -2124,7 +2124,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/ztd-query-mysqli-adapter",
-                "reference": "f7fca63e2da437de6dfffae6b294e990a0962122"
+                "reference": "b01d4356ffffdc2a6f1c11ff27241775e0240e27"
             },
             "require": {
                 "ext-mysqli": "*",
@@ -2134,7 +2134,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/container": "dev-main",
                 "k-kinzal/php-ai-toolkit": "dev-main",
@@ -2255,7 +2255,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/ztd-query-pdo-adapter",
-                "reference": "dfca801de2228ba0800eec6ecf161c56d550cf8e"
+                "reference": "339d49dd8a0f3b0c8b32f44640b1ae386e1459a8"
             },
             "require": {
                 "ext-pdo": "*",
@@ -2264,7 +2264,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/container": "dev-main",
                 "k-kinzal/php-ai-toolkit": "dev-main",
@@ -2393,7 +2393,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/ztd-query-postgres",
-                "reference": "c2f9b1cb5c5c54d697927719569d80c20dc5d3c6"
+                "reference": "d9670c1bb611d04650f6cf2750d0792e5788982e"
             },
             "require": {
                 "k-kinzal/sql-parser": "dev-main",
@@ -2404,7 +2404,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/container": "dev-main",
                 "k-kinzal/php-ai-toolkit": "dev-main",
@@ -2540,7 +2540,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/ztd-query-sqlite",
-                "reference": "d10e41ebd7f92a36e239846513c1aa1017690bb8"
+                "reference": "207d268f4c9a37044effa89e3712aa4309ff65f6"
             },
             "require": {
                 "k-kinzal/sql-parser": "dev-main",
@@ -2551,7 +2551,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/php-ai-toolkit": "dev-main",
                 "k-kinzal/sql-faker": "dev-main",
@@ -3780,7 +3780,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/requirements",
-                "reference": "4e9639cda0111b7b01af8dc4bee5717e90adb560"
+                "reference": "c35c5323c11da42e8a51fde902c73e03032259bb"
             },
             "require": {
                 "ext-dom": "*",
@@ -3799,7 +3799,7 @@
             "require-dev": {
                 "behat/behat": "^3.14",
                 "brianium/paratest": "^7.3",
-                "deptrac/deptrac": "^3.0",
+                "deptrac/deptrac": "^4.0",
                 "friendsofphp/php-cs-fixer": "^3.95.25",
                 "k-kinzal/php-ai-toolkit": "dev-main",
                 "phpcompatibility/php-compatibility": "^10.0.0-alpha2",
