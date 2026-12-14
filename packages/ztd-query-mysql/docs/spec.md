@@ -77,6 +77,14 @@ SELECT 1 AS id, 'Alice' AS name
 **Unsupported Syntax:**
 - `INSERT ... PARTITION (...)` - Writing into named partitions is not simulated
 
+**AUTO_INCREMENT keys:**
+
+An `INSERT` or `REPLACE` gives an `AUTO_INCREMENT` column the key MySQL would give it, in every form: a row that leaves the column out, gives it `DEFAULT`, `NULL`, or `0` (unless `sql_mode` has `NO_AUTO_VALUE_ON_ZERO`) gets the next key. This holds when the value is only known as the statement runs, such as a parameter bound to `NULL` or `0`, an expression, or a row of `INSERT ... SELECT`.
+
+The keys the statement generated are read off the rows it produced, so after it:
+- `PDO::lastInsertId()` and `ZtdMysqli::lastInsertId()` report the key MySQL reports: the first key generated for the statement, otherwise the key of the last row it wrote, otherwise `0`. `SELECT LAST_INSERT_ID()` through `ZtdMysqli` answers the first generated key once a row was inserted with it.
+- The table's counter moves as MySQL's does: past every key a row holds, generated or given (also through a parameter or an expression), and past the keys MySQL reserved for the statement but did not use. MySQL reserves as many keys as `VALUES` lists rows, or one key for the rows of a query, then twice as many each time it needs more; so `INSERT INTO t (id, name) VALUES (7, 'a'), (NULL, 'b')` leaves the next key at 10, and an `INSERT ... SELECT` of two generated rows skips one key. A key is not reused after its row is deleted.
+
 ### REPLACE
 
 | Mode | Behavior |

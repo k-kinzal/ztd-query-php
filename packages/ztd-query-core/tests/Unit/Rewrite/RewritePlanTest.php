@@ -16,8 +16,10 @@ use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\ResultColumnOrigin;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 
 #[UsesClass(InsertMutation::class)]
+#[UsesClass(GeneratedKeys::class)]
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(ReturningProjection::class)]
 #[CoversClass(RewritePlan::class)]
@@ -46,12 +48,13 @@ final class RewritePlanTest extends TestCase
         self::assertSame([], (new RewritePlan('SELECT 1', QueryKind::READ))->resultColumns());
     }
 
-    public function testGeneratedKeyAnswersTheFirstKeyTheStatementGeneratesAndNoneByDefault(): void
+    public function testGeneratedKeysAnswersTheColumnWhoseKeysTheRowsTellAndNoneByDefault(): void
     {
-        $plan = new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKey: 7);
+        $keys = new GeneratedKeys('users', 'id');
+        $plan = new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, generatedKeys: $keys);
 
-        self::assertSame(7, $plan->generatedKey());
-        self::assertNull((new RewritePlan('SELECT 1', QueryKind::READ))->generatedKey());
+        self::assertSame($keys, $plan->generatedKeys());
+        self::assertNull((new RewritePlan('SELECT 1', QueryKind::READ))->generatedKeys()->column);
     }
 
     public function testMutationPlanWithoutMutation(): void

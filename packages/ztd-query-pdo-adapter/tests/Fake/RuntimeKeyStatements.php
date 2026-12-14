@@ -38,6 +38,9 @@ final class RuntimeKeyStatements
             'INSERT ... SELECT of a key and NULL keys' => ["INSERT INTO numbered (id, name) SELECT 7, 'a' UNION ALL SELECT NULL, 'b' UNION ALL SELECT 0, 'c'", self::PLAIN],
             'INSERT ... SELECT of NULL keys, then the rows deleted' => ["INSERT INTO numbered (id, name) SELECT NULL, 'a' UNION ALL SELECT NULL, 'b'", 'DELETE FROM numbered', self::PLAIN],
             'INSERT ... SELECT of the table' => [self::PLAIN, self::PLAIN, 'INSERT INTO numbered (id, name) SELECT NULL, name FROM numbered', self::PLAIN],
+            'NULL, a key, NULL and 0 in one statement' => ["INSERT INTO numbered (id, name) VALUES (NULL, 'a'), (5, 'b'), (NULL, 'c'), (0, 'd')", self::PLAIN],
+            'a key, then NULL, in one statement' => ["INSERT INTO numbered (id, name) VALUES (10, 'a'), (NULL, 'b')", self::PLAIN],
+            'INSERT ... SELECT of five rows without the key' => ["INSERT INTO numbered (name) SELECT 'a' UNION ALL SELECT 'b' UNION ALL SELECT 'c' UNION ALL SELECT 'd' UNION ALL SELECT 'e'", self::PLAIN],
             'an UPDATE after a parameter bound to NULL' => [[self::INSERT, [null, 'a']], "UPDATE numbered SET name = 'b'"],
         ];
     }

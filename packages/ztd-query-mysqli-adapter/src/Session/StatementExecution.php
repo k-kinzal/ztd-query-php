@@ -80,7 +80,7 @@ final class StatementExecution
         $native = mysqli_stmt_get_result($this->statement);
         $this->result = (new MysqliResultProcessor())->process($this->executor, $this->plan, $native, mysqli_stmt_affected_rows($this->statement));
         if ($this->connection !== null) {
-            LastInsertId::remember($this->connection, $this->plan, $this->executor->session()->lastInsertId());
+            LastInsertId::remember($this->connection, $this->executor->session()->generatedKey(), $this->executor->session()->lastInsertId());
         }
         if ($native instanceof mysqli_result) {
             $native->free();

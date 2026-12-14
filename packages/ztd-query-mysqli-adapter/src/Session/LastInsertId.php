@@ -6,7 +6,6 @@ namespace ZtdQuery\Adapter\Mysqli\Session;
 
 use mysqli;
 use WeakMap;
-use ZtdQuery\Rewrite\RewritePlan;
 
 /**
  * What LAST_INSERT_ID() answers on a connection whose inserts ZTD simulates.
@@ -51,11 +50,11 @@ final class LastInsertId
      * INSERT IGNORE that skipped every row, or an upsert that only updated, reports another and leaves
      * LAST_INSERT_ID() as it was.
      *
+     * @param int|null $key The first key the statement generated, read off the rows it produced, or null when it generated none
      * @param string|false $reported The insert id the session reports after the statement
      */
-    public static function remember(mysqli $connection, RewritePlan $plan, string|false $reported): void
+    public static function remember(mysqli $connection, ?int $key, string|false $reported): void
     {
-        $key = $plan->generatedKey();
         if ($key === null || $reported !== (string) $key) {
             return;
         }

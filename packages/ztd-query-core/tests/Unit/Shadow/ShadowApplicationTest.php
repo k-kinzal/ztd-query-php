@@ -25,6 +25,7 @@ use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\ReferentialIntegrityEnforcer;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\Row\RowPairing;
 use ZtdQuery\Shadow\ShadowApplication;
 use ZtdQuery\Shadow\ShadowStore;
@@ -54,6 +55,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Shadow\Row\TableTransition::class)]
 #[UsesClass(\ZtdQuery\Shadow\TableTransitions::class)]
 #[UsesClass(RowPairing::class)]
+#[UsesClass(GeneratedKeys::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(CheckConstraintEnforcer::class)]
 #[UsesClass(CheckConstraint::class)]
@@ -383,5 +385,19 @@ final class ShadowApplicationTest extends TestCase
         $impact = $application->apply($mutation, new ResultSet([['id' => 2], ['id' => 3]], []), 'INSERT');
 
         self::assertSame('2:2:id', $application->lastInsertIdOf($mutation, $impact, 2));
+    }
+
+    public function testApplyCommitsTheStateOfTheRewriterWithTheKeysTheRowsHold(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', []);
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new InsertIdRewriter(new FakeSqlRewriter($store, $registry));
+        $application = new ShadowApplication($store, new ReferentialIntegrityEnforcer($registry), $registry, $rewriter);
+        $keys = new GeneratedKeys('users', 'id', 2, [2, 3], 3);
+
+        $application->apply(new InsertMutation('users'), new ResultSet([['id' => 2], ['id' => 3]], []), 'INSERT', $keys);
+
+        self::assertSame($keys, $rewriter->committed);
     }
 }

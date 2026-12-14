@@ -6,6 +6,7 @@ namespace ZtdQuery\Rewrite;
 
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\TableDefinition;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 
 /**
  * Hands out the identity values a database would have assigned.
@@ -30,8 +31,6 @@ final class ShadowIdentityAllocator
     /** @var array<string, array<string, int>> */
     private array $projectionNextValues = [];
 
-    private ?int $firstGenerated = null;
-
     /**
      * Begin projection.
      *
@@ -39,25 +38,22 @@ final class ShadowIdentityAllocator
     public function beginProjection(): void
     {
         $this->projectionNextValues = $this->committedNextValues;
-        $this->firstGenerated = null;
     }
 
     /**
-     * Answers the first value the projection begun last handed out, or null when it handed out none.
+     * Commits the projection, and moves the next value of a column past the largest key the statement's rows hold.
      *
-     * It is the key a database reports for a statement that generated keys, as MySQL's LAST_INSERT_ID() does.
-     */
-    public function firstGenerated(): ?int
-    {
-        return $this->firstGenerated;
-    }
-
-    /**
-     * Commit projection.
+     * A key only known when the statement ran, such as one given by a parameter or generated for one bound to NULL,
+     * is not counted while the statement is rewritten, so it is counted here, from the rows the statement produced.
+     * A database whose counter does not move past a key a statement gives itself tells no keys.
      *
+     * @param GeneratedKeys $generated The keys the rows of the statement hold
      */
-    public function commitProjection(): void
+    public function commitProjection(GeneratedKeys $generated = new GeneratedKeys()): void
     {
+        if ($generated->table !== null && $generated->column !== null && $generated->largest !== null) {
+            $this->observe($generated->table, $generated->column, $generated->largest);
+        }
         $this->committedNextValues = $this->projectionNextValues;
     }
 
@@ -94,7 +90,6 @@ final class ShadowIdentityAllocator
             $next = $this->nextValue($table, $column, $strategy, $existingRows);
             $allocated[$column] = $next;
             $this->projectionNextValues[$table][$column] = $next + 1;
-            $this->firstGenerated ??= $next;
         }
 
         return $allocated;
@@ -120,7 +115,6 @@ final class ShadowIdentityAllocator
             $next = $this->nextValue($table, $column, $strategy, $existingRows);
             $this->projectionNextValues[$table][$column] = $next;
             $starts[$column] = $next;
-            $this->firstGenerated ??= $next;
         }
 
         return $starts;

@@ -11,6 +11,7 @@ use RuntimeException;
 use Tests\Fake\FakeConnection;
 use Tests\Fake\FakeSqlRewriter;
 use Tests\Fake\FakeStatement;
+use Tests\Fake\InsertIdRewriter;
 use ZtdQuery\Config\UnknownSchemaBehavior;
 use ZtdQuery\Config\UnsupportedSqlBehavior;
 use ZtdQuery\Config\ZtdConfig;
@@ -33,12 +34,14 @@ use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\RewriteRefusal;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
+use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\MutationRowIdentity;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\ReferentialIntegrityEnforcer;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\Row\RowPairing;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTransactions;
@@ -63,6 +66,7 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(ResultSet::class)]
 #[UsesClass(DatabaseException::class)]
 #[UsesClass(RewritePlan::class)]
+#[UsesClass(GeneratedKeys::class)]
 #[UsesClass(UpdateMutation::class)]
 #[UsesClass(InsertMutation::class)]
 #[UsesClass(MutationRowIdentity::class)]
@@ -600,6 +604,24 @@ final class QueryExecutorTest extends TestCase
         $result = $executor->processExecutedStatement($plan, new FakeStatement([['id' => 1]]));
 
         self::assertSame([['id' => 1]], $result->fetchAll());
+    }
+
+    public function testProcessExecutedStatementReadsTheGeneratedKeysOffTheRowsTheInsertProduced(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', []);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], [], ['id'], [], [], identityStrategies: ['id' => IdentityGenerationStrategy::MaxValue]));
+        $rewriter = new InsertIdRewriter(new FakeSqlRewriter($store, $registry));
+        $executor = \Tests\Fake\QueryExecutorBuilder::create($rewriter, $store, new ResultSelectRunner(), ZtdConfig::default(), new FakeConnection(), registry: $registry);
+        $plan = new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, new InsertMutation('users'), generatedKeys: new GeneratedKeys('users', 'id'));
+
+        $result = $executor->processExecutedStatement($plan, new FakeStatement([['id' => 7, '__ztd_generated' => 0], ['id' => 8, '__ztd_generated' => 1]]));
+
+        self::assertSame([['id' => 7], ['id' => 8]], $store->get('users'));
+        self::assertSame([['id' => 7], ['id' => 8]], $result->fetchAll());
+        self::assertSame([8, '8:2:id'], [$executor->session()->generatedKey(), $executor->session()->lastInsertId()]);
+        self::assertSame([[8], 8], [$rewriter->committed?->generated, $rewriter->committed?->largest]);
     }
 
     public function testApplyShadowWritesTheMutationAndAnswersWhatItCameTo(): void
