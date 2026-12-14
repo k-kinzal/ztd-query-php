@@ -187,7 +187,8 @@ final class BehaviorTarget implements ConnectionInterface
 
     /**
      * Compare narrowly identified domain failures; every other native error keeps its identity.
-     * Unknown ZTD rejections retain their exception class and message and cannot match native errors.
+     * A ZTD rejection that carries MySQL's error keeps that error's identity; other unknown ZTD rejections retain
+     * their exception class and message and cannot match native errors.
      */
     public function rejection(Throwable $failure): string
     {
@@ -202,6 +203,7 @@ final class BehaviorTarget implements ConnectionInterface
                 return 'missing-table';
             }
             if ($cause instanceof InvalidStatementException) {
+                $error = $cause->databaseError();
                 return match ($cause->getReason()) {
                     'unknown_table' => 'missing-table',
                     'unknown_column' => 'missing-column',
@@ -209,7 +211,7 @@ final class BehaviorTarget implements ConnectionInterface
                     'no_visible_column' => 'no-visible-column',
                     'duplicate_alias' => 'duplicate-alias',
                     'invalid_recursion' => 'invalid-recursion',
-                    default => 'invalid:' . $cause->getReason(),
+                    default => $error === null ? 'invalid:' . $cause->getReason() : $error->sqlState . ':' . ($error->driverErrorCode ?? '') . ':' . $error->message,
                 };
             }
             if ($cause instanceof UnsupportedSqlException && $this->isSyntaxError($cause->getPrevious())) {

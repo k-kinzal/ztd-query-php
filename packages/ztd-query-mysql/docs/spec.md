@@ -482,6 +482,22 @@ $pdo->exec('UPDATE users SET unknown_col = 1');
 // Throws InvalidStatementException before any DB execution
 ```
 
+#### Unknown DELETE Target
+
+A multi-table DELETE lists the tables it deletes from (`DELETE t1, t2 FROM ...`, `DELETE FROM t1, t2 USING ...`), and each must name a table of its FROM or USING clause, matched as MySQL matches it:
+
+- A table with an alias, a CTE, a derived table or a `JSON_TABLE` is named by its alias, and only by a target without a database: `DELETE o FROM users AS o`.
+- A table without an alias is named by its name, in its database: `DELETE users FROM users` and `DELETE shop.users FROM users`, with `shop` the current database.
+- Names are compared case-sensitively.
+
+ZTD refuses a target that names no table of the clause, such as `DELETE users FROM users AS u`, `DELETE x FROM users`, or a CTE the clause does not read, as MySQL does: `Unknown table 'x' in MULTI DELETE` (SQLSTATE `42S02`, error 1109). MySQL checks the targets before it opens any table, so the refusal comes before an unknown table or column of the statement, and whether the session knows the tables or not. The refusal is an `InvalidStatementException` with the reason `unknown_delete_target`, which carries the SQLSTATE and the error code, so that the PDO and mysqli adapters raise it as `PDOException` and `mysqli_sql_exception`. A target listed twice, or that names two tables, is refused with the reason `duplicate_alias`, as MySQL refuses it with error 1066.
+
+```php
+// Schema: users (id INT)
+$pdo->exec('DELETE users FROM users AS u');
+// Throws PDOException: SQLSTATE[42S02]: Base table or view not found: 1109 Unknown table 'users' in MULTI DELETE
+```
+
 #### Table/Column Already Exists
 
 | Operation | Detection | Behavior |
