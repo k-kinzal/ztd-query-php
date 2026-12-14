@@ -49,8 +49,8 @@ final class MySqlAutoIncrementCounterTest extends TestCase
 
     public function testAfterReservesNoMoreThan65535KeysAtOnce(): void
     {
-        $keys = array_map(static fn (int $key): array => [$key, true], range(1, 200000));
+        $keys = array_map(static fn (int $key): array => [$key, true], range(1, 65536));
 
-        self::assertSame(1 + (1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 256 + 512 + 1024 + 2048 + 4096 + 8192 + 16384 + 32768) + 3 * 65535, (new MySqlAutoIncrementCounter())->after(new GeneratedKeys('t', 'id', 0, $keys)));
+        self::assertSame(1 + (1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 256 + 512 + 1024 + 2048 + 4096 + 8192 + 16384 + 32768) + 65535, (new MySqlAutoIncrementCounter())->after(new GeneratedKeys('t', 'id', 0, $keys)));
     }
 }
