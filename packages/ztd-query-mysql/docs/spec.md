@@ -571,9 +571,12 @@ INSERT INTO users (id, department_id) VALUES (1, 999)
 
 | Scenario | Detection | Behavior |
 |----------|-----------|----------|
-| INSERT with NULL in NOT NULL column | ZTD | `NotNullViolationException` |
+| INSERT or REPLACE with NULL in NOT NULL column | ZTD | `NotNullViolationException`; reported as `Column '<name>' cannot be null` (SQLSTATE `23000`, error 1048) |
+| INSERT or REPLACE leaving out, or writing DEFAULT to, a NOT NULL column without a default, in strict mode | ZTD | `NotNullViolationException`; reported as `Field '<name>' doesn't have a default value` (SQLSTATE `HY000`, error 1364) |
 | UPDATE setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
 | `ON DUPLICATE KEY UPDATE` setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
+
+A NULL the statement writes is reported before a column it leaves out, as MySQL reports them. A REPLACE refused for either leaves the rows it would have replaced in place. Outside strict mode (`sql_mode` without `STRICT_TRANS_TABLES` or `STRICT_ALL_TABLES`), and for `INSERT IGNORE`, a NOT NULL column without a default that the statement leaves out holds its type's implicit default (0, the empty string, the first ENUM member, or a zero date or time).
 
 With `IGNORE`, MySQL writes the column's implicit default in place of the NULL and warns; ZTD does not model the implicit default and keeps the NULL.
 
