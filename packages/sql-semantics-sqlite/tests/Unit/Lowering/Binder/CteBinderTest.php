@@ -10,6 +10,7 @@ use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\CteBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
@@ -69,6 +70,28 @@ final class CteBinderTest extends TestCase
         $scope = CteBinder::bindWqItem($wqItem, true, new Scope(new Catalog([], ['main'], true, false, 'main')), new StatementAnalysisBuilder(), $sql);
 
         self::assertNotNull($scope->findCte('cnt'));
+    }
+
+    public function testCteNameReturnsTheUnquotedName(): void
+    {
+        $platform = Platform::shared();
+        $sql = 'WITH "c d" AS (SELECT 1) SELECT 2';
+        $wqItem = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('wqitem')[0] ?? null;
+        self::assertNotNull($wqItem);
+
+        self::assertSame('c d', CteBinder::cteName($wqItem));
+    }
+
+    public function testCteNameRefusesAZeroLengthName(): void
+    {
+        $platform = Platform::shared();
+        $sql = "WITH '' AS (SELECT 1) SELECT 2";
+        $wqItem = $platform->parser($platform->profile(null, null, ParameterStyle::Native))->parse($sql)->find('wqitem')[0] ?? null;
+        self::assertNotNull($wqItem);
+
+        $this->expectException(AnalysisException::class);
+        $this->expectExceptionMessage('zero-length name');
+        CteBinder::cteName($wqItem);
     }
 
     public function testExtractEidListNamesReturnsAliases(): void

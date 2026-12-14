@@ -17,6 +17,7 @@ use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\WithClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\Sqlite\Contract\AnalysisException;
 use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Span;
@@ -77,8 +78,7 @@ final class CteBinder
         $seen = [];
         $currentScope = $scope;
         foreach ($items as $item) {
-            $withNm = NameCodec::childNode($item, 'withnm');
-            $name = $withNm !== null ? NameCodec::extractName($withNm) : '';
+            $name = self::cteName($item);
             $key = NameCodec::normalize($name);
             $isDup = isset($seen[$key]);
             $seen[$key] = true;
@@ -126,7 +126,7 @@ final class CteBinder
         $seeded = $scope;
         foreach ($items as $item) {
             $withNm = NameCodec::childNode($item, 'withnm');
-            $name = $withNm !== null ? NameCodec::extractName($withNm) : '';
+            $name = self::cteName($item);
             $nameSpan = $withNm !== null ? NameCodec::spanOf($withNm) : NameCodec::spanOf($item);
             $colAliases = self::extractEidListNames(NameCodec::childNode($item, 'eidlist_opt'));
             $subSelect = NameCodec::childNode($item, 'select');
@@ -146,12 +146,25 @@ final class CteBinder
     }
 
     /**
+     * Extracts the name a `wqitem` gives its common table expression.
+     *
+     * SQLite accepts a zero-length CTE name (`WITH '' AS (SELECT 1) SELECT 2`), but the model names every CTE and its
+     * query scope, so such a statement is refused as NameCodec::requiredName() refuses other zero-length names.
+     *
+     * @throws AnalysisException When the CTE name is zero-length
+     */
+    public static function cteName(Node $item): string
+    {
+        return NameCodec::requiredName(NameCodec::childNode($item, 'withnm') ?? $item);
+    }
+
+    /**
      * Binds a single `wqitem` CTE definition.
      */
     public static function bindWqItem(Node $item, bool $recursive, Scope $scope, StatementAnalysisBuilder $builder, string $sql, bool $duplicate = false): Scope
     {
         $withNm = NameCodec::childNode($item, 'withnm');
-        $name = $withNm !== null ? NameCodec::extractName($withNm) : '';
+        $name = self::cteName($item);
         $nameSpan = $withNm !== null ? NameCodec::spanOf($withNm) : NameCodec::spanOf($item);
         $colAliases = self::extractEidListNames(NameCodec::childNode($item, 'eidlist_opt'));
         $subSelect = NameCodec::childNode($item, 'select');

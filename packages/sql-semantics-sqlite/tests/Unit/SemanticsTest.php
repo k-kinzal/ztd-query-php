@@ -682,6 +682,12 @@ final class SemanticsTest extends TestCase
             'added column' => ['ALTER TABLE t ADD COLUMN "" INTEGER'],
             'index' => ['CREATE INDEX "" ON t (a)'],
             'common table expression' => ['WITH ""(a) AS (SELECT 1) SELECT * FROM ""'],
+            'unreferenced common table expression' => ["WITH '' AS (SELECT 1 AS a) SELECT 2"],
+            'unreferenced bracketed common table expression' => ['WITH [] AS (SELECT 1 AS a) SELECT 2'],
+            'recursive common table expression' => ["WITH RECURSIVE '' AS (SELECT 1) SELECT 2"],
+            'later common table expression' => ["WITH c AS (VALUES (?1)), '' AS (VALUES (?1)) REPLACE INTO t VALUES (?1)"],
+            'duplicate common table expressions' => ["WITH '' AS (SELECT 1), '' AS (SELECT 2) SELECT 3"],
+            'common table expression in a view' => ["CREATE VIEW v AS WITH '' AS (SELECT 1) VALUES (1)"],
             'view column' => ['CREATE VIEW v AS SELECT 1 AS ""'],
         ];
     }
@@ -697,6 +703,14 @@ final class SemanticsTest extends TestCase
     public function testInspectAcceptsZeroLengthAliases(): void
     {
         self::assertSame(StatementKind::Select, (new Semantics())->inspect('SELECT "" FROM (SELECT 1 AS "") AS ""')->kind());
+    }
+
+    public function testInspectAcceptsZeroLengthCteColumnNames(): void
+    {
+        $statement = (new Semantics())->inspect('WITH c("") AS (SELECT 1) SELECT "" FROM c');
+
+        self::assertSame([''], array_map(static fn ($field): ?string => $field->name, $statement->ctes()[0]->shape->fields));
+        self::assertSame([ColumnResolutionKind::CommonTable], array_map(static fn ($ref): ColumnResolutionKind => $ref->resolution, $statement->columnReferences()));
     }
 
     /**
