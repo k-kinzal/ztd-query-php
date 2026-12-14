@@ -150,7 +150,7 @@
 <span class="src-line" id="L112"><a class="ln" href="#L112">112</a>        <span class="tok-kw">if</span> (<span class="tok-var">$stmt</span> === <span class="tok-id">null</span> || <span class="tok-id">in_array</span>(<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">name</span>, [<span class="tok-str">&#039;explain_stmt&#039;</span>, <span class="tok-str">&#039;describe_stmt&#039;</span>, <span class="tok-str">&#039;describe&#039;</span>], <span class="tok-id">true</span>)) {</span>
 <span class="src-line" id="L113"><a class="ln" href="#L113">113</a>            <span class="tok-kw">return</span>;</span>
 <span class="src-line" id="L114"><a class="ln" href="#L114">114</a>        }</span>
-<span class="src-line" id="L115"><a class="ln" href="#L115">115</a>        <span class="tok-kw">if</span> (<span class="tok-id">in_array</span>(<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">name</span>, [<span class="tok-str">&#039;insert_stmt&#039;</span>, <span class="tok-str">&#039;insert&#039;</span>, <span class="tok-str">&#039;replace_stmt&#039;</span>, <span class="tok-str">&#039;replace&#039;</span>, <span class="tok-str">&#039;update_stmt&#039;</span>, <span class="tok-str">&#039;update&#039;</span>, <span class="tok-str">&#039;delete_stmt&#039;</span>, <span class="tok-str">&#039;delete&#039;</span>], <span class="tok-id">true</span>) &amp;&amp; (!<span class="tok-id">in_array</span>(<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">kind</span>, [<span class="tok-id">StatementKind</span>::<span class="tok-id">Insert</span>, <span class="tok-id">StatementKind</span>::<span class="tok-id">Replace</span>, <span class="tok-id">StatementKind</span>::<span class="tok-id">Update</span>, <span class="tok-id">StatementKind</span>::<span class="tok-id">Delete</span>], <span class="tok-id">true</span>) || (<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">writeClauses</span> === [] &amp;&amp; !<span class="tok-id">self</span>::<span class="tok-id">reportsNonUpdatableTarget</span>(<span class="tok-var">$analysis</span>)))) {</span>
+<span class="src-line" id="L115"><a class="ln" href="#L115">115</a>        <span class="tok-kw">if</span> (<span class="tok-id">in_array</span>(<span class="tok-var">$stmt</span>-&gt;<span class="tok-id">name</span>, [<span class="tok-str">&#039;insert_stmt&#039;</span>, <span class="tok-str">&#039;insert&#039;</span>, <span class="tok-str">&#039;replace_stmt&#039;</span>, <span class="tok-str">&#039;replace&#039;</span>, <span class="tok-str">&#039;update_stmt&#039;</span>, <span class="tok-str">&#039;update&#039;</span>, <span class="tok-str">&#039;delete_stmt&#039;</span>, <span class="tok-str">&#039;delete&#039;</span>], <span class="tok-id">true</span>) &amp;&amp; (!<span class="tok-id">in_array</span>(<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">kind</span>, [<span class="tok-id">StatementKind</span>::<span class="tok-id">Insert</span>, <span class="tok-id">StatementKind</span>::<span class="tok-id">Replace</span>, <span class="tok-id">StatementKind</span>::<span class="tok-id">Update</span>, <span class="tok-id">StatementKind</span>::<span class="tok-id">Delete</span>], <span class="tok-id">true</span>) || (<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">writeClauses</span> === [] &amp;&amp; !<span class="tok-id">self</span>::<span class="tok-id">reportsRejectedTarget</span>(<span class="tok-var">$analysis</span>)))) {</span>
 <span class="src-line" id="L116"><a class="ln" href="#L116">116</a>            <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">RuntimeException</span>(<span class="tok-str">&#039;MySQL DML statement was not bound with write clauses.&#039;</span>);</span>
 <span class="src-line" id="L117"><a class="ln" href="#L117">117</a>        }</span>
 <span class="src-line" id="L118"><a class="ln" href="#L118">118</a>        <span class="tok-kw">if</span> (<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">kind</span> === <span class="tok-id">StatementKind</span>::<span class="tok-id">CreateTable</span> &amp;&amp; <span class="tok-var">$stmt</span>-&gt;<span class="tok-id">find</span>(<span class="tok-str">&#039;field_def&#039;</span>) !== [] &amp;&amp; (<span class="tok-id">count</span>(<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">declarations</span>) !== <span class="tok-num">1</span> || <span class="tok-var">$analysis</span>-&gt;<span class="tok-id">declarations</span>[<span class="tok-num">0</span>]-&gt;<span class="tok-id">columns</span> === [])) {</span>
@@ -169,62 +169,65 @@
 <span class="src-line" id="L131"><a class="ln" href="#L131">131</a></span>
 <span class="src-line" id="L132"><a class="ln" href="#L132">132</a>    <span class="tok-com">/**</span></span>
 <span class="src-line" id="L133"><a class="ln" href="#L133">133</a><span class="tok-com">     * Answers whether the analysis reports a target the statement cannot write, which leaves the statement without a write clause.</span></span>
-<span class="src-line" id="L134"><a class="ln" href="#L134">134</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L135"><a class="ln" href="#L135">135</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">reportsNonUpdatableTarget</span>(<span class="tok-id">StatementAnalysis</span> <span class="tok-var">$analysis</span>): <span class="tok-id">bool</span></span>
-<span class="src-line" id="L136"><a class="ln" href="#L136">136</a>    {</span>
-<span class="src-line" id="L137"><a class="ln" href="#L137">137</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">diagnostics</span> <span class="tok-kw">as</span> <span class="tok-var">$diagnostic</span>) {</span>
-<span class="src-line" id="L138"><a class="ln" href="#L138">138</a>            <span class="tok-kw">if</span> (<span class="tok-var">$diagnostic</span>-&gt;<span class="tok-id">code</span> === <span class="tok-id">DiagnosticCode</span>::<span class="tok-id">NonUpdatableTarget</span>) {</span>
-<span class="src-line" id="L139"><a class="ln" href="#L139">139</a>                <span class="tok-kw">return</span> <span class="tok-id">true</span>;</span>
-<span class="src-line" id="L140"><a class="ln" href="#L140">140</a>            }</span>
-<span class="src-line" id="L141"><a class="ln" href="#L141">141</a>        }</span>
-<span class="src-line" id="L142"><a class="ln" href="#L142">142</a></span>
-<span class="src-line" id="L143"><a class="ln" href="#L143">143</a>        <span class="tok-kw">return</span> <span class="tok-id">false</span>;</span>
-<span class="src-line" id="L144"><a class="ln" href="#L144">144</a>    }</span>
+<span class="src-line" id="L134"><a class="ln" href="#L134">134</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L135"><a class="ln" href="#L135">135</a><span class="tok-com">     * Such a target is a CTE or a derived table (`NonUpdatableTarget`), or a target of a multi-table `DELETE` that names</span></span>
+<span class="src-line" id="L136"><a class="ln" href="#L136">136</a><span class="tok-com">     * no table of its `FROM` clause (`UnknownDeleteTarget`), that is listed twice, or that names two (`DuplicateAlias`).</span></span>
+<span class="src-line" id="L137"><a class="ln" href="#L137">137</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L138"><a class="ln" href="#L138">138</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">reportsRejectedTarget</span>(<span class="tok-id">StatementAnalysis</span> <span class="tok-var">$analysis</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L139"><a class="ln" href="#L139">139</a>    {</span>
+<span class="src-line" id="L140"><a class="ln" href="#L140">140</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">diagnostics</span> <span class="tok-kw">as</span> <span class="tok-var">$diagnostic</span>) {</span>
+<span class="src-line" id="L141"><a class="ln" href="#L141">141</a>            <span class="tok-kw">if</span> (<span class="tok-id">in_array</span>(<span class="tok-var">$diagnostic</span>-&gt;<span class="tok-id">code</span>, [<span class="tok-id">DiagnosticCode</span>::<span class="tok-id">NonUpdatableTarget</span>, <span class="tok-id">DiagnosticCode</span>::<span class="tok-id">UnknownDeleteTarget</span>, <span class="tok-id">DiagnosticCode</span>::<span class="tok-id">DuplicateAlias</span>], <span class="tok-id">true</span>)) {</span>
+<span class="src-line" id="L142"><a class="ln" href="#L142">142</a>                <span class="tok-kw">return</span> <span class="tok-id">true</span>;</span>
+<span class="src-line" id="L143"><a class="ln" href="#L143">143</a>            }</span>
+<span class="src-line" id="L144"><a class="ln" href="#L144">144</a>        }</span>
 <span class="src-line" id="L145"><a class="ln" href="#L145">145</a></span>
-<span class="src-line" id="L146"><a class="ln" href="#L146">146</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L147"><a class="ln" href="#L147">147</a><span class="tok-com">     * Verifies that every table named in a FROM or JOIN item is covered by a bound table reference.</span></span>
-<span class="src-line" id="L148"><a class="ln" href="#L148">148</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L149"><a class="ln" href="#L149">149</a><span class="tok-com">     * @throws RuntimeException When a table named in a FROM or JOIN item was never bound</span></span>
-<span class="src-line" id="L150"><a class="ln" href="#L150">150</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L151"><a class="ln" href="#L151">151</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">verifyTableFactors</span>(<span class="tok-id">Node</span> <span class="tok-var">$stmt</span>, <span class="tok-id">StatementAnalysis</span> <span class="tok-var">$analysis</span>): <span class="tok-id">void</span></span>
-<span class="src-line" id="L152"><a class="ln" href="#L152">152</a>    {</span>
-<span class="src-line" id="L153"><a class="ln" href="#L153">153</a>        <span class="tok-kw">foreach</span> (<span class="tok-id">self</span>::<span class="tok-id">factorTables</span>(<span class="tok-var">$stmt</span>) <span class="tok-kw">as</span> <span class="tok-var">$ident</span>) {</span>
-<span class="src-line" id="L154"><a class="ln" href="#L154">154</a>            <span class="tok-var">$span</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">spanOf</span>(<span class="tok-var">$ident</span>);</span>
-<span class="src-line" id="L155"><a class="ln" href="#L155">155</a>            <span class="tok-var">$covered</span> = <span class="tok-id">false</span>;</span>
-<span class="src-line" id="L156"><a class="ln" href="#L156">156</a>            <span class="tok-kw">foreach</span> (<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">tableReferences</span> <span class="tok-kw">as</span> <span class="tok-var">$ref</span>) {</span>
-<span class="src-line" id="L157"><a class="ln" href="#L157">157</a>                <span class="tok-kw">if</span> (<span class="tok-var">$ref</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">start</span> &lt;= <span class="tok-var">$span</span>-&gt;<span class="tok-id">start</span> &amp;&amp; <span class="tok-var">$span</span>-&gt;<span class="tok-id">end</span> &lt;= <span class="tok-var">$ref</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">end</span>) {</span>
-<span class="src-line" id="L158"><a class="ln" href="#L158">158</a>                    <span class="tok-var">$covered</span> = <span class="tok-id">true</span>;</span>
-<span class="src-line" id="L159"><a class="ln" href="#L159">159</a>                    <span class="tok-kw">break</span>;</span>
-<span class="src-line" id="L160"><a class="ln" href="#L160">160</a>                }</span>
-<span class="src-line" id="L161"><a class="ln" href="#L161">161</a>            }</span>
-<span class="src-line" id="L162"><a class="ln" href="#L162">162</a>            <span class="tok-kw">if</span> (!<span class="tok-var">$covered</span>) {</span>
-<span class="src-line" id="L163"><a class="ln" href="#L163">163</a>                <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">RuntimeException</span>(<span class="tok-str">&#039;MySQL table in a FROM or JOIN item was not bound: &#039;</span> . <span class="tok-id">trim</span>(<span class="tok-var">$ident</span>-&gt;<span class="tok-id">toString</span>(), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>));</span>
+<span class="src-line" id="L146"><a class="ln" href="#L146">146</a>        <span class="tok-kw">return</span> <span class="tok-id">false</span>;</span>
+<span class="src-line" id="L147"><a class="ln" href="#L147">147</a>    }</span>
+<span class="src-line" id="L148"><a class="ln" href="#L148">148</a></span>
+<span class="src-line" id="L149"><a class="ln" href="#L149">149</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L150"><a class="ln" href="#L150">150</a><span class="tok-com">     * Verifies that every table named in a FROM or JOIN item is covered by a bound table reference.</span></span>
+<span class="src-line" id="L151"><a class="ln" href="#L151">151</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L152"><a class="ln" href="#L152">152</a><span class="tok-com">     * @throws RuntimeException When a table named in a FROM or JOIN item was never bound</span></span>
+<span class="src-line" id="L153"><a class="ln" href="#L153">153</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L154"><a class="ln" href="#L154">154</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">verifyTableFactors</span>(<span class="tok-id">Node</span> <span class="tok-var">$stmt</span>, <span class="tok-id">StatementAnalysis</span> <span class="tok-var">$analysis</span>): <span class="tok-id">void</span></span>
+<span class="src-line" id="L155"><a class="ln" href="#L155">155</a>    {</span>
+<span class="src-line" id="L156"><a class="ln" href="#L156">156</a>        <span class="tok-kw">foreach</span> (<span class="tok-id">self</span>::<span class="tok-id">factorTables</span>(<span class="tok-var">$stmt</span>) <span class="tok-kw">as</span> <span class="tok-var">$ident</span>) {</span>
+<span class="src-line" id="L157"><a class="ln" href="#L157">157</a>            <span class="tok-var">$span</span> = <span class="tok-id">NameCodec</span>::<span class="tok-id">spanOf</span>(<span class="tok-var">$ident</span>);</span>
+<span class="src-line" id="L158"><a class="ln" href="#L158">158</a>            <span class="tok-var">$covered</span> = <span class="tok-id">false</span>;</span>
+<span class="src-line" id="L159"><a class="ln" href="#L159">159</a>            <span class="tok-kw">foreach</span> (<span class="tok-var">$analysis</span>-&gt;<span class="tok-id">tableReferences</span> <span class="tok-kw">as</span> <span class="tok-var">$ref</span>) {</span>
+<span class="src-line" id="L160"><a class="ln" href="#L160">160</a>                <span class="tok-kw">if</span> (<span class="tok-var">$ref</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">start</span> &lt;= <span class="tok-var">$span</span>-&gt;<span class="tok-id">start</span> &amp;&amp; <span class="tok-var">$span</span>-&gt;<span class="tok-id">end</span> &lt;= <span class="tok-var">$ref</span>-&gt;<span class="tok-id">span</span>-&gt;<span class="tok-id">end</span>) {</span>
+<span class="src-line" id="L161"><a class="ln" href="#L161">161</a>                    <span class="tok-var">$covered</span> = <span class="tok-id">true</span>;</span>
+<span class="src-line" id="L162"><a class="ln" href="#L162">162</a>                    <span class="tok-kw">break</span>;</span>
+<span class="src-line" id="L163"><a class="ln" href="#L163">163</a>                }</span>
 <span class="src-line" id="L164"><a class="ln" href="#L164">164</a>            }</span>
-<span class="src-line" id="L165"><a class="ln" href="#L165">165</a>        }</span>
-<span class="src-line" id="L166"><a class="ln" href="#L166">166</a>    }</span>
-<span class="src-line" id="L167"><a class="ln" href="#L167">167</a></span>
-<span class="src-line" id="L168"><a class="ln" href="#L168">168</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L169"><a class="ln" href="#L169">169</a><span class="tok-com">     * Collects the `table_ident` nodes that name a table inside a FROM or JOIN item (`table_factor` or `single_table`).</span></span>
-<span class="src-line" id="L170"><a class="ln" href="#L170">170</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L171"><a class="ln" href="#L171">171</a><span class="tok-com">     * @return list&lt;Node&gt;</span></span>
-<span class="src-line" id="L172"><a class="ln" href="#L172">172</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L173"><a class="ln" href="#L173">173</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">factorTables</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L174"><a class="ln" href="#L174">174</a>    {</span>
-<span class="src-line" id="L175"><a class="ln" href="#L175">175</a>        <span class="tok-var">$found</span> = [];</span>
-<span class="src-line" id="L176"><a class="ln" href="#L176">176</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$node</span>-&gt;<span class="tok-id">children</span> <span class="tok-kw">as</span> <span class="tok-var">$child</span>) {</span>
-<span class="src-line" id="L177"><a class="ln" href="#L177">177</a>            <span class="tok-kw">if</span> (!<span class="tok-var">$child</span> <span class="tok-kw">instanceof</span> <span class="tok-id">Node</span>) {</span>
-<span class="src-line" id="L178"><a class="ln" href="#L178">178</a>                <span class="tok-kw">continue</span>;</span>
-<span class="src-line" id="L179"><a class="ln" href="#L179">179</a>            }</span>
-<span class="src-line" id="L180"><a class="ln" href="#L180">180</a>            <span class="tok-kw">if</span> (<span class="tok-var">$child</span>-&gt;<span class="tok-id">name</span> === <span class="tok-str">&#039;table_ident&#039;</span> &amp;&amp; <span class="tok-id">in_array</span>(<span class="tok-var">$node</span>-&gt;<span class="tok-id">name</span>, [<span class="tok-str">&#039;table_factor&#039;</span>, <span class="tok-str">&#039;single_table&#039;</span>], <span class="tok-id">true</span>)) {</span>
-<span class="src-line" id="L181"><a class="ln" href="#L181">181</a>                <span class="tok-var">$found</span>[] = <span class="tok-var">$child</span>;</span>
+<span class="src-line" id="L165"><a class="ln" href="#L165">165</a>            <span class="tok-kw">if</span> (!<span class="tok-var">$covered</span>) {</span>
+<span class="src-line" id="L166"><a class="ln" href="#L166">166</a>                <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">RuntimeException</span>(<span class="tok-str">&#039;MySQL table in a FROM or JOIN item was not bound: &#039;</span> . <span class="tok-id">trim</span>(<span class="tok-var">$ident</span>-&gt;<span class="tok-id">toString</span>(), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>));</span>
+<span class="src-line" id="L167"><a class="ln" href="#L167">167</a>            }</span>
+<span class="src-line" id="L168"><a class="ln" href="#L168">168</a>        }</span>
+<span class="src-line" id="L169"><a class="ln" href="#L169">169</a>    }</span>
+<span class="src-line" id="L170"><a class="ln" href="#L170">170</a></span>
+<span class="src-line" id="L171"><a class="ln" href="#L171">171</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L172"><a class="ln" href="#L172">172</a><span class="tok-com">     * Collects the `table_ident` nodes that name a table inside a FROM or JOIN item (`table_factor` or `single_table`).</span></span>
+<span class="src-line" id="L173"><a class="ln" href="#L173">173</a><span class="tok-com">     *</span></span>
+<span class="src-line" id="L174"><a class="ln" href="#L174">174</a><span class="tok-com">     * @return list&lt;Node&gt;</span></span>
+<span class="src-line" id="L175"><a class="ln" href="#L175">175</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L176"><a class="ln" href="#L176">176</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">factorTables</span>(<span class="tok-id">Node</span> <span class="tok-var">$node</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L177"><a class="ln" href="#L177">177</a>    {</span>
+<span class="src-line" id="L178"><a class="ln" href="#L178">178</a>        <span class="tok-var">$found</span> = [];</span>
+<span class="src-line" id="L179"><a class="ln" href="#L179">179</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$node</span>-&gt;<span class="tok-id">children</span> <span class="tok-kw">as</span> <span class="tok-var">$child</span>) {</span>
+<span class="src-line" id="L180"><a class="ln" href="#L180">180</a>            <span class="tok-kw">if</span> (!<span class="tok-var">$child</span> <span class="tok-kw">instanceof</span> <span class="tok-id">Node</span>) {</span>
+<span class="src-line" id="L181"><a class="ln" href="#L181">181</a>                <span class="tok-kw">continue</span>;</span>
 <span class="src-line" id="L182"><a class="ln" href="#L182">182</a>            }</span>
-<span class="src-line" id="L183"><a class="ln" href="#L183">183</a>            <span class="tok-id">array_push</span>(<span class="tok-var">$found</span>, ...<span class="tok-id">self</span>::<span class="tok-id">factorTables</span>(<span class="tok-var">$child</span>));</span>
-<span class="src-line" id="L184"><a class="ln" href="#L184">184</a>        }</span>
-<span class="src-line" id="L185"><a class="ln" href="#L185">185</a></span>
-<span class="src-line" id="L186"><a class="ln" href="#L186">186</a>        <span class="tok-kw">return</span> <span class="tok-var">$found</span>;</span>
-<span class="src-line" id="L187"><a class="ln" href="#L187">187</a>    }</span>
-<span class="src-line" id="L188"><a class="ln" href="#L188">188</a>}</span>
-<span class="src-line" id="L189"><a class="ln" href="#L189">189</a></span>
+<span class="src-line" id="L183"><a class="ln" href="#L183">183</a>            <span class="tok-kw">if</span> (<span class="tok-var">$child</span>-&gt;<span class="tok-id">name</span> === <span class="tok-str">&#039;table_ident&#039;</span> &amp;&amp; <span class="tok-id">in_array</span>(<span class="tok-var">$node</span>-&gt;<span class="tok-id">name</span>, [<span class="tok-str">&#039;table_factor&#039;</span>, <span class="tok-str">&#039;single_table&#039;</span>], <span class="tok-id">true</span>)) {</span>
+<span class="src-line" id="L184"><a class="ln" href="#L184">184</a>                <span class="tok-var">$found</span>[] = <span class="tok-var">$child</span>;</span>
+<span class="src-line" id="L185"><a class="ln" href="#L185">185</a>            }</span>
+<span class="src-line" id="L186"><a class="ln" href="#L186">186</a>            <span class="tok-id">array_push</span>(<span class="tok-var">$found</span>, ...<span class="tok-id">self</span>::<span class="tok-id">factorTables</span>(<span class="tok-var">$child</span>));</span>
+<span class="src-line" id="L187"><a class="ln" href="#L187">187</a>        }</span>
+<span class="src-line" id="L188"><a class="ln" href="#L188">188</a></span>
+<span class="src-line" id="L189"><a class="ln" href="#L189">189</a>        <span class="tok-kw">return</span> <span class="tok-var">$found</span>;</span>
+<span class="src-line" id="L190"><a class="ln" href="#L190">190</a>    }</span>
+<span class="src-line" id="L191"><a class="ln" href="#L191">191</a>}</span>
+<span class="src-line" id="L192"><a class="ln" href="#L192">192</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
