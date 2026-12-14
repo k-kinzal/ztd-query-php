@@ -9,12 +9,17 @@ use PDOStatement;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\ColumnMetas;
 use ZtdQuery\Adapter\Pdo\Driver\PdoConnection;
+use ZtdQuery\Adapter\Pdo\Session\MySqlColumnMeta;
 use ZtdQuery\Adapter\Pdo\Session\PreparedQuery;
 use ZtdQuery\Adapter\Pdo\Session\StatementExecution;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Platform\Sqlite\SqlitePdoResultColumnTypeResolver;
 use ZtdQuery\Platform\Sqlite\SqlitePlatform;
+use ZtdQuery\Rewrite\QueryKind;
+use ZtdQuery\Rewrite\RewritePlan;
+use ZtdQuery\Schema\ResultColumnOrigin;
 
 #[CoversClass(StatementExecution::class)]
 #[UsesClass(\ZtdQuery\Adapter\Pdo\ZtdPdoException::class)]
@@ -28,6 +33,7 @@ use ZtdQuery\Platform\Sqlite\SqlitePlatform;
 #[UsesClass(\ZtdQuery\Adapter\Pdo\Session\ParameterKind::class)]
 #[UsesClass(\ZtdQuery\Adapter\Pdo\Session\ParameterBinder::class)]
 #[UsesClass(PreparedQuery::class)]
+#[UsesClass(MySqlColumnMeta::class)]
 #[\PHPUnit\Framework\Attributes\Medium]
 #[UsesClass(\ZtdQuery\Adapter\Pdo\Session\ConnectionExecution::class)]
 final class StatementExecutionTest extends TestCase
@@ -53,6 +59,30 @@ final class StatementExecutionTest extends TestCase
         self::assertSame([['value' => 'second']], $execution->fetchAll());
         self::assertNull($execution->result());
         self::assertCount(1, $execution->resultColumns(new SqlitePdoResultColumnTypeResolver()));
+    }
+
+    public function testColumnMetaReportsWhatTheDriverReportsForAStatementZtdDidNotPrepare(): void
+    {
+        $native = new PDO('sqlite::memory:');
+        $executor = new \ZtdQuery\QueryExecutor(new PdoConnection($native), new SqlitePlatform(), ZtdConfig::default());
+        $statement = $native->query('SELECT 1 AS id');
+        self::assertNotFalse($statement);
+
+        self::assertSame($statement->getColumnMeta(0), (new StatementExecution($statement, $executor, null))->columnMeta(0));
+    }
+
+    public function testColumnMetaReportsWhatThePreparedQueryDescribesForAColumnOfASessionTable(): void
+    {
+        $executor = ColumnMetas::session();
+        $native = new PDO('sqlite::memory:');
+        $statement = $native->query('SELECT 1 AS id');
+        self::assertNotFalse($statement);
+        $query = new PreparedQuery($executor, 'SELECT id FROM meta', static fn (string $sql): PDOStatement|false => $native->prepare($sql), new MySqlColumnMeta($executor, 4));
+        $plan = new RewritePlan('SELECT id FROM meta', QueryKind::READ, resultColumns: [new ResultColumnOrigin('test', 'meta', 'id')]);
+
+        $meta = (new StatementExecution($statement, $executor, $plan, $query))->columnMeta(0);
+
+        self::assertSame(['LONG', ['not_null', 'primary_key'], 11], [$meta['native_type'] ?? null, $meta['flags'] ?? null, $meta['len'] ?? null]);
     }
 
     public function testResultUpdatesShadowAndReturnsItsResult(): void
