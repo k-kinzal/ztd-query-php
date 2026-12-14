@@ -50,21 +50,29 @@ final class UnsupportedSqlExceptionTest extends TestCase
         self::assertSame('Unsupported', $exception->getCategory());
     }
 
-    public function testOfStatementKindRefusesTheStatementForItsKind(): void
+    public function testNotSimulatedRefusesTheStatementForItsKindByDefault(): void
     {
-        $exception = UnsupportedSqlException::ofStatementKind('GRANT SELECT ON users TO admin');
+        $exception = UnsupportedSqlException::notSimulated('GRANT SELECT ON users TO admin');
 
         self::assertSame('GRANT SELECT ON users TO admin', $exception->getSql());
         self::assertSame('Statement type not supported', $exception->getCategory());
         self::assertSame('ZTD Write Protection: Statement type not supported SQL statement.', $exception->getMessage());
-        self::assertTrue($exception->refusesStatementKind());
+        self::assertTrue($exception->isNotSimulated());
     }
 
-    public function testRefusesStatementKindIsFalseForAnyOtherCategory(): void
+    public function testNotSimulatedKeepsTheCategoryGiven(): void
     {
-        self::assertFalse((new UnsupportedSqlException('SELECT 1; SELECT 2', 'Multi-statement'))->refusesStatementKind());
-        self::assertFalse((new UnsupportedSqlException('SELECT', 'Empty or unparseable'))->refusesStatementKind());
-        self::assertFalse((new UnsupportedSqlException('INSERT INTO t SELECT 1', 'Statement type not supported by transformer'))->refusesStatementKind());
-        self::assertFalse((new UnsupportedSqlException('sql'))->refusesStatementKind());
+        $exception = UnsupportedSqlException::notSimulated("LOAD DATA INFILE '/tmp/a' INTO TABLE t", 'LOAD DATA without LOCAL cannot be simulated');
+
+        self::assertSame('LOAD DATA without LOCAL cannot be simulated', $exception->getCategory());
+        self::assertTrue($exception->isNotSimulated());
+    }
+
+    public function testIsNotSimulatedIsFalseForARefusalMadeOtherwise(): void
+    {
+        self::assertFalse((new UnsupportedSqlException('SELECT 1; SELECT 2', 'Multi-statement'))->isNotSimulated());
+        self::assertFalse((new UnsupportedSqlException('SELECT', 'Empty or unparseable'))->isNotSimulated());
+        self::assertFalse((new UnsupportedSqlException('INSERT INTO t SELECT 1', 'Statement type not supported by transformer'))->isNotSimulated());
+        self::assertFalse((new UnsupportedSqlException('sql'))->isNotSimulated());
     }
 }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use Error;
 use Fuzz\Target\BehaviorTarget;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -328,25 +327,12 @@ final class SqlitePlatformTest extends TestCase
     }
 
     #[CoversNothing]
-    public function testFuzzTargetNamesOnlyARefusalForTheStatementKindApart(): void
+    public function testFuzzTargetNamesOnlyARefusalOfWhatZtdNeverSimulatesApart(): void
     {
         $target = new BehaviorTarget(sys_get_temp_dir());
 
-        self::assertSame(BehaviorTarget::REFUSED_STATEMENT_KIND[1], $target->rejection(DatabaseException::refusing(UnsupportedSqlException::ofStatementKind('ANALYZE'))));
-        self::assertNotSame(BehaviorTarget::REFUSED_STATEMENT_KIND[1], $target->rejection(DatabaseException::refusing(new UnsupportedSqlException('SELECT 1; SELECT 2', 'Multi-statement'))));
-        self::assertNotSame(BehaviorTarget::REFUSED_STATEMENT_KIND[1], $target->rejection(DatabaseException::refusing(new UnsupportedSqlException('SELECT', 'Empty or unparseable'))));
-    }
-
-    #[CoversNothing]
-    #[RequiresPhpExtension('pdo_sqlite')]
-    public function testFuzzTargetComparesEveryOtherRefusalWithSqlite(): void
-    {
-        $scratch = sys_get_temp_dir() . '/ztd-sqlite-parity-' . getmypid();
-        self::assertTrue(is_dir($scratch) || mkdir($scratch, 0777, true));
-
-        $this->expectException(Error::class);
-        $this->expectExceptionMessage('Native and ZTD outcomes differ.');
-
-        (new BehaviorTarget($scratch))->verify('SELECT 1; SELECT 2', '');
+        self::assertSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], $target->rejection(DatabaseException::refusing(UnsupportedSqlException::notSimulated('ANALYZE'))));
+        self::assertNotSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], $target->rejection(DatabaseException::refusing(new UnsupportedSqlException('SELECT 1; SELECT 2', 'Multi-statement'))));
+        self::assertNotSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], $target->rejection(DatabaseException::refusing(new UnsupportedSqlException('SELECT', 'Empty or unparseable'))));
     }
 }

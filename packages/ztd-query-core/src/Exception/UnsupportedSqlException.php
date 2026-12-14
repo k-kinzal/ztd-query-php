@@ -25,6 +25,9 @@ final class UnsupportedSqlException extends SimulationException
     /** @var string What about it ZTD cannot simulate */
     private string $category;
 
+    /** @var bool Whether ZTD refuses the statement whatever it says, as one it never simulates */
+    private bool $notSimulated = false;
+
     /**
      * @param string $sql The statement being refused, as written
      * @param string $category What about it ZTD cannot simulate
@@ -38,28 +41,33 @@ final class UnsupportedSqlException extends SimulationException
     }
 
     /**
-     * Refuses a statement of a kind ZTD does not simulate at all, such as GRANT or CREATE VIEW.
+     * Refuses a statement ZTD never simulates, whatever it says.
      *
-     * Such a statement is refused whatever it says, as opposed to a statement of a kind ZTD
-     * simulates that is written in a way ZTD cannot simulate.
+     * That is a statement of a kind ZTD does not simulate at all, such as GRANT or CREATE VIEW, or one
+     * whose effect ZTD can never work out, such as a statement reading a file on the server. It is told
+     * apart from a statement ZTD simulates that is written in a way ZTD cannot simulate.
      *
      * @param string $sql The statement being refused, as written
+     * @param string $category What about it ZTD never simulates; by default its kind, `Statement type not supported`
      *
-     * @return self The refusal, of category `Statement type not supported`
+     * @return self The refusal, for which isNotSimulated() answers true
      */
-    public static function ofStatementKind(string $sql): self
+    public static function notSimulated(string $sql, string $category = self::STATEMENT_KIND): self
     {
-        return new self($sql, self::STATEMENT_KIND);
+        $refusal = new self($sql, $category);
+        $refusal->notSimulated = true;
+
+        return $refusal;
     }
 
     /**
-     * Answers whether the statement is refused for its kind alone, which ZTD does not simulate at all.
+     * Answers whether the statement is refused as one ZTD never simulates, whatever it says.
      *
-     * @return bool True for a refusal made by ofStatementKind(), false for any other reason
+     * @return bool True for a refusal made by notSimulated(), false for any other reason
      */
-    public function refusesStatementKind(): bool
+    public function isNotSimulated(): bool
     {
-        return $this->category === self::STATEMENT_KIND;
+        return $this->notSimulated;
     }
 
     /**
