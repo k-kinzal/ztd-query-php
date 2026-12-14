@@ -15,6 +15,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Large;
 use PHPUnit\Framework\TestCase;
 use Testcontainers\Testcontainers;
+use Tests\Fake\MysqliTranscript;
 use ZtdQuery\Adapter\Mysqli\ZtdMysqli;
 
 #[CoversNothing]
@@ -78,9 +79,6 @@ final class MysqliTemporaryTableTest extends TestCase
     }
 
     /**
-     * Sequences that use a temporary table of the name of another table. Each starts from the base table `users`
-     * holding (1, 'a') and (2, 'b').
-     *
      * @return iterable<string, array{list<string>}>
      */
     public static function providerHidingSequences(): iterable
@@ -276,51 +274,15 @@ final class MysqliTemporaryTableTest extends TestCase
 
     /**
      * @param list<string> $statements
+     *
+     * @throws JsonException
      */
     #[DataProvider('providerHidingSequences')]
     public function testTemporaryTableHidesTheTableOfItsNameAsMySqlDoes(array $statements): void
     {
-        $endpoint = Testcontainers::run(MySqlRelease::fromEnvironment())->getData(Endpoint::class);
+        $native = MysqliTranscript::of($statements, false);
 
-        self::assertSame(self::transcript($endpoint, $statements, false), self::transcript($endpoint, $statements, true));
-    }
-
-    /**
-     * Runs the statements in a database of their own, natively or through ZTD, and returns what each returned: its
-     * rows, `ok`, or the error code MySQL reports.
-     *
-     * @param list<string> $statements
-     *
-     * @return list<string>
-     *
-     * @throws JsonException
-     */
-    private static function transcript(Endpoint $endpoint, array $statements, bool $ztd): array
-    {
-        $database = 'ztd_hide_' . bin2hex(random_bytes(4));
-        $raw = new mysqli($endpoint->host, $endpoint->username, $endpoint->password, null, $endpoint->port);
-        $raw->query("CREATE DATABASE `{$database}`");
-        $raw->select_db($database);
-        try {
-            $raw->query('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
-            $connection = $ztd ? ZtdMysqli::fromMysqli($raw) : $raw;
-            $connection->query("INSERT INTO users VALUES (1, 'a'), (2, 'b')");
-            $transcript = [];
-            foreach ($statements as $sql) {
-                try {
-                    $result = $connection->query($sql);
-                    $outcome = $result instanceof mysqli_result ? json_encode($result->fetch_all(), JSON_THROW_ON_ERROR) : 'ok';
-                } catch (mysqli_sql_exception $exception) {
-                    $outcome = 'error ' . $exception->getCode();
-                }
-                $transcript[] = "{$sql} => {$outcome}";
-            }
-
-            return $transcript;
-        } finally {
-            $raw->query("DROP DATABASE `{$database}`");
-            $raw->close();
-        }
+        self::assertSame($native, MysqliTranscript::of($statements, true));
     }
 
     /**
