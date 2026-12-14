@@ -29,6 +29,14 @@ final class MysqliLastInsertIdTest extends TestCase
             'INSERT ... SELECT' => ["INSERT INTO numbered (name) VALUES ('a'), ('b')", 'INSERT INTO numbered (name) SELECT name FROM numbered'],
             'a table without AUTO_INCREMENT' => ["INSERT INTO keyed VALUES (5, 'a')"],
             'a table without AUTO_INCREMENT after a generated key' => ["INSERT INTO numbered (name) VALUES ('a')", "INSERT INTO keyed VALUES (5, 'a')"],
+            'an explicit key, then a generated one, in one statement' => ["INSERT INTO numbered (id, name) VALUES (10, 'a'), (DEFAULT, 'b')"],
+            'keys generated for NULL' => ["INSERT INTO numbered (id, name) VALUES (NULL, 'a'), (NULL, 'b')"],
+            'a generated key, then an explicit one, in one statement' => ["INSERT INTO numbered (id, name) VALUES (DEFAULT, 'a'), (10, 'b')"],
+            'ON DUPLICATE KEY UPDATE that inserts' => ["INSERT INTO numbered (name, code) VALUES ('a', 1)", "INSERT INTO numbered (name, code) VALUES ('b', 2) ON DUPLICATE KEY UPDATE name = 'c'"],
+            'ON DUPLICATE KEY UPDATE that updates' => ["INSERT INTO numbered (name, code) VALUES ('a', 1)", "INSERT INTO numbered (name, code) VALUES ('b', 1) ON DUPLICATE KEY UPDATE name = 'c'"],
+            'INSERT IGNORE that skips the first row' => ["INSERT INTO numbered (name, code) VALUES ('a', 1)", "INSERT IGNORE INTO numbered (name, code) VALUES ('b', 1), ('c', 2)"],
+            'INSERT IGNORE that skips every row' => ["INSERT INTO numbered (name, code) VALUES ('a', 1)", "INSERT IGNORE INTO numbered (name, code) VALUES ('b', 1)"],
+            'REPLACE of a row' => ["INSERT INTO numbered (name, code) VALUES ('a', 1)", "REPLACE INTO numbered (name, code) VALUES ('b', 1)"],
         ];
         foreach (['constructor', 'fromMysqli'] as $construction) {
             foreach ($cases as $case => $statements) {

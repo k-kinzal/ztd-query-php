@@ -11,6 +11,7 @@ use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Shadow\Mutation\InsertIdDialect;
 use ZtdQuery\Shadow\Mutation\MutationImpact;
 use ZtdQuery\Shadow\Mutation\Row\ResultSetMutation;
 use ZtdQuery\Shadow\Mutation\RowCheckedMutation;
@@ -127,14 +128,20 @@ final class ShadowApplication
      * A table says which column a database numbers; where it says nothing and
      * the key is one column, that column is what a database would have
      * numbered. Only the last row counts, which is what lastInsertId() means.
+     * A rewriter with its own rule for the identity, an InsertIdDialect, is
+     * asked instead.
      *
      * @param ShadowMutation $mutation Mutation that was written
      * @param MutationImpact $impact What it came to
+     * @param int|null $generatedKey The first key the statement generated, as its rewrite plan tells it
      *
      * @return string|null The identity, or null when nothing was inserted or nothing was numbered
      */
-    public function lastInsertIdOf(ShadowMutation $mutation, MutationImpact $impact): ?string
+    public function lastInsertIdOf(ShadowMutation $mutation, MutationImpact $impact, ?int $generatedKey = null): ?string
     {
+        if ($this->rewriter instanceof InsertIdDialect) {
+            return $this->rewriter->insertIdOf($generatedKey, $impact, $this->registry->get($mutation->tableName()));
+        }
         if (!$impact->isInsertLike()) {
             return null;
         }

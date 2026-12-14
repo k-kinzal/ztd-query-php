@@ -40,7 +40,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ matrix.php }}
           extensions: dom, filter, hash, iconv, json, libxml, mbstring, pcntl, pcre, pdo, phar, reflection, simplexml, spl, tokenizer, xml, xmlwriter, zlib
@@ -76,7 +76,7 @@ jobs:
           # The PR merge commit has the base commit as its first parent.
           fetch-depth: 2
       - name: Set up PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
           extensions: dom, mbstring, xml, xmlwriter
@@ -96,11 +96,13 @@ jobs:
           cmp requirements-snapshot.json /tmp/current-snapshot.json
       - name: Enforce coverage of changed source units
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git cat-file -e "${BASE_SHA}^{commit}"
-          snapshot="$BASE_SHA:packages/bison-parser/requirements-snapshot.json"
+          # The merge commit's first parent is the base this checkout merged.
+          # The event payload can name an older base when main moves while the
+          # job is queued, and a depth-2 fetch does not contain that commit.
+          base_sha="$(git rev-parse HEAD^1)"
+          git cat-file -e "${base_sha}^{commit}"
+          snapshot="$base_sha:packages/bison-parser/requirements-snapshot.json"
           if git cat-file -e "$snapshot" 2>/dev/null; then
             git show "$snapshot" > /tmp/base-snapshot.json
             php ../requirements/bin/requirements coverage --snapshot /tmp/base-snapshot.json --min-diff-coverage 100
@@ -110,7 +112,7 @@ jobs:
       - name: Verify the traced specifications
         run: php ../requirements/bin/requirements spec --strict --json > requirements-results.json
       - name: Upload requirements results
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: bison-requirements-results
@@ -125,7 +127,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
           extensions: dom, filter, hash, iconv, json, libxml, mbstring, pcntl, pcre, pdo, phar, reflection, simplexml, spl, tokenizer, xml, xmlwriter, zlib
@@ -164,7 +166,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
           extensions: dom, filter, hash, iconv, json, libxml, mbstring, pcntl, pcre, pdo, phar, reflection, simplexml, spl, tokenizer, xml, xmlwriter, zlib
@@ -186,7 +188,7 @@ jobs:
           composer run-script --timeout=1200 bench -- --dump-file=build/phpbench/results.xml | tee build/phpbench/report.txt
       - name: Upload benchmark measurements
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bison-parser-phpbench
           path: packages/bison-parser/build/phpbench/
