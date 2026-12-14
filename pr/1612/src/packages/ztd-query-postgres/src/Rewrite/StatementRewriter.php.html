@@ -130,7 +130,7 @@
 <span class="src-line" id="L91" data-diff="same"><a class="ln" href="#L91">91</a>            }</span>
 <span class="src-line" id="L92" data-diff="same"><a class="ln" href="#L92">92</a></span>
 <span class="src-line" data-diff="removed"><span class="ln">93</span>            <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">UnsupportedSqlException</span>(<span class="tok-var">$originalSql</span>, <span class="tok-str">&#039;Statement type not supported&#039;</span>);</span>
-<span class="src-line" id="L93" data-diff="added"><a class="ln" href="#L93">93</a>            <span class="tok-kw">throw</span> <span class="tok-id">UnsupportedSqlException</span>::<span class="tok-id">ofStatementKind</span>(<span class="tok-var">$originalSql</span>);</span>
+<span class="src-line" id="L93" data-diff="added"><a class="ln" href="#L93">93</a>            <span class="tok-kw">throw</span> <span class="tok-id">UnsupportedSqlException</span>::<span class="tok-id">notSimulated</span>(<span class="tok-var">$originalSql</span>);</span>
 <span class="src-line" id="L94" data-diff="same"><a class="ln" href="#L94">94</a>        }</span>
 <span class="src-line" id="L95" data-diff="same"><a class="ln" href="#L95">95</a>        <span class="tok-kw">if</span> (<span class="tok-var">$kind</span> === <span class="tok-id">QueryKind</span>::<span class="tok-id">SKIPPED</span>) {</span>
 <span class="src-line" id="L96" data-diff="same"><a class="ln" href="#L96">96</a>            <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-id">RewritePlan</span>(<span class="tok-var">$stmtSql</span>, <span class="tok-id">QueryKind</span>::<span class="tok-id">SKIPPED</span>);</span>
