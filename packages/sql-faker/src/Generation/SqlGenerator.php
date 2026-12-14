@@ -68,6 +68,9 @@ final class SqlGenerator
 
     /**
      * Generates once through the declared stages; candidate absence remains an error.
+     * The latest sequence and lexical output are kept on this generator, so each call generates again.
+     *
+     * @phpstan-impure
      * @template TRequiresNonEmpty of bool
      * @param GenerationPlan<TRequiresNonEmpty> $plan
      * @return (TRequiresNonEmpty is true ? non-empty-string : string)

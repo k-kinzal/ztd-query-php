@@ -100,7 +100,6 @@ final class CallEvaluationTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(7, $resolvedValue->native());
         self::assertSame(0, $e->context->bodyExpansions);
     }
@@ -160,7 +159,6 @@ final class CallEvaluationTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(7, $resolvedValue->native());
     }
     public function testDemandUsesActualBindingsBeforeSelectingAPlan(): void

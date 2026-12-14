@@ -238,7 +238,6 @@ final class SqliteIntegrationTest extends TestCase
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         self::assertNotFalse($row);
-        self::assertIsArray($row);
         self::assertSame($fixture['name'], $row['name']);
         self::assertIsFloat($fixture['price']);
         self::assertIsNumeric($row['price']);

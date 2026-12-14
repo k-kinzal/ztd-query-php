@@ -120,7 +120,7 @@ final class DdlBinder
         $span = NameCodec::spanOf($stmt);
         $select = NameCodec::childNode($stmt, 'SelectStmt');
         $querySpan = $select !== null ? NameCodec::spanOf($select) : null;
-        $bodyScope = $select !== null ? $scope->withScopeId($builder->openScope(QueryScopeKind::ViewBody, $scope->scopeId, $querySpan ?? $span)) : $scope;
+        $bodyScope = $select !== null ? $scope->withScopeId($builder->openScope(QueryScopeKind::ViewBody, $scope->scopeId, $querySpan)) : $scope;
         $shape = $select !== null ? SelectBinder::bindSelect($select, $bodyScope, $builder, $sql) : new RowShape([], false);
         $columns = self::columnsFromShape($shape, $target);
         self::checkDuplicateColumns($columns, $span, $builder);
@@ -145,7 +145,7 @@ final class DdlBinder
         $span = NameCodec::spanOf($stmt);
         $select = NameCodec::childNode($stmt, 'SelectStmt');
         $querySpan = $select !== null ? NameCodec::spanOf($select) : null;
-        $bodyScope = $select !== null ? $scope->withScopeId($builder->openScope(QueryScopeKind::ViewBody, $scope->scopeId, $querySpan ?? $span)) : $scope;
+        $bodyScope = $select !== null ? $scope->withScopeId($builder->openScope(QueryScopeKind::ViewBody, $scope->scopeId, $querySpan)) : $scope;
         $shape = $select !== null ? SelectBinder::bindSelect($select, $bodyScope, $builder, $sql) : new RowShape([], false);
         $columns = self::columnsFromShape($shape, NameCodec::childNode($stmt, 'create_mv_target') ?? $stmt);
         self::checkDuplicateColumns($columns, $span, $builder);

@@ -64,7 +64,6 @@ final class DefinitionsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(6, $resolvedValue->native());
     }
     public function testVersionInAnEvaluatorPlanKeepsAnEarlierVersionSeparate(): void
@@ -96,7 +95,6 @@ final class DefinitionsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(16, $resolvedValue->native());
     }
     public function testPostConditionInAnEvaluatorPlanKeepsTheMandatoryFirstBody(): void
@@ -128,7 +126,6 @@ final class DefinitionsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(3, $resolvedValue->native());
     }
     public function testParentsInAnEvaluatorPlanSeparatesTheFirstBodyFromLaterVersions(): void
@@ -160,7 +157,6 @@ final class DefinitionsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(3, $resolvedValue->native());
     }
     public function testPredecessorDoesNotChangeAnOrdinaryFrame(): void

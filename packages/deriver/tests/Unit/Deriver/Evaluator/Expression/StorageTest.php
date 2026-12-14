@@ -88,7 +88,6 @@ final class StorageTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(2, $resolvedValue->native());
     }
     public function testModifiedFindsEscapingLocals(): void
@@ -141,8 +140,6 @@ final class StorageTest extends TestCase
         }, []);
         self::assertCount(2, $values);
         $values = array_values($values);
-        self::assertInstanceOf(Term::class, $values[0]);
-        self::assertInstanceOf(Term::class, $values[1]);
         self::assertSame([4, 6], [$values[0]->native(), $values[1]->native()]);
     }
     public function testWritePreservesCompoundArithmetic(): void
@@ -173,7 +170,6 @@ final class StorageTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(7, $resolvedValue->native());
     }
     public function testKeySeparatesDifferentLocals(): void
@@ -286,7 +282,6 @@ final class StorageTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame([7], $resolvedValue->native());
     }
     public function testReachingKeepsTheSelectedStorageOrigin(): void

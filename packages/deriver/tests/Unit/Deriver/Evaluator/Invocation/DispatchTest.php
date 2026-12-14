@@ -86,7 +86,6 @@ final class DispatchTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame('private', $resolvedValue->native());
         self::assertArrayNotHasKey('B::name', $engine->context->bodies);
     }

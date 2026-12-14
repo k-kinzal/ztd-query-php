@@ -102,6 +102,10 @@ final class MysqliStatement implements StatementInterface
 
     /**
      * {@inheritDoc}
+     *
+     * The first call reads the result from the server and caches its metadata.
+     *
+     * @phpstan-impure
      */
     public function resultColumns(ResultColumnTypeResolver $typeResolver): array
     {

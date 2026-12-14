@@ -38,7 +38,7 @@ final class StatementText
             $start ??= $token->offset;
             $end = $token->end();
         }
-        return $start === null || $end === null ? null : new Span($start, $end);
+        return $start === null ? null : new Span($start, $end);
     }
 
     /**

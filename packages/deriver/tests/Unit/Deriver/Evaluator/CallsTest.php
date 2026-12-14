@@ -73,7 +73,6 @@ final class CallsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(3, $resolvedValue->native());
     }
     public function testCapturesReadTheCreationDefinition(): void
@@ -104,7 +103,6 @@ final class CallsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(7, $resolvedValue->native());
     }
     public function testPassThroughRecursionClosesOnlyProvenUnchangedBindings(): void
@@ -159,7 +157,6 @@ final class CallsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(4, $resolvedValue->native());
     }
     public function testSelectedEffectUpdatesOnlyAReferenceArgument(): void
@@ -190,7 +187,6 @@ final class CallsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(8, $resolvedValue->native());
         self::assertSame(['change' => 1], $e->context->bodies);
     }
@@ -222,7 +218,6 @@ final class CallsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(3, $resolvedValue->native());
     }
     public function testExpandResolvesAnAlreadySelectedTarget(): void
@@ -345,7 +340,6 @@ final class CallsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(7, $resolvedValue->native());
         self::assertArrayNotHasKey('A::change', $e->context->bodies);
     }

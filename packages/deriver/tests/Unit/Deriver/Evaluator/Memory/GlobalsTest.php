@@ -65,7 +65,6 @@ final class GlobalsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(2, $resolvedValue->native());
     }
     public function testOriginFindsScriptInitializers(): void
@@ -96,7 +95,6 @@ final class GlobalsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(3, $resolvedValue->native());
     }
     public function testDeclaresDistinguishesLocalFromGlobal(): void

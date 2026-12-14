@@ -62,7 +62,6 @@ final class MutationsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame([4, 5], $resolvedValue->native());
     }
     public function testIncrementSharesPhpStringCarrySemantics(): void
@@ -93,7 +92,6 @@ final class MutationsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(['a9', 'b0'], $resolvedValue->native());
     }
     public function testIncrementKeepsDiagnosticResultsAndTheirSource(): void
@@ -124,7 +122,6 @@ final class MutationsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         $value = $resolvedValue;
         self::assertTrue($value->native());
         self::assertSame('PHP_WARNING', $value->attributes['reason']);

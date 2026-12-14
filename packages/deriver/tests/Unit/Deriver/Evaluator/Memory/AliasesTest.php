@@ -64,7 +64,6 @@ final class AliasesTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(4, $resolvedValue->native());
     }
     public function testMapKeepsAnAliasBoundToItsCell(): void

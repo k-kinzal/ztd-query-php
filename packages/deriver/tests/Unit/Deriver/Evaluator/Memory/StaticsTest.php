@@ -90,7 +90,6 @@ final class StaticsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(2, $resolvedValue->native());
     }
     public function testInitializedPreservesUnknownHistory(): void

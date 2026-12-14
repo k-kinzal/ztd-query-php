@@ -183,9 +183,9 @@ final class ZtdPdoStatement extends NativePdoStatement
      * {@inheritDoc}
      *
      * A row ZTD buffered is shaped here for the mode it is read in; a row the
-     * driver holds is read off the driver, which shapes it itself.
+     * driver holds is read off the driver, which shapes it itself. Both
+     * paths return false when the cursor is exhausted.
      *
-     * @return mixed The next row as that mode reads it, or false where there is none
      * @visibility public
      * @example Fetch an associative row
      *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO('sqlite::memory:'));

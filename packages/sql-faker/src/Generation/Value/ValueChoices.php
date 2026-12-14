@@ -27,6 +27,9 @@ final class ValueChoices
 
     /**
      * Samples once per occurrence and domain; null retains the declared representatives.
+     * The decision is remembered here, and the decision closure can observe the first sample.
+     *
+     * @phpstan-impure
      */
     public function value(int $index, string $definition, ?ValueDomain $domain): ?string
     {

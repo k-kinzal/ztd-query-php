@@ -33,7 +33,7 @@ final class LoadRule implements RewriteRule
             foreach ($sequence->occurrences($rule) as $id) {
                 $range = $sequence->range($id);
                 $first = $range === null ? null : $sequence->terminals[$range[0]];
-                if ($range === null || $first === null || $first->name !== 'LOAD' || !$first->within('sp_proc_stmt_statement')) {
+                if ($range === null || $first->name !== 'LOAD' || !$first->within('sp_proc_stmt_statement')) {
                     continue;
                 }
                 $source = 'sql/parse_tree_nodes.cc:PT_load_table::make_cmd';

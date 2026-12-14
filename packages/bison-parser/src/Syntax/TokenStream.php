@@ -39,6 +39,7 @@ final class TokenStream
     /**
      * Consumes and answers the current token.
      *
+     * @phpstan-impure
      * @return Token The token, the end-of-file token past the end
      */
     public function next(): Token

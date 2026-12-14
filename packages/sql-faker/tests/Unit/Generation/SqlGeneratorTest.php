@@ -574,6 +574,7 @@ final class SqlGeneratorTest extends TestCase
         $first = $generator->lastSequence;
         $generator->generate(GenerationPlan::fromRule('second'));
         self::assertSame(['A'], $first?->names());
+        self::assertNotNull($generator->lastSequence);
         self::assertSame(['B'], $generator->lastSequence->names());
         self::assertSame(['observed'], $generator->lastSequence->rewrites);
         self::assertSame('second', $generator->lastSequence->productions[0]->rule);

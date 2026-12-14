@@ -25,7 +25,7 @@ final class TokenStreamTest extends TestCase
         $stream = new TokenStream([new Token(TokenKind::Word, 'a', new Location(1, 1), 'a'), new Token(TokenKind::End, '', new Location(1, 2), '')]);
 
         self::assertSame('a', $stream->peek()->text);
-        self::assertSame('a', $stream->peek()->text);
+        self::assertSame('a', $stream->next()->text);
     }
 
     public function testNext(): void

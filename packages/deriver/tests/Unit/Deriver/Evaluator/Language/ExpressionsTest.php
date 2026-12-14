@@ -64,7 +64,6 @@ final class ExpressionsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(5, $resolvedValue->native());
     }
     public function testCopyAllocatesADistinctIdentity(): void
@@ -95,7 +94,6 @@ final class ExpressionsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame(false, $resolvedValue->native());
     }
     public function testStringUsesCapturedMagicMethod(): void
@@ -126,7 +124,6 @@ final class ExpressionsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame('text', $resolvedValue->native());
     }
     public function testEnumCasesKeepsDeclarationOrder(): void
@@ -157,7 +154,6 @@ final class ExpressionsTest extends TestCase
         }, []);
         self::assertCount(1, $values);
         $resolvedValue = array_values($values)[0];
-        self::assertInstanceOf(Term::class, $resolvedValue);
         self::assertSame('B', $resolvedValue->native());
     }
 
