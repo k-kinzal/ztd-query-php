@@ -388,6 +388,24 @@ final class SemanticsTest extends TestCase
         self::assertSame([], $okInsertDefault->diagnostics());
     }
 
+    #[TestWith(['WITH `` AS (SELECT 1) SELECT 2', 1])]
+    #[TestWith(['WITH RECURSIVE `` AS (SELECT 1) SELECT 2', 1])]
+    #[TestWith(['WITH c AS (SELECT 1), `` AS (SELECT 2) SELECT * FROM c', 2])]
+    #[TestWith(['INSERT INTO t WITH `` AS (SELECT 1) SELECT 2', 1])]
+    #[TestWith(['CREATE VIEW v AS WITH `` AS (SELECT 1) SELECT 2', 1])]
+    public function testInspectAcceptsACteNamedByAZeroLengthNameAsMySqlDoes(string $sql, int $ctes): void
+    {
+        $statement = (new Semantics())->inspect($sql);
+
+        self::assertCount($ctes, $statement->ctes());
+        self::assertSame('', $statement->ctes()[$ctes - 1]->name);
+        $labels = array_values(array_map(
+            static fn ($scope): ?string => $scope->label,
+            array_filter($statement->scopes(), static fn ($scope): bool => $scope->kind === QueryScopeKind::CommonTable),
+        ));
+        self::assertSame('', $labels[$ctes - 1] ?? null);
+    }
+
     public function testAnalyzeIsolatesNonLateralDerivedTablesExcludesCteFromUpdateTargetsAndPopulatesScopeLabels(): void
     {
         $semantics = new Semantics('8.0.44');

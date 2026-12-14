@@ -143,6 +143,7 @@ $named->analyze('SELECT :id, ?')->parameters()[0]->name; // => 'id'
 - A target of a multi-table `DELETE` (`DELETE t1, t2 FROM ...`, `DELETE FROM t1, t2 USING ...`) names a table of its `FROM` or `USING` clause, as MySQL matches it: a table with an alias, a CTE, a derived table or a `JSON_TABLE` by its alias, and only by a target that names no database; a table without an alias by its name in its database, the current one when none is named. A target that names no table of the clause is reported with `DiagnosticCode::UnknownDeleteTarget`, as MySQL rejects it (error 1109, `Unknown table 'x' in MULTI DELETE`), and one listed twice or naming two tables with `DiagnosticCode::DuplicateAlias` (error 1066). Neither is a write target. A table of a subquery or a CTE the statement does not read in its `FROM` clause is not a table of the clause.
 - A column name repeated in a `CREATE TABLE`, a view, a derived table, a CTE, or an `INSERT` column list is reported with `DiagnosticCode::DuplicateColumn`. Assigning one column twice in an `UPDATE` is accepted, as MySQL does.
 - MySQL resolves a CTE only when the statement reads it, so the diagnostics inside a CTE the statement never reads are warnings.
+- A CTE may have a zero-length name (``WITH `` AS (SELECT 1) SELECT 2``), as MySQL accepts it: its `CteDefinition::$name` and the label of its `CommonTable` scope are `''`.
 
 ```php
 use SqlSemantics\Diagnostic\DiagnosticCode;

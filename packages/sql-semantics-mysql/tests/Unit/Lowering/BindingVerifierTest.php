@@ -116,6 +116,39 @@ final class BindingVerifierTest extends TestCase
         BindingVerifier::verifyScopes($analysis);
     }
 
+    public function testVerifyScopesRejectsACommonTableScopeWithoutALabel(): void
+    {
+        $analysis = new StatementAnalysis(
+            kind: StatementKind::Select,
+            span: new Span(0, 30),
+            scopes: [
+                new QueryScope(1, null, QueryScopeKind::Root, new Span(0, 30)),
+                new QueryScope(2, 1, QueryScopeKind::CommonTable, new Span(14, 22)),
+            ],
+        );
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('CommonTable scope missing label for scope id: 2');
+
+        BindingVerifier::verifyScopes($analysis);
+    }
+
+    public function testVerifyScopesAcceptsACommonTableScopeLabelledByAZeroLengthName(): void
+    {
+        $analysis = new StatementAnalysis(
+            kind: StatementKind::Select,
+            span: new Span(0, 30),
+            scopes: [
+                new QueryScope(1, null, QueryScopeKind::Root, new Span(0, 30)),
+                new QueryScope(2, 1, QueryScopeKind::CommonTable, new Span(14, 22), ''),
+            ],
+        );
+
+        BindingVerifier::verifyScopes($analysis);
+
+        self::assertSame('', $analysis->scopes[1]->label);
+    }
+
     public function testVerifyWriteTargetsRejectsCteTarget(): void
     {
         $table = new TableReference(
