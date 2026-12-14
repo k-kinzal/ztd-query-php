@@ -626,6 +626,95 @@ final class SemanticsTest extends TestCase
         self::assertSame([DiagnosticSeverity::Error], array_map(static fn ($d) => $d->severity, $read->diagnostics()));
     }
 
+    /**
+     * @param list<string> $columns
+     */
+    #[TestWith(['8.0.44', 'SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', ['v']])]
+    #[TestWith(['8.0.44', 'SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', ['v']])]
+    #[TestWith(['8.0.44', 'SELECT v FROM (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) AS d', ['v']])]
+    #[TestWith(['8.0.44', 'WITH r (v) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r', ['v']])]
+    #[TestWith(['8.0.44', 'SELECT v FROM (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS d', ['v']])]
+    #[TestWith(['8.0.44', 'SELECT x FROM (SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['8.0.44', 'SELECT x FROM (SELECT 0 IN (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['8.0.44', 'SELECT x FROM (SELECT (WITH r AS (SELECT id FROM t) SELECT id FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['8.0.44', 'SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x', ['x']])]
+    #[TestWith(['8.0.44', 'WITH d AS (SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) SELECT x FROM d', ['x']])]
+    #[TestWith(['8.0.44', 'SELECT v FROM (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) AS d', ['v']])]
+    #[TestWith(['8.0.44', 'SELECT x FROM (SELECT (WITH RECURSIVE r (n) AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT MAX(n) FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['8.0.44', 'SELECT n FROM (WITH RECURSIVE r (n) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r) AS d', ['n']])]
+    #[TestWith(['8.0.44', 'WITH RECURSIVE r (n) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r', ['n']])]
+    #[TestWith(['8.4.7', 'SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', ['v']])]
+    #[TestWith(['8.4.7', 'SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', ['v']])]
+    #[TestWith(['8.4.7', 'SELECT v FROM (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) AS d', ['v']])]
+    #[TestWith(['8.4.7', 'WITH r (v) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r', ['v']])]
+    #[TestWith(['8.4.7', 'SELECT v FROM (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS d', ['v']])]
+    #[TestWith(['8.4.7', 'SELECT x FROM (SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['8.4.7', 'SELECT x FROM (SELECT 0 IN (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['8.4.7', 'SELECT x FROM (SELECT (WITH r AS (SELECT id FROM t) SELECT id FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['8.4.7', 'SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x', ['x']])]
+    #[TestWith(['8.4.7', 'WITH d AS (SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) SELECT x FROM d', ['x']])]
+    #[TestWith(['8.4.7', 'SELECT v FROM (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) AS d', ['v']])]
+    #[TestWith(['8.4.7', 'SELECT x FROM (SELECT (WITH RECURSIVE r (n) AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT MAX(n) FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['8.4.7', 'SELECT n FROM (WITH RECURSIVE r (n) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r) AS d', ['n']])]
+    #[TestWith(['8.4.7', 'WITH RECURSIVE r (n) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r', ['n']])]
+    #[TestWith(['9.1.0', 'SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', ['v']])]
+    #[TestWith(['9.1.0', 'SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', ['v']])]
+    #[TestWith(['9.1.0', 'SELECT v FROM (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) AS d', ['v']])]
+    #[TestWith(['9.1.0', 'WITH r (v) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r', ['v']])]
+    #[TestWith(['9.1.0', 'SELECT v FROM (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS d', ['v']])]
+    #[TestWith(['9.1.0', 'SELECT x FROM (SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['9.1.0', 'SELECT x FROM (SELECT 0 IN (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['9.1.0', 'SELECT x FROM (SELECT (WITH r AS (SELECT id FROM t) SELECT id FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['9.1.0', 'SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x', ['x']])]
+    #[TestWith(['9.1.0', 'WITH d AS (SELECT (WITH r AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) SELECT v FROM r) AS x) SELECT x FROM d', ['x']])]
+    #[TestWith(['9.1.0', 'SELECT v FROM (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) AS d', ['v']])]
+    #[TestWith(['9.1.0', 'SELECT x FROM (SELECT (WITH RECURSIVE r (n) AS (SELECT v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT MAX(n) FROM r) AS x) AS d', ['x']])]
+    #[TestWith(['9.1.0', 'SELECT n FROM (WITH RECURSIVE r (n) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r) AS d', ['n']])]
+    #[TestWith(['9.1.0', 'WITH RECURSIVE r (n) AS (SELECT j.v FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r', ['n']])]
+    public function testAnalyzeBindsJsonTableInEveryQueryBlock(string $version, string $sql, array $columns): void
+    {
+        $semantics = new Semantics($version);
+        $ddl = $semantics->analyze('CREATE TABLE t (id INT PRIMARY KEY, doc JSON)');
+
+        $statement = $semantics->analyze($sql, [$ddl]);
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertSame($columns, array_map(static fn ($field) => $field->name, $statement->fields()));
+        self::assertCount(substr_count($sql, 'WITH'), $statement->withClauses());
+    }
+
+    #[TestWith(['SELECT nope FROM (SELECT j.nope FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j) AS d', 'Unknown column \'j.nope\'.'])]
+    #[TestWith(['SELECT nope FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', 'Unknown column \'nope\'.'])]
+    #[TestWith(['SELECT * FROM JSON_TABLE(\'[1]\', \'$[*]\' COLUMNS (v INT PATH \'$\', NESTED PATH \'$\' COLUMNS (v INT PATH \'$\'))) AS j', 'Duplicate column name \'v\'.'])]
+    #[TestWith(['SELECT * FROM JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j, JSON_TABLE(\'[0]\', \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', 'Not unique table/alias: \'j\'.'])]
+    #[TestWith(['SELECT t.id FROM t RIGHT JOIN JSON_TABLE(t.doc, \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j ON TRUE', 'Unknown table qualifier \'t\'.'])]
+    #[TestWith(['SELECT v FROM t, JSON_TABLE(t.doc, \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', 'Column \'v\' is ambiguous.'])]
+    public function testInspectReportsWhatMySqlRejectsInJsonTable(string $sql, string $message): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE t (id INT PRIMARY KEY, doc JSON, v INT)');
+
+        self::assertSame([$message], array_map(static fn ($d) => $d->message, $semantics->inspect($sql, [$ddl])->diagnostics()));
+    }
+
+    #[TestWith(['SELECT t.id, j.v FROM t, JSON_TABLE(t.doc, \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', 't.doc'])]
+    #[TestWith(['SELECT t.id, j.v FROM t JOIN JSON_TABLE(t.doc, \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j ON TRUE', 't.doc'])]
+    #[TestWith(['SELECT t.id, j.v FROM t LEFT JOIN JSON_TABLE(t.doc, \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j ON TRUE', 't.doc'])]
+    #[TestWith(['SELECT t.id, j.v FROM t CROSS JOIN JSON_TABLE(t.doc, \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j', 't.doc'])]
+    #[TestWith(['SELECT (SELECT j.v FROM JSON_TABLE(t.doc, \'$[*]\' COLUMNS (v INT PATH \'$\')) AS j LIMIT 1) AS x FROM t', 't.doc'])]
+    #[TestWith(['SELECT t.id, d.x FROM t JOIN LATERAL (SELECT t.id AS x) AS d ON TRUE', 't.id'])]
+    #[TestWith(['SELECT t.id, d.x FROM t LEFT JOIN LATERAL (SELECT t.id AS x) AS d ON TRUE', 't.id'])]
+    public function testAnalyzeLetsJsonTableAndLateralDerivedTablesReadTheTablesBeforeThem(string $sql, string $reference): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE t (id INT PRIMARY KEY, doc JSON, v INT)');
+
+        $statement = $semantics->analyze($sql, [$ddl]);
+
+        self::assertSame([], $statement->diagnostics());
+        self::assertContains($reference, array_map(static fn ($column) => $column->qualifier . '.' . $column->name, $statement->columnReferences()));
+    }
+
     #[TestWith(['UPDATE t JOIN o ON 1 SET v = 2'])]
     #[TestWith(['UPDATE t, o SET v = w WHERE o.t_id = t.id'])]
     public function testInspectKeepsTheUpdateClauseWhenNoAssignmentNamesATableWithKnownColumns(string $sql): void

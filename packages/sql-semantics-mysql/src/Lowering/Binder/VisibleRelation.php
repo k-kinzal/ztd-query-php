@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace SqlSemantics\Platform\MySql\Lowering\Binder;
 
+use SqlParser\Parser\Node;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\MySql\Lowering\NameCodec;
+use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
 use SqlSemantics\Schema\TableDeclaration;
 use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
@@ -97,6 +100,37 @@ final class VisibleRelation
         $complete = $columnAliases !== [] || $insertedColumns !== [] || $target->shape->complete;
 
         return new self($alias, new RowShape($fields, $complete), $target->tableRef, false, $target->tableDecl, [], true);
+    }
+
+    /**
+     * Builds the relation of `JSON_TABLE(...) AS alias` from its `columns_clause`.
+     *
+     * The relation has one column per `jt_column` that names one, in written order, with the columns of each
+     * `NESTED PATH` flattened in place. A `FOR ORDINALITY` column is a `BIGINT`, as the server reports it; a `PATH` or `EXISTS PATH` column
+     * has its declared type. Every column can be NULL (a missing path, a nested path without rows), so nullability is
+     * left unknown.
+     */
+    public static function jsonTable(string $alias, ?Node $columnsClause): self
+    {
+        $fields = [];
+        $pending = $columnsClause !== null ? [$columnsClause] : [];
+        while ($pending !== []) {
+            $item = array_pop($pending);
+            $list = $item->name === 'columns_clause' ? NameCodec::firstChild($item, ['columns_list']) : null;
+            $nested = NameCodec::firstChild($item, ['columns_clause']);
+            $ident = NameCodec::firstChild($item, ['ident']);
+            if ($list !== null) {
+                array_push($pending, ...array_reverse(NameCodec::flattenList($list, ['jt_column'])));
+            } elseif ($nested !== null) {
+                $pending[] = $nested;
+            } elseif ($ident !== null) {
+                $typeNode = NameCodec::firstChild($item, ['type']);
+                $type = TypeMapper::fromDeclaredType($typeNode !== null ? $typeNode->toString() : 'BIGINT');
+                $fields[] = new Field(NameCodec::ident($ident), NameCodec::spanOf($ident), $type, Nullability::Unknown);
+            }
+        }
+
+        return new self($alias, new RowShape($fields, $columnsClause !== null));
     }
 
     /**

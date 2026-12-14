@@ -7,6 +7,7 @@ namespace Tests\Unit\Lowering\Binder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SqlParser\Parser\Node;
 use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
@@ -174,6 +175,78 @@ final class FromBinderTest extends TestCase
         $scope = (new SelectBinder(new StatementAnalysisBuilder()))->fromBinder()->bindJsonTable($node, new Scope($platform->context($profile, null, [], true)->catalog));
 
         self::assertTrue($scope->hasLocalAlias('jt'));
+        self::assertSame(['id'], array_map(static fn ($field) => $field->name, $scope->relations[0]->shape->fields));
+        self::assertSame('unique', $scope->resolveUnqualifiedColumn('id')['status']);
+    }
+
+    public function testBindWrapperBindsTheBodyOfADerivedTableOverJsonTable(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $node = DdlBinder::findDescendant(
+            $platform->parser($profile)->parse("SELECT d.v FROM (SELECT j.v FROM JSON_TABLE('[1]', '$[*]' COLUMNS (v INT PATH '$')) AS j) AS d"),
+            ['table_factor'],
+        );
+        self::assertNotNull($node);
+        $builder = new StatementAnalysisBuilder();
+
+        $scope = (new SelectBinder($builder))->fromBinder()->bindWrapper($node, new Scope($platform->context($profile, null, [], true)->catalog), false);
+
+        self::assertSame(['d'], array_map(static fn ($relation) => $relation->alias, $scope->relations));
+        self::assertSame(['v'], array_map(static fn ($field) => $field->name, $scope->relations[0]->shape->fields));
+        self::assertSame([['j', 'v']], array_map(static fn ($column) => [$column->qualifier, $column->name], $builder->build()->columnReferences));
+    }
+
+    public function testBindRightOperandKeepsOnlyTheRightRelationsButLetsJsonTableReadTheLeftOnes(): void
+    {
+        $platform = Platform::shared();
+        $profile = new LanguageProfile(GrammarRelease::MySql8044);
+        $parser = $platform->parser($profile);
+        $t = $platform->analyzeTree($parser->parse('CREATE TABLE t (id INT PRIMARY KEY, doc JSON)'), $platform->context($profile, null, [], true));
+        $catalog = $platform->context($profile, null, $t->declarations, true)->catalog;
+        $join = DdlBinder::findDescendant($parser->parse("SELECT 1 FROM t JOIN JSON_TABLE(t.doc, '$' COLUMNS (v INT PATH '$')) AS j ON TRUE"), ['joined_table']);
+        self::assertNotNull($join);
+        $operands = array_values(array_filter($join->children, static fn ($child): bool => $child instanceof Node && $child->name === 'table_reference'));
+        $builder = new StatementAnalysisBuilder();
+        $fromBinder = (new SelectBinder($builder))->fromBinder();
+        $leftScope = $fromBinder->bindTableItem($operands[0], new Scope($catalog));
+
+        $rightOnly = $fromBinder->bindRightOperand($operands[1], new Scope($catalog), $leftScope, false);
+
+        self::assertSame(['j'], array_map(static fn ($relation) => $relation->alias, $rightOnly->relations));
+        self::assertSame([], $builder->build()->diagnostics);
+        self::assertSame([['t', 'doc']], array_map(static fn ($column) => [$column->qualifier, $column->name], $builder->build()->columnReferences));
+    }
+
+    public function testIsLateralReadsOnlyTheKeywordOfTheDerivedTableItself(): void
+    {
+        $parser = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044));
+        $derived = static function (string $sql) use ($parser): Node {
+            $node = DdlBinder::findDescendant($parser->parse($sql), ['derived_table']);
+            self::assertNotNull($node);
+
+            return $node;
+        };
+
+        self::assertTrue(FromBinder::isLateral($derived('SELECT 1 FROM t, LATERAL (SELECT t.id) AS d')));
+        self::assertFalse(FromBinder::isLateral($derived('SELECT 1 FROM (SELECT 1 FROM u, LATERAL (SELECT u.id) AS e) AS d')));
+    }
+
+    public function testLateralFactorOfFindsJsonTableAndLateralDerivedTablesOnly(): void
+    {
+        $parser = Platform::shared()->parser(new LanguageProfile(GrammarRelease::MySql8044));
+        $operand = static function (string $sql) use ($parser): Node {
+            $join = DdlBinder::findDescendant($parser->parse($sql), ['joined_table']);
+            self::assertNotNull($join);
+            $operands = array_values(array_filter($join->children, static fn ($child): bool => $child instanceof Node && $child->name === 'table_reference'));
+
+            return $operands[1];
+        };
+
+        self::assertSame('table_function', FromBinder::lateralFactorOf($operand("SELECT 1 FROM t JOIN JSON_TABLE(t.doc, '$' COLUMNS (v INT PATH '$')) AS j ON TRUE"))?->name);
+        self::assertSame('derived_table', FromBinder::lateralFactorOf($operand('SELECT 1 FROM t JOIN LATERAL (SELECT t.id) AS d ON TRUE'))?->name);
+        self::assertNull(FromBinder::lateralFactorOf($operand('SELECT 1 FROM t JOIN (SELECT 1 FROM u, LATERAL (SELECT u.id) AS e) AS d ON TRUE')));
+        self::assertNull(FromBinder::lateralFactorOf($operand('SELECT 1 FROM t JOIN u ON TRUE')));
     }
 
     public function testBindJoinedTableMarksLeftJoinRightSideNullable(): void
