@@ -392,7 +392,7 @@ class ZtdMysqli extends mysqli
     #[Override]
     public function get_charset(): ?object
     {
-        return mysqli_get_charset($this->execution->native());
+        return $this->execution->charset();
     }
 
     /**

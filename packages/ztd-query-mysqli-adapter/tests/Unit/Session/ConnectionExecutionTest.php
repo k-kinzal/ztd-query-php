@@ -55,6 +55,25 @@ final class ConnectionExecutionTest extends TestCase
         }
     }
 
+    public function testCharsetReadsTheCurrentCharacterWidthFromTheNativeConnection(): void
+    {
+        $native = MysqliServer::connect();
+        try {
+            $execution = new ConnectionExecution($native);
+            $native->set_charset('utf8mb4');
+            $utf8 = $execution->charset();
+            self::assertNotNull($utf8);
+            self::assertSame(4, get_object_vars($utf8)['max_length']);
+
+            $native->set_charset('latin1');
+            $latin = $execution->charset();
+            self::assertNotNull($latin);
+            self::assertSame(1, get_object_vars($latin)['max_length']);
+        } finally {
+            $native->close();
+        }
+    }
+
     public function testExecutorKeepsSimulatedWritesOffTheNativeConnection(): void
     {
         $container = Testcontainers::run(MySqlRelease::fromEnvironment());

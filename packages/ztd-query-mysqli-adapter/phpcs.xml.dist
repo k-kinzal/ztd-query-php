@@ -11,4 +11,10 @@
     <config name="testVersion" value="8.1-8.99"/>
 
     <rule ref="PHPCompatibility"/>
+
+    <!-- PHP 8.6 deprecates the only native descriptor that includes max_length.
+         Keep the exception local to the connection that implements get_charset(). -->
+    <rule ref="PHPCompatibility.FunctionUse.RemovedFunctions.mysqli_get_charsetDeprecated">
+        <exclude-pattern>/src/Session/ConnectionExecution\.php$</exclude-pattern>
+    </rule>
 </ruleset>

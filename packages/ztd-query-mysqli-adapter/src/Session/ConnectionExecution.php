@@ -59,6 +59,16 @@ final class ConnectionExecution
     }
 
     /**
+     * Read the full charset descriptor, including the byte width used for column metadata.
+     *
+     * The connection can be the wrapper itself, so a method call could recurse into ZtdMysqli.
+     */
+    public function charset(): ?object
+    {
+        return mysqli_get_charset($this->native());
+    }
+
+    /**
      * Return the core executor shared by statements on this connection.
      */
     public function executor(): QueryExecutor
