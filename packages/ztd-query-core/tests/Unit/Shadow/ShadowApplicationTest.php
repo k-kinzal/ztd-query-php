@@ -394,7 +394,7 @@ final class ShadowApplicationTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $rewriter = new InsertIdRewriter(new FakeSqlRewriter($store, $registry));
         $application = new ShadowApplication($store, new ReferentialIntegrityEnforcer($registry), $registry, $rewriter);
-        $keys = new GeneratedKeys('users', 'id', 2, [2, 3], 3);
+        $keys = new GeneratedKeys('users', 'id', 2, [[2, true], [3, true]]);
 
         $application->apply(new InsertMutation('users'), new ResultSet([['id' => 2], ['id' => 3]], []), 'INSERT', $keys);
 

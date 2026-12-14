@@ -33,7 +33,7 @@ final class GeneratedKeysTest extends TestCase
 
         self::assertSame([['id' => 7, 'name' => 'a'], ['id' => '9', 'name' => 'b'], ['id' => 8, 'name' => 'c'], ['id' => 3, 'name' => 'd']], $written->rows);
         self::assertSame(['id', 'name'], array_map(static fn (ResultColumn $column): string => $column->name, $written->columns));
-        self::assertSame(['users', 'id', 4, [8, 9], 9, 8], [$keys->table, $keys->column, $keys->listed, $keys->generated, $keys->largest, $keys->first()]);
+        self::assertSame(['users', 'id', 4, [[7, false], [9, true], [8, true], [3, false]]], [$keys->table, $keys->column, $keys->listed, $keys->keys]);
     }
 
     public function testReadFindsNoKeyWhereNoRowHasOne(): void
@@ -41,7 +41,7 @@ final class GeneratedKeysTest extends TestCase
         [$written, $keys] = (new GeneratedKeys('users', 'id'))->read(new ResultSet([['id' => null, '__ztd_generated' => 1], ['name' => 'a']], []));
 
         self::assertSame([['id' => null], ['name' => 'a']], $written->rows);
-        self::assertSame([[], null, null], [$keys->generated, $keys->largest, $keys->first()]);
+        self::assertSame([[], null, null], [$keys->keys, $keys->largest(), $keys->first()]);
     }
 
     public function testReadLeavesTheRowsOfAStatementWithoutAGeneratedKeyColumnAlone(): void
@@ -54,7 +54,12 @@ final class GeneratedKeysTest extends TestCase
 
     public function testFirstAnswersTheFirstKeyGenerated(): void
     {
-        self::assertSame([3, null], [(new GeneratedKeys('users', 'id', 0, [3, 4], 9))->first(), (new GeneratedKeys())->first()]);
+        self::assertSame([8, null], [(new GeneratedKeys('users', 'id', 0, [[9, true], [3, false], [8, true]]))->first(), (new GeneratedKeys('users', 'id', 0, [[3, false]]))->first()]);
+    }
+
+    public function testLargestAnswersTheLargestKeyGeneratedOrGiven(): void
+    {
+        self::assertSame([9, null], [(new GeneratedKeys('users', 'id', 0, [[3, true], [9, false], [8, true]]))->largest(), (new GeneratedKeys())->largest()]);
     }
 
     #[TestWith([5, 5])]

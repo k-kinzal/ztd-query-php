@@ -22,7 +22,7 @@ final class RewriteStateCommitterTest extends TestCase
                 $this->committed = $generated;
             }
         };
-        $keys = new GeneratedKeys('users', 'id', 2, [1, 2], 2);
+        $keys = new GeneratedKeys('users', 'id', 2, [[1, true], [2, true]]);
 
         $committer->commitRewriteState($keys);
 

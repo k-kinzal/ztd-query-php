@@ -2791,9 +2791,9 @@ SQL);
         $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
 
         $rewriter->rewrite("INSERT INTO users (id, name) SELECT NULL, 'a' UNION ALL SELECT NULL, 'b'");
-        $rewriter->commitRewriteState(new GeneratedKeys('users', 'id', 0, [1, 2], 2));
+        $rewriter->commitRewriteState(new GeneratedKeys('users', 'id', 0, [[1, true], [2, true]]));
         $reserved = $rewriter->rewrite("INSERT INTO users (name) VALUES ('c')")->sql();
-        $rewriter->commitRewriteState(new GeneratedKeys('users', 'id', 1, [], 9));
+        $rewriter->commitRewriteState(new GeneratedKeys('users', 'id', 1, [[9, false]]));
         $given = $rewriter->rewrite("INSERT INTO users (name) VALUES ('d')")->sql();
 
         self::assertStringContainsString('CAST(4 AS SIGNED) AS `id`', $reserved);

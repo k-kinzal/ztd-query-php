@@ -51,8 +51,9 @@ final class ShadowIdentityAllocator
      */
     public function commitProjection(GeneratedKeys $generated = new GeneratedKeys()): void
     {
-        if ($generated->table !== null && $generated->column !== null && $generated->largest !== null) {
-            $this->observe($generated->table, $generated->column, $generated->largest);
+        $largest = $generated->largest();
+        if ($generated->table !== null && $generated->column !== null && $largest !== null) {
+            $this->observe($generated->table, $generated->column, $largest);
         }
         $this->committedNextValues = $this->projectionNextValues;
     }

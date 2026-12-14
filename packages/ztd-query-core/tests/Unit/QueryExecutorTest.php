@@ -621,7 +621,7 @@ final class QueryExecutorTest extends TestCase
         self::assertSame([['id' => 7], ['id' => 8]], $store->get('users'));
         self::assertSame([['id' => 7], ['id' => 8]], $result->fetchAll());
         self::assertSame([8, '8:2:id'], [$executor->session()->generatedKey(), $executor->session()->lastInsertId()]);
-        self::assertSame([[8], 8], [$rewriter->committed?->generated, $rewriter->committed?->largest]);
+        self::assertSame([[7, false], [8, true]], $rewriter->committed?->keys);
     }
 
     public function testApplyShadowWritesTheMutationAndAnswersWhatItCameTo(): void

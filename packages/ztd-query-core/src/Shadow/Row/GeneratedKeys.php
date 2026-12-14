@@ -13,14 +13,14 @@ use ZtdQuery\Connection\ResultSet;
  * Which key a row gets can depend on values only known when the statement runs, such as a parameter bound to NULL, so
  * it is read off the rows rather than decided when the statement is rewritten. Each row of the rewritten statement
  * carries, under {@see self::MARKER}, whether the database generated its key (1) or the statement gave it (0). The
- * marker is taken off the rows before they are written, and what is kept is the keys generated, in increasing order,
- * as a database generates them, and the largest key of a row, generated or given.
+ * marker is taken off the rows before they are written, and what is kept is each row's key, in the order of the rows,
+ * with whether it was generated.
  *
  * @example Read the keys of the rows an insert produced
  *     $rows = new \ZtdQuery\Connection\ResultSet([['id' => 7, '__ztd_generated' => 0], ['id' => 8, '__ztd_generated' => 1]], []);
  *     [$written, $keys] = (new \ZtdQuery\Shadow\Row\GeneratedKeys('users', 'id'))->read($rows);
  *     $written->rows // => [['id' => 7], ['id' => 8]]
- *     [$keys->first(), $keys->largest] // => [8, 8]
+ *     [$keys->first(), $keys->largest()] // => [8, 8]
  */
 final class GeneratedKeys
 {
@@ -33,25 +33,35 @@ final class GeneratedKeys
      * @param string|null $table The table written, or null when it has no generated key column
      * @param string|null $column Its generated key column, or null when it has none
      * @param int $listed How many rows the statement lists before it runs, as `VALUES` does, or 0 when it cannot tell, as for the rows of a query
-     * @param list<int> $generated The keys generated for the rows, in increasing order
-     * @param int|null $largest The largest key of a row, generated or given, or null when no row had one
+     * @param list<array{int, bool}> $keys Each row's key and whether it was generated, in the order of the rows
      */
     public function __construct(
         public readonly ?string $table = null,
         public readonly ?string $column = null,
         public readonly int $listed = 0,
-        public readonly array $generated = [],
-        public readonly ?int $largest = null,
+        public readonly array $keys = [],
     ) {
     }
 
     /**
      * Answers the first key generated for a row, which a database reports as the statement's insert id, or null when
      * none was.
+     *
+     * Keys are generated in increasing order, so the first is the smallest of them.
      */
     public function first(): ?int
     {
-        return $this->generated[0] ?? null;
+        $generated = array_map(static fn (array $key): int => $key[0], array_filter($this->keys, static fn (array $key): bool => $key[1]));
+
+        return $generated === [] ? null : min($generated);
+    }
+
+    /**
+     * Answers the largest key of a row, generated or given, or null when no row had one.
+     */
+    public function largest(): ?int
+    {
+        return $this->keys === [] ? null : max(array_map(static fn (array $key): int => $key[0], $this->keys));
     }
 
     /**
@@ -64,22 +74,17 @@ final class GeneratedKeys
         if ($this->column === null) {
             return [$resultSet, $this];
         }
-        $generated = [];
-        $largest = null;
+        $keys = [];
         $rows = [];
         foreach ($resultSet->rows as $index => $row) {
             $key = self::integer($row[$this->column] ?? null);
-            if ($key !== null) {
-                $largest = max($largest ?? $key, $key);
-                $generated = self::integer($row[self::MARKER] ?? null) === 1 ? [...$generated, $key] : $generated;
-            }
+            $keys = $key === null ? $keys : [...$keys, [$key, self::integer($row[self::MARKER] ?? null) === 1]];
             unset($row[self::MARKER]);
             $rows[$index] = $row;
         }
-        sort($generated);
         $columns = array_values(array_filter($resultSet->columns, static fn (ResultColumn $column): bool => $column->name !== self::MARKER));
 
-        return [new ResultSet($rows, $columns), new self($this->table, $this->column, $this->listed, $generated, $largest)];
+        return [new ResultSet($rows, $columns), new self($this->table, $this->column, $this->listed, $keys)];
     }
 
     /**

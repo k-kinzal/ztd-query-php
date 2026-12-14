@@ -228,10 +228,10 @@ final class ShadowIdentityAllocatorTest extends TestCase
         $allocator = new ShadowIdentityAllocator();
         $strategies = ['id' => IdentityGenerationStrategy::MaxValue];
         $allocator->beginProjection();
-        $allocator->commitProjection(new GeneratedKeys('order', 'id', 0, [3], 7));
+        $allocator->commitProjection(new GeneratedKeys('order', 'id', 0, [[3, true], [7, false]]));
         $allocator->beginProjection();
         $moved = $allocator->allocateMissing('order', $strategies, [], []);
-        $allocator->commitProjection(new GeneratedKeys('order', 'id', 0, [], 2));
+        $allocator->commitProjection(new GeneratedKeys('order', 'id', 0, [[2, false]]));
         $allocator->commitProjection(new GeneratedKeys('order', 'id'));
         $allocator->commitProjection(new GeneratedKeys());
         $allocator->beginProjection();
