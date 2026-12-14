@@ -17,7 +17,23 @@
   automerge: true,
   automergeType: 'pr',
   platformAutomerge: true,
+  // The standalone benchmark projects declare their own PHP requirements.
+  composer: {
+    constraintsFiltering: 'strict',
+  },
   packageRules: [
+    {
+      description: 'PHP support is a project decision. Keep the declared version in each Composer manifest.',
+      matchManagers: ['composer'],
+      matchDepNames: ['php'],
+      enabled: false,
+    },
+    {
+      description: 'Resolve library and development updates against the PHP 8.1 platform used by the committed locks.',
+      matchManagers: ['composer'],
+      matchFileNames: ['composer.json', 'packages/*/composer.json'],
+      constraints: { php: '~8.1.0' },
+    },
     {
       description: 'Major updates need a human review before they are merged.',
       matchUpdateTypes: ['major'],

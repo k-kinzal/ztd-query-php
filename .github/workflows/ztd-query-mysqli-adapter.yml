@@ -90,8 +90,8 @@ jobs:
       - name: Check runtime platform requirements
         if: matrix.php == '8.4' || matrix.php == '8.5'
         run: composer check-platform-reqs --no-dev
-      - name: Pull database images before timed tests
-        run: |
+      - name: Pull the MySQL image before timed tests
+        run: &pull-mysql-image |
           php -r '
             require "vendor/autoload.php";
             $container = Container\MySqlRelease::fromEnvironment();
@@ -173,6 +173,8 @@ jobs:
           require-lock-file: true
       - name: Check installed platform requirements
         run: composer check-platform-reqs
+      - name: Pull the MySQL image before timed benchmarks
+        run: *pull-mysql-image
       - name: Run the benchmarks
         env:
           VARIANT: ${{ matrix.pattern }}
