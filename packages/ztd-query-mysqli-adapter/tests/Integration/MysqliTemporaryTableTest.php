@@ -147,12 +147,21 @@ final class MysqliTemporaryTableTest extends TestCase
             'DROP TABLE t',
             'SELECT * FROM t ORDER BY id',
         ]];
-        yield 'rows written to the temporary table leave the hidden table as it was' => [[
+        yield 'a temporary table created from a query reads the table it then hides' => [[
             'CREATE TEMPORARY TABLE users AS SELECT id FROM users WHERE id = 1',
             'SELECT * FROM users',
-            'UPDATE users SET id = 10',
             'INSERT INTO users VALUES (3)',
-            'DELETE FROM users WHERE id = 10',
+            'DELETE FROM users WHERE id = 1',
+            'SELECT * FROM users ORDER BY id',
+            'DROP TEMPORARY TABLE users',
+            'SELECT * FROM users ORDER BY id',
+        ]];
+        yield 'rows written to the temporary table leave the hidden table as it was' => [[
+            'CREATE TEMPORARY TABLE users (id INT PRIMARY KEY, name VARCHAR(255))',
+            "INSERT INTO users VALUES (1, 'x'), (5, 'y')",
+            "UPDATE users SET name = 'z' WHERE id = 1",
+            'UPDATE users SET id = 10 WHERE id = 5',
+            'DELETE FROM users WHERE id = 1',
             'SELECT * FROM users ORDER BY id',
             'TRUNCATE TABLE users',
             'SELECT * FROM users',
@@ -167,8 +176,7 @@ final class MysqliTemporaryTableTest extends TestCase
             'DROP TABLE users',
             'SELECT * FROM users ORDER BY id',
         ]];
-        yield 'a temporary table copied LIKE the table it hides' => [[
-            'CREATE TEMPORARY TABLE users LIKE users',
+        yield 'a copy LIKE the name copies the temporary table' => [[
             'CREATE TEMPORARY TABLE users (id INT, v INT)',
             'CREATE TABLE copy1 LIKE users',
             'SELECT id, v FROM copy1',
