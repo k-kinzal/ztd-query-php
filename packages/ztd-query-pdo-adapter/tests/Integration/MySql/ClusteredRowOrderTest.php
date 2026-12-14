@@ -16,10 +16,6 @@ use Tests\Fake\PostgreSqlParity;
 use ZtdQuery\Adapter\Pdo\ZtdPdo;
 
 /**
- * MySQL meets the rows of a table it scans in the order of its clustered index, not in the order they were
- * inserted: an UPDATE or DELETE without ORDER BY, and the copy ALTER TABLE makes. The rows here are inserted out of
- * that order, so each statement's outcome tells the two apart.
- *
  * @requires extension pdo_mysql
  */
 #[CoversNothing]
@@ -82,25 +78,22 @@ final class ClusteredRowOrderTest extends TestCase
 
         try {
             array_map(static fn (string $statement): int|false => $native->exec($statement), $setup);
-            $nativeCount = $refusal === '' ? $native->exec($sql) : false;
-            $nativeRefusal = $refusal === '' ? '' : Failure::of($native, $sql);
+            $nativeOutcome = Failure::orCount($native, $sql);
             $expectedRows = PostgreSqlParity::outcome($native, 'SELECT * FROM t');
 
             $ztd = ZtdPdo::fromPdo($raw);
             array_map(static fn (string $statement): int|false => $ztd->exec($statement), $setup);
-            $ztdCount = $refusal === '' ? $ztd->exec($sql) : false;
-            $ztdRefusal = $refusal === '' ? '' : Failure::of($ztd, $sql);
+            $ztdOutcome = Failure::orCount($ztd, $sql);
             $actualRows = PostgreSqlParity::outcome($ztd, 'SELECT * FROM t');
         } finally {
             $native->exec(sprintf('DROP DATABASE IF EXISTS `%s`', $nativeDatabase));
             $raw->exec(sprintf('DROP DATABASE IF EXISTS `%s`', $ztdDatabase));
         }
 
-        self::assertStringContainsString($refusal, $nativeRefusal);
-        self::assertStringContainsString($refusal, $ztdRefusal);
-        if ($nativeCount !== false && !str_starts_with($sql, 'ALTER')) {
-            self::assertSame($nativeCount, $ztdCount);
-        }
+        self::assertStringContainsString($refusal, $nativeOutcome[0]);
+        self::assertStringContainsString($refusal, $ztdOutcome[0]);
+        self::assertSame($nativeOutcome[0] === '', $ztdOutcome[0] === '');
+        self::assertSame($nativeOutcome[1], $ztdOutcome[1]);
         self::assertSame($expectedRows, $actualRows);
     }
 }
