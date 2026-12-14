@@ -121,6 +121,10 @@ SELECT id, 'Bob' AS name FROM __ztd_users WHERE id = 1
 **Unsupported Syntax:**
 - `UPDATE ... PARTITION (...)` of a table partitioned by HASH or KEY, whose partitions ZTD cannot tell apart
 
+**Row order:** A single-table UPDATE without `ORDER BY` meets the rows in the order of the table's clustered index,
+as InnoDB scans the table: see [Row Order](#row-order). It decides which rows `LIMIT` keeps, which row an UPDATE
+refuses first, and whether a row takes a key another row still holds.
+
 ### DELETE
 
 | Mode | Behavior |
@@ -153,6 +157,9 @@ SELECT * FROM __ztd_users WHERE id = 1
 
 **Unsupported Syntax:**
 - `DELETE FROM t PARTITION (...)` - Writing into named partitions is not simulated
+
+**Row order:** A single-table DELETE without `ORDER BY` meets the rows in the order of the table's clustered index,
+so `LIMIT` removes the first rows in that order: see [Row Order](#row-order).
 
 ### TRUNCATE
 
@@ -232,11 +239,14 @@ the table, and a statement they break is refused and leaves the table and its de
   the JSON null, midnight for a TIME, the zero timestamp for a TIMESTAMP); a DATE, DATETIME or spatial column has no
   implicit default a strict server accepts, so adding one to a table that holds a row is refused too.
 - A row repeating another on a primary or unique key the table now has is refused with `DuplicateKeyException`,
-  where MySQL refuses with error 1062. Rows are checked in the order they are held, each for a NULL first, so a
-  statement breaking both is refused for whichever the first offending row breaks. A key with a NULL in it repeats
-  nothing.
+  where MySQL refuses with error 1062. Rows are checked in the order MySQL copies them, the order of the table's
+  clustered index before the statement ([Row Order](#row-order)), each for a NULL first, so a statement breaking
+  both is refused for whichever the first offending row breaks. A key with a NULL in it repeats nothing.
 - A foreign key the statement adds is checked against the rows of the table it references, and a row referencing no
   row is refused with `ForeignKeyViolationException`, where MySQL refuses with error 1452.
+
+An added AUTO_INCREMENT column numbers the rows from 1 in the same order, and CHECK constraints are checked in it, so
+of two rows breaking different constraints the first one copied decides the constraint reported.
 
 ZTD checks as a strict `sql_mode` and `foreign_key_checks = 1` do; it does not model a non-strict mode, which fills
 the implicit default instead of refusing a NULL, nor `SET foreign_key_checks = 0`. Values are compared as PHP compares
@@ -537,7 +547,7 @@ ZTD converts INSERT/UPDATE/DELETE to SELECT queries (Result Select Query). Since
 
 **Design Decision:** ZTD checks for duplicates against existing fixture data before Result Select transformation. If a duplicate is found, transformation is aborted and an exception is thrown.
 
-An UPDATE is checked row by row, in the order the rows are read back, as InnoDB checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id + 1 ORDER BY id DESC` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
+An UPDATE is checked row by row, in the order the rows are read back, as InnoDB checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id + 1 ORDER BY id DESC` is accepted. Without `ORDER BY`, the rows are read back in the order of the clustered index ([Row Order](#row-order)), so `UPDATE t SET id = id - 1` is accepted however the rows were inserted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
 
 **Example:**
 ```sql
@@ -597,6 +607,36 @@ The constraints are read from `CREATE TABLE`, `ALTER TABLE` and, for a table the
 - A statement giving two constraints of a table the same name is refused: `Duplicate check constraint name '<name>'.` (error 3822).
 - Dropping a column drops a constraint that names only that column. Dropping or renaming a column any other constraint names is refused: `Check constraint '<name>' uses column '<column>', hence column cannot be dropped or renamed.` (error 3959).
 - `ALTER TABLE ... RENAME TO` renames each constraint whose name begins with `<old table>_chk_`, in the same case, to begin with `<new table>_chk_`.
+
+### Row Order
+
+InnoDB keeps a table's rows in its clustered index: the primary key; without one, the first UNIQUE key whose columns
+are all NOT NULL (MySQL lists such keys after the primary key, in declaration order); without that, a hidden row ID,
+so rows stay in the order they were inserted. A row whose key an UPDATE changes moves to its new place. A statement
+that scans the table meets the rows in that order, whatever order they were inserted in:
+
+| Statement | What the order decides |
+|-----------|------------------------|
+| Single-table `UPDATE` without `ORDER BY` | The row refused first (NOT NULL, CHECK, duplicate key), whether a row takes a key a later row still holds, the rows `LIMIT` keeps |
+| Single-table `DELETE` without `ORDER BY` | The rows `LIMIT` removes |
+| `ALTER TABLE` | The row refused first, the numbers an added AUTO_INCREMENT column gives |
+
+ZTD reads the rows back in the same order: it orders the SELECT it runs in place of the statement by the columns of
+the clustered index, so the server compares the values as it compares the key, by the type and collation the shadowed
+table gives them. With `ORDER BY`, the statement's own order is used.
+
+Limits:
+
+- MySQL may read the rows through another index instead, when the condition can be served by one (for example
+  `WHERE b > 5` with an index on `b`), and then meets them in that index's order. Which access path the optimizer
+  picks depends on the table's statistics, which the shadowed table does not have, so ZTD always uses the
+  clustered index order.
+- Rows that `ORDER BY` does not tell apart, and the rows of a join (multi-table UPDATE or DELETE, or a single
+  target joined to other tables), are met in an order MySQL does not define; ZTD does not order them.
+- A `SELECT` without `ORDER BY` has no defined order, and ZTD does not order it.
+- An `ALTER TABLE` that MySQL performs in place, such as adding a UNIQUE key alone, sorts the new key's values
+  instead of copying the rows, and reports the first repetition in the order of those values; ZTD reports the first
+  repetition in copy order, as `ALGORITHM = COPY` does.
 
 ### Data Type Errors
 

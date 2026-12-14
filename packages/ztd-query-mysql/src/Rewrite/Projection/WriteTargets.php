@@ -6,7 +6,10 @@ namespace ZtdQuery\Platform\MySql\Rewrite\Projection;
 
 use SqlSemantics\Binding\TableReference;
 use SqlSemantics\Clause\Assignment;
+use SqlSemantics\Platform\MySql\Statement;
+use SqlSemantics\Span;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\MySql\Schema\ClusteredIndex;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
 
 /**
@@ -61,6 +64,40 @@ final class WriteTargets
     {
         $relation = $this->relations->get($this->table($target));
         return $relation === null || isset($relation['viewSql']) ? [] : array_values($relation['primaryKeys'] ?? []);
+    }
+
+    /**
+     * Returns the ORDER BY a SELECT of a target's rows needs to read them in the order MySQL scans the table: that
+     * of its clustered index ({@see ClusteredIndex}), or an empty string when the session holds them in that order.
+     */
+    public function scanOrder(TableReference $target): string
+    {
+        $relation = $this->relations->get($this->table($target));
+        if ($relation === null || isset($relation['viewSql'])) {
+            return '';
+        }
+        $uniqueKeys = array_diff_key($relation['candidateKeys'] ?? [], ['PRIMARY' => true]);
+        $columns = ClusteredIndex::columns(array_values($relation['primaryKeys'] ?? []), $uniqueKeys, $relation['notNullColumns'] ?? []);
+        return ClusteredIndex::orderBy($columns, $this->qualifier($target));
+    }
+
+    /**
+     * Answers whether a write reads the rows of its target alone: its FROM names that table and no other table,
+     * derived table or subquery. MySQL then scans the table, and meets the rows in the order of its clustered index;
+     * a join meets them in whatever order the plan MySQL picks for it does.
+     */
+    public static function readsOneTable(Statement $statement, ?Span $from, ?int $scopeId): bool
+    {
+        if ($from === null) {
+            return false;
+        }
+        $tables = array_filter($statement->tableReferencesIn($from), static fn (TableReference $table): bool => $table->scopeId === $scopeId);
+        foreach ($statement->scopes() as $scope) {
+            if ($scope->id !== $scopeId && $from->contains($scope->span)) {
+                return false;
+            }
+        }
+        return count($tables) === 1;
     }
 
     /**

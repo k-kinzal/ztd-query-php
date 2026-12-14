@@ -64,6 +64,50 @@ final class AlteredTableTest extends TestCase
         );
     }
 
+    public function testSelectReadsTheRowsInTheOrderOfTheClusteredIndexTheTableHadBefore(): void
+    {
+        $effect = new SchemaEffect(
+            new Span(0, 0),
+            SchemaEffectKind::AlterTable,
+            new QualifiedName(null, 't'),
+            addedColumns: [new ColumnDeclaration('n', new TypeHint(TypeCategory::Integer, 'INT'), Nullability::NonNull, autoIncrement: true)],
+            renamedColumns: ['id' => 'k', 'b' => 'id'],
+        );
+        $altered = new TableDeclaration(new QualifiedName(null, 't'), RelationKind::BaseTable, [
+            new ColumnDeclaration('k', new TypeHint(TypeCategory::Integer, 'INT')),
+            new ColumnDeclaration('id', new TypeHint(TypeCategory::Integer, 'INT')),
+            new ColumnDeclaration('n', new TypeHint(TypeCategory::Integer, 'INT'), Nullability::NonNull, autoIncrement: true),
+        ]);
+        $before = new TableDefinition(['id', 'b'], ['id' => 'INT', 'b' => 'INT'], ['id'], ['id'], []);
+        $after = new TableDefinition(['k', 'id', 'n'], ['k' => 'INT', 'id' => 'INT', 'n' => 'INT'], ['n'], ['k', 'n'], []);
+
+        self::assertSame(
+            'SELECT `id` AS `k`, `b` AS `id`, ROW_NUMBER() OVER (ORDER BY `t`.`id`) AS `n` FROM `t` ORDER BY `t`.`id`',
+            (new AlteredTable(new MySqlCastRenderer()))->select($effect, $altered, $after, 't', $before),
+        );
+    }
+
+    public function testSelectNumbersTheRowsOfATableWithoutAKeyInTheOrderTheSessionHoldsThem(): void
+    {
+        $effect = new SchemaEffect(
+            new Span(0, 0),
+            SchemaEffectKind::AlterTable,
+            new QualifiedName(null, 't'),
+            addedColumns: [new ColumnDeclaration('n', new TypeHint(TypeCategory::Integer, 'INT'), Nullability::NonNull, autoIncrement: true)],
+        );
+        $altered = new TableDeclaration(new QualifiedName(null, 't'), RelationKind::BaseTable, [
+            new ColumnDeclaration('b', new TypeHint(TypeCategory::Integer, 'INT')),
+            new ColumnDeclaration('n', new TypeHint(TypeCategory::Integer, 'INT'), Nullability::NonNull, autoIncrement: true),
+        ]);
+        $before = new TableDefinition(['b'], ['b' => 'INT'], [], [], []);
+        $after = new TableDefinition(['b', 'n'], ['b' => 'INT', 'n' => 'INT'], ['n'], ['n'], []);
+
+        self::assertSame(
+            'SELECT `b` AS `b`, ROW_NUMBER() OVER () AS `n` FROM `t`',
+            (new AlteredTable(new MySqlCastRenderer()))->select($effect, $altered, $after, 't', $before),
+        );
+    }
+
     public function testSelectQuotesTheSourceTableAndColumnNames(): void
     {
         $effect = new SchemaEffect(new Span(0, 0), SchemaEffectKind::AlterTable, new QualifiedName(null, 'my`table'), renamedTo: new QualifiedName(null, 'renamed'));

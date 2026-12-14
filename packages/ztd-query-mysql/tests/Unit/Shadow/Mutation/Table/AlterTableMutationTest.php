@@ -1934,7 +1934,7 @@ final class AlterTableMutationTest extends TestCase
 
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame(
-            "SELECT `id` AS `id`, CAST(`name` AS CHAR) AS `full_name`, CAST((X'616374697665') AS CHAR) AS `status` FROM `users`",
+            "SELECT `id` AS `id`, CAST(`name` AS CHAR) AS `full_name`, CAST((X'616374697665') AS CHAR) AS `status` FROM `users` ORDER BY `users`.`id`",
             $mutation->resultSelect(),
         );
     }
