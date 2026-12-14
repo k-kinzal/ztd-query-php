@@ -116,7 +116,7 @@
 <span class="src-line" id="L78"><a class="ln" href="#L78">78</a>        }</span>
 <span class="src-line" id="L79"><a class="ln" href="#L79">79</a>        <span class="tok-var">$flags</span> = [];</span>
 <span class="src-line" id="L80"><a class="ln" href="#L80">80</a>        <span class="tok-kw">foreach</span> (<span class="tok-id">explode</span>(<span class="tok-str">&#039;,&#039;</span>, <span class="tok-id">\SqlParser\Lexer\Ascii</span>::<span class="tok-id">upper</span>(<span class="tok-var">$modes</span>)) <span class="tok-kw">as</span> <span class="tok-var">$name</span>) {</span>
-<span class="src-line" id="L81"><a class="ln" href="#L81">81</a>            <span class="tok-var">$name</span> = <span class="tok-id">trim</span>(<span class="tok-var">$name</span>);</span>
+<span class="src-line" id="L81"><a class="ln" href="#L81">81</a>            <span class="tok-var">$name</span> = <span class="tok-id">trim</span>(<span class="tok-var">$name</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L82"><a class="ln" href="#L82">82</a>            <span class="tok-kw">foreach</span> (<span class="tok-var">$combinations</span>[<span class="tok-var">$name</span>] ?? [<span class="tok-var">$name</span>] <span class="tok-kw">as</span> <span class="tok-var">$flag</span>) {</span>
 <span class="src-line" id="L83"><a class="ln" href="#L83">83</a>                <span class="tok-var">$flags</span>[<span class="tok-var">$flag</span>] = <span class="tok-id">true</span>;</span>
 <span class="src-line" id="L84"><a class="ln" href="#L84">84</a>            }</span>

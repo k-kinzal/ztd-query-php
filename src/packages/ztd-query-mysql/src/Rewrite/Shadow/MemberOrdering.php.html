@@ -115,7 +115,7 @@
 <span class="src-line" id="L77"><a class="ln" href="#L77">77</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L78"><a class="ln" href="#L78">78</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-kw">isSet</span>(<span class="tok-id">ColumnReference</span> <span class="tok-var">$column</span>): <span class="tok-id">bool</span></span>
 <span class="src-line" id="L79"><a class="ln" href="#L79">79</a>    {</span>
-<span class="src-line" id="L80"><a class="ln" href="#L80">80</a>        <span class="tok-var">$declared</span> = <span class="tok-id">strtoupper</span>(<span class="tok-id">ltrim</span>(<span class="tok-var">$column</span>-&gt;<span class="tok-id">column</span>-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">declaredType</span> ?? <span class="tok-str">&#039;&#039;</span>));</span>
+<span class="src-line" id="L80"><a class="ln" href="#L80">80</a>        <span class="tok-var">$declared</span> = <span class="tok-id">strtoupper</span>(<span class="tok-id">ltrim</span>(<span class="tok-var">$column</span>-&gt;<span class="tok-id">column</span>-&gt;<span class="tok-id">type</span>-&gt;<span class="tok-id">declaredType</span> ?? <span class="tok-str">&#039;&#039;</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>));</span>
 <span class="src-line" id="L81"><a class="ln" href="#L81">81</a>        <span class="tok-kw">return</span> <span class="tok-id">str_starts_with</span>(<span class="tok-var">$declared</span>, <span class="tok-str">&#039;SET&#039;</span>);</span>
 <span class="src-line" id="L82"><a class="ln" href="#L82">82</a>    }</span>
 <span class="src-line" id="L83"><a class="ln" href="#L83">83</a></span>

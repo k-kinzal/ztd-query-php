@@ -89,7 +89,7 @@
 <span class="src-line" id="L51"><a class="ln" href="#L51">51</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L52"><a class="ln" href="#L52">52</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">of</span>(<span class="tok-id">ColumnDeclaration</span> <span class="tok-var">$type</span>): ?<span class="tok-id">string</span></span>
 <span class="src-line" id="L53"><a class="ln" href="#L53">53</a>    {</span>
-<span class="src-line" id="L54"><a class="ln" href="#L54">54</a>        <span class="tok-var">$declared</span> = <span class="tok-id">trim</span>(<span class="tok-var">$type</span>-&gt;<span class="tok-id">nativeType</span>);</span>
+<span class="src-line" id="L54"><a class="ln" href="#L54">54</a>        <span class="tok-var">$declared</span> = <span class="tok-id">trim</span>(<span class="tok-var">$type</span>-&gt;<span class="tok-id">nativeType</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L55"><a class="ln" href="#L55">55</a>        <span class="tok-kw">if</span> (<span class="tok-var">$declared</span> === <span class="tok-str">&#039;&#039;</span> || <span class="tok-id">preg_match</span>(<span class="tok-str">&#039;/^[A-Za-z0-9_]+/&#039;</span>, <span class="tok-var">$declared</span>, <span class="tok-var">$match</span>) !== <span class="tok-num">1</span>) {</span>
 <span class="src-line" id="L56"><a class="ln" href="#L56">56</a>            <span class="tok-kw">return</span> <span class="tok-id">null</span>;</span>
 <span class="src-line" id="L57"><a class="ln" href="#L57">57</a>        }</span>

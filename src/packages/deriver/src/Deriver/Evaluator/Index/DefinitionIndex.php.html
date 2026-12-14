@@ -227,7 +227,7 @@
 <span class="src-line" id="L189"><a class="ln" href="#L189">189</a>    {</span>
 <span class="src-line" id="L190"><a class="ln" href="#L190">190</a>        <span class="tok-var">$members</span> = [];</span>
 <span class="src-line" id="L191"><a class="ln" href="#L191">191</a>        <span class="tok-kw">foreach</span> (<span class="tok-id">explode</span>(<span class="tok-str">&#039;|&#039;</span>, <span class="tok-id">ltrim</span>(<span class="tok-var">$type</span>, <span class="tok-str">&#039;?&#039;</span>)) <span class="tok-kw">as</span> <span class="tok-var">$member</span>) {</span>
-<span class="src-line" id="L192"><a class="ln" href="#L192">192</a>            <span class="tok-var">$member</span> = <span class="tok-id">ltrim</span>(<span class="tok-id">trim</span>(<span class="tok-var">$member</span>), <span class="tok-str">&#039;\\&#039;</span>);</span>
+<span class="src-line" id="L192"><a class="ln" href="#L192">192</a>            <span class="tok-var">$member</span> = <span class="tok-id">ltrim</span>(<span class="tok-id">trim</span>(<span class="tok-var">$member</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>), <span class="tok-str">&#039;\\&#039;</span>);</span>
 <span class="src-line" id="L193"><a class="ln" href="#L193">193</a>            <span class="tok-kw">if</span> (<span class="tok-id">strcasecmp</span>(<span class="tok-var">$member</span>, <span class="tok-str">&#039;null&#039;</span>) === <span class="tok-num">0</span>) {</span>
 <span class="src-line" id="L194"><a class="ln" href="#L194">194</a>                <span class="tok-kw">continue</span>;</span>
 <span class="src-line" id="L195"><a class="ln" href="#L195">195</a>            }</span>

@@ -114,7 +114,7 @@
 <span class="src-line" id="L76"><a class="ln" href="#L76">76</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L77"><a class="ln" href="#L77">77</a>    <span class="tok-kw">public</span> <span class="tok-kw">static</span> <span class="tok-kw">function</span> <span class="tok-id">normalize</span>(<span class="tok-id">string</span> <span class="tok-var">$name</span>): <span class="tok-id">string</span></span>
 <span class="src-line" id="L78"><a class="ln" href="#L78">78</a>    {</span>
-<span class="src-line" id="L79"><a class="ln" href="#L79">79</a>        <span class="tok-var">$trimmed</span> = <span class="tok-id">ltrim</span>(<span class="tok-id">trim</span>(<span class="tok-var">$name</span>), <span class="tok-str">&#039;\\&#039;</span>);</span>
+<span class="src-line" id="L79"><a class="ln" href="#L79">79</a>        <span class="tok-var">$trimmed</span> = <span class="tok-id">ltrim</span>(<span class="tok-id">trim</span>(<span class="tok-var">$name</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>), <span class="tok-str">&#039;\\&#039;</span>);</span>
 <span class="src-line" id="L80"><a class="ln" href="#L80">80</a>        <span class="tok-var">$lower</span> = <span class="tok-id">strtolower</span>(<span class="tok-var">$trimmed</span>);</span>
 <span class="src-line" id="L81"><a class="ln" href="#L81">81</a></span>
 <span class="src-line" id="L82"><a class="ln" href="#L82">82</a>        <span class="tok-kw">if</span> (<span class="tok-var">$lower</span> === <span class="tok-str">&#039;boolean&#039;</span>) {</span>

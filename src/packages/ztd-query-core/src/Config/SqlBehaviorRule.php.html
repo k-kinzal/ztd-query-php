@@ -82,7 +82,7 @@
 <span class="src-line" id="L44"><a class="ln" href="#L44">44</a>            <span class="tok-kw">return</span> <span class="tok-id">preg_match</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">pattern</span>, <span class="tok-var">$sql</span>) === <span class="tok-num">1</span>;</span>
 <span class="src-line" id="L45"><a class="ln" href="#L45">45</a>        }</span>
 <span class="src-line" id="L46"><a class="ln" href="#L46">46</a></span>
-<span class="src-line" id="L47"><a class="ln" href="#L47">47</a>        <span class="tok-var">$normalizedSql</span> = <span class="tok-id">strtoupper</span>(<span class="tok-id">trim</span>(<span class="tok-var">$sql</span>));</span>
+<span class="src-line" id="L47"><a class="ln" href="#L47">47</a>        <span class="tok-var">$normalizedSql</span> = <span class="tok-id">strtoupper</span>(<span class="tok-id">trim</span>(<span class="tok-var">$sql</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>));</span>
 <span class="src-line" id="L48"><a class="ln" href="#L48">48</a></span>
 <span class="src-line" id="L49"><a class="ln" href="#L49">49</a>        <span class="tok-kw">return</span> <span class="tok-id">str_starts_with</span>(<span class="tok-var">$normalizedSql</span>, <span class="tok-id">strtoupper</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">pattern</span>));</span>
 <span class="src-line" id="L50"><a class="ln" href="#L50">50</a>    }</span>

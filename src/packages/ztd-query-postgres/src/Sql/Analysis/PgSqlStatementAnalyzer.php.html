@@ -125,7 +125,7 @@
 <span class="src-line" id="L87"><a class="ln" href="#L87">87</a>        <span class="tok-kw">try</span> {</span>
 <span class="src-line" id="L88"><a class="ln" href="#L88">88</a>            <span class="tok-var">$pieces</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">semantics</span>-&gt;<span class="tok-id">split</span>(<span class="tok-var">$sql</span>);</span>
 <span class="src-line" id="L89"><a class="ln" href="#L89">89</a>        } <span class="tok-kw">catch</span> (<span class="tok-id">AnalysisException</span>) {</span>
-<span class="src-line" id="L90"><a class="ln" href="#L90">90</a>            <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-var">$sql</span>) === <span class="tok-str">&#039;&#039;</span> ? [] : [<span class="tok-var">$sql</span>];</span>
+<span class="src-line" id="L90"><a class="ln" href="#L90">90</a>            <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-var">$sql</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>) === <span class="tok-str">&#039;&#039;</span> ? [] : [<span class="tok-var">$sql</span>];</span>
 <span class="src-line" id="L91"><a class="ln" href="#L91">91</a>        }</span>
 <span class="src-line" id="L92"><a class="ln" href="#L92">92</a>        <span class="tok-var">$statements</span> = [];</span>
 <span class="src-line" id="L93"><a class="ln" href="#L93">93</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$pieces</span> <span class="tok-kw">as</span> <span class="tok-var">$piece</span>) {</span>
@@ -151,7 +151,7 @@
 <span class="src-line" id="L113"><a class="ln" href="#L113">113</a>        <span class="tok-kw">try</span> {</span>
 <span class="src-line" id="L114"><a class="ln" href="#L114">114</a>            <span class="tok-kw">return</span> (<span class="tok-kw">new</span> <span class="tok-id">StatementText</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">semantics</span>-&gt;<span class="tok-id">inspect</span>(<span class="tok-var">$piece</span>)))-&gt;<span class="tok-id">body</span>() !== <span class="tok-id">null</span>;</span>
 <span class="src-line" id="L115"><a class="ln" href="#L115">115</a>        } <span class="tok-kw">catch</span> (<span class="tok-id">AnalysisException</span>) {</span>
-<span class="src-line" id="L116"><a class="ln" href="#L116">116</a>            <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-var">$piece</span>) !== <span class="tok-str">&#039;&#039;</span>;</span>
+<span class="src-line" id="L116"><a class="ln" href="#L116">116</a>            <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-var">$piece</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>) !== <span class="tok-str">&#039;&#039;</span>;</span>
 <span class="src-line" id="L117"><a class="ln" href="#L117">117</a>        }</span>
 <span class="src-line" id="L118"><a class="ln" href="#L118">118</a>    }</span>
 <span class="src-line" id="L119"><a class="ln" href="#L119">119</a>}</span>

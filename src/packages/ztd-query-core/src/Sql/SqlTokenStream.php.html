@@ -202,14 +202,14 @@
 <span class="src-line" id="L164"><a class="ln" href="#L164">164</a>            ) {</span>
 <span class="src-line" id="L165"><a class="ln" href="#L165">165</a>                <span class="tok-kw">continue</span>;</span>
 <span class="src-line" id="L166"><a class="ln" href="#L166">166</a>            }</span>
-<span class="src-line" id="L167"><a class="ln" href="#L167">167</a>            <span class="tok-var">$statement</span> = <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$start</span>, <span class="tok-var">$token</span>-&gt;<span class="tok-id">offset</span> - <span class="tok-var">$start</span>));</span>
+<span class="src-line" id="L167"><a class="ln" href="#L167">167</a>            <span class="tok-var">$statement</span> = <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$start</span>, <span class="tok-var">$token</span>-&gt;<span class="tok-id">offset</span> - <span class="tok-var">$start</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L168"><a class="ln" href="#L168">168</a>            <span class="tok-kw">if</span> (<span class="tok-var">$statement</span> !== <span class="tok-str">&#039;&#039;</span>) {</span>
 <span class="src-line" id="L169"><a class="ln" href="#L169">169</a>                <span class="tok-var">$statements</span>[] = <span class="tok-var">$statement</span>;</span>
 <span class="src-line" id="L170"><a class="ln" href="#L170">170</a>            }</span>
 <span class="src-line" id="L171"><a class="ln" href="#L171">171</a>            <span class="tok-var">$start</span> = <span class="tok-var">$token</span>-&gt;<span class="tok-id">endOffset</span>();</span>
 <span class="src-line" id="L172"><a class="ln" href="#L172">172</a>        }</span>
 <span class="src-line" id="L173"><a class="ln" href="#L173">173</a></span>
-<span class="src-line" id="L174"><a class="ln" href="#L174">174</a>        <span class="tok-var">$statement</span> = <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$start</span>));</span>
+<span class="src-line" id="L174"><a class="ln" href="#L174">174</a>        <span class="tok-var">$statement</span> = <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$start</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L175"><a class="ln" href="#L175">175</a>        <span class="tok-kw">if</span> (<span class="tok-var">$statement</span> !== <span class="tok-str">&#039;&#039;</span>) {</span>
 <span class="src-line" id="L176"><a class="ln" href="#L176">176</a>            <span class="tok-var">$statements</span>[] = <span class="tok-var">$statement</span>;</span>
 <span class="src-line" id="L177"><a class="ln" href="#L177">177</a>        }</span>
@@ -238,7 +238,7 @@
 <span class="src-line" id="L200"><a class="ln" href="#L200">200</a>            }</span>
 <span class="src-line" id="L201"><a class="ln" href="#L201">201</a>        }</span>
 <span class="src-line" id="L202"><a class="ln" href="#L202">202</a></span>
-<span class="src-line" id="L203"><a class="ln" href="#L203">203</a>        <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$contentStart</span>, <span class="tok-var">$contentEnd</span> - <span class="tok-var">$contentStart</span>));</span>
+<span class="src-line" id="L203"><a class="ln" href="#L203">203</a>        <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$contentStart</span>, <span class="tok-var">$contentEnd</span> - <span class="tok-var">$contentStart</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L204"><a class="ln" href="#L204">204</a>    }</span>
 <span class="src-line" id="L205"><a class="ln" href="#L205">205</a></span>
 <span class="src-line" id="L206"><a class="ln" href="#L206">206</a>    <span class="tok-com">/**</span></span>
@@ -270,7 +270,7 @@
 <span class="src-line" id="L232"><a class="ln" href="#L232">232</a>            }</span>
 <span class="src-line" id="L233"><a class="ln" href="#L233">233</a>        }</span>
 <span class="src-line" id="L234"><a class="ln" href="#L234">234</a></span>
-<span class="src-line" id="L235"><a class="ln" href="#L235">235</a>        <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$contentStart</span>, <span class="tok-var">$contentEnd</span> - <span class="tok-var">$contentStart</span>));</span>
+<span class="src-line" id="L235"><a class="ln" href="#L235">235</a>        <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$contentStart</span>, <span class="tok-var">$contentEnd</span> - <span class="tok-var">$contentStart</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L236"><a class="ln" href="#L236">236</a>    }</span>
 <span class="src-line" id="L237"><a class="ln" href="#L237">237</a></span>
 <span class="src-line" id="L238"><a class="ln" href="#L238">238</a>    <span class="tok-com">/**</span></span>
@@ -288,10 +288,10 @@
 <span class="src-line" id="L250"><a class="ln" href="#L250">250</a>            ) {</span>
 <span class="src-line" id="L251"><a class="ln" href="#L251">251</a>                <span class="tok-kw">continue</span>;</span>
 <span class="src-line" id="L252"><a class="ln" href="#L252">252</a>            }</span>
-<span class="src-line" id="L253"><a class="ln" href="#L253">253</a>            <span class="tok-var">$parts</span>[] = <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$start</span>, <span class="tok-var">$token</span>-&gt;<span class="tok-id">offset</span> - <span class="tok-var">$start</span>));</span>
+<span class="src-line" id="L253"><a class="ln" href="#L253">253</a>            <span class="tok-var">$parts</span>[] = <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$start</span>, <span class="tok-var">$token</span>-&gt;<span class="tok-id">offset</span> - <span class="tok-var">$start</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L254"><a class="ln" href="#L254">254</a>            <span class="tok-var">$start</span> = <span class="tok-var">$token</span>-&gt;<span class="tok-id">endOffset</span>();</span>
 <span class="src-line" id="L255"><a class="ln" href="#L255">255</a>        }</span>
-<span class="src-line" id="L256"><a class="ln" href="#L256">256</a>        <span class="tok-var">$tail</span> = <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$start</span>));</span>
+<span class="src-line" id="L256"><a class="ln" href="#L256">256</a>        <span class="tok-var">$tail</span> = <span class="tok-id">trim</span>(<span class="tok-id">substr</span>(<span class="tok-var">$this</span>-&gt;<span class="tok-id">sql</span>, <span class="tok-var">$start</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L257"><a class="ln" href="#L257">257</a>        <span class="tok-kw">if</span> (<span class="tok-var">$tail</span> !== <span class="tok-str">&#039;&#039;</span> || <span class="tok-var">$parts</span> !== []) {</span>
 <span class="src-line" id="L258"><a class="ln" href="#L258">258</a>            <span class="tok-var">$parts</span>[] = <span class="tok-var">$tail</span>;</span>
 <span class="src-line" id="L259"><a class="ln" href="#L259">259</a>        }</span>

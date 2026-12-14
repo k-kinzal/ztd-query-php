@@ -119,7 +119,7 @@
 <span class="src-line" id="L81"><a class="ln" href="#L81">81</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L82"><a class="ln" href="#L82">82</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">skipWhitespace</span>(): <span class="tok-id">void</span></span>
 <span class="src-line" id="L83"><a class="ln" href="#L83">83</a>    {</span>
-<span class="src-line" id="L84"><a class="ln" href="#L84">84</a>        <span class="tok-kw">while</span> ((<span class="tok-var">$character</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">peek</span>()) !== <span class="tok-id">null</span> &amp;&amp; <span class="tok-id">trim</span>(<span class="tok-var">$character</span>) === <span class="tok-str">&#039;&#039;</span>) {</span>
+<span class="src-line" id="L84"><a class="ln" href="#L84">84</a>        <span class="tok-kw">while</span> ((<span class="tok-var">$character</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">peek</span>()) !== <span class="tok-id">null</span> &amp;&amp; <span class="tok-id">trim</span>(<span class="tok-var">$character</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>) === <span class="tok-str">&#039;&#039;</span>) {</span>
 <span class="src-line" id="L85"><a class="ln" href="#L85">85</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">offset</span>++;</span>
 <span class="src-line" id="L86"><a class="ln" href="#L86">86</a>        }</span>
 <span class="src-line" id="L87"><a class="ln" href="#L87">87</a>    }</span>

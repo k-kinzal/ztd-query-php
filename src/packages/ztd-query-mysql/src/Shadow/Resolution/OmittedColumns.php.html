@@ -101,7 +101,7 @@
 <span class="src-line" id="L63"><a class="ln" href="#L63">63</a>                <span class="tok-kw">return</span> [];</span>
 <span class="src-line" id="L64"><a class="ln" href="#L64">64</a>            }</span>
 <span class="src-line" id="L65"><a class="ln" href="#L65">65</a>            <span class="tok-kw">foreach</span> (<span class="tok-var">$row</span>-&gt;<span class="tok-id">valueSpans</span> <span class="tok-kw">as</span> <span class="tok-var">$index</span> =&gt; <span class="tok-var">$span</span>) {</span>
-<span class="src-line" id="L66"><a class="ln" href="#L66">66</a>                <span class="tok-kw">if</span> (<span class="tok-id">strcasecmp</span>(<span class="tok-id">trim</span>(<span class="tok-var">$span</span>-&gt;<span class="tok-id">slice</span>(<span class="tok-var">$source</span>)), <span class="tok-str">&#039;DEFAULT&#039;</span>) === <span class="tok-num">0</span>) {</span>
+<span class="src-line" id="L66"><a class="ln" href="#L66">66</a>                <span class="tok-kw">if</span> (<span class="tok-id">strcasecmp</span>(<span class="tok-id">trim</span>(<span class="tok-var">$span</span>-&gt;<span class="tok-id">slice</span>(<span class="tok-var">$source</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>), <span class="tok-str">&#039;DEFAULT&#039;</span>) === <span class="tok-num">0</span>) {</span>
 <span class="src-line" id="L67"><a class="ln" href="#L67">67</a>                    <span class="tok-kw">unset</span>(<span class="tok-var">$columns</span>[<span class="tok-var">$index</span>]);</span>
 <span class="src-line" id="L68"><a class="ln" href="#L68">68</a>                }</span>
 <span class="src-line" id="L69"><a class="ln" href="#L69">69</a>            }</span>

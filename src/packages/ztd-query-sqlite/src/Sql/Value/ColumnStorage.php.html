@@ -150,7 +150,7 @@
 <span class="src-line" id="L112"><a class="ln" href="#L112">112</a>        <span class="tok-kw">if</span> (<span class="tok-var">$conforms</span> === <span class="tok-id">null</span>) {</span>
 <span class="src-line" id="L113"><a class="ln" href="#L113">113</a>            <span class="tok-kw">return</span> <span class="tok-var">$stored</span>;</span>
 <span class="src-line" id="L114"><a class="ln" href="#L114">114</a>        }</span>
-<span class="src-line" id="L115"><a class="ln" href="#L115">115</a>        <span class="tok-var">$type</span> = <span class="tok-id">strtoupper</span>(<span class="tok-id">trim</span>(<span class="tok-var">$declaredType</span>));</span>
+<span class="src-line" id="L115"><a class="ln" href="#L115">115</a>        <span class="tok-var">$type</span> = <span class="tok-id">strtoupper</span>(<span class="tok-id">trim</span>(<span class="tok-var">$declaredType</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>));</span>
 <span class="src-line" id="L116"><a class="ln" href="#L116">116</a>        <span class="tok-var">$refused</span> = &quot;<span class="tok-str">CASE typeof(</span><span class="tok-var">$stored</span><span class="tok-str">) WHEN &#039;integer&#039; THEN &#039;INT&#039; ELSE upper(typeof(</span><span class="tok-var">$stored</span><span class="tok-str">)) END</span>&quot;;</span>
 <span class="src-line" id="L117"><a class="ln" href="#L117">117</a></span>
 <span class="src-line" id="L118"><a class="ln" href="#L118">118</a>        <span class="tok-kw">return</span> &quot;<span class="tok-str">CASE WHEN </span><span class="tok-var">$conforms</span><span class="tok-str"> THEN </span><span class="tok-var">$stored</span><span class="tok-str"> ELSE </span>&quot;</span>
@@ -168,7 +168,7 @@
 <span class="src-line" id="L130"><a class="ln" href="#L130">130</a><span class="tok-com">     */</span></span>
 <span class="src-line" id="L131"><a class="ln" href="#L131">131</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">conforms</span>(<span class="tok-id">string</span> <span class="tok-var">$stored</span>, <span class="tok-id">string</span> <span class="tok-var">$declaredType</span>): ?<span class="tok-id">string</span></span>
 <span class="src-line" id="L132"><a class="ln" href="#L132">132</a>    {</span>
-<span class="src-line" id="L133"><a class="ln" href="#L133">133</a>        <span class="tok-var">$storage</span> = <span class="tok-kw">match</span> (<span class="tok-id">strtoupper</span>(<span class="tok-id">trim</span>(<span class="tok-var">$declaredType</span>))) {</span>
+<span class="src-line" id="L133"><a class="ln" href="#L133">133</a>        <span class="tok-var">$storage</span> = <span class="tok-kw">match</span> (<span class="tok-id">strtoupper</span>(<span class="tok-id">trim</span>(<span class="tok-var">$declaredType</span>, <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>))) {</span>
 <span class="src-line" id="L134"><a class="ln" href="#L134">134</a>            <span class="tok-str">&#039;INT&#039;</span>, <span class="tok-str">&#039;INTEGER&#039;</span> =&gt; <span class="tok-str">&#039;integer&#039;</span>,</span>
 <span class="src-line" id="L135"><a class="ln" href="#L135">135</a>            <span class="tok-str">&#039;REAL&#039;</span> =&gt; <span class="tok-str">&#039;real&#039;</span>,</span>
 <span class="src-line" id="L136"><a class="ln" href="#L136">136</a>            <span class="tok-str">&#039;TEXT&#039;</span> =&gt; <span class="tok-str">&#039;text&#039;</span>,</span>

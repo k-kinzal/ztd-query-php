@@ -73,7 +73,7 @@
 <span class="src-line" id="L35"><a class="ln" href="#L35">35</a>            <span class="tok-kw">return</span> <span class="tok-id">Nodes</span>::<span class="tok-id">escape</span>(<span class="tok-var">$value</span>);</span>
 <span class="src-line" id="L36"><a class="ln" href="#L36">36</a>        }</span>
 <span class="src-line" id="L37"><a class="ln" href="#L37">37</a>        <span class="tok-kw">if</span> (<span class="tok-var">$name</span> === <span class="tok-str">&#039;metadata&#039;</span>) {</span>
-<span class="src-line" id="L38"><a class="ln" href="#L38">38</a>            <span class="tok-kw">return</span> <span class="tok-id">rtrim</span>((<span class="tok-kw">new</span> <span class="tok-id">MetadataWriter</span>())-&gt;<span class="tok-id">write</span>(<span class="tok-var">$value</span>));</span>
+<span class="src-line" id="L38"><a class="ln" href="#L38">38</a>            <span class="tok-kw">return</span> <span class="tok-id">rtrim</span>((<span class="tok-kw">new</span> <span class="tok-id">MetadataWriter</span>())-&gt;<span class="tok-id">write</span>(<span class="tok-var">$value</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L39"><a class="ln" href="#L39">39</a>        }</span>
 <span class="src-line" id="L40"><a class="ln" href="#L40">40</a>        <span class="tok-var">$rows</span> = [];</span>
 <span class="src-line" id="L41"><a class="ln" href="#L41">41</a>        <span class="tok-kw">foreach</span> (<span class="tok-id">Fields</span>::<span class="tok-id">sequence</span>(<span class="tok-var">$value</span>, <span class="tok-var">$name</span>) <span class="tok-kw">as</span> <span class="tok-var">$entry</span>) {</span>

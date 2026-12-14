@@ -221,9 +221,9 @@
 <span class="src-line" id="L183"><a class="ln" href="#L183">183</a><span class="tok-com">     * {@inheritDoc}</span></span>
 <span class="src-line" id="L184"><a class="ln" href="#L184">184</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L185"><a class="ln" href="#L185">185</a><span class="tok-com">     * A row ZTD buffered is shaped here for the mode it is read in; a row the</span></span>
-<span class="src-line" id="L186"><a class="ln" href="#L186">186</a><span class="tok-com">     * driver holds is read off the driver, which shapes it itself.</span></span>
-<span class="src-line" id="L187"><a class="ln" href="#L187">187</a><span class="tok-com">     *</span></span>
-<span class="src-line" id="L188"><a class="ln" href="#L188">188</a><span class="tok-com">     * @return mixed The next row as that mode reads it, or false where there is none</span></span>
+<span class="src-line" id="L186"><a class="ln" href="#L186">186</a><span class="tok-com">     * driver holds is read off the driver, which shapes it itself. Both</span></span>
+<span class="src-line" id="L187"><a class="ln" href="#L187">187</a><span class="tok-com">     * paths return false when the cursor is exhausted.</span></span>
+<span class="src-line" id="L188"><a class="ln" href="#L188">188</a><span class="tok-com">     *</span></span>
 <span class="src-line" id="L189"><a class="ln" href="#L189">189</a><span class="tok-com">     * @visibility public</span></span>
 <span class="src-line" id="L190"><a class="ln" href="#L190">190</a><span class="tok-com">     * @example Fetch an associative row</span></span>
 <span class="src-line" id="L191"><a class="ln" href="#L191">191</a><span class="tok-com">     *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO(&#039;sqlite::memory:&#039;));</span></span>

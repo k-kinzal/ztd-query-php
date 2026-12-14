@@ -393,7 +393,7 @@
 <span class="src-line" id="L355"><a class="ln" href="#L355">355</a>            }</span>
 <span class="src-line" id="L356"><a class="ln" href="#L356">356</a>        }</span>
 <span class="src-line" id="L357"><a class="ln" href="#L357">357</a></span>
-<span class="src-line" id="L358"><a class="ln" href="#L358">358</a>        <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-var">$expr</span>-&gt;<span class="tok-id">text</span>(<span class="tok-var">$sql</span>));</span>
+<span class="src-line" id="L358"><a class="ln" href="#L358">358</a>        <span class="tok-kw">return</span> <span class="tok-id">trim</span>(<span class="tok-var">$expr</span>-&gt;<span class="tok-id">text</span>(<span class="tok-var">$sql</span>), <span class="tok-str">&quot; \n\r\t\v\x00&quot;</span>);</span>
 <span class="src-line" id="L359"><a class="ln" href="#L359">359</a>    }</span>
 <span class="src-line" id="L360"><a class="ln" href="#L360">360</a></span>
 <span class="src-line" id="L361"><a class="ln" href="#L361">361</a>    <span class="tok-com">/**</span></span>
