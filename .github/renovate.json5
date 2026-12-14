@@ -25,7 +25,7 @@
     {
       description: 'PHP support is a project decision. Keep the declared version in each Composer manifest.',
       matchManagers: ['composer'],
-      matchPackageNames: ['php'],
+      matchDepNames: ['php'],
       enabled: false,
     },
     {
