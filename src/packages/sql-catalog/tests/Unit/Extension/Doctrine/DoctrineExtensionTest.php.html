@@ -111,28 +111,29 @@
 <span class="src-line" id="L73"><a class="ln" href="#L73">73</a>            <span class="tok-str">&#039;doctrine.prepare|method|Doctrine\DBAL\Connection|prepare|prepare|0|-|-|-|-|-/Doctrine\DBAL\Statement&#039;</span>,</span>
 <span class="src-line" id="L74"><a class="ln" href="#L74">74</a>            <span class="tok-str">&#039;doctrine.statement.bindValue|method|Doctrine\DBAL\Statement|bindValue|bind|-|-|-|0|1|-/-&#039;</span>,</span>
 <span class="src-line" id="L75"><a class="ln" href="#L75">75</a>            <span class="tok-str">&#039;doctrine.statement.executeQuery|method|Doctrine\DBAL\Statement|executeQuery|execute|-|0|-|-|-|-/-&#039;</span>,</span>
-<span class="src-line" id="L76"><a class="ln" href="#L76">76</a>            <span class="tok-str">&#039;doctrine.executeQuery|method|Doctrine\DBAL\Connection|executeQuery|query|0|1|-|-|-|-/-&#039;</span>,</span>
-<span class="src-line" id="L77"><a class="ln" href="#L77">77</a>            <span class="tok-str">&#039;doctrine.executeStatement|method|Doctrine\DBAL\Connection|executeStatement|query|0|1|-|-|-|-/-&#039;</span>,</span>
-<span class="src-line" id="L78"><a class="ln" href="#L78">78</a>            <span class="tok-str">&#039;doctrine.executeCacheQuery|method|Doctrine\DBAL\Connection|executeCacheQuery|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L79"><a class="ln" href="#L79">79</a>            <span class="tok-str">&#039;doctrine.fetchAllAssociative|method|Doctrine\DBAL\Connection|fetchAllAssociative|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L80"><a class="ln" href="#L80">80</a>            <span class="tok-str">&#039;doctrine.fetchAllKeyValue|method|Doctrine\DBAL\Connection|fetchAllKeyValue|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L81"><a class="ln" href="#L81">81</a>            <span class="tok-str">&#039;doctrine.fetchAllNumeric|method|Doctrine\DBAL\Connection|fetchAllNumeric|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L82"><a class="ln" href="#L82">82</a>            <span class="tok-str">&#039;doctrine.fetchAssociative|method|Doctrine\DBAL\Connection|fetchAssociative|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L83"><a class="ln" href="#L83">83</a>            <span class="tok-str">&#039;doctrine.fetchNumeric|method|Doctrine\DBAL\Connection|fetchNumeric|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L84"><a class="ln" href="#L84">84</a>            <span class="tok-str">&#039;doctrine.fetchFirstColumn|method|Doctrine\DBAL\Connection|fetchFirstColumn|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L85"><a class="ln" href="#L85">85</a>            <span class="tok-str">&#039;doctrine.fetchOne|method|Doctrine\DBAL\Connection|fetchOne|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L86"><a class="ln" href="#L86">86</a>            <span class="tok-str">&#039;doctrine.iterateAssociative|method|Doctrine\DBAL\Connection|iterateAssociative|query|0|1|-|-|-|select/-&#039;</span>,</span>
-<span class="src-line" id="L87"><a class="ln" href="#L87">87</a>            ],</span>
-<span class="src-line" id="L88"><a class="ln" href="#L88">88</a>            <span class="tok-var">$described</span>,</span>
-<span class="src-line" id="L89"><a class="ln" href="#L89">89</a>        );</span>
-<span class="src-line" id="L90"><a class="ln" href="#L90">90</a>    }</span>
-<span class="src-line" id="L91"><a class="ln" href="#L91">91</a></span>
-<span class="src-line" id="L92"><a class="ln" href="#L92">92</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testGlobalsAreEmptyBecauseTheHandleIsNotReachedThroughOne</span>(): <span class="tok-id">void</span></span>
-<span class="src-line" id="L93"><a class="ln" href="#L93">93</a>    {</span>
-<span class="src-line" id="L94"><a class="ln" href="#L94">94</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([], (<span class="tok-kw">new</span> <span class="tok-id">DoctrineExtension</span>())-&gt;<span class="tok-id">globals</span>());</span>
-<span class="src-line" id="L95"><a class="ln" href="#L95">95</a>    }</span>
-<span class="src-line" id="L96"><a class="ln" href="#L96">96</a>}</span>
-<span class="src-line" id="L97"><a class="ln" href="#L97">97</a></span>
+<span class="src-line" id="L76"><a class="ln" href="#L76">76</a>            <span class="tok-str">&#039;doctrine.statement.executeStatement|method|Doctrine\DBAL\Statement|executeStatement|execute|-|0|-|-|-|-/-&#039;</span>,</span>
+<span class="src-line" id="L77"><a class="ln" href="#L77">77</a>            <span class="tok-str">&#039;doctrine.executeQuery|method|Doctrine\DBAL\Connection|executeQuery|query|0|1|-|-|-|-/-&#039;</span>,</span>
+<span class="src-line" id="L78"><a class="ln" href="#L78">78</a>            <span class="tok-str">&#039;doctrine.executeStatement|method|Doctrine\DBAL\Connection|executeStatement|query|0|1|-|-|-|-/-&#039;</span>,</span>
+<span class="src-line" id="L79"><a class="ln" href="#L79">79</a>            <span class="tok-str">&#039;doctrine.executeCacheQuery|method|Doctrine\DBAL\Connection|executeCacheQuery|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L80"><a class="ln" href="#L80">80</a>            <span class="tok-str">&#039;doctrine.fetchAllAssociative|method|Doctrine\DBAL\Connection|fetchAllAssociative|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L81"><a class="ln" href="#L81">81</a>            <span class="tok-str">&#039;doctrine.fetchAllKeyValue|method|Doctrine\DBAL\Connection|fetchAllKeyValue|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L82"><a class="ln" href="#L82">82</a>            <span class="tok-str">&#039;doctrine.fetchAllNumeric|method|Doctrine\DBAL\Connection|fetchAllNumeric|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L83"><a class="ln" href="#L83">83</a>            <span class="tok-str">&#039;doctrine.fetchAssociative|method|Doctrine\DBAL\Connection|fetchAssociative|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L84"><a class="ln" href="#L84">84</a>            <span class="tok-str">&#039;doctrine.fetchNumeric|method|Doctrine\DBAL\Connection|fetchNumeric|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L85"><a class="ln" href="#L85">85</a>            <span class="tok-str">&#039;doctrine.fetchFirstColumn|method|Doctrine\DBAL\Connection|fetchFirstColumn|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L86"><a class="ln" href="#L86">86</a>            <span class="tok-str">&#039;doctrine.fetchOne|method|Doctrine\DBAL\Connection|fetchOne|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L87"><a class="ln" href="#L87">87</a>            <span class="tok-str">&#039;doctrine.iterateAssociative|method|Doctrine\DBAL\Connection|iterateAssociative|query|0|1|-|-|-|select/-&#039;</span>,</span>
+<span class="src-line" id="L88"><a class="ln" href="#L88">88</a>            ],</span>
+<span class="src-line" id="L89"><a class="ln" href="#L89">89</a>            <span class="tok-var">$described</span>,</span>
+<span class="src-line" id="L90"><a class="ln" href="#L90">90</a>        );</span>
+<span class="src-line" id="L91"><a class="ln" href="#L91">91</a>    }</span>
+<span class="src-line" id="L92"><a class="ln" href="#L92">92</a></span>
+<span class="src-line" id="L93"><a class="ln" href="#L93">93</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testGlobalsAreEmptyBecauseTheHandleIsNotReachedThroughOne</span>(): <span class="tok-id">void</span></span>
+<span class="src-line" id="L94"><a class="ln" href="#L94">94</a>    {</span>
+<span class="src-line" id="L95"><a class="ln" href="#L95">95</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>([], (<span class="tok-kw">new</span> <span class="tok-id">DoctrineExtension</span>())-&gt;<span class="tok-id">globals</span>());</span>
+<span class="src-line" id="L96"><a class="ln" href="#L96">96</a>    }</span>
+<span class="src-line" id="L97"><a class="ln" href="#L97">97</a>}</span>
+<span class="src-line" id="L98"><a class="ln" href="#L98">98</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

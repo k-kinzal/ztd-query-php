@@ -42,33 +42,34 @@
 <span class="src-line" id="L4"><a class="ln" href="#L4">4</a></span>
 <span class="src-line" id="L5"><a class="ln" href="#L5">5</a><span class="tok-kw">namespace</span> <span class="tok-id">SqlCatalog\Core\Extension\Model</span>;</span>
 <span class="src-line" id="L6"><a class="ln" href="#L6">6</a></span>
-<span class="src-line" id="L7"><a class="ln" href="#L7">7</a><span class="tok-kw">use</span> <span class="tok-id">SqlCatalog\Core\Analysis\Derivation\Objects\CallbackEffects</span>;</span>
+<span class="src-line" id="L7"><a class="ln" href="#L7">7</a><span class="tok-kw">use</span> <span class="tok-id">Deriver\Deriver\Evaluator\Declaration\DeclarationLookup</span>;</span>
 <span class="src-line" id="L8"><a class="ln" href="#L8">8</a><span class="tok-kw">use</span> <span class="tok-id">SqlCatalog\Core\Php\ProgramIndex</span>;</span>
 <span class="src-line" id="L9"><a class="ln" href="#L9">9</a></span>
 <span class="src-line" id="L10"><a class="ln" href="#L10">10</a><span class="tok-com">/**</span></span>
-<span class="src-line" id="L11"><a class="ln" href="#L11">11</a><span class="tok-com"> * Shared source metadata and bounded callback evaluation available to extensions.</span></span>
+<span class="src-line" id="L11"><a class="ln" href="#L11">11</a><span class="tok-com"> * What an extension can read when it builds its models for one analysis.</span></span>
 <span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-com"> *</span></span>
 <span class="src-line" id="L13"><a class="ln" href="#L13">13</a><span class="tok-com"> * @visibility public</span></span>
 <span class="src-line" id="L14"><a class="ln" href="#L14">14</a><span class="tok-com"> *</span></span>
-<span class="src-line" id="L15"><a class="ln" href="#L15">15</a><span class="tok-com"> * @example Passing analysis services to an extension</span></span>
-<span class="src-line" id="L16"><a class="ln" href="#L16">16</a><span class="tok-com"> *     $index = new \SqlCatalog\Core\Php\ProgramIndex();</span></span>
-<span class="src-line" id="L17"><a class="ln" href="#L17">17</a><span class="tok-com"> *     $budget = new \SqlCatalog\Core\Analysis\EvaluationBudget();</span></span>
-<span class="src-line" id="L18"><a class="ln" href="#L18">18</a><span class="tok-com"> *     $names = new \SqlCatalog\Core\Analysis\Derivation\FreeNames();</span></span>
-<span class="src-line" id="L19"><a class="ln" href="#L19">19</a><span class="tok-com"> *     $modified = new \SqlCatalog\Core\Analysis\Derivation\ModifiedNames($names);</span></span>
-<span class="src-line" id="L20"><a class="ln" href="#L20">20</a><span class="tok-com"> *     $callbacks = new \SqlCatalog\Core\Analysis\Derivation\Objects\CallbackEffects(new \SqlCatalog\Core\Analysis\Derivation\Slice\BackwardSlicer(new \SqlCatalog\Core\Analysis\Derivation\SourceTree([]), $budget, $names, $modified), new \SqlCatalog\Core\Analysis\Derivation\SliceExecutor(new \SqlCatalog\Core\Php\DeclaredGlobals(), new \SqlCatalog\Core\Php\TypeReader(), $modified, new \SqlCatalog\Core\Php\NodeText(), $budget));</span></span>
-<span class="src-line" id="L21"><a class="ln" href="#L21">21</a><span class="tok-com"> *     $modelContext = new \SqlCatalog\Core\Extension\Model\ModelContext($index, $callbacks, &#039;application&#039;);</span></span>
-<span class="src-line" id="L22"><a class="ln" href="#L22">22</a><span class="tok-com"> *     $modelContext-&gt;dialect // =&gt; &#039;application&#039;</span></span>
-<span class="src-line" id="L23"><a class="ln" href="#L23">23</a><span class="tok-com"> */</span></span>
-<span class="src-line" id="L24"><a class="ln" href="#L24">24</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">ModelContext</span></span>
-<span class="src-line" id="L25"><a class="ln" href="#L25">25</a>{</span>
-<span class="src-line" id="L26"><a class="ln" href="#L26">26</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L27"><a class="ln" href="#L27">27</a><span class="tok-com">     * The services of the current analysis; no application code is executed.</span></span>
-<span class="src-line" id="L28"><a class="ln" href="#L28">28</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(<span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">ProgramIndex</span> <span class="tok-var">$index</span>, <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">CallbackEffects</span> <span class="tok-var">$callbacks</span>, <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> ?<span class="tok-id">string</span> <span class="tok-var">$dialect</span> = <span class="tok-id">null</span>)</span>
-<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>    {</span>
-<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>    }</span>
-<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>}</span>
-<span class="src-line" id="L33"><a class="ln" href="#L33">33</a></span>
+<span class="src-line" id="L15"><a class="ln" href="#L15">15</a><span class="tok-com"> * @example A context for one source file</span></span>
+<span class="src-line" id="L16"><a class="ln" href="#L16">16</a><span class="tok-com"> *     $sources = new \Deriver\Deriver\Sources\Sources([new \Deriver\Deriver\Sources\Source(&#039;a.php&#039;, &#039;&lt;?php class A {}&#039;)]);</span></span>
+<span class="src-line" id="L17"><a class="ln" href="#L17">17</a><span class="tok-com"> *     $model = new \SqlCatalog\Core\Extension\Model\ModelContext(new \SqlCatalog\Core\Php\ProgramIndex(), \Deriver\Deriver::prepare($sources)-&gt;declarations());</span></span>
+<span class="src-line" id="L18"><a class="ln" href="#L18">18</a><span class="tok-com"> *     $model-&gt;declarations-&gt;class(&#039;A&#039;)?-&gt;name // =&gt; &#039;A&#039;</span></span>
+<span class="src-line" id="L19"><a class="ln" href="#L19">19</a><span class="tok-com"> */</span></span>
+<span class="src-line" id="L20"><a class="ln" href="#L20">20</a><span class="tok-kw">final</span> <span class="tok-kw">class</span> <span class="tok-id">ModelContext</span></span>
+<span class="src-line" id="L21"><a class="ln" href="#L21">21</a>{</span>
+<span class="src-line" id="L22"><a class="ln" href="#L22">22</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L23"><a class="ln" href="#L23">23</a><span class="tok-com">     * @param ProgramIndex $index The declarations of the analyzed source</span></span>
+<span class="src-line" id="L24"><a class="ln" href="#L24">24</a><span class="tok-com">     * @param DeclarationLookup $declarations The same declarations as the deriver captured them</span></span>
+<span class="src-line" id="L25"><a class="ln" href="#L25">25</a><span class="tok-com">     * @param string|null $dialect The SQL grammar selected for framework builders</span></span>
+<span class="src-line" id="L26"><a class="ln" href="#L26">26</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L27"><a class="ln" href="#L27">27</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(</span>
+<span class="src-line" id="L28"><a class="ln" href="#L28">28</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">ProgramIndex</span> <span class="tok-var">$index</span>,</span>
+<span class="src-line" id="L29"><a class="ln" href="#L29">29</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> <span class="tok-id">DeclarationLookup</span> <span class="tok-var">$declarations</span>,</span>
+<span class="src-line" id="L30"><a class="ln" href="#L30">30</a>        <span class="tok-kw">public</span> <span class="tok-kw">readonly</span> ?<span class="tok-id">string</span> <span class="tok-var">$dialect</span> = <span class="tok-id">null</span>,</span>
+<span class="src-line" id="L31"><a class="ln" href="#L31">31</a>    ) {</span>
+<span class="src-line" id="L32"><a class="ln" href="#L32">32</a>    }</span>
+<span class="src-line" id="L33"><a class="ln" href="#L33">33</a>}</span>
+<span class="src-line" id="L34"><a class="ln" href="#L34">34</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>

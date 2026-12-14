@@ -400,8 +400,33 @@
 <span class="src-line" id="L362"><a class="ln" href="#L362">362</a></span>
 <span class="src-line" id="L363"><a class="ln" href="#L363">363</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-var">$expected</span>, <span class="tok-var">$rewriter</span>-&gt;<span class="tok-id">zeroGenerates</span>());</span>
 <span class="src-line" id="L364"><a class="ln" href="#L364">364</a>    }</span>
-<span class="src-line" id="L365"><a class="ln" href="#L365">365</a>}</span>
-<span class="src-line" id="L366"><a class="ln" href="#L366">366</a></span>
+<span class="src-line" id="L365"><a class="ln" href="#L365">365</a></span>
+<span class="src-line" id="L366"><a class="ln" href="#L366">366</a>    #[<span class="tok-id">TestWith</span>([<span class="tok-str">&#039;&#039;</span>, <span class="tok-str">&#039;INSERT INTO t (id) VALUES (1)&#039;</span>, <span class="tok-id">true</span>])]</span>
+<span class="src-line" id="L367"><a class="ln" href="#L367">367</a>    #[<span class="tok-id">TestWith</span>([<span class="tok-str">&#039;STRICT_TRANS_TABLES&#039;</span>, <span class="tok-str">&#039;INSERT INTO t (id) VALUES (1)&#039;</span>, <span class="tok-id">false</span>])]</span>
+<span class="src-line" id="L368"><a class="ln" href="#L368">368</a>    #[<span class="tok-id">TestWith</span>([<span class="tok-str">&#039;strict_all_tables&#039;</span>, <span class="tok-str">&#039;INSERT INTO t (id) VALUES (1)&#039;</span>, <span class="tok-id">false</span>])]</span>
+<span class="src-line" id="L369"><a class="ln" href="#L369">369</a>    #[<span class="tok-id">TestWith</span>([<span class="tok-str">&#039;STRICT_TRANS_TABLES&#039;</span>, <span class="tok-str">&#039;INSERT IGNORE INTO t (id) VALUES (1)&#039;</span>, <span class="tok-id">true</span>])]</span>
+<span class="src-line" id="L370"><a class="ln" href="#L370">370</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">testFillsMissingOutsideStrictModeAndWithIgnore</span>(<span class="tok-id">string</span> <span class="tok-var">$sqlMode</span>, <span class="tok-id">string</span> <span class="tok-var">$sql</span>, <span class="tok-id">bool</span> <span class="tok-var">$expected</span>): <span class="tok-id">void</span></span>
+<span class="src-line" id="L371"><a class="ln" href="#L371">371</a>    {</span>
+<span class="src-line" id="L372"><a class="ln" href="#L372">372</a>        <span class="tok-var">$analyzer</span> = <span class="tok-kw">new</span> <span class="tok-id">MySqlStatementAnalyzer</span>(<span class="tok-id">sqlMode</span>: <span class="tok-var">$sqlMode</span>);</span>
+<span class="src-line" id="L373"><a class="ln" href="#L373">373</a>        <span class="tok-var">$store</span> = <span class="tok-kw">new</span> <span class="tok-id">ShadowStore</span>();</span>
+<span class="src-line" id="L374"><a class="ln" href="#L374">374</a>        <span class="tok-var">$registry</span> = <span class="tok-kw">new</span> <span class="tok-id">TableDefinitionRegistry</span>();</span>
+<span class="src-line" id="L375"><a class="ln" href="#L375">375</a>        <span class="tok-var">$rewriter</span> = <span class="tok-kw">new</span> <span class="tok-id">StatementRewriter</span>(</span>
+<span class="src-line" id="L376"><a class="ln" href="#L376">376</a>            <span class="tok-var">$analyzer</span>,</span>
+<span class="src-line" id="L377"><a class="ln" href="#L377">377</a>            <span class="tok-kw">new</span> <span class="tok-id">MySqlQueryGuard</span>(<span class="tok-var">$analyzer</span>),</span>
+<span class="src-line" id="L378"><a class="ln" href="#L378">378</a>            <span class="tok-kw">new</span> <span class="tok-id">MySqlMutationResolver</span>(<span class="tok-var">$store</span>, <span class="tok-var">$registry</span>, <span class="tok-var">$analyzer</span>),</span>
+<span class="src-line" id="L379"><a class="ln" href="#L379">379</a>            <span class="tok-var">$registry</span>,</span>
+<span class="src-line" id="L380"><a class="ln" href="#L380">380</a>            <span class="tok-var">$store</span>,</span>
+<span class="src-line" id="L381"><a class="ln" href="#L381">381</a>            <span class="tok-kw">new</span> <span class="tok-id">ViewDefinitionSet</span>(),</span>
+<span class="src-line" id="L382"><a class="ln" href="#L382">382</a>            <span class="tok-kw">new</span> <span class="tok-id">ShadowIdentityAllocator</span>(),</span>
+<span class="src-line" id="L383"><a class="ln" href="#L383">383</a>            <span class="tok-kw">new</span> <span class="tok-id">MySqlCastRenderer</span>(),</span>
+<span class="src-line" id="L384"><a class="ln" href="#L384">384</a>        );</span>
+<span class="src-line" id="L385"><a class="ln" href="#L385">385</a>        <span class="tok-var">$statement</span> = <span class="tok-var">$analyzer</span>-&gt;<span class="tok-id">analyze</span>(<span class="tok-var">$sql</span>);</span>
+<span class="src-line" id="L386"><a class="ln" href="#L386">386</a>        <span class="tok-id">self</span>::<span class="tok-id">assertNotNull</span>(<span class="tok-var">$statement</span>);</span>
+<span class="src-line" id="L387"><a class="ln" href="#L387">387</a></span>
+<span class="src-line" id="L388"><a class="ln" href="#L388">388</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(<span class="tok-var">$expected</span>, <span class="tok-var">$rewriter</span>-&gt;<span class="tok-id">fillsMissing</span>(<span class="tok-var">$statement</span>));</span>
+<span class="src-line" id="L389"><a class="ln" href="#L389">389</a>    }</span>
+<span class="src-line" id="L390"><a class="ln" href="#L390">390</a>}</span>
+<span class="src-line" id="L391"><a class="ln" href="#L391">391</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
