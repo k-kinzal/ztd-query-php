@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use ZtdQuery\Adapter\Pdo\Driver\UnraisedError;
 use ZtdQuery\Adapter\Pdo\Session\PdoError;
 use ZtdQuery\Adapter\Pdo\Session\PostgreSqlErrorCursor;
 use ZtdQuery\Adapter\Pdo\Session\SqlStateDescriptions;
@@ -21,6 +22,7 @@ use ZtdQuery\Exception\Database\DatabaseError;
 #[UsesClass(SqlStateDescriptions::class)]
 #[UsesClass(ZtdPdoException::class)]
 #[UsesClass(DatabaseError::class)]
+#[UsesClass(UnraisedError::class)]
 final class PdoErrorTest extends TestCase
 {
     public function testOfReportsWhatMySqlAndSqliteReportAsTheirDriversDo(): void
@@ -62,6 +64,17 @@ final class PdoErrorTest extends TestCase
 
         self::assertSame(['HY000', 1, 'no such table: t'], $error->info);
         self::assertSame('SQLSTATE[HY000]: General error: 1 no such table: t', $error->message);
+        self::assertSame($exception, $error->cause);
+    }
+
+    public function testFromExceptionWordsAnErrorTheDriverDidNotRaiseFromItsInformation(): void
+    {
+        $exception = new UnraisedError(['23000', 19, 'cannot store TEXT value in INT column t.v']);
+
+        $error = PdoError::fromException($exception);
+
+        self::assertSame(['23000', 19, 'cannot store TEXT value in INT column t.v'], $error->info);
+        self::assertSame('SQLSTATE[23000]: Integrity constraint violation: 19 cannot store TEXT value in INT column t.v', $error->message);
         self::assertSame($exception, $error->cause);
     }
 

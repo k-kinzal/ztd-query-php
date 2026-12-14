@@ -6,6 +6,7 @@ namespace Tests\Unit\Clause;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\Assignment;
 use SqlSemantics\Clause\UpsertAction;
@@ -13,6 +14,8 @@ use SqlSemantics\Clause\UpsertClause;
 use SqlSemantics\Span;
 
 #[CoversClass(UpsertClause::class)]
+#[UsesClass(Span::class)]
+#[UsesClass(Assignment::class)]
 #[Small]
 final class UpsertClauseTest extends TestCase
 {

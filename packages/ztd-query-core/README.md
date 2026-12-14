@@ -99,12 +99,13 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | UPDATE and DELETE | Supported, including multi-table forms and `ORDER BY ... LIMIT` | Supported, including `UPDATE ... FROM` and `DELETE ... USING` | Supported, including `UPDATE ... FROM` |
 | `RETURNING` | – | Supported | Supported |
 | TRUNCATE | Supported | Supported | – |
+| LOAD DATA | `LOCAL INFILE` only: without `LOCAL` the server reads a file of its own, which ZTD cannot read, so it is unsupported | – | – |
 | CREATE TABLE, DROP TABLE | Supported | Supported | Supported |
 | ALTER TABLE | Supported | Unsupported | Supported |
 | BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN | Same | Same |
 | Views, indexes, routines, triggers, SET, and server or user administration | Unsupported | Unsupported | Unsupported |
 
-Unsupported statements are handled as configured by `unsupportedBehavior`. The full specification of each database is in [ztd-query-mysql](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-mysql/docs/spec.md), [ztd-query-postgres](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-postgres/docs/spec.md), and [ztd-query-sqlite](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-sqlite/docs/spec.md).
+Unsupported statements are handled as configured by `unsupportedBehavior`. A refusal is described by an `UnsupportedSqlException`. Its `isNotSimulated()` tells a statement ZTD never simulates, whatever it says (a statement kind such as `GRANT` or `CREATE VIEW`), from a statement of a simulated kind written in a way ZTD cannot simulate. The full specification of each database is in [ztd-query-mysql](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-mysql/docs/spec.md), [ztd-query-postgres](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-postgres/docs/spec.md), and [ztd-query-sqlite](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-sqlite/docs/spec.md).
 
 ## License
 

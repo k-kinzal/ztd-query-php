@@ -14,10 +14,11 @@ use ZtdQuery\Rewrite\QueryKind;
 /**
  * Decides which MySQL statements ZTD runs, and how.
  *
- * Queries read the shadow. INSERT, REPLACE, UPDATE, DELETE, TRUNCATE and LOAD DATA change it, and CREATE, ALTER
- * and DROP TABLE change the session schema; none of them touches a physical table. SHOW, DESCRIBE and EXPLAIN run as
- * written: they read only the physical schema. A query that stores its result (`SELECT ... INTO`), an `EXPLAIN
- * ANALYZE` that would run a write, and every other statement are refused.
+ * Queries read the shadow. INSERT, REPLACE, UPDATE, DELETE, TRUNCATE and LOAD DATA LOCAL change it, and CREATE,
+ * ALTER and DROP TABLE change the session schema; none of them touches a physical table. SHOW, DESCRIBE and EXPLAIN
+ * run as written: they read only the physical schema. A query that stores its result (`SELECT ... INTO`), an `EXPLAIN
+ * ANALYZE` that would run a write, a LOAD DATA without LOCAL, which reads a file on the server, and every other
+ * statement are refused.
  *
  * @visibility public
  * @example Classify statements
@@ -25,6 +26,7 @@ use ZtdQuery\Rewrite\QueryKind;
  *     $guard->classify('SELECT 1')?->name // => 'READ'
  *     $guard->classify('TRUNCATE TABLE users')?->name // => 'WRITE_SIMULATED'
  *     $guard->classify('SELECT 1 INTO @one') // => null
+ *     $guard->classify("LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users") // => null
  */
 final class MySqlQueryGuard
 {
@@ -60,7 +62,7 @@ final class MySqlQueryGuard
             StatementKind::Insert, StatementKind::Replace, StatementKind::Update, StatementKind::Delete => QueryKind::WRITE_SIMULATED,
             StatementKind::Session => $root === 'use' ? QueryKind::READ : null,
             StatementKind::Ddl => $root === 'truncate_stmt' ? QueryKind::WRITE_SIMULATED : null,
-            StatementKind::ObjectCommand => $root === 'load_stmt' ? QueryKind::WRITE_SIMULATED : null,
+            StatementKind::ObjectCommand => $root === 'load_stmt' && $this->loadsClientFile($statement) ? QueryKind::WRITE_SIMULATED : null,
             StatementKind::CreateTable, StatementKind::DropTable, StatementKind::AlterTable => QueryKind::DDL_SIMULATED,
             StatementKind::Merge, StatementKind::CreateView, StatementKind::DropView, StatementKind::CreateIndex,
             StatementKind::DropIndex, StatementKind::Transaction, StatementKind::Script => null,
@@ -87,11 +89,27 @@ final class MySqlQueryGuard
     }
 
     /**
-     * Answers whether the statement is a LOAD DATA, which is read as the INSERT it amounts to.
+     * Answers whether the statement is a LOAD DATA, which is read as the INSERT it amounts to, or refused.
      */
     public function loadsData(Statement $statement): bool
     {
         return self::root($statement)?->name === 'load_stmt';
+    }
+
+    /**
+     * Answers whether a LOAD statement reads a file the client sends (`LOCAL`), rather than one on the server.
+     *
+     * Only a client's file can be read by a rewrite: the server reads its own file where `secure_file_priv` and the
+     * `FILE` privilege allow it, and ZTD never sees that file.
+     */
+    public function loadsClientFile(Statement $statement): bool
+    {
+        foreach ($statement->tree()->find('opt_local') as $local) {
+            if ($local->tokens() !== []) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
