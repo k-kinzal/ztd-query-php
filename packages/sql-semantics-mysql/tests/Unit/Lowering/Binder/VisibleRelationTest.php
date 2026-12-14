@@ -115,7 +115,7 @@ final class VisibleRelationTest extends TestCase
         self::assertTrue($relation->shape->complete);
         self::assertSame(['o', 'v', 'e', 'w'], array_map(static fn ($field) => $field->name, $relation->shape->fields));
         self::assertSame(
-            [[TypeCategory::Integer, 'INT UNSIGNED'], [TypeCategory::Text, 'VARCHAR(10)'], [TypeCategory::Integer, 'INT'], [TypeCategory::Json, 'JSON']],
+            [[TypeCategory::Integer, 'BIGINT'], [TypeCategory::Text, 'VARCHAR(10)'], [TypeCategory::Integer, 'INT'], [TypeCategory::Json, 'JSON']],
             array_map(static fn ($field) => [$field->type->category, $field->type->declaredType], $relation->shape->fields),
         );
         self::assertSame([Nullability::Unknown], array_values(array_unique(array_map(static fn ($field) => $field->nullability, $relation->shape->fields), SORT_REGULAR)));

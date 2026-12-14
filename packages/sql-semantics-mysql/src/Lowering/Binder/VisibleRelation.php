@@ -106,7 +106,7 @@ final class VisibleRelation
      * Builds the relation of `JSON_TABLE(...) AS alias` from its `columns_clause`.
      *
      * The relation has one column per `jt_column` that names one, in written order, with the columns of each
-     * `NESTED PATH` flattened in place. A `FOR ORDINALITY` column is `INT UNSIGNED`; a `PATH` or `EXISTS PATH` column
+     * `NESTED PATH` flattened in place. A `FOR ORDINALITY` column is a `BIGINT`, as the server reports it; a `PATH` or `EXISTS PATH` column
      * has its declared type. Every column can be NULL (a missing path, a nested path without rows), so nullability is
      * left unknown.
      */
@@ -125,7 +125,7 @@ final class VisibleRelation
                 $pending[] = $nested;
             } elseif ($ident !== null) {
                 $typeNode = NameCodec::firstChild($item, ['type']);
-                $type = TypeMapper::fromDeclaredType($typeNode !== null ? $typeNode->toString() : 'INT UNSIGNED');
+                $type = TypeMapper::fromDeclaredType($typeNode !== null ? $typeNode->toString() : 'BIGINT');
                 $fields[] = new Field(NameCodec::ident($ident), NameCodec::spanOf($ident), $type, Nullability::Unknown);
             }
         }
