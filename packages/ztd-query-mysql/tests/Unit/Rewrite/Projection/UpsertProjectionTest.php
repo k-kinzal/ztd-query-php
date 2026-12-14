@@ -58,6 +58,26 @@ final class UpsertProjectionTest extends TestCase
         self::assertSame(['`s` AS (SELECT 1)'], $select->ctes);
     }
 
+    public function testOfPassesOnTheCarriedColumnsOfTheIncomingRows(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze("INSERT INTO users (name) VALUES ('a') ON DUPLICATE KEY UPDATE name = 'b'", $context);
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        self::assertInstanceOf(UpsertClause::class, $insert->upsert);
+        $projection = new UpsertProjection($statement, SourceText::of($statement), new StatementTokens($statement));
+
+        $select = $projection->of(new WriteSelect('SELECT 1 AS `id`'), $insert, $insert->upsert, 'users', ['id', 'name'], [['id']], [], ['__ztd_generated']);
+
+        self::assertStringStartsWith('SELECT `__ztd_incoming`.`id` AS `id`, `__ztd_incoming`.`name` AS `name`, `__ztd_incoming`.`__ztd_generated` AS `__ztd_generated`, (SELECT ', $select->select);
+    }
+
     public function testOfConvertsEachValueToTheTypeOfItsColumn(): void
     {
         $analyzer = new MySqlStatementAnalyzer();

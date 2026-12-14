@@ -44,7 +44,14 @@ final class InsertMutationResolver
         $definition = $this->registry->get($tableName);
         $primaryKeys = $definition !== null ? $definition->primaryKeys : [];
         if ($insert->isReplace) {
-            return new ReplaceMutation($tableName, $primaryKeys, $definition?->candidateKeys());
+            return new ReplaceMutation(
+                $tableName,
+                $primaryKeys,
+                $definition?->candidateKeys(),
+                tableDefinition: $definition,
+                sql: $sql,
+                omittedColumns: (new OmittedColumns())->of($insert, $definition, $statement->toString()),
+            );
         }
         if ($insert->upsert !== null) {
             return $this->resolveUpsert($statement, $insert, $tableName, $sql);

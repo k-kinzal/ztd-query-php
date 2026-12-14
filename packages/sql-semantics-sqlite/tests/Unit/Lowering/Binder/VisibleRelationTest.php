@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\ColumnDeclaration;
@@ -20,6 +22,7 @@ use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
 final class VisibleRelationTest extends TestCase
 {
     public function testAsNullableMarksRelationOuterJoined(): void

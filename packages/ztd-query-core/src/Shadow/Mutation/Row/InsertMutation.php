@@ -166,14 +166,9 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
      */
     public function refusal(array $row, ?CandidateKeyConflict $conflict, array $existingRows): ?SimulationException
     {
-        $omitted = array_fill_keys($this->omittedColumns, true);
-        $nullColumn = $this->validateConstraints ? $this->constraints->nullColumn(array_diff_key($row, $omitted)) : null;
-        if ($nullColumn !== null) {
-            return new NotNullViolationException($this->sql, $this->tableName, $nullColumn, $row);
-        }
-        $leftOut = $this->validateConstraints ? $this->constraints->nullColumn(array_intersect_key($row, $omitted)) : null;
-        if ($leftOut !== null) {
-            return new NotNullViolationException($this->sql, $this->tableName, $leftOut, $row, omitted: true);
+        $nullRefusal = $this->validateConstraints ? $this->constraints->nullRefusal($row, $this->omittedColumns) : null;
+        if ($nullRefusal !== null) {
+            return $nullRefusal;
         }
         $refusal = $this->checks?->refusal($this->tableName, $row);
         if ($refusal !== null) {

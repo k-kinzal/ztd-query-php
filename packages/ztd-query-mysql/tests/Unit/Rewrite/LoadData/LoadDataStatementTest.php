@@ -33,9 +33,23 @@ final class LoadDataStatementTest extends TestCase
         new LoadDataStatement($statement, new TokenDecoder(), $sql);
     }
 
+    #[TestWith(["LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE users"])]
+    #[TestWith(["LOAD DATA LOW_PRIORITY INFILE '/tmp/users.tsv' IGNORE INTO TABLE users"])]
+    #[TestWith(["LOAD DATA CONCURRENT INFILE '/tmp/users.tsv' REPLACE INTO TABLE missing_table"])]
+    public function testRefusesALoadWithoutLocal(string $sql): void
+    {
+        $statement = (new MySqlStatementAnalyzer())->analyze($sql);
+        self::assertNotNull($statement);
+
+        self::expectException(UnsupportedSqlException::class);
+        self::expectExceptionMessage('LOAD DATA without LOCAL cannot be simulated');
+
+        new LoadDataStatement($statement, new TokenDecoder(), $sql);
+    }
+
     public function testTableReturnsTheTableTheStatementLoadsInto(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/users.tsv' INTO TABLE `Users`";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/users.tsv' INTO TABLE `Users`";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
 
@@ -44,19 +58,17 @@ final class LoadDataStatementTest extends TestCase
 
     public function testFileReturnsTheDecodedPath(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/it''s\\\\data.tsv' INTO TABLE users";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/it''s\\\\data.tsv' INTO TABLE users";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
 
         self::assertSame("/tmp/it's\\data.tsv", (new LoadDataStatement($statement, new TokenDecoder(), $sql))->file());
     }
 
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' INTO TABLE users", null])]
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' REPLACE INTO TABLE users", 'REPLACE'])]
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' IGNORE INTO TABLE users", 'IGNORE'])]
     #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users", 'IGNORE'])]
     #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' REPLACE INTO TABLE users", 'REPLACE'])]
-    public function testDuplicatesReadsLocalInputAsIgnore(string $sql, ?string $expected): void
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' IGNORE INTO TABLE users", 'IGNORE'])]
+    public function testDuplicatesReadsLocalInputAsIgnore(string $sql, string $expected): void
     {
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
@@ -66,7 +78,7 @@ final class LoadDataStatementTest extends TestCase
 
     public function testAssertSimulatedAcceptsAPlainLoad(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users FIELDS TERMINATED BY ','";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users FIELDS TERMINATED BY ','";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
         $load = new LoadDataStatement($statement, new TokenDecoder(), $sql);
@@ -76,8 +88,8 @@ final class LoadDataStatementTest extends TestCase
         self::assertFalse($load->has('opt_use_partition'));
     }
 
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' INTO TABLE users PARTITION (p0)", 'LOAD DATA PARTITION cannot be simulated safely'])]
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' INTO TABLE users CHARACTER SET latin1", 'LOAD DATA CHARACTER SET conversion is not supported'])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users PARTITION (p0)", 'LOAD DATA PARTITION cannot be simulated safely'])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users CHARACTER SET latin1", 'LOAD DATA CHARACTER SET conversion is not supported'])]
     public function testAssertSimulatedRefusesPartitionsAndCharacterSets(string $sql, string $message): void
     {
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
@@ -92,7 +104,7 @@ final class LoadDataStatementTest extends TestCase
 
     public function testFormatDefaultsToTabSeparatedLines(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
 
@@ -101,7 +113,7 @@ final class LoadDataStatementTest extends TestCase
 
     public function testFormatReadsTheFieldAndLineOptions(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY ''"
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY ''"
             . " LINES STARTING BY '>' TERMINATED BY '\\r\\n'";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
@@ -115,7 +127,7 @@ final class LoadDataStatementTest extends TestCase
     #[TestWith(["FIELDS ESCAPED BY '!!'", 'LOAD DATA enclosure and escape must be single-byte values'])]
     public function testFormatRefusesFixedRowsAndMultiByteEnclosures(string $clause, string $message): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users " . $clause;
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users " . $clause;
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
         $load = new LoadDataStatement($statement, new TokenDecoder(), $sql);
@@ -128,7 +140,7 @@ final class LoadDataStatementTest extends TestCase
 
     public function testTermsReturnsTheOptionsByTheirKeyword(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users COLUMNS terminated BY ';' ENCLOSED BY '\\'' LINES STARTING BY 'x'";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users COLUMNS terminated BY ';' ENCLOSED BY '\\'' LINES STARTING BY 'x'";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
         $load = new LoadDataStatement($statement, new TokenDecoder(), $sql);
@@ -137,9 +149,9 @@ final class LoadDataStatementTest extends TestCase
         self::assertSame(['STARTING' => 'x'], $load->terms('line_term'));
     }
 
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' INTO TABLE users", 0])]
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' INTO TABLE users IGNORE 3 LINES", 3])]
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' INTO TABLE users IGNORE 2 ROWS", 2])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users", 0])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users IGNORE 3 LINES", 3])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users IGNORE 2 ROWS", 2])]
     public function testIgnoredLinesReturnsTheLinesToSkip(string $sql, int $expected): void
     {
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
@@ -150,15 +162,15 @@ final class LoadDataStatementTest extends TestCase
 
     public function testTargetsReturnsTheColumnsAndUserVariablesInOrder(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users (id, @Raw, `name`, @'quoted', @`tick`)";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users (id, @Raw, `name`, @'quoted', @`tick`)";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
 
         self::assertSame(['id', '@Raw', 'name', '@quoted', '@tick'], (new LoadDataStatement($statement, new TokenDecoder(), $sql))->targets());
     }
 
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' INTO TABLE users"])]
-    #[TestWith(["LOAD DATA INFILE '/tmp/a' INTO TABLE users ()"])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users"])]
+    #[TestWith(["LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users ()"])]
     public function testTargetsIsNullWithoutAList(string $sql): void
     {
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
@@ -169,7 +181,7 @@ final class LoadDataStatementTest extends TestCase
 
     public function testAssignmentsReturnTheExpressionsAndTheUserVariablesTheyRead(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users (id, @raw) SET Score = @raw + @RAW, tag = UPPER(@'raw'), zone = @@session.time_zone";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users (id, @raw) SET Score = @raw + @RAW, tag = UPPER(@'raw'), zone = @@session.time_zone";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
 
@@ -194,7 +206,7 @@ final class LoadDataStatementTest extends TestCase
 
     public function testAssignmentsAreEmptyWithoutSet(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users (id, @raw)";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users (id, @raw)";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
 
@@ -215,7 +227,7 @@ final class LoadDataStatementTest extends TestCase
 
     public function testIdentifierReadsANameOrAString(): void
     {
-        $sql = "LOAD DATA INFILE '/tmp/a' INTO TABLE users (@`the``name`, @'it''s')";
+        $sql = "LOAD DATA LOCAL INFILE '/tmp/a' INTO TABLE users (@`the``name`, @'it''s')";
         $statement = (new MySqlStatementAnalyzer())->analyze($sql);
         self::assertNotNull($statement);
         $load = new LoadDataStatement($statement, new TokenDecoder(), $sql);

@@ -15,6 +15,7 @@ use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
+use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
 use ZtdQuery\Platform\MySql\Rewrite\StatementRewriter;
 use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
@@ -62,6 +63,41 @@ final class StatementRewriterTest extends TestCase
         self::assertStringStartsWith('WITH `users` AS', $plan->sql());
         self::assertStringEndsWith('SELECT name FROM users WHERE id = ?', $plan->sql());
         self::assertNull($plan->mutation());
+    }
+
+    public function testRewriteStatementRefusesADeleteTargetNamingNoTableOfItsFromClause(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE other (id INT)');
+        self::assertNotNull($definition);
+        $registry->register('other', $definition);
+        $rewriter = new StatementRewriter($analyzer, new MySqlQueryGuard($analyzer), new MySqlMutationResolver($store, $registry, $analyzer), $registry, $store, new ViewDefinitionSet(), new ShadowIdentityAllocator(), new MySqlCastRenderer());
+
+        try {
+            $rewriter->rewriteStatement('DELETE x FROM other', 'DELETE x FROM other');
+            self::fail('The statement was not refused.');
+        } catch (InvalidStatementException $refusal) {
+            self::assertSame('unknown_delete_target', $refusal->getReason());
+            self::assertSame("Unknown table 'x' in MULTI DELETE", $refusal->databaseError()?->message);
+        }
+    }
+
+    public function testRewriteStatementRefusesADeleteTargetNamingNoTableInASessionThatKnowsNoRelation(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter($analyzer, new MySqlQueryGuard($analyzer), new MySqlMutationResolver($store, $registry, $analyzer), $registry, $store, new ViewDefinitionSet(), new ShadowIdentityAllocator(), new MySqlCastRenderer());
+
+        try {
+            $rewriter->rewriteStatement('DELETE x FROM other', 'DELETE x FROM other');
+            self::fail('The statement was not refused.');
+        } catch (InvalidStatementException $refusal) {
+            self::assertSame('unknown_delete_target', $refusal->getReason());
+            self::assertSame("Unknown table 'x' in MULTI DELETE", $refusal->databaseError()?->message);
+        }
     }
 
     public function testRead(): void
@@ -151,6 +187,43 @@ final class StatementRewriterTest extends TestCase
         self::assertStringContainsString((new ColumnStorage(new MySqlCastRenderer()))->assign('2', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`', $select->select);
     }
 
+    /**
+     * @param array{string|null, string|null, int} $expected
+     */
+    #[TestWith(['numbered', ['numbered', 'id', 1]])]
+    #[TestWith(['keyed', [null, null, 0]])]
+    public function testGeneratedKeysAnswersTheAutoIncrementColumnAnInsertWrites(string $table, array $expected): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $numbered = (new MySqlSchemaParser())->parse('CREATE TABLE numbered (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20))');
+        $keyed = (new MySqlSchemaParser())->parse('CREATE TABLE keyed (id INT PRIMARY KEY)');
+        self::assertNotNull($numbered);
+        self::assertNotNull($keyed);
+        $registry->register('numbered', $numbered);
+        $registry->register('keyed', $keyed);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze("INSERT INTO $table (id) VALUES (1)", (new SessionCatalog($analyzer, $registry, $store, new ViewDefinitionSet()))->context());
+        self::assertNotNull($statement);
+        $clause = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $clause);
+        [$relations] = $rewriter->shadowed($statement);
+
+        $keys = $rewriter->generatedKeys($relations, $clause);
+
+        self::assertSame($expected, [$keys->table, $keys->column, $keys->listed]);
+    }
+
     public function testSchemaChange(): void
     {
         $analyzer = new MySqlStatementAnalyzer();
@@ -179,6 +252,31 @@ final class StatementRewriterTest extends TestCase
         self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
         self::assertInstanceOf(AlterTableMutation::class, $plan->mutation());
         self::assertStringEndsWith('SELECT `id` AS `id` FROM `users`', $plan->sql());
+    }
+
+    #[TestWith(['8.0.44', 'OK'])]
+    #[TestWith(['9.1.0', "1824 Failed to open the referenced table 'nope'"])]
+    public function testDdlChecksACreateTableAsTheServerReleaseDoesBeforeItPlansIt(string $version, string $expected): void
+    {
+        $analyzer = new MySqlStatementAnalyzer($version);
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter($analyzer, new MySqlQueryGuard($analyzer), new MySqlMutationResolver($store, $registry, $analyzer), $registry, $store, new ViewDefinitionSet(), new ShadowIdentityAllocator(), new MySqlCastRenderer());
+        $context = (new SessionCatalog($analyzer, $registry, $store, new ViewDefinitionSet()))->context();
+        $sql = 'CREATE TABLE t (a INT REFERENCES nope (id))';
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+
+        try {
+            $plan = $rewriter->ddl($statement, new StatementValidator(), $context, $sql, $sql);
+            self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
+            $outcome = 'OK';
+        } catch (InvalidStatementException $refusal) {
+            $error = $refusal->databaseError();
+            $outcome = $error === null ? $refusal->getReason() : $error->driverErrorCode . ' ' . $error->message;
+        }
+
+        self::assertSame($expected, $outcome);
     }
 
     #[TestWith(['8.0.44', 'unknown_column', "Key column 'x' doesn't exist in table."])]

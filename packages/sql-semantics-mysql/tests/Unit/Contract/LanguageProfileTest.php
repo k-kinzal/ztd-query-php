@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Contract;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
@@ -12,6 +13,7 @@ use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
 use SqlSemantics\Platform\MySql\Contract\ParameterStyle;
 
 #[CoversClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
 final class LanguageProfileTest extends TestCase
 {
     public function testCompatibleWithChecksGrammarLexicalAndParameters(): void

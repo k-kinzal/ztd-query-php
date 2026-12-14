@@ -16,11 +16,12 @@ use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 
 /**
- * Turns LOAD DATA into the INSERT of the rows its file holds.
+ * Turns LOAD DATA LOCAL into the INSERT of the rows its file holds.
  *
  * The file is read on the client, as `LOAD DATA LOCAL` reads it; each line becomes a row, its fields assigned to the
  * listed columns or user variables, and each SET expression evaluated with the line's user variables in place.
- * Duplicate rows are replaced with REPLACE, skipped with IGNORE or LOCAL, and refused otherwise.
+ * Duplicate rows are replaced with REPLACE and skipped otherwise, as MySQL reads LOCAL input with IGNORE. A LOAD DATA
+ * without LOCAL reads a file on the server, which a rewrite cannot read, and is refused before its table is looked up.
  *
  * @visibility ZtdQuery\Platform\MySql
  */
@@ -40,9 +41,9 @@ final class MySqlLoadDataProjector
     }
 
     /**
-     * Returns the INSERT, REPLACE or INSERT IGNORE of the rows a LOAD DATA statement loads.
+     * Returns the REPLACE or INSERT IGNORE of the rows a LOAD DATA LOCAL statement loads.
      *
-     * @throws UnsupportedSqlException When the statement cannot be simulated.
+     * @throws UnsupportedSqlException When the statement cannot be simulated, as a LOAD DATA without LOCAL cannot.
      * @throws UnknownSchemaException When the table does not exist.
      */
     public function project(Statement $statement, string $sql): string
@@ -176,18 +177,14 @@ final class MySqlLoadDataProjector
     }
 
     /**
-     * Returns the INSERT of the rows.
+     * Returns the REPLACE, given REPLACE, or else the INSERT IGNORE of the rows.
      *
      * @param list<string> $columns
      * @param list<array<string, string>> $rows
      */
-    public function insert(?string $duplicates, string $table, array $columns, array $rows): string
+    public function insert(string $duplicates, string $table, array $columns, array $rows): string
     {
-        $prefix = match ($duplicates) {
-            'REPLACE' => 'REPLACE INTO ',
-            'IGNORE' => 'INSERT IGNORE INTO ',
-            default => 'INSERT INTO ',
-        };
+        $prefix = $duplicates === 'REPLACE' ? 'REPLACE INTO ' : 'INSERT IGNORE INTO ';
         $target = $prefix . $this->quoter->quote($table) . ' (' . implode(', ', array_map($this->quoter->quote(...), $columns)) . ')';
         if ($rows === []) {
             return $target . ' SELECT ' . implode(', ', array_map(fn (string $column): string => 'NULL AS ' . $this->quoter->quote($column), $columns)) . ' FROM DUAL WHERE FALSE';

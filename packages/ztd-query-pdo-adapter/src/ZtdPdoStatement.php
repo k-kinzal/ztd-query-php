@@ -430,7 +430,11 @@ final class ZtdPdoStatement extends NativePdoStatement
      * {@inheritDoc}
      *
      * The metadata is the driver's own; a statement ZTD simulated has none,
-     * because nothing the driver prepared answered its columns.
+     * because nothing the driver prepared answered its columns. On MySQL, a
+     * column read as it is from a session table is reported as the driver
+     * reports the table's column: its native_type, pdo_type, flags, len and
+     * precision are those MySQL sends for the table's column, not for the CTE
+     * ZTD reads the table from.
      * @visibility public
      * @example Read a projected column label
      *     $pdo = \ZtdQuery\Adapter\Pdo\ZtdPdo::fromPdo(new \PDO('sqlite::memory:'));
@@ -440,7 +444,7 @@ final class ZtdPdoStatement extends NativePdoStatement
     #[Override]
     public function getColumnMeta(int $column): array|false
     {
-        return $this->execution->native()->getColumnMeta($column);
+        return $this->execution->columnMeta($column);
     }
 
     /**

@@ -155,7 +155,7 @@ Each `Diagnostic` records:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `code` | `DiagnosticCode` | `UnknownTable`, `AmbiguousTable`, `UnknownColumn`, `AmbiguousColumn`, `DuplicateColumn`, `ColumnCountMismatch`, `InvalidOrdinal`, `DuplicateAlias`, `GeneratedColumnWrite` (an `INSERT` or `UPDATE` assigns a value other than `DEFAULT` to a generated column), `NonUpdatableTarget` (an `UPDATE` or `DELETE` names a CTE or derived table as its target, which MySQL rejects), or `InvalidRecursion` (a recursive CTE whose query the server cannot evaluate recursively, such as one without a `UNION`, which MySQL rejects) |
+| `code` | `DiagnosticCode` | `UnknownTable`, `AmbiguousTable`, `UnknownColumn`, `AmbiguousColumn`, `DuplicateColumn`, `ColumnCountMismatch`, `InvalidOrdinal`, `DuplicateAlias`, `GeneratedColumnWrite` (an `INSERT` or `UPDATE` assigns a value other than `DEFAULT` to a generated column), `NonUpdatableTarget` (an `UPDATE` or `DELETE` names a CTE or derived table as its target, which MySQL rejects), `UnknownDeleteTarget` (a multi-table `DELETE` lists a target that names no table of its `FROM` or `USING` clause, which MySQL rejects), or `InvalidRecursion` (a recursive CTE whose query the server cannot evaluate recursively, such as one without a `UNION`, which MySQL rejects) |
 | `message` | `string` | Human-readable description |
 | `span` | `?Span` | Source byte span of the offending token or clause |
 | `severity` | `DiagnosticSeverity` | `Error` or `Warning` |
@@ -166,6 +166,6 @@ A `Warning` reports a problem the server does not reject. MySQL and SQLite resol
 
 `DuplicateColumn` follows each server: a `CREATE TABLE` column list repeating a name is rejected by all three; a repeated `INSERT` target column by MySQL and PostgreSQL; a repeated `UPDATE` assignment by PostgreSQL only; a view, `CREATE TABLE ... AS`, derived table, or CTE whose result repeats a column name by MySQL, and a view or `CREATE TABLE ... AS` by PostgreSQL.
 
-An `UPDATE` or `DELETE` whose target is reported with `NonUpdatableTarget` has no write target or write clause for that relation.
+An `UPDATE` or `DELETE` whose target is reported with `NonUpdatableTarget` has no write target or write clause for that relation. A target of a multi-table `DELETE` reported with `UnknownDeleteTarget`, or with `DuplicateAlias` because it is listed twice or names two tables, is not a write target either.
 
 A context lists tables, not schemas, and a schema can exist without tables, so a name in a schema the context does not know is reported as an unknown table, never as an unknown schema.

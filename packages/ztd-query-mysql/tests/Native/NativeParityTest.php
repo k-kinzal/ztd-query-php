@@ -30,7 +30,9 @@ final class NativeParityTest extends TestCase
      * fuzz findings #499 #517 #531 #541 #554 #575 #582 #592 #602 #613 #622 #633 #647 #667 #680 #692 #707 #723 #738
      * #756 #772 #788 #798 #808 #820 #831 #853 #866 #879 #891 #905 #912 #923 #932 #942 #954 #966 #978 #991 #1004
      * #1014 #1025 #1037 #1049 #1061 #1073 #1085 #1098 #1122 #1146 #1173 #1187 #1205 #1215 #1229 #1240 #1253 #1283
-     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484 #1539 #1542 #1565.
+     * #1298 #1314 #1328 #1344 #1359 #1374 #1405 #1437 #1453 #1467 #1484 #1539 #1542 #1565. A statement of a kind ZTD
+     * does not simulate (#498 #819 #913 #990 #1228 #1391) agrees when ZTD refuses it for its kind and leaves every
+     * table as the fixtures left it, whatever the server does with it.
      *
      * @return iterable<string, array{string}>
      */
@@ -103,6 +105,12 @@ final class NativeParityTest extends TestCase
         yield '#1542 recursive CTE reading itself first as the target of a DELETE' => ['WITH RECURSIVE r AS (SELECT id FROM r UNION ALL SELECT 1) DELETE FROM r'];
         yield '#1542 recursive CTE without a UNION and a DELETE of an unknown table' => ['WITH RECURSIVE r AS (SELECT id FROM r) DELETE FROM nosuch WHERE id IN (SELECT id FROM r)'];
         yield '#1542 recursive CTE without a UNION the DELETE never reads' => ['WITH RECURSIVE r AS (SELECT id FROM r) DELETE FROM items WHERE id = 1'];
+        yield '#498 KILL refused for its kind' => ['KILL ( ( ( ( ( USER ( ) ) ) ) ) = ( ( ( USER ( ) ) ) MEMBER ( ( CAST( ( ( ( ( ( USER ( ) ) ) ) ) ) AS SIGNED ARRAY ) ) ) ) ) IS TRUE'];
+        yield '#913 KILL naming an unknown column refused for its kind' => ['KILL ( ( ( ( ( USER ( ) ) ) ) ) = ( ( ( USER ( ) ) ) MEMBER ( ( MATCH _sqlfaker_identifier AGAINST ( ( ( USER ( ) ) ) IN NATURAL LANGUAGE MODE ) ) ) ) ) IS TRUE'];
+        yield '#819 ALTER LOGFILE GROUP refused for its kind' => ["ALTER LOGFILE GROUP SHARE ADD UNDOFILE 'text'"];
+        yield '#990 ALTER LOGFILE GROUP refused for its kind' => ["ALTER LOGFILE GROUP SECONDARY_LOAD ADD UNDOFILE 'text'"];
+        yield '#1228 CREATE FUNCTION refused for its kind' => ['CREATE DEFINER = CURRENT_USER FUNCTION _sqlfaker_identifier ( ) RETURNS CHAR ( 0 ) BINARY UNICODE LANGUAGE javascript AS $$text$$'];
+        yield '#1391 GRANT of a role refused for its kind' => ['GRANT `name` TO CURRENT_USER'];
     }
 
     /**

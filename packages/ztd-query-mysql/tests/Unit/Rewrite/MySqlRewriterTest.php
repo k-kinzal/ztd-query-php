@@ -33,6 +33,7 @@ use ZtdQuery\Shadow\Mutation\Table\CreateTableLikeMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableMutation;
 use ZtdQuery\Shadow\Mutation\Table\DropTableMutation;
 use ZtdQuery\Shadow\Mutation\Table\TruncateMutation;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTableState;
 
@@ -235,6 +236,51 @@ final class MySqlRewriterTest extends TestCase
         $rewriter->rewrite($sql);
     }
 
+    #[TestWith(["LOAD DATA INFILE '%s' INTO TABLE t"])]
+    #[TestWith(["LOAD DATA LOW_PRIORITY INFILE '%s' INTO TABLE nosuch"])]
+    #[TestWith(["LOAD DATA CONCURRENT INFILE '%s' IGNORE INTO TABLE t"])]
+    public function testRewriteRefusesALoadWithoutLocalBeforeLookingUpItsTable(string $template): void
+    {
+        $stream = tmpfile();
+        self::assertIsResource($stream);
+        self::assertSame(4, fwrite($stream, "1\t2\n"));
+        $path = stream_get_meta_data($stream)['uri'] ?? null;
+        self::assertIsString($path);
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        try {
+            $rewriter->rewrite(sprintf($template, $path));
+            self::fail('A LOAD DATA without LOCAL was simulated.');
+        } catch (UnsupportedSqlException $refusal) {
+            self::assertSame('LOAD DATA without LOCAL cannot be simulated', $refusal->getCategory());
+            self::assertTrue($refusal->isNotSimulated());
+        }
+    }
+
+    public function testRewriteSimulatesALocalLoadAsTheInsertOfTheClientsFile(): void
+    {
+        $stream = tmpfile();
+        self::assertIsResource($stream);
+        self::assertSame(4, fwrite($stream, "1\t2\n"));
+        $path = stream_get_meta_data($stream)['uri'] ?? null;
+        self::assertIsString($path);
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT PRIMARY KEY, v INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $plan = $rewriter->rewrite(sprintf("LOAD DATA LOCAL INFILE '%s' INTO TABLE t", $path));
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertInstanceOf(InsertMutation::class, $plan->mutation());
+        self::assertSame('t', $plan->mutation()->tableName());
+    }
+
     #[TestWith(['SELECT * FROM t', 't'])]
     #[TestWith(['SELECT * FROM T', 'T'])]
     #[TestWith(['SELECT * FROM test.t', 't'])]
@@ -291,23 +337,26 @@ final class MySqlRewriterTest extends TestCase
     }
 
     /**
-     * @param int|null $expected
+     * @param array{string|null, string|null, int} $expected
      */
-    #[TestWith(['INSERT INTO t (v) VALUES (5), (6)', 1])]
-    #[TestWith(['INSERT INTO t (id, v) VALUES (9, 5)', null])]
-    #[TestWith(['INSERT INTO t (v) SELECT 1', 1])]
-    #[TestWith(['UPDATE t SET v = 1', null])]
-    #[TestWith(['INSERT INTO t (id, v) VALUES (NULL, 5), (0, 6)', 1])]
-    #[TestWith(['INSERT INTO t (id, v) VALUES (9, 5), (NULL, 6)', 10])]
-    public function testRewriteTellsTheFirstKeyAnInsertGenerates(string $sql, ?int $expected): void
+    #[TestWith(['INSERT INTO t (v) VALUES (5), (6)', ['t', 'id', 2]])]
+    #[TestWith(['REPLACE INTO t (id, v) VALUES (?, 5)', ['t', 'id', 1]])]
+    #[TestWith(['INSERT INTO t SET v = 1', ['t', 'id', 1]])]
+    #[TestWith(['INSERT INTO t (v) SELECT 1', ['t', 'id', 0]])]
+    #[TestWith(['UPDATE t SET v = 1', [null, null, 0]])]
+    #[TestWith(['INSERT INTO k (id) VALUES (1)', [null, null, 0]])]
+    public function testRewriteTellsTheAutoIncrementColumnWhoseKeysAnInsertsRowsTell(string $sql, array $expected): void
     {
         $registry = new TableDefinitionRegistry();
-        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, v INT)');
-        self::assertNotNull($definition);
-        $registry->register('t', $definition);
-        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+        $numbered = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, v INT)');
+        $keyed = (new MySqlSchemaParser())->parse('CREATE TABLE k (id INT PRIMARY KEY)');
+        self::assertNotNull($numbered);
+        self::assertNotNull($keyed);
+        $registry->register('t', $numbered);
+        $registry->register('k', $keyed);
+        $keys = (new MySqlRewriter(new ShadowStore(), $registry))->rewrite($sql)->generatedKeys();
 
-        self::assertSame($expected, $rewriter->rewrite($sql)->generatedKey());
+        self::assertSame($expected, [$keys->table, $keys->column, $keys->listed]);
     }
 
     public function testRewriteRefusesAnAssignmentOfAColumnTheWrittenTableDoesNotHave(): void
@@ -2776,6 +2825,24 @@ SQL);
         $second = $rewriter->rewrite("INSERT INTO users (name) VALUES ('b')");
         self::assertStringContainsString('CAST(1 AS SIGNED) AS `id`', $first->sql());
         self::assertStringContainsString('CAST(2 AS SIGNED) AS `id`', $second->sql());
+    }
+
+    public function testCommitRewriteStateMovesTheCounterPastTheKeysTheStatementReservedAndHeld(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name TEXT)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition);
+        $rewriter = new MySqlRewriter(new ShadowStore(), $registry);
+
+        $rewriter->rewrite("INSERT INTO users (id, name) SELECT NULL, 'a' UNION ALL SELECT NULL, 'b'");
+        $rewriter->commitRewriteState(new GeneratedKeys('users', 'id', 0, [[1, true], [2, true]]));
+        $reserved = $rewriter->rewrite("INSERT INTO users (name) VALUES ('c')")->sql();
+        $rewriter->commitRewriteState(new GeneratedKeys('users', 'id', 1, [[9, false]]));
+        $given = $rewriter->rewrite("INSERT INTO users (name) VALUES ('d')")->sql();
+
+        self::assertStringContainsString('CAST(4 AS SIGNED) AS `id`', $reserved);
+        self::assertStringContainsString('CAST(10 AS SIGNED) AS `id`', $given);
     }
 
     public function testSelectReturnsReadKind(): void

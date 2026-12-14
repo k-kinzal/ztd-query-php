@@ -26,6 +26,7 @@ use ZtdQuery\Shadow\CheckConstraintEnforcer;
 use ZtdQuery\Shadow\Mutation\MutationImpact;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ReferentialIntegrityEnforcer;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\ShadowApplication;
 use ZtdQuery\Sql\TransactionStatement;
 
@@ -108,16 +109,17 @@ final class QueryExecutor
      * @param ShadowMutation $mutation Mutation to write
      * @param ResultSet $resultSet What the rewritten statement read back
      * @param string $sql Statement being simulated, for the refusal
-     * @param int|null $generatedKey The first key the statement generated, as its rewrite plan tells it
+     * @param GeneratedKeys $generated The keys the rows hold, read off the rows the statement produced ({@see GeneratedKeys::read()})
      *
      * @return MutationImpact What the statement came to
      *
      * @throws DatabaseException When the shadow refuses the statement
      */
-    public function applyShadow(ShadowMutation $mutation, ResultSet $resultSet, string $sql, ?int $generatedKey = null): MutationImpact
+    public function applyShadow(ShadowMutation $mutation, ResultSet $resultSet, string $sql, GeneratedKeys $generated = new GeneratedKeys()): MutationImpact
     {
-        $impact = $this->shadowApplication->apply($mutation, $resultSet, $sql);
-        $this->session->rememberInsertId($this->shadowApplication->lastInsertIdOf($mutation, $impact, $generatedKey));
+        $impact = $this->shadowApplication->apply($mutation, $resultSet, $sql, $generated);
+        $this->session->rememberInsertId($this->shadowApplication->lastInsertIdOf($mutation, $impact, $generated->first()));
+        $this->session->rememberGeneratedKey($generated->first());
 
         return $impact;
     }
@@ -333,11 +335,11 @@ final class QueryExecutor
             return GenericExecuteResult::fromStatement($statement, QueryKind::READ);
         }
 
-        $resultSet = $this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver());
+        [$resultSet, $generated] = $plan->generatedKeys()->read($this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver()));
         $rows = $resultSet->rows;
 
         $mutation = $plan->requireMutation();
-        $impact = $this->applyShadow($mutation, $resultSet, $plan->sql(), $plan->generatedKey());
+        $impact = $this->applyShadow($mutation, $resultSet, $plan->sql(), $generated);
         $returningProjection = $plan->returningProjection();
         $resultRows = $returningProjection !== null
             ? $returningProjection->project($impact->returningRows())
@@ -368,12 +370,12 @@ final class QueryExecutor
     {
         $mutation = $plan->requireMutation();
 
-        $resultSet = $this->resultSelectRunner->runResultSet(
+        [$resultSet, $generated] = $plan->generatedKeys()->read($this->resultSelectRunner->runResultSet(
             $plan->sql(),
             $executor,
             $this->platform->resultColumnTypeResolver(),
-        );
-        $this->applyShadow($mutation, $resultSet, $plan->sql(), $plan->generatedKey());
+        ));
+        $this->applyShadow($mutation, $resultSet, $plan->sql(), $generated);
 
         return $resultSet->rows;
     }
@@ -407,8 +409,8 @@ final class QueryExecutor
         if ($statement === false) {
             return false;
         }
-        $resultSet = $this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver());
-        $impact = $this->applyShadow($mutation, $resultSet, $sql, $plan->generatedKey());
+        [$resultSet, $generated] = $plan->generatedKeys()->read($this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver()));
+        $impact = $this->applyShadow($mutation, $resultSet, $sql, $generated);
 
         return $impact->affectedRowCount($plan->affectedRowsMode());
     }

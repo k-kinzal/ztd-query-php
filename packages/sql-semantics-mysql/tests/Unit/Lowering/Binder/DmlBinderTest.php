@@ -6,6 +6,7 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnReference;
 use SqlSemantics\Binding\ColumnResolutionKind;
@@ -15,20 +16,72 @@ use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Binding\WriteKind;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Diagnostic\DiagnosticCode;
+use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
+use SqlSemantics\Platform\MySql\Contract\SearchPath;
+use SqlSemantics\Platform\MySql\Lowering\Analyzer;
+use SqlSemantics\Platform\MySql\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\ColumnAttributes;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Ddl\KeyColumnBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DmlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\DmlClauseBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\ExprClauseBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\FromBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\LegacySelectBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\SelectItemBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\TableConstraintBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\TableDefinitionBinder;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\MySql\Lowering\BindingVerifier;
+use SqlSemantics\Platform\MySql\Lowering\NameCodec;
+use SqlSemantics\Platform\MySql\Lowering\ProductionLedger;
+use SqlSemantics\Platform\MySql\Lowering\Productions;
 use SqlSemantics\Platform\MySql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\Platform\MySql\Semantics;
+use SqlSemantics\Platform\MySql\Statement;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\Span;
 
 #[CoversClass(DmlBinder::class)]
+#[UsesClass(AnalysisContext::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(SearchPath::class)]
+#[UsesClass(Analyzer::class)]
+#[UsesClass(CteBinder::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(ColumnAttributes::class)]
+#[UsesClass(KeyColumnBinder::class)]
+#[UsesClass(DmlClauseBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(ExprClauseBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(LegacySelectBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(SelectItemBinder::class)]
+#[UsesClass(TableConstraintBinder::class)]
+#[UsesClass(TableDefinitionBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(BindingVerifier::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(ProductionLedger::class)]
+#[UsesClass(Productions::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(Platform::class)]
+#[UsesClass(Semantics::class)]
+#[UsesClass(Statement::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\Dml\DeleteTargets::class)]
 final class DmlBinderTest extends TestCase
 {
     public function testBindInsertChecksTargetColumnsAndUpsert(): void
@@ -129,17 +182,23 @@ final class DmlBinderTest extends TestCase
         self::assertSame(['name'], $assigned);
     }
 
-    public function testExtractDeleteTargetAliasesReadsMultiTableTargets(): void
+    public function testBindDeleteWritesOnlyTheTargetsItLists(): void
     {
         $platform = Platform::shared();
         $profile = new LanguageProfile(GrammarRelease::MySql8044);
-        $stmt = DdlBinder::findDescendant($platform->parser($profile)->parse('DELETE u FROM users u'), ['delete_stmt']);
+        $parser = $platform->parser($profile);
+        $users = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $orders = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)'), $platform->context($profile, null, [], true));
+        $catalog = $platform->context($profile, null, [...$users->declarations, ...$orders->declarations], true)->catalog;
+        $stmt = DdlBinder::findDescendant($parser->parse('DELETE u, x FROM users u JOIN orders o ON o.user_id = u.id'), ['delete_stmt']);
         self::assertNotNull($stmt);
 
         $builder = new StatementAnalysisBuilder();
-        $binder = new DmlBinder($builder, new SelectBinder($builder));
+        (new DmlBinder($builder, new SelectBinder($builder)))->bindDelete($stmt, new Scope($catalog));
+        $analysis = $builder->build();
 
-        self::assertSame(['u'], $binder->extractDeleteTargetAliases($stmt));
+        self::assertSame(['users'], array_map(static fn ($write): string => $write->table->name->name, $analysis->writeTargets));
+        self::assertSame([DiagnosticCode::UnknownDeleteTarget], array_map(static fn ($diagnostic): DiagnosticCode => $diagnostic->code, $analysis->diagnostics));
     }
 
     public function testBindInsertBodyAndGeneratedColumnChecks(): void
