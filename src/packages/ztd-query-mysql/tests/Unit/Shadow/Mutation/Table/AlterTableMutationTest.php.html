@@ -1972,7 +1972,7 @@
 <span class="src-line" id="L1934"><a class="ln" href="#L1934">1934</a></span>
 <span class="src-line" id="L1935"><a class="ln" href="#L1935">1935</a>        <span class="tok-id">self</span>::<span class="tok-id">assertInstanceOf</span>(<span class="tok-id">AlterTableMutation</span>::<span class="tok-kw">class</span>, <span class="tok-var">$mutation</span>);</span>
 <span class="src-line" id="L1936"><a class="ln" href="#L1936">1936</a>        <span class="tok-id">self</span>::<span class="tok-id">assertSame</span>(</span>
-<span class="src-line" id="L1937"><a class="ln" href="#L1937">1937</a>            <span class="tok-str">&quot;SELECT `id` AS `id`, CAST(`name` AS CHAR) AS `full_name`, CAST((X&#039;616374697665&#039;) AS CHAR) AS `status` FROM `users`&quot;</span>,</span>
+<span class="src-line" id="L1937"><a class="ln" href="#L1937">1937</a>            <span class="tok-str">&quot;SELECT `id` AS `id`, CAST(`name` AS CHAR) AS `full_name`, CAST((X&#039;616374697665&#039;) AS CHAR) AS `status` FROM `users` ORDER BY `users`.`id`&quot;</span>,</span>
 <span class="src-line" id="L1938"><a class="ln" href="#L1938">1938</a>            <span class="tok-var">$mutation</span>-&gt;<span class="tok-id">resultSelect</span>(),</span>
 <span class="src-line" id="L1939"><a class="ln" href="#L1939">1939</a>        );</span>
 <span class="src-line" id="L1940"><a class="ln" href="#L1940">1940</a>    }</span>

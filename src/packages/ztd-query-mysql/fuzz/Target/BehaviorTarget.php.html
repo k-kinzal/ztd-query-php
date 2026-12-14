@@ -310,181 +310,192 @@
 <span class="src-line" id="L272"><a class="ln" href="#L272">272</a>                <span class="tok-kw">return</span> <span class="tok-var">$state</span> . <span class="tok-str">&#039;:&#039;</span> . (<span class="tok-id">is_scalar</span>(<span class="tok-var">$code</span>) ? (string) <span class="tok-var">$code</span> : <span class="tok-str">&#039;&#039;</span>) . <span class="tok-str">&#039;:&#039;</span> . <span class="tok-var">$message</span>;</span>
 <span class="src-line" id="L273"><a class="ln" href="#L273">273</a>            }</span>
 <span class="src-line" id="L274"><a class="ln" href="#L274">274</a>        }</span>
-<span class="src-line" id="L275"><a class="ln" href="#L275">275</a>        <span class="tok-kw">return</span> <span class="tok-var">$failure</span>::<span class="tok-kw">class</span> . <span class="tok-str">&#039;:&#039;</span> . <span class="tok-var">$failure</span>-&gt;<span class="tok-id">getMessage</span>();</span>
+<span class="src-line" id="L275"><a class="ln" href="#L275">275</a>        <span class="tok-kw">return</span> (<span class="tok-var">$failure</span> <span class="tok-kw">instanceof</span> <span class="tok-id">DatabaseException</span> ? <span class="tok-var">$this</span>-&gt;<span class="tok-id">reported</span>(<span class="tok-var">$failure</span>) : <span class="tok-id">null</span>) ?? <span class="tok-var">$failure</span>::<span class="tok-kw">class</span> . <span class="tok-str">&#039;:&#039;</span> . <span class="tok-var">$failure</span>-&gt;<span class="tok-id">getMessage</span>();</span>
 <span class="src-line" id="L276"><a class="ln" href="#L276">276</a>    }</span>
 <span class="src-line" id="L277"><a class="ln" href="#L277">277</a></span>
 <span class="src-line" id="L278"><a class="ln" href="#L278">278</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L279"><a class="ln" href="#L279">279</a><span class="tok-com">     * Answers whether ZTD refused a statement because the grammar of the server&#039;s release does not accept it.</span></span>
-<span class="src-line" id="L280"><a class="ln" href="#L280">280</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L281"><a class="ln" href="#L281">281</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">isSyntaxError</span>(?<span class="tok-id">Throwable</span> <span class="tok-var">$cause</span>): <span class="tok-id">bool</span></span>
-<span class="src-line" id="L282"><a class="ln" href="#L282">282</a>    {</span>
-<span class="src-line" id="L283"><a class="ln" href="#L283">283</a>        <span class="tok-kw">for</span> (; <span class="tok-var">$cause</span> !== <span class="tok-id">null</span>; <span class="tok-var">$cause</span> = <span class="tok-var">$cause</span>-&gt;<span class="tok-id">getPrevious</span>()) {</span>
-<span class="src-line" id="L284"><a class="ln" href="#L284">284</a>            <span class="tok-kw">if</span> (<span class="tok-var">$cause</span> <span class="tok-kw">instanceof</span> <span class="tok-id">\SqlParser\Parser\SyntaxException</span> || <span class="tok-var">$cause</span> <span class="tok-kw">instanceof</span> <span class="tok-id">\SqlParser\Lexer\LexicalException</span>) {</span>
-<span class="src-line" id="L285"><a class="ln" href="#L285">285</a>                <span class="tok-kw">return</span> <span class="tok-id">true</span>;</span>
-<span class="src-line" id="L286"><a class="ln" href="#L286">286</a>            }</span>
-<span class="src-line" id="L287"><a class="ln" href="#L287">287</a>        }</span>
-<span class="src-line" id="L288"><a class="ln" href="#L288">288</a>        <span class="tok-kw">return</span> <span class="tok-id">false</span>;</span>
-<span class="src-line" id="L289"><a class="ln" href="#L289">289</a>    }</span>
-<span class="src-line" id="L290"><a class="ln" href="#L290">290</a></span>
-<span class="src-line" id="L291"><a class="ln" href="#L291">291</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L292"><a class="ln" href="#L292">292</a><span class="tok-com">     * Answers whether ZTD refused a statement it never simulates, whatever the statement says.</span></span>
-<span class="src-line" id="L293"><a class="ln" href="#L293">293</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L294"><a class="ln" href="#L294">294</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">isNotSimulated</span>(<span class="tok-id">UnsupportedSqlException</span> <span class="tok-var">$refusal</span>): <span class="tok-id">bool</span></span>
-<span class="src-line" id="L295"><a class="ln" href="#L295">295</a>    {</span>
-<span class="src-line" id="L296"><a class="ln" href="#L296">296</a>        <span class="tok-kw">return</span> <span class="tok-var">$refusal</span>-&gt;<span class="tok-id">isNotSimulated</span>();</span>
-<span class="src-line" id="L297"><a class="ln" href="#L297">297</a>    }</span>
-<span class="src-line" id="L298"><a class="ln" href="#L298">298</a></span>
-<span class="src-line" id="L299"><a class="ln" href="#L299">299</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L300"><a class="ln" href="#L300">300</a><span class="tok-com">     * Preserve driver values, column names, NULLs and duplicates, ignoring only row order.</span></span>
-<span class="src-line" id="L301"><a class="ln" href="#L301">301</a><span class="tok-com">     * @param array&lt;mixed&gt; $rows</span></span>
-<span class="src-line" id="L302"><a class="ln" href="#L302">302</a><span class="tok-com">     * @return list&lt;string&gt;</span></span>
-<span class="src-line" id="L303"><a class="ln" href="#L303">303</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L304"><a class="ln" href="#L304">304</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">rows</span>(<span class="tok-kw">array</span> <span class="tok-var">$rows</span>): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L305"><a class="ln" href="#L305">305</a>    {</span>
-<span class="src-line" id="L306"><a class="ln" href="#L306">306</a>        <span class="tok-var">$rows</span> = <span class="tok-id">array_map</span>(<span class="tok-id">serialize</span>(...), <span class="tok-var">$rows</span>);</span>
-<span class="src-line" id="L307"><a class="ln" href="#L307">307</a>        <span class="tok-id">sort</span>(<span class="tok-var">$rows</span>, <span class="tok-id">SORT_STRING</span>);</span>
-<span class="src-line" id="L308"><a class="ln" href="#L308">308</a>        <span class="tok-kw">return</span> <span class="tok-var">$rows</span>;</span>
-<span class="src-line" id="L309"><a class="ln" href="#L309">309</a>    }</span>
-<span class="src-line" id="L310"><a class="ln" href="#L310">310</a></span>
-<span class="src-line" id="L311"><a class="ln" href="#L311">311</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L312"><a class="ln" href="#L312">312</a><span class="tok-com">     * Inspect every current user table, including tables created by the generated statement.</span></span>
-<span class="src-line" id="L313"><a class="ln" href="#L313">313</a><span class="tok-com">     * @return array&lt;string, array{columns: list&lt;string&gt;, rows: array&lt;mixed&gt;}&gt;</span></span>
-<span class="src-line" id="L314"><a class="ln" href="#L314">314</a><span class="tok-com">     * @throws PDOException When catalog inspection fails</span></span>
-<span class="src-line" id="L315"><a class="ln" href="#L315">315</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L316"><a class="ln" href="#L316">316</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">tables</span>(<span class="tok-id">PDO</span> <span class="tok-var">$pdo</span>): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L317"><a class="ln" href="#L317">317</a>    {</span>
-<span class="src-line" id="L318"><a class="ln" href="#L318">318</a>        <span class="tok-var">$tables</span> = [];</span>
-<span class="src-line" id="L319"><a class="ln" href="#L319">319</a>        <span class="tok-var">$catalog</span> = <span class="tok-var">$pdo</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&quot;SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = &#039;BASE TABLE&#039; ORDER BY table_name&quot;</span>);</span>
-<span class="src-line" id="L320"><a class="ln" href="#L320">320</a>        <span class="tok-kw">if</span> (<span class="tok-var">$catalog</span> === <span class="tok-id">false</span>) {</span>
-<span class="src-line" id="L321"><a class="ln" href="#L321">321</a>            <span class="tok-id">fwrite</span>(<span class="tok-id">STDERR</span>, <span class="tok-str">&quot;Cannot inspect the database catalog.\n&quot;</span>);</span>
-<span class="src-line" id="L322"><a class="ln" href="#L322">322</a>            <span class="tok-kw">exit</span>(<span class="tok-num">2</span>);</span>
-<span class="src-line" id="L323"><a class="ln" href="#L323">323</a>        }</span>
-<span class="src-line" id="L324"><a class="ln" href="#L324">324</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$catalog</span>-&gt;<span class="tok-id">fetchAll</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_COLUMN</span>) <span class="tok-kw">as</span> <span class="tok-var">$name</span>) {</span>
-<span class="src-line" id="L325"><a class="ln" href="#L325">325</a>            <span class="tok-kw">if</span> (!<span class="tok-id">is_string</span>(<span class="tok-var">$name</span>)) {</span>
-<span class="src-line" id="L326"><a class="ln" href="#L326">326</a>                <span class="tok-kw">continue</span>;</span>
-<span class="src-line" id="L327"><a class="ln" href="#L327">327</a>            }</span>
-<span class="src-line" id="L328"><a class="ln" href="#L328">328</a>            <span class="tok-var">$statement</span> = <span class="tok-var">$pdo</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&#039;SELECT * FROM &#039;</span> . <span class="tok-var">$this</span>-&gt;<span class="tok-id">quote</span>(<span class="tok-var">$name</span>));</span>
-<span class="src-line" id="L329"><a class="ln" href="#L329">329</a>            <span class="tok-kw">if</span> (<span class="tok-var">$statement</span> === <span class="tok-id">false</span>) {</span>
-<span class="src-line" id="L330"><a class="ln" href="#L330">330</a>                <span class="tok-id">fwrite</span>(<span class="tok-id">STDERR</span>, <span class="tok-str">&quot;Cannot inspect table rows.\n&quot;</span>);</span>
-<span class="src-line" id="L331"><a class="ln" href="#L331">331</a>                <span class="tok-kw">exit</span>(<span class="tok-num">2</span>);</span>
-<span class="src-line" id="L332"><a class="ln" href="#L332">332</a>            }</span>
-<span class="src-line" id="L333"><a class="ln" href="#L333">333</a>            <span class="tok-var">$columns</span> = [];</span>
-<span class="src-line" id="L334"><a class="ln" href="#L334">334</a>            <span class="tok-kw">for</span> (<span class="tok-var">$index</span> = <span class="tok-num">0</span>; <span class="tok-var">$index</span> &lt; <span class="tok-var">$statement</span>-&gt;<span class="tok-id">columnCount</span>(); ++<span class="tok-var">$index</span>) {</span>
-<span class="src-line" id="L335"><a class="ln" href="#L335">335</a>                <span class="tok-var">$metadata</span> = <span class="tok-var">$statement</span>-&gt;<span class="tok-id">getColumnMeta</span>(<span class="tok-var">$index</span>);</span>
-<span class="src-line" id="L336"><a class="ln" href="#L336">336</a>                <span class="tok-kw">if</span> (<span class="tok-var">$metadata</span> === <span class="tok-id">false</span>) {</span>
-<span class="src-line" id="L337"><a class="ln" href="#L337">337</a>                    <span class="tok-id">fwrite</span>(<span class="tok-id">STDERR</span>, <span class="tok-str">&quot;Cannot inspect result metadata.\n&quot;</span>);</span>
-<span class="src-line" id="L338"><a class="ln" href="#L338">338</a>                    <span class="tok-kw">exit</span>(<span class="tok-num">2</span>);</span>
-<span class="src-line" id="L339"><a class="ln" href="#L339">339</a>                }</span>
-<span class="src-line" id="L340"><a class="ln" href="#L340">340</a>                <span class="tok-var">$columns</span>[] = <span class="tok-var">$metadata</span>[<span class="tok-str">&#039;name&#039;</span>];</span>
-<span class="src-line" id="L341"><a class="ln" href="#L341">341</a>            }</span>
-<span class="src-line" id="L342"><a class="ln" href="#L342">342</a>            <span class="tok-var">$tables</span>[<span class="tok-var">$name</span>] = [<span class="tok-str">&#039;columns&#039;</span> =&gt; <span class="tok-var">$columns</span>, <span class="tok-str">&#039;rows&#039;</span> =&gt; [<span class="tok-str">&#039;ok&#039;</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">rows</span>(<span class="tok-var">$statement</span>-&gt;<span class="tok-id">fetchAll</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_ASSOC</span>))]];</span>
-<span class="src-line" id="L343"><a class="ln" href="#L343">343</a>        }</span>
-<span class="src-line" id="L344"><a class="ln" href="#L344">344</a>        <span class="tok-id">ksort</span>(<span class="tok-var">$tables</span>);</span>
-<span class="src-line" id="L345"><a class="ln" href="#L345">345</a>        <span class="tok-kw">return</span> <span class="tok-var">$tables</span>;</span>
-<span class="src-line" id="L346"><a class="ln" href="#L346">346</a>    }</span>
-<span class="src-line" id="L347"><a class="ln" href="#L347">347</a></span>
-<span class="src-line" id="L348"><a class="ln" href="#L348">348</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L349"><a class="ln" href="#L349">349</a><span class="tok-com">     * Include catalog definitions so that a physical DDL change is also a finding.</span></span>
-<span class="src-line" id="L350"><a class="ln" href="#L350">350</a><span class="tok-com">     * @return array&lt;mixed&gt;</span></span>
-<span class="src-line" id="L351"><a class="ln" href="#L351">351</a><span class="tok-com">     * @throws PDOException When snapshot inspection fails</span></span>
-<span class="src-line" id="L352"><a class="ln" href="#L352">352</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L353"><a class="ln" href="#L353">353</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">snapshot</span>(<span class="tok-id">PDO</span> <span class="tok-var">$pdo</span>): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L354"><a class="ln" href="#L354">354</a>    {</span>
-<span class="src-line" id="L355"><a class="ln" href="#L355">355</a>        <span class="tok-var">$tables</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">tables</span>(<span class="tok-var">$pdo</span>);</span>
-<span class="src-line" id="L356"><a class="ln" href="#L356">356</a>        <span class="tok-var">$definitions</span> = [];</span>
-<span class="src-line" id="L357"><a class="ln" href="#L357">357</a>        <span class="tok-kw">foreach</span> (<span class="tok-id">array_keys</span>(<span class="tok-var">$tables</span>) <span class="tok-kw">as</span> <span class="tok-var">$table</span>) {</span>
-<span class="src-line" id="L358"><a class="ln" href="#L358">358</a>            <span class="tok-var">$definitions</span>[<span class="tok-var">$table</span>] = <span class="tok-var">$this</span>-&gt;<span class="tok-id">native</span>(<span class="tok-var">$pdo</span>, <span class="tok-str">&#039;SHOW CREATE TABLE &#039;</span> . <span class="tok-var">$this</span>-&gt;<span class="tok-id">quote</span>(<span class="tok-var">$table</span>));</span>
-<span class="src-line" id="L359"><a class="ln" href="#L359">359</a>        }</span>
-<span class="src-line" id="L360"><a class="ln" href="#L360">360</a>        <span class="tok-kw">return</span> [<span class="tok-var">$tables</span>, <span class="tok-var">$definitions</span>,</span>
-<span class="src-line" id="L361"><a class="ln" href="#L361">361</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">native</span>(<span class="tok-var">$pdo</span>, <span class="tok-str">&#039;SELECT table_name, view_definition FROM information_schema.views WHERE table_schema = DATABASE()&#039;</span>),</span>
-<span class="src-line" id="L362"><a class="ln" href="#L362">362</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">native</span>(<span class="tok-var">$pdo</span>, <span class="tok-str">&#039;SELECT trigger_name, action_statement FROM information_schema.triggers WHERE trigger_schema = DATABASE()&#039;</span>),</span>
-<span class="src-line" id="L363"><a class="ln" href="#L363">363</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">native</span>(<span class="tok-var">$pdo</span>, <span class="tok-str">&#039;SELECT routine_name, routine_definition FROM information_schema.routines WHERE routine_schema = DATABASE()&#039;</span>),</span>
-<span class="src-line" id="L364"><a class="ln" href="#L364">364</a>        ];</span>
-<span class="src-line" id="L365"><a class="ln" href="#L365">365</a>    }</span>
-<span class="src-line" id="L366"><a class="ln" href="#L366">366</a></span>
-<span class="src-line" id="L367"><a class="ln" href="#L367">367</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L368"><a class="ln" href="#L368">368</a><span class="tok-com">     * Quote catalog identifiers without interpreting generated SQL.</span></span>
-<span class="src-line" id="L369"><a class="ln" href="#L369">369</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L370"><a class="ln" href="#L370">370</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">quote</span>(<span class="tok-id">string</span> <span class="tok-var">$name</span>): <span class="tok-id">string</span></span>
-<span class="src-line" id="L371"><a class="ln" href="#L371">371</a>    {</span>
-<span class="src-line" id="L372"><a class="ln" href="#L372">372</a>        <span class="tok-kw">return</span> <span class="tok-str">&#039;`&#039;</span> . <span class="tok-id">str_replace</span>(<span class="tok-str">&#039;`&#039;</span>, <span class="tok-str">&#039;`&#039;</span> . <span class="tok-str">&#039;`&#039;</span>, <span class="tok-var">$name</span>) . <span class="tok-str">&#039;`&#039;</span>;</span>
-<span class="src-line" id="L373"><a class="ln" href="#L373">373</a>    }</span>
-<span class="src-line" id="L374"><a class="ln" href="#L374">374</a></span>
-<span class="src-line" id="L375"><a class="ln" href="#L375">375</a>    <span class="tok-com">/**</span></span>
-<span class="src-line" id="L376"><a class="ln" href="#L376">376</a><span class="tok-com">     * Minimal native bridge for the platform contract; no production adapter is involved.</span></span>
-<span class="src-line" id="L377"><a class="ln" href="#L377">377</a><span class="tok-com">     * @throws PDOException When result-select SQL fails on the server</span></span>
-<span class="src-line" id="L378"><a class="ln" href="#L378">378</a><span class="tok-com">     * @throws Error When the driver silently fails</span></span>
-<span class="src-line" id="L379"><a class="ln" href="#L379">379</a><span class="tok-com">     */</span></span>
-<span class="src-line" id="L380"><a class="ln" href="#L380">380</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">query</span>(<span class="tok-id">string</span> <span class="tok-var">$sql</span>): <span class="tok-id">StatementInterface</span></span>
-<span class="src-line" id="L381"><a class="ln" href="#L381">381</a>    {</span>
-<span class="src-line" id="L382"><a class="ln" href="#L382">382</a>        <span class="tok-var">$statement</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">physical</span>-&gt;<span class="tok-id">query</span>(<span class="tok-var">$sql</span>);</span>
-<span class="src-line" id="L383"><a class="ln" href="#L383">383</a>        <span class="tok-kw">if</span> (<span class="tok-var">$statement</span> === <span class="tok-id">false</span>) {</span>
-<span class="src-line" id="L384"><a class="ln" href="#L384">384</a>            <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">Error</span>(<span class="tok-str">&#039;Native result-select execution silently failed.&#039;</span>);</span>
-<span class="src-line" id="L385"><a class="ln" href="#L385">385</a>        }</span>
-<span class="src-line" id="L386"><a class="ln" href="#L386">386</a>        <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-kw">class</span> (<span class="tok-var">$statement</span>) <span class="tok-kw">implements</span> <span class="tok-id">StatementInterface</span> {</span>
-<span class="src-line" id="L387"><a class="ln" href="#L387">387</a>            <span class="tok-com">/**</span></span>
-<span class="src-line" id="L388"><a class="ln" href="#L388">388</a><span class="tok-com">             * Wrap the native result.</span></span>
-<span class="src-line" id="L389"><a class="ln" href="#L389">389</a><span class="tok-com">             */</span></span>
-<span class="src-line" id="L390"><a class="ln" href="#L390">390</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(<span class="tok-kw">private</span> <span class="tok-kw">readonly</span> <span class="tok-id">PDOStatement</span> <span class="tok-var">$statement</span>)</span>
-<span class="src-line" id="L391"><a class="ln" href="#L391">391</a>            {</span>
-<span class="src-line" id="L392"><a class="ln" href="#L392">392</a>            }</span>
-<span class="src-line" id="L393"><a class="ln" href="#L393">393</a></span>
-<span class="src-line" id="L394"><a class="ln" href="#L394">394</a>            <span class="tok-com">/**</span></span>
-<span class="src-line" id="L395"><a class="ln" href="#L395">395</a><span class="tok-com">             * Execute the native statement.</span></span>
-<span class="src-line" id="L396"><a class="ln" href="#L396">396</a><span class="tok-com">             */</span></span>
-<span class="src-line" id="L397"><a class="ln" href="#L397">397</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">execute</span>(?<span class="tok-kw">array</span> <span class="tok-var">$params</span> = <span class="tok-id">null</span>): <span class="tok-id">bool</span></span>
-<span class="src-line" id="L398"><a class="ln" href="#L398">398</a>            {</span>
-<span class="src-line" id="L399"><a class="ln" href="#L399">399</a>                <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">execute</span>(<span class="tok-var">$params</span>);</span>
-<span class="src-line" id="L400"><a class="ln" href="#L400">400</a>            }</span>
-<span class="src-line" id="L401"><a class="ln" href="#L401">401</a></span>
-<span class="src-line" id="L402"><a class="ln" href="#L402">402</a>            <span class="tok-com">/**</span></span>
-<span class="src-line" id="L403"><a class="ln" href="#L403">403</a><span class="tok-com">             * Fetch native rows without coercing driver values.</span></span>
-<span class="src-line" id="L404"><a class="ln" href="#L404">404</a><span class="tok-com">             * @throws Error When a native row has an unexpected shape</span></span>
-<span class="src-line" id="L405"><a class="ln" href="#L405">405</a><span class="tok-com">             */</span></span>
-<span class="src-line" id="L406"><a class="ln" href="#L406">406</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">fetchAll</span>(): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L407"><a class="ln" href="#L407">407</a>            {</span>
-<span class="src-line" id="L408"><a class="ln" href="#L408">408</a>                <span class="tok-var">$rows</span> = [];</span>
-<span class="src-line" id="L409"><a class="ln" href="#L409">409</a>                <span class="tok-kw">foreach</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">fetchAll</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_ASSOC</span>) <span class="tok-kw">as</span> <span class="tok-var">$row</span>) {</span>
-<span class="src-line" id="L410"><a class="ln" href="#L410">410</a>                    <span class="tok-kw">if</span> (!<span class="tok-id">is_array</span>(<span class="tok-var">$row</span>)) {</span>
-<span class="src-line" id="L411"><a class="ln" href="#L411">411</a>                        <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">Error</span>(<span class="tok-str">&#039;The driver did not return an associative row.&#039;</span>);</span>
-<span class="src-line" id="L412"><a class="ln" href="#L412">412</a>                    }</span>
-<span class="src-line" id="L413"><a class="ln" href="#L413">413</a>                    <span class="tok-var">$values</span> = [];</span>
-<span class="src-line" id="L414"><a class="ln" href="#L414">414</a>                    <span class="tok-kw">foreach</span> (<span class="tok-var">$row</span> <span class="tok-kw">as</span> <span class="tok-var">$column</span> =&gt; <span class="tok-var">$value</span>) {</span>
-<span class="src-line" id="L415"><a class="ln" href="#L415">415</a>                        <span class="tok-var">$values</span>[(string) <span class="tok-var">$column</span>] = <span class="tok-var">$value</span>;</span>
-<span class="src-line" id="L416"><a class="ln" href="#L416">416</a>                    }</span>
-<span class="src-line" id="L417"><a class="ln" href="#L417">417</a>                    <span class="tok-var">$rows</span>[] = <span class="tok-var">$values</span>;</span>
-<span class="src-line" id="L418"><a class="ln" href="#L418">418</a>                }</span>
-<span class="src-line" id="L419"><a class="ln" href="#L419">419</a>                <span class="tok-kw">return</span> <span class="tok-var">$rows</span>;</span>
-<span class="src-line" id="L420"><a class="ln" href="#L420">420</a>            }</span>
-<span class="src-line" id="L421"><a class="ln" href="#L421">421</a></span>
-<span class="src-line" id="L422"><a class="ln" href="#L422">422</a>            <span class="tok-com">/**</span></span>
-<span class="src-line" id="L423"><a class="ln" href="#L423">423</a><span class="tok-com">             * Resolve native column metadata using the platform contract.</span></span>
-<span class="src-line" id="L424"><a class="ln" href="#L424">424</a><span class="tok-com">             * @throws Error When metadata is unavailable</span></span>
-<span class="src-line" id="L425"><a class="ln" href="#L425">425</a><span class="tok-com">             */</span></span>
-<span class="src-line" id="L426"><a class="ln" href="#L426">426</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">resultColumns</span>(<span class="tok-id">ResultColumnTypeResolver</span> <span class="tok-var">$typeResolver</span>): <span class="tok-kw">array</span></span>
-<span class="src-line" id="L427"><a class="ln" href="#L427">427</a>            {</span>
-<span class="src-line" id="L428"><a class="ln" href="#L428">428</a>                <span class="tok-var">$columns</span> = [];</span>
-<span class="src-line" id="L429"><a class="ln" href="#L429">429</a>                <span class="tok-kw">for</span> (<span class="tok-var">$index</span> = <span class="tok-num">0</span>; <span class="tok-var">$index</span> &lt; <span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">columnCount</span>(); ++<span class="tok-var">$index</span>) {</span>
-<span class="src-line" id="L430"><a class="ln" href="#L430">430</a>                    <span class="tok-var">$metadata</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">getColumnMeta</span>(<span class="tok-var">$index</span>);</span>
-<span class="src-line" id="L431"><a class="ln" href="#L431">431</a>                    <span class="tok-kw">if</span> (<span class="tok-var">$metadata</span> === <span class="tok-id">false</span>) {</span>
-<span class="src-line" id="L432"><a class="ln" href="#L432">432</a>                        <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">Error</span>(<span class="tok-str">&#039;The driver omitted result metadata.&#039;</span>);</span>
-<span class="src-line" id="L433"><a class="ln" href="#L433">433</a>                    }</span>
-<span class="src-line" id="L434"><a class="ln" href="#L434">434</a>                    <span class="tok-var">$columns</span>[] = <span class="tok-kw">new</span> <span class="tok-id">ResultColumn</span>(<span class="tok-var">$metadata</span>[<span class="tok-str">&#039;name&#039;</span>], <span class="tok-var">$typeResolver</span>-&gt;<span class="tok-id">resolve</span>(<span class="tok-var">$metadata</span>));</span>
-<span class="src-line" id="L435"><a class="ln" href="#L435">435</a>                }</span>
-<span class="src-line" id="L436"><a class="ln" href="#L436">436</a>                <span class="tok-kw">return</span> <span class="tok-var">$columns</span>;</span>
-<span class="src-line" id="L437"><a class="ln" href="#L437">437</a>            }</span>
-<span class="src-line" id="L438"><a class="ln" href="#L438">438</a></span>
-<span class="src-line" id="L439"><a class="ln" href="#L439">439</a>            <span class="tok-com">/**</span></span>
-<span class="src-line" id="L440"><a class="ln" href="#L440">440</a><span class="tok-com">             * Return the native affected count.</span></span>
-<span class="src-line" id="L441"><a class="ln" href="#L441">441</a><span class="tok-com">             */</span></span>
-<span class="src-line" id="L442"><a class="ln" href="#L442">442</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">rowCount</span>(): <span class="tok-id">int</span></span>
-<span class="src-line" id="L443"><a class="ln" href="#L443">443</a>            {</span>
-<span class="src-line" id="L444"><a class="ln" href="#L444">444</a>                <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">rowCount</span>();</span>
-<span class="src-line" id="L445"><a class="ln" href="#L445">445</a>            }</span>
-<span class="src-line" id="L446"><a class="ln" href="#L446">446</a>        };</span>
-<span class="src-line" id="L447"><a class="ln" href="#L447">447</a>    }</span>
-<span class="src-line" id="L448"><a class="ln" href="#L448">448</a>}</span>
+<span class="src-line" id="L279"><a class="ln" href="#L279">279</a><span class="tok-com">     * Words a refusal ZTD made in MySQL&#039;s place as a native error it does not classify is worded: its SQLSTATE, its</span></span>
+<span class="src-line" id="L280"><a class="ln" href="#L280">280</a><span class="tok-com">     * code and its message, or null when the refusal does not carry what MySQL reports.</span></span>
+<span class="src-line" id="L281"><a class="ln" href="#L281">281</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L282"><a class="ln" href="#L282">282</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">reported</span>(<span class="tok-id">InvalidStatementException</span>|<span class="tok-id">DatabaseException</span> <span class="tok-var">$refusal</span>): ?<span class="tok-id">string</span></span>
+<span class="src-line" id="L283"><a class="ln" href="#L283">283</a>    {</span>
+<span class="src-line" id="L284"><a class="ln" href="#L284">284</a>        <span class="tok-var">$error</span> = <span class="tok-var">$refusal</span>-&gt;<span class="tok-id">databaseError</span>();</span>
+<span class="src-line" id="L285"><a class="ln" href="#L285">285</a></span>
+<span class="src-line" id="L286"><a class="ln" href="#L286">286</a>        <span class="tok-kw">return</span> <span class="tok-var">$error</span> === <span class="tok-id">null</span> ? <span class="tok-id">null</span> : <span class="tok-var">$error</span>-&gt;<span class="tok-id">sqlState</span> . <span class="tok-str">&#039;:&#039;</span> . (string) <span class="tok-var">$error</span>-&gt;<span class="tok-id">driverErrorCode</span> . <span class="tok-str">&#039;:&#039;</span> . <span class="tok-var">$error</span>-&gt;<span class="tok-id">message</span>;</span>
+<span class="src-line" id="L287"><a class="ln" href="#L287">287</a>    }</span>
+<span class="src-line" id="L288"><a class="ln" href="#L288">288</a></span>
+<span class="src-line" id="L289"><a class="ln" href="#L289">289</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L290"><a class="ln" href="#L290">290</a><span class="tok-com">     * Answers whether ZTD refused a statement because the grammar of the server&#039;s release does not accept it.</span></span>
+<span class="src-line" id="L291"><a class="ln" href="#L291">291</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L292"><a class="ln" href="#L292">292</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">isSyntaxError</span>(?<span class="tok-id">Throwable</span> <span class="tok-var">$cause</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L293"><a class="ln" href="#L293">293</a>    {</span>
+<span class="src-line" id="L294"><a class="ln" href="#L294">294</a>        <span class="tok-kw">for</span> (; <span class="tok-var">$cause</span> !== <span class="tok-id">null</span>; <span class="tok-var">$cause</span> = <span class="tok-var">$cause</span>-&gt;<span class="tok-id">getPrevious</span>()) {</span>
+<span class="src-line" id="L295"><a class="ln" href="#L295">295</a>            <span class="tok-kw">if</span> (<span class="tok-var">$cause</span> <span class="tok-kw">instanceof</span> <span class="tok-id">\SqlParser\Parser\SyntaxException</span> || <span class="tok-var">$cause</span> <span class="tok-kw">instanceof</span> <span class="tok-id">\SqlParser\Lexer\LexicalException</span>) {</span>
+<span class="src-line" id="L296"><a class="ln" href="#L296">296</a>                <span class="tok-kw">return</span> <span class="tok-id">true</span>;</span>
+<span class="src-line" id="L297"><a class="ln" href="#L297">297</a>            }</span>
+<span class="src-line" id="L298"><a class="ln" href="#L298">298</a>        }</span>
+<span class="src-line" id="L299"><a class="ln" href="#L299">299</a>        <span class="tok-kw">return</span> <span class="tok-id">false</span>;</span>
+<span class="src-line" id="L300"><a class="ln" href="#L300">300</a>    }</span>
+<span class="src-line" id="L301"><a class="ln" href="#L301">301</a></span>
+<span class="src-line" id="L302"><a class="ln" href="#L302">302</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L303"><a class="ln" href="#L303">303</a><span class="tok-com">     * Answers whether ZTD refused a statement it never simulates, whatever the statement says.</span></span>
+<span class="src-line" id="L304"><a class="ln" href="#L304">304</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L305"><a class="ln" href="#L305">305</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">isNotSimulated</span>(<span class="tok-id">UnsupportedSqlException</span> <span class="tok-var">$refusal</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L306"><a class="ln" href="#L306">306</a>    {</span>
+<span class="src-line" id="L307"><a class="ln" href="#L307">307</a>        <span class="tok-kw">return</span> <span class="tok-var">$refusal</span>-&gt;<span class="tok-id">isNotSimulated</span>();</span>
+<span class="src-line" id="L308"><a class="ln" href="#L308">308</a>    }</span>
+<span class="src-line" id="L309"><a class="ln" href="#L309">309</a></span>
+<span class="src-line" id="L310"><a class="ln" href="#L310">310</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L311"><a class="ln" href="#L311">311</a><span class="tok-com">     * Preserve driver values, column names, NULLs and duplicates, ignoring only row order.</span></span>
+<span class="src-line" id="L312"><a class="ln" href="#L312">312</a><span class="tok-com">     * @param array&lt;mixed&gt; $rows</span></span>
+<span class="src-line" id="L313"><a class="ln" href="#L313">313</a><span class="tok-com">     * @return list&lt;string&gt;</span></span>
+<span class="src-line" id="L314"><a class="ln" href="#L314">314</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L315"><a class="ln" href="#L315">315</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">rows</span>(<span class="tok-kw">array</span> <span class="tok-var">$rows</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L316"><a class="ln" href="#L316">316</a>    {</span>
+<span class="src-line" id="L317"><a class="ln" href="#L317">317</a>        <span class="tok-var">$rows</span> = <span class="tok-id">array_map</span>(<span class="tok-id">serialize</span>(...), <span class="tok-var">$rows</span>);</span>
+<span class="src-line" id="L318"><a class="ln" href="#L318">318</a>        <span class="tok-id">sort</span>(<span class="tok-var">$rows</span>, <span class="tok-id">SORT_STRING</span>);</span>
+<span class="src-line" id="L319"><a class="ln" href="#L319">319</a>        <span class="tok-kw">return</span> <span class="tok-var">$rows</span>;</span>
+<span class="src-line" id="L320"><a class="ln" href="#L320">320</a>    }</span>
+<span class="src-line" id="L321"><a class="ln" href="#L321">321</a></span>
+<span class="src-line" id="L322"><a class="ln" href="#L322">322</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L323"><a class="ln" href="#L323">323</a><span class="tok-com">     * Inspect every current user table, including tables created by the generated statement.</span></span>
+<span class="src-line" id="L324"><a class="ln" href="#L324">324</a><span class="tok-com">     * @return array&lt;string, array{columns: list&lt;string&gt;, rows: array&lt;mixed&gt;}&gt;</span></span>
+<span class="src-line" id="L325"><a class="ln" href="#L325">325</a><span class="tok-com">     * @throws PDOException When catalog inspection fails</span></span>
+<span class="src-line" id="L326"><a class="ln" href="#L326">326</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L327"><a class="ln" href="#L327">327</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">tables</span>(<span class="tok-id">PDO</span> <span class="tok-var">$pdo</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L328"><a class="ln" href="#L328">328</a>    {</span>
+<span class="src-line" id="L329"><a class="ln" href="#L329">329</a>        <span class="tok-var">$tables</span> = [];</span>
+<span class="src-line" id="L330"><a class="ln" href="#L330">330</a>        <span class="tok-var">$catalog</span> = <span class="tok-var">$pdo</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&quot;SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = &#039;BASE TABLE&#039; ORDER BY table_name&quot;</span>);</span>
+<span class="src-line" id="L331"><a class="ln" href="#L331">331</a>        <span class="tok-kw">if</span> (<span class="tok-var">$catalog</span> === <span class="tok-id">false</span>) {</span>
+<span class="src-line" id="L332"><a class="ln" href="#L332">332</a>            <span class="tok-id">fwrite</span>(<span class="tok-id">STDERR</span>, <span class="tok-str">&quot;Cannot inspect the database catalog.\n&quot;</span>);</span>
+<span class="src-line" id="L333"><a class="ln" href="#L333">333</a>            <span class="tok-kw">exit</span>(<span class="tok-num">2</span>);</span>
+<span class="src-line" id="L334"><a class="ln" href="#L334">334</a>        }</span>
+<span class="src-line" id="L335"><a class="ln" href="#L335">335</a>        <span class="tok-kw">foreach</span> (<span class="tok-var">$catalog</span>-&gt;<span class="tok-id">fetchAll</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_COLUMN</span>) <span class="tok-kw">as</span> <span class="tok-var">$name</span>) {</span>
+<span class="src-line" id="L336"><a class="ln" href="#L336">336</a>            <span class="tok-kw">if</span> (!<span class="tok-id">is_string</span>(<span class="tok-var">$name</span>)) {</span>
+<span class="src-line" id="L337"><a class="ln" href="#L337">337</a>                <span class="tok-kw">continue</span>;</span>
+<span class="src-line" id="L338"><a class="ln" href="#L338">338</a>            }</span>
+<span class="src-line" id="L339"><a class="ln" href="#L339">339</a>            <span class="tok-var">$statement</span> = <span class="tok-var">$pdo</span>-&gt;<span class="tok-id">query</span>(<span class="tok-str">&#039;SELECT * FROM &#039;</span> . <span class="tok-var">$this</span>-&gt;<span class="tok-id">quote</span>(<span class="tok-var">$name</span>));</span>
+<span class="src-line" id="L340"><a class="ln" href="#L340">340</a>            <span class="tok-kw">if</span> (<span class="tok-var">$statement</span> === <span class="tok-id">false</span>) {</span>
+<span class="src-line" id="L341"><a class="ln" href="#L341">341</a>                <span class="tok-id">fwrite</span>(<span class="tok-id">STDERR</span>, <span class="tok-str">&quot;Cannot inspect table rows.\n&quot;</span>);</span>
+<span class="src-line" id="L342"><a class="ln" href="#L342">342</a>                <span class="tok-kw">exit</span>(<span class="tok-num">2</span>);</span>
+<span class="src-line" id="L343"><a class="ln" href="#L343">343</a>            }</span>
+<span class="src-line" id="L344"><a class="ln" href="#L344">344</a>            <span class="tok-var">$columns</span> = [];</span>
+<span class="src-line" id="L345"><a class="ln" href="#L345">345</a>            <span class="tok-kw">for</span> (<span class="tok-var">$index</span> = <span class="tok-num">0</span>; <span class="tok-var">$index</span> &lt; <span class="tok-var">$statement</span>-&gt;<span class="tok-id">columnCount</span>(); ++<span class="tok-var">$index</span>) {</span>
+<span class="src-line" id="L346"><a class="ln" href="#L346">346</a>                <span class="tok-var">$metadata</span> = <span class="tok-var">$statement</span>-&gt;<span class="tok-id">getColumnMeta</span>(<span class="tok-var">$index</span>);</span>
+<span class="src-line" id="L347"><a class="ln" href="#L347">347</a>                <span class="tok-kw">if</span> (<span class="tok-var">$metadata</span> === <span class="tok-id">false</span>) {</span>
+<span class="src-line" id="L348"><a class="ln" href="#L348">348</a>                    <span class="tok-id">fwrite</span>(<span class="tok-id">STDERR</span>, <span class="tok-str">&quot;Cannot inspect result metadata.\n&quot;</span>);</span>
+<span class="src-line" id="L349"><a class="ln" href="#L349">349</a>                    <span class="tok-kw">exit</span>(<span class="tok-num">2</span>);</span>
+<span class="src-line" id="L350"><a class="ln" href="#L350">350</a>                }</span>
+<span class="src-line" id="L351"><a class="ln" href="#L351">351</a>                <span class="tok-var">$columns</span>[] = <span class="tok-var">$metadata</span>[<span class="tok-str">&#039;name&#039;</span>];</span>
+<span class="src-line" id="L352"><a class="ln" href="#L352">352</a>            }</span>
+<span class="src-line" id="L353"><a class="ln" href="#L353">353</a>            <span class="tok-var">$tables</span>[<span class="tok-var">$name</span>] = [<span class="tok-str">&#039;columns&#039;</span> =&gt; <span class="tok-var">$columns</span>, <span class="tok-str">&#039;rows&#039;</span> =&gt; [<span class="tok-str">&#039;ok&#039;</span>, <span class="tok-var">$this</span>-&gt;<span class="tok-id">rows</span>(<span class="tok-var">$statement</span>-&gt;<span class="tok-id">fetchAll</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_ASSOC</span>))]];</span>
+<span class="src-line" id="L354"><a class="ln" href="#L354">354</a>        }</span>
+<span class="src-line" id="L355"><a class="ln" href="#L355">355</a>        <span class="tok-id">ksort</span>(<span class="tok-var">$tables</span>);</span>
+<span class="src-line" id="L356"><a class="ln" href="#L356">356</a>        <span class="tok-kw">return</span> <span class="tok-var">$tables</span>;</span>
+<span class="src-line" id="L357"><a class="ln" href="#L357">357</a>    }</span>
+<span class="src-line" id="L358"><a class="ln" href="#L358">358</a></span>
+<span class="src-line" id="L359"><a class="ln" href="#L359">359</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L360"><a class="ln" href="#L360">360</a><span class="tok-com">     * Include catalog definitions so that a physical DDL change is also a finding.</span></span>
+<span class="src-line" id="L361"><a class="ln" href="#L361">361</a><span class="tok-com">     * @return array&lt;mixed&gt;</span></span>
+<span class="src-line" id="L362"><a class="ln" href="#L362">362</a><span class="tok-com">     * @throws PDOException When snapshot inspection fails</span></span>
+<span class="src-line" id="L363"><a class="ln" href="#L363">363</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L364"><a class="ln" href="#L364">364</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">snapshot</span>(<span class="tok-id">PDO</span> <span class="tok-var">$pdo</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L365"><a class="ln" href="#L365">365</a>    {</span>
+<span class="src-line" id="L366"><a class="ln" href="#L366">366</a>        <span class="tok-var">$tables</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">tables</span>(<span class="tok-var">$pdo</span>);</span>
+<span class="src-line" id="L367"><a class="ln" href="#L367">367</a>        <span class="tok-var">$definitions</span> = [];</span>
+<span class="src-line" id="L368"><a class="ln" href="#L368">368</a>        <span class="tok-kw">foreach</span> (<span class="tok-id">array_keys</span>(<span class="tok-var">$tables</span>) <span class="tok-kw">as</span> <span class="tok-var">$table</span>) {</span>
+<span class="src-line" id="L369"><a class="ln" href="#L369">369</a>            <span class="tok-var">$definitions</span>[<span class="tok-var">$table</span>] = <span class="tok-var">$this</span>-&gt;<span class="tok-id">native</span>(<span class="tok-var">$pdo</span>, <span class="tok-str">&#039;SHOW CREATE TABLE &#039;</span> . <span class="tok-var">$this</span>-&gt;<span class="tok-id">quote</span>(<span class="tok-var">$table</span>));</span>
+<span class="src-line" id="L370"><a class="ln" href="#L370">370</a>        }</span>
+<span class="src-line" id="L371"><a class="ln" href="#L371">371</a>        <span class="tok-kw">return</span> [<span class="tok-var">$tables</span>, <span class="tok-var">$definitions</span>,</span>
+<span class="src-line" id="L372"><a class="ln" href="#L372">372</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">native</span>(<span class="tok-var">$pdo</span>, <span class="tok-str">&#039;SELECT table_name, view_definition FROM information_schema.views WHERE table_schema = DATABASE()&#039;</span>),</span>
+<span class="src-line" id="L373"><a class="ln" href="#L373">373</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">native</span>(<span class="tok-var">$pdo</span>, <span class="tok-str">&#039;SELECT trigger_name, action_statement FROM information_schema.triggers WHERE trigger_schema = DATABASE()&#039;</span>),</span>
+<span class="src-line" id="L374"><a class="ln" href="#L374">374</a>            <span class="tok-var">$this</span>-&gt;<span class="tok-id">native</span>(<span class="tok-var">$pdo</span>, <span class="tok-str">&#039;SELECT routine_name, routine_definition FROM information_schema.routines WHERE routine_schema = DATABASE()&#039;</span>),</span>
+<span class="src-line" id="L375"><a class="ln" href="#L375">375</a>        ];</span>
+<span class="src-line" id="L376"><a class="ln" href="#L376">376</a>    }</span>
+<span class="src-line" id="L377"><a class="ln" href="#L377">377</a></span>
+<span class="src-line" id="L378"><a class="ln" href="#L378">378</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L379"><a class="ln" href="#L379">379</a><span class="tok-com">     * Quote catalog identifiers without interpreting generated SQL.</span></span>
+<span class="src-line" id="L380"><a class="ln" href="#L380">380</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L381"><a class="ln" href="#L381">381</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">quote</span>(<span class="tok-id">string</span> <span class="tok-var">$name</span>): <span class="tok-id">string</span></span>
+<span class="src-line" id="L382"><a class="ln" href="#L382">382</a>    {</span>
+<span class="src-line" id="L383"><a class="ln" href="#L383">383</a>        <span class="tok-kw">return</span> <span class="tok-str">&#039;`&#039;</span> . <span class="tok-id">str_replace</span>(<span class="tok-str">&#039;`&#039;</span>, <span class="tok-str">&#039;`&#039;</span> . <span class="tok-str">&#039;`&#039;</span>, <span class="tok-var">$name</span>) . <span class="tok-str">&#039;`&#039;</span>;</span>
+<span class="src-line" id="L384"><a class="ln" href="#L384">384</a>    }</span>
+<span class="src-line" id="L385"><a class="ln" href="#L385">385</a></span>
+<span class="src-line" id="L386"><a class="ln" href="#L386">386</a>    <span class="tok-com">/**</span></span>
+<span class="src-line" id="L387"><a class="ln" href="#L387">387</a><span class="tok-com">     * Minimal native bridge for the platform contract; no production adapter is involved.</span></span>
+<span class="src-line" id="L388"><a class="ln" href="#L388">388</a><span class="tok-com">     * @throws PDOException When result-select SQL fails on the server</span></span>
+<span class="src-line" id="L389"><a class="ln" href="#L389">389</a><span class="tok-com">     * @throws Error When the driver silently fails</span></span>
+<span class="src-line" id="L390"><a class="ln" href="#L390">390</a><span class="tok-com">     */</span></span>
+<span class="src-line" id="L391"><a class="ln" href="#L391">391</a>    <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">query</span>(<span class="tok-id">string</span> <span class="tok-var">$sql</span>): <span class="tok-id">StatementInterface</span></span>
+<span class="src-line" id="L392"><a class="ln" href="#L392">392</a>    {</span>
+<span class="src-line" id="L393"><a class="ln" href="#L393">393</a>        <span class="tok-var">$statement</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">physical</span>-&gt;<span class="tok-id">query</span>(<span class="tok-var">$sql</span>);</span>
+<span class="src-line" id="L394"><a class="ln" href="#L394">394</a>        <span class="tok-kw">if</span> (<span class="tok-var">$statement</span> === <span class="tok-id">false</span>) {</span>
+<span class="src-line" id="L395"><a class="ln" href="#L395">395</a>            <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">Error</span>(<span class="tok-str">&#039;Native result-select execution silently failed.&#039;</span>);</span>
+<span class="src-line" id="L396"><a class="ln" href="#L396">396</a>        }</span>
+<span class="src-line" id="L397"><a class="ln" href="#L397">397</a>        <span class="tok-kw">return</span> <span class="tok-kw">new</span> <span class="tok-kw">class</span> (<span class="tok-var">$statement</span>) <span class="tok-kw">implements</span> <span class="tok-id">StatementInterface</span> {</span>
+<span class="src-line" id="L398"><a class="ln" href="#L398">398</a>            <span class="tok-com">/**</span></span>
+<span class="src-line" id="L399"><a class="ln" href="#L399">399</a><span class="tok-com">             * Wrap the native result.</span></span>
+<span class="src-line" id="L400"><a class="ln" href="#L400">400</a><span class="tok-com">             */</span></span>
+<span class="src-line" id="L401"><a class="ln" href="#L401">401</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">__construct</span>(<span class="tok-kw">private</span> <span class="tok-kw">readonly</span> <span class="tok-id">PDOStatement</span> <span class="tok-var">$statement</span>)</span>
+<span class="src-line" id="L402"><a class="ln" href="#L402">402</a>            {</span>
+<span class="src-line" id="L403"><a class="ln" href="#L403">403</a>            }</span>
+<span class="src-line" id="L404"><a class="ln" href="#L404">404</a></span>
+<span class="src-line" id="L405"><a class="ln" href="#L405">405</a>            <span class="tok-com">/**</span></span>
+<span class="src-line" id="L406"><a class="ln" href="#L406">406</a><span class="tok-com">             * Execute the native statement.</span></span>
+<span class="src-line" id="L407"><a class="ln" href="#L407">407</a><span class="tok-com">             */</span></span>
+<span class="src-line" id="L408"><a class="ln" href="#L408">408</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">execute</span>(?<span class="tok-kw">array</span> <span class="tok-var">$params</span> = <span class="tok-id">null</span>): <span class="tok-id">bool</span></span>
+<span class="src-line" id="L409"><a class="ln" href="#L409">409</a>            {</span>
+<span class="src-line" id="L410"><a class="ln" href="#L410">410</a>                <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">execute</span>(<span class="tok-var">$params</span>);</span>
+<span class="src-line" id="L411"><a class="ln" href="#L411">411</a>            }</span>
+<span class="src-line" id="L412"><a class="ln" href="#L412">412</a></span>
+<span class="src-line" id="L413"><a class="ln" href="#L413">413</a>            <span class="tok-com">/**</span></span>
+<span class="src-line" id="L414"><a class="ln" href="#L414">414</a><span class="tok-com">             * Fetch native rows without coercing driver values.</span></span>
+<span class="src-line" id="L415"><a class="ln" href="#L415">415</a><span class="tok-com">             * @throws Error When a native row has an unexpected shape</span></span>
+<span class="src-line" id="L416"><a class="ln" href="#L416">416</a><span class="tok-com">             */</span></span>
+<span class="src-line" id="L417"><a class="ln" href="#L417">417</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">fetchAll</span>(): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L418"><a class="ln" href="#L418">418</a>            {</span>
+<span class="src-line" id="L419"><a class="ln" href="#L419">419</a>                <span class="tok-var">$rows</span> = [];</span>
+<span class="src-line" id="L420"><a class="ln" href="#L420">420</a>                <span class="tok-kw">foreach</span> (<span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">fetchAll</span>(<span class="tok-id">PDO</span>::<span class="tok-id">FETCH_ASSOC</span>) <span class="tok-kw">as</span> <span class="tok-var">$row</span>) {</span>
+<span class="src-line" id="L421"><a class="ln" href="#L421">421</a>                    <span class="tok-kw">if</span> (!<span class="tok-id">is_array</span>(<span class="tok-var">$row</span>)) {</span>
+<span class="src-line" id="L422"><a class="ln" href="#L422">422</a>                        <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">Error</span>(<span class="tok-str">&#039;The driver did not return an associative row.&#039;</span>);</span>
+<span class="src-line" id="L423"><a class="ln" href="#L423">423</a>                    }</span>
+<span class="src-line" id="L424"><a class="ln" href="#L424">424</a>                    <span class="tok-var">$values</span> = [];</span>
+<span class="src-line" id="L425"><a class="ln" href="#L425">425</a>                    <span class="tok-kw">foreach</span> (<span class="tok-var">$row</span> <span class="tok-kw">as</span> <span class="tok-var">$column</span> =&gt; <span class="tok-var">$value</span>) {</span>
+<span class="src-line" id="L426"><a class="ln" href="#L426">426</a>                        <span class="tok-var">$values</span>[(string) <span class="tok-var">$column</span>] = <span class="tok-var">$value</span>;</span>
+<span class="src-line" id="L427"><a class="ln" href="#L427">427</a>                    }</span>
+<span class="src-line" id="L428"><a class="ln" href="#L428">428</a>                    <span class="tok-var">$rows</span>[] = <span class="tok-var">$values</span>;</span>
+<span class="src-line" id="L429"><a class="ln" href="#L429">429</a>                }</span>
+<span class="src-line" id="L430"><a class="ln" href="#L430">430</a>                <span class="tok-kw">return</span> <span class="tok-var">$rows</span>;</span>
+<span class="src-line" id="L431"><a class="ln" href="#L431">431</a>            }</span>
+<span class="src-line" id="L432"><a class="ln" href="#L432">432</a></span>
+<span class="src-line" id="L433"><a class="ln" href="#L433">433</a>            <span class="tok-com">/**</span></span>
+<span class="src-line" id="L434"><a class="ln" href="#L434">434</a><span class="tok-com">             * Resolve native column metadata using the platform contract.</span></span>
+<span class="src-line" id="L435"><a class="ln" href="#L435">435</a><span class="tok-com">             * @throws Error When metadata is unavailable</span></span>
+<span class="src-line" id="L436"><a class="ln" href="#L436">436</a><span class="tok-com">             */</span></span>
+<span class="src-line" id="L437"><a class="ln" href="#L437">437</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">resultColumns</span>(<span class="tok-id">ResultColumnTypeResolver</span> <span class="tok-var">$typeResolver</span>): <span class="tok-kw">array</span></span>
+<span class="src-line" id="L438"><a class="ln" href="#L438">438</a>            {</span>
+<span class="src-line" id="L439"><a class="ln" href="#L439">439</a>                <span class="tok-var">$columns</span> = [];</span>
+<span class="src-line" id="L440"><a class="ln" href="#L440">440</a>                <span class="tok-kw">for</span> (<span class="tok-var">$index</span> = <span class="tok-num">0</span>; <span class="tok-var">$index</span> &lt; <span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">columnCount</span>(); ++<span class="tok-var">$index</span>) {</span>
+<span class="src-line" id="L441"><a class="ln" href="#L441">441</a>                    <span class="tok-var">$metadata</span> = <span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">getColumnMeta</span>(<span class="tok-var">$index</span>);</span>
+<span class="src-line" id="L442"><a class="ln" href="#L442">442</a>                    <span class="tok-kw">if</span> (<span class="tok-var">$metadata</span> === <span class="tok-id">false</span>) {</span>
+<span class="src-line" id="L443"><a class="ln" href="#L443">443</a>                        <span class="tok-kw">throw</span> <span class="tok-kw">new</span> <span class="tok-id">Error</span>(<span class="tok-str">&#039;The driver omitted result metadata.&#039;</span>);</span>
+<span class="src-line" id="L444"><a class="ln" href="#L444">444</a>                    }</span>
+<span class="src-line" id="L445"><a class="ln" href="#L445">445</a>                    <span class="tok-var">$columns</span>[] = <span class="tok-kw">new</span> <span class="tok-id">ResultColumn</span>(<span class="tok-var">$metadata</span>[<span class="tok-str">&#039;name&#039;</span>], <span class="tok-var">$typeResolver</span>-&gt;<span class="tok-id">resolve</span>(<span class="tok-var">$metadata</span>));</span>
+<span class="src-line" id="L446"><a class="ln" href="#L446">446</a>                }</span>
+<span class="src-line" id="L447"><a class="ln" href="#L447">447</a>                <span class="tok-kw">return</span> <span class="tok-var">$columns</span>;</span>
+<span class="src-line" id="L448"><a class="ln" href="#L448">448</a>            }</span>
 <span class="src-line" id="L449"><a class="ln" href="#L449">449</a></span>
+<span class="src-line" id="L450"><a class="ln" href="#L450">450</a>            <span class="tok-com">/**</span></span>
+<span class="src-line" id="L451"><a class="ln" href="#L451">451</a><span class="tok-com">             * Return the native affected count.</span></span>
+<span class="src-line" id="L452"><a class="ln" href="#L452">452</a><span class="tok-com">             */</span></span>
+<span class="src-line" id="L453"><a class="ln" href="#L453">453</a>            <span class="tok-kw">public</span> <span class="tok-kw">function</span> <span class="tok-id">rowCount</span>(): <span class="tok-id">int</span></span>
+<span class="src-line" id="L454"><a class="ln" href="#L454">454</a>            {</span>
+<span class="src-line" id="L455"><a class="ln" href="#L455">455</a>                <span class="tok-kw">return</span> <span class="tok-var">$this</span>-&gt;<span class="tok-id">statement</span>-&gt;<span class="tok-id">rowCount</span>();</span>
+<span class="src-line" id="L456"><a class="ln" href="#L456">456</a>            }</span>
+<span class="src-line" id="L457"><a class="ln" href="#L457">457</a>        };</span>
+<span class="src-line" id="L458"><a class="ln" href="#L458">458</a>    }</span>
+<span class="src-line" id="L459"><a class="ln" href="#L459">459</a>}</span>
+<span class="src-line" id="L460"><a class="ln" href="#L460">460</a></span>
 </code></pre>
 </main>
 <footer class="doc-footer">Generated by <a href="https://github.com/k-kinzal/php-ai-toolkit">php-ai-toolkit</a> docgen</footer>
