@@ -60,6 +60,8 @@ final class UserQueryTest extends TestCase
 
 `ZtdPdo::fromPdo($pdo)` wraps an existing connection instead of opening a new one, and `disableZtd()` and `enableZtd()` switch between the physical database and the session.
 
+ZTD reads a session table from a CTE, and the server describes a CTE's columns by the values it holds. On MySQL, `getColumnMeta()` reports a column read as it is from a session table as PDO reports the table's column: its `native_type`, `pdo_type`, `flags`, `len` and `precision` are those of the table's column, so an `INT` is `LONG` and a `BOOLEAN` is `TINY`. The `len` of a character column counts bytes of the result character set the connection had when `new ZtdPdo()` opened it or `ZtdPdo::fromPdo()` wrapped it. A session table does not keep its plain indexes, so the `multiple_key` flag a non-unique index gives a column is not reported. A column computed from the table's columns is reported as the server describes it for the CTE.
+
 ## Configuration
 
 ```php
