@@ -129,17 +129,23 @@ final class DmlBinderTest extends TestCase
         self::assertSame(['name'], $assigned);
     }
 
-    public function testExtractDeleteTargetAliasesReadsMultiTableTargets(): void
+    public function testBindDeleteWritesOnlyTheTargetsItLists(): void
     {
         $platform = Platform::shared();
         $profile = new LanguageProfile(GrammarRelease::MySql8044);
-        $stmt = DdlBinder::findDescendant($platform->parser($profile)->parse('DELETE u FROM users u'), ['delete_stmt']);
+        $parser = $platform->parser($profile);
+        $users = $platform->analyzeTree($parser->parse('CREATE TABLE users (id INT PRIMARY KEY)'), $platform->context($profile, null, [], true));
+        $orders = $platform->analyzeTree($parser->parse('CREATE TABLE orders (id INT PRIMARY KEY, user_id INT)'), $platform->context($profile, null, [], true));
+        $catalog = $platform->context($profile, null, [...$users->declarations, ...$orders->declarations], true)->catalog;
+        $stmt = DdlBinder::findDescendant($parser->parse('DELETE u, x FROM users u JOIN orders o ON o.user_id = u.id'), ['delete_stmt']);
         self::assertNotNull($stmt);
 
         $builder = new StatementAnalysisBuilder();
-        $binder = new DmlBinder($builder, new SelectBinder($builder));
+        (new DmlBinder($builder, new SelectBinder($builder)))->bindDelete($stmt, new Scope($catalog));
+        $analysis = $builder->build();
 
-        self::assertSame(['u'], $binder->extractDeleteTargetAliases($stmt));
+        self::assertSame(['users'], array_map(static fn ($write): string => $write->table->name->name, $analysis->writeTargets));
+        self::assertSame([DiagnosticCode::UnknownDeleteTarget], array_map(static fn ($diagnostic): DiagnosticCode => $diagnostic->code, $analysis->diagnostics));
     }
 
     public function testBindInsertBodyAndGeneratedColumnChecks(): void

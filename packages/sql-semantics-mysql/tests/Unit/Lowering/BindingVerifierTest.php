@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use SqlSemantics\Binding\QueryScope;
@@ -113,16 +114,19 @@ final class BindingVerifierTest extends TestCase
         self::assertSame(['s', 'u'], array_map(static fn ($n) => trim($n->toString()), BindingVerifier::factorTables($tree)));
     }
 
-    public function testReportsNonUpdatableTargetAnswersFromDiagnostics(): void
+    #[TestWith([DiagnosticCode::NonUpdatableTarget, 'The target table c of the UPDATE is not updatable.'])]
+    #[TestWith([DiagnosticCode::UnknownDeleteTarget, "Unknown table 'x' in MULTI DELETE."])]
+    #[TestWith([DiagnosticCode::DuplicateAlias, "Not unique table/alias: 't'."])]
+    public function testReportsRejectedTargetAnswersFromDiagnostics(DiagnosticCode $code, string $message): void
     {
         $reported = new StatementAnalysis(
-            kind: StatementKind::Update,
+            kind: StatementKind::Delete,
             span: new Span(0, 20),
-            diagnostics: [new Diagnostic(DiagnosticCode::NonUpdatableTarget, 'The target table c of the UPDATE is not updatable.', new Span(0, 1), DiagnosticSeverity::Error)],
+            diagnostics: [new Diagnostic($code, $message, new Span(0, 1), DiagnosticSeverity::Error)],
         );
 
-        self::assertTrue(BindingVerifier::reportsNonUpdatableTarget($reported));
-        self::assertFalse(BindingVerifier::reportsNonUpdatableTarget(new StatementAnalysis(kind: StatementKind::Update, span: new Span(0, 20))));
+        self::assertTrue(BindingVerifier::reportsRejectedTarget($reported));
+        self::assertFalse(BindingVerifier::reportsRejectedTarget(new StatementAnalysis(kind: StatementKind::Update, span: new Span(0, 20))));
     }
 
     public function testVerifyCstAccountabilityAcceptsDmlWhoseOnlyTargetIsNotUpdatable(): void
@@ -134,5 +138,16 @@ final class BindingVerifierTest extends TestCase
 
         self::assertSame([DiagnosticCode::NonUpdatableTarget], array_map(static fn (Diagnostic $diagnostic): DiagnosticCode => $diagnostic->code, $update->diagnostics()));
         self::assertSame([], $update->writeClauses());
+    }
+
+    public function testVerifyCstAccountabilityAcceptsDeleteWhoseOnlyTargetNamesNoTableOfItsFromClause(): void
+    {
+        $semantics = new Semantics('8.0.44');
+        $ddl = $semantics->analyze('CREATE TABLE other (id INT)');
+
+        $delete = $semantics->inspect('DELETE x FROM other', [$ddl]);
+
+        self::assertSame([DiagnosticCode::UnknownDeleteTarget], array_map(static fn (Diagnostic $diagnostic): DiagnosticCode => $diagnostic->code, $delete->diagnostics()));
+        self::assertSame([], $delete->writeClauses());
     }
 }

@@ -139,6 +139,7 @@ $named->analyze('SELECT :id, ?')->parameters()[0]->name; // => 'id'
 - `LOAD DATA` and `LOAD XML` keep their statement kind (`ObjectCommand`, or `Admin` for the MySQL 5.6 and 5.7 grammars) and write no `WriteClause`, but the table named by `INTO TABLE` is a table reference with `$writeTarget === true`, and the column list and the `SET` assignments bind to its columns. User variables (`@v`) in the column list are not columns.
 - In a multi-table `UPDATE` or `DELETE`, only the tables the statement writes are write targets, and only their `TableReference::$writeTarget` is `true`.
 - A CTE or derived table named as the target of an `UPDATE` or `DELETE` is reported with `DiagnosticCode::NonUpdatableTarget`, as MySQL rejects it (error 1288), and is not a write target.
+- A target of a multi-table `DELETE` (`DELETE t1, t2 FROM ...`, `DELETE FROM t1, t2 USING ...`) names a table of its `FROM` or `USING` clause, as MySQL matches it: a table with an alias, a CTE, a derived table or a `JSON_TABLE` by its alias, and only by a target that names no database; a table without an alias by its name in its database, the current one when none is named. A target that names no table of the clause is reported with `DiagnosticCode::UnknownDeleteTarget`, as MySQL rejects it (error 1109, `Unknown table 'x' in MULTI DELETE`), and one listed twice or naming two tables with `DiagnosticCode::DuplicateAlias` (error 1066). Neither is a write target. A table of a subquery or a CTE the statement does not read in its `FROM` clause is not a table of the clause.
 - A column name repeated in a `CREATE TABLE`, a view, a derived table, a CTE, or an `INSERT` column list is reported with `DiagnosticCode::DuplicateColumn`. Assigning one column twice in an `UPDATE` is accepted, as MySQL does.
 - MySQL resolves a CTE only when the statement reads it, so the diagnostics inside a CTE the statement never reads are warnings.
 
@@ -150,6 +151,7 @@ $semantics = new Semantics();
 $users = $semantics->analyze('CREATE TABLE users (id INT, name VARCHAR(10))');
 
 $semantics->inspect("WITH c AS (SELECT id, name FROM users) UPDATE c SET name = 'x'", [$users])->diagnostics()[0]->code; // => DiagnosticCode::NonUpdatableTarget
+$semantics->inspect('DELETE users FROM users AS u', [$users])->diagnostics()[0]->code; // => DiagnosticCode::UnknownDeleteTarget
 $semantics->inspect('INSERT INTO users (id, id) VALUES (1, 2)', [$users])->diagnostics()[0]->code; // => DiagnosticCode::DuplicateColumn
 $semantics->analyze('WITH c AS (SELECT nosuch FROM users) SELECT 1', [$users])->hasErrors(); // => false
 ```

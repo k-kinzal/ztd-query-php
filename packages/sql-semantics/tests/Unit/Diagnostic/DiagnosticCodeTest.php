@@ -17,5 +17,6 @@ final class DiagnosticCodeTest extends TestCase
     {
         self::assertSame('unknown_table', DiagnosticCode::UnknownTable->value);
         self::assertSame('unknown_column', DiagnosticCode::UnknownColumn->value);
+        self::assertSame('unknown_delete_target', DiagnosticCode::UnknownDeleteTarget->value);
     }
 }
