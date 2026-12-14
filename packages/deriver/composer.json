@@ -15,7 +15,7 @@
         "symfony/yaml": "^6.4 || ^7.4 || ^8.0"
     },
     "require-dev": {
-        "behat/behat": "^3.14",
+        "behat/behat": "^4.0",
         "brianium/paratest": "^7.3",
         "deptrac/deptrac": "^4.0",
         "friendsofphp/php-cs-fixer": "^3.95.25",
