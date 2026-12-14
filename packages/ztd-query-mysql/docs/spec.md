@@ -580,6 +580,8 @@ A NULL the statement writes is reported before a column it leaves out, as MySQL 
 
 With `IGNORE`, MySQL writes the column's implicit default in place of the NULL and warns; ZTD does not model the implicit default and keeps the NULL.
 
+Outside strict mode, MySQL also writes the implicit default in place of a NULL in an INSERT or REPLACE of several rows or from a SELECT; ZTD refuses the row instead. A statement that writes NULL to a column in one row and DEFAULT to it in another is refused as if every row left the column out (error 1364); MySQL reports the first row it refuses (error 1048 when that row writes NULL), and outside strict mode writes the implicit default.
+
 **Design Decision:** ZTD validates NOT NULL constraints using SchemaRegistry metadata.
 
 #### CHECK Constraint (MySQL 8.0.16+)
