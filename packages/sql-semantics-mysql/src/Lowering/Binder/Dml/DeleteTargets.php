@@ -54,7 +54,7 @@ final class DeleteTargets
      *
      * A single-table `DELETE` lists no target and deletes from its only table.
      *
-     * @param Node  $body     The `delete_stmt` node, or the `single_multi` node of MySQL 5.6 and 5.7.
+     * @param Node  $body     The `delete_stmt` node, or the `single_multi` node of MySQL 5.6, whose `USING` form wraps each target in a `table_alias_ref`.
      * @param Scope $scope    The scope of the statement's `FROM` or `USING` clause.
      * @param int   $position The number of diagnostics recorded before the `FROM` or `USING` clause was bound, where a target listed twice is reported.
      * @return array<int, list<string>> An empty list of assigned columns for each target, keyed by the index of its relation in the scope.
@@ -68,7 +68,8 @@ final class DeleteTargets
         $current = $scope->catalog->defaultSchema;
         $targets = [];
         $listed = [];
-        foreach (NameCodec::flattenList($list, ['table_ident_opt_wild', 'table_wild_one']) as $item) {
+        foreach (NameCodec::flattenList($list, ['table_ident_opt_wild', 'table_wild_one', 'table_alias_ref']) as $item) {
+            $item = NameCodec::firstChild($item, ['table_ident_opt_wild']) ?? $item;
             [$database, $name] = NameCodec::tableIdent($item);
             if (in_array([$name, $database ?? $current], $listed, true)) {
                 $this->builder->insertError($position++, DiagnosticCode::DuplicateAlias, sprintf("Not unique table/alias: '%s'.", $name), NameCodec::spanOf($item));

@@ -119,6 +119,8 @@ final class DeleteTargetsTest extends TestCase
 
         self::assertSame(DiagnosticCode::UnknownDeleteTarget, $semantics->inspect('DELETE x FROM other', [$other])->diagnostics()[0]->code);
         self::assertSame([], $semantics->inspect('DELETE o FROM other AS o', [$other])->diagnostics());
+        self::assertSame(DiagnosticCode::UnknownDeleteTarget, $semantics->inspect('DELETE FROM x USING other', [$other])->diagnostics()[0]->code);
+        self::assertSame(['other'], array_map(static fn ($write): string => $write->table->name->name, $semantics->inspect('DELETE FROM o.* USING other AS o JOIN other AS p ON TRUE', [$other])->writeTargets()));
     }
 
     #[TestWith([null, 'o', 'o', true])]
