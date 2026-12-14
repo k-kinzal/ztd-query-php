@@ -72,6 +72,7 @@ use SqlSemantics\StatementKind;
 #[UsesClass(TypeMapper::class)]
 #[UsesClass(Platform::class)]
 #[UsesClass(Semantics::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\Dml\DeleteTargets::class)]
 final class StatementTest extends TestCase
 {
     public function testToStringPreservesSourceSql(): void

@@ -61,6 +61,41 @@ final class StatementRewriterTest extends TestCase
         self::assertNull($plan->mutation());
     }
 
+    public function testRewriteStatementRefusesADeleteTargetNamingNoTableOfItsFromClause(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE other (id INT)');
+        self::assertNotNull($definition);
+        $registry->register('other', $definition);
+        $rewriter = new StatementRewriter($analyzer, new MySqlQueryGuard($analyzer), new MySqlMutationResolver($store, $registry, $analyzer), $registry, $store, new ViewDefinitionSet(), new ShadowIdentityAllocator(), new MySqlCastRenderer());
+
+        try {
+            $rewriter->rewriteStatement('DELETE x FROM other', 'DELETE x FROM other');
+            self::fail('The statement was not refused.');
+        } catch (InvalidStatementException $refusal) {
+            self::assertSame('unknown_delete_target', $refusal->getReason());
+            self::assertSame("Unknown table 'x' in MULTI DELETE", $refusal->databaseError()?->message);
+        }
+    }
+
+    public function testRewriteStatementRefusesADeleteTargetNamingNoTableInASessionThatKnowsNoRelation(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $rewriter = new StatementRewriter($analyzer, new MySqlQueryGuard($analyzer), new MySqlMutationResolver($store, $registry, $analyzer), $registry, $store, new ViewDefinitionSet(), new ShadowIdentityAllocator(), new MySqlCastRenderer());
+
+        try {
+            $rewriter->rewriteStatement('DELETE x FROM other', 'DELETE x FROM other');
+            self::fail('The statement was not refused.');
+        } catch (InvalidStatementException $refusal) {
+            self::assertSame('unknown_delete_target', $refusal->getReason());
+            self::assertSame("Unknown table 'x' in MULTI DELETE", $refusal->databaseError()?->message);
+        }
+    }
+
     public function testRead(): void
     {
         $analyzer = new MySqlStatementAnalyzer();

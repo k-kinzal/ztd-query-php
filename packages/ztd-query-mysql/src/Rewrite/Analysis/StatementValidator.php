@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\MySql\Rewrite\Analysis;
 
+use SqlParser\Parser\Node;
 use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
 use SqlSemantics\Platform\MySql\Statement;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
+use ZtdQuery\Platform\MySql\Sql\Analysis\TokenDecoder;
 
 /**
  * ZTD's rule for refusing a statement it simulates.
@@ -28,6 +31,13 @@ use ZtdQuery\Exception\UnknownSchemaException;
  */
 final class StatementValidator
 {
+    /**
+     * @param TokenDecoder $decoder Reads the names the statement's tokens stand for
+     */
+    public function __construct(private readonly TokenDecoder $decoder = new TokenDecoder())
+    {
+    }
+
     /**
      * Rejects a read naming a table the session does not know.
      *
@@ -97,6 +107,7 @@ final class StatementValidator
 
         throw match ($error->code) {
             DiagnosticCode::UnknownTable => new UnknownSchemaException($sql, $target, 'table'),
+            DiagnosticCode::UnknownDeleteTarget => $this->unknownDeleteTarget($statement, $error, $sql),
             DiagnosticCode::AmbiguousTable,
             DiagnosticCode::UnknownColumn,
             DiagnosticCode::AmbiguousColumn,
@@ -117,7 +128,8 @@ final class StatementValidator
     public static function step(DiagnosticCode $code): int
     {
         return match ($code) {
-            DiagnosticCode::DuplicateAlias => 0,
+            DiagnosticCode::DuplicateAlias,
+            DiagnosticCode::UnknownDeleteTarget => 0,
             DiagnosticCode::UnknownTable => 1,
             DiagnosticCode::AmbiguousTable,
             DiagnosticCode::UnknownColumn,
@@ -129,6 +141,46 @@ final class StatementValidator
             DiagnosticCode::NonUpdatableTarget,
             DiagnosticCode::InvalidRecursion => 2,
         };
+    }
+
+    /**
+     * Refuses a multi-table DELETE whose target names no table of its FROM or USING clause, when MySQL raises that
+     * error first.
+     *
+     * MySQL matches the targets with the tables the statement names while it parses the statement, before it opens
+     * any table, so it refuses such a statement whether the tables exist or not, and whether the session knows them
+     * or not.
+     *
+     * @throws InvalidStatementException When a target names no table of the statement.
+     */
+    public function assertDeleteTargets(Statement $statement, string $sql): void
+    {
+        $errors = $this->errors($statement);
+        usort($errors, static fn (Diagnostic $a, Diagnostic $b): int => self::step($a->code) <=> self::step($b->code));
+        $error = $errors[0] ?? null;
+        if ($error !== null && $error->code === DiagnosticCode::UnknownDeleteTarget) {
+            throw $this->unknownDeleteTarget($statement, $error, $sql);
+        }
+    }
+
+    /**
+     * Answers the refusal of a multi-table DELETE whose target names no table of its FROM or USING clause: MySQL's
+     * ER_UNKNOWN_TABLE (1109, SQLSTATE 42S02), which names the target's table without its database.
+     */
+    public function unknownDeleteTarget(Statement $statement, Diagnostic $error, string $sql): InvalidStatementException
+    {
+        $name = '';
+        foreach ($statement->tree()->find('table_ident_opt_wild') as $target) {
+            if ($error->span === null || $target->span() !== [$error->span->start, $error->span->end]) {
+                continue;
+            }
+            foreach ($target->children as $child) {
+                $token = $child instanceof Node && $child->name === 'ident' ? $child->firstToken() : null;
+                $name = $token === null ? $name : $this->decoder->name($token);
+            }
+        }
+
+        return new InvalidStatementException($sql, $error->code->value, $error->message, new DatabaseError('42S02', 1109, sprintf("Unknown table '%s' in MULTI DELETE", $name)));
     }
 
     /**

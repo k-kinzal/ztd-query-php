@@ -87,6 +87,7 @@ use SqlSemantics\StatementKind;
 #[UsesClass(Platform::class)]
 #[UsesClass(Statement::class)]
 #[UsesClass(Mode::class)]
+#[UsesClass(\SqlSemantics\Platform\MySql\Lowering\Binder\Dml\DeleteTargets::class)]
 final class SemanticsTest extends TestCase
 {
     public function testProfileReflectsVersionAndMode(): void

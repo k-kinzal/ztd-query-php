@@ -38,6 +38,7 @@ final class ErrorShapeParityTest extends TestCase
             'syntax error in a read' => 'SELEC 1',
             'syntax error in a write' => "INSERT INTO t (id, name VALUES (3, 'x')",
             'table that already exists' => 'CREATE TABLE t (id INT)',
+            'DELETE target naming no table' => 'DELETE x FROM t',
         ]);
     }
 

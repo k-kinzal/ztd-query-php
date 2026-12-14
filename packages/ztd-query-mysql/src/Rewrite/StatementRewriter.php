@@ -123,6 +123,7 @@ final class StatementRewriter
             return $this->schemaChange($statement, $context, $stmtSql, $originalSql);
         }
         $validator->assertInsertable($statement, $originalSql, $catalog->knowsRelations());
+        $validator->assertDeleteTargets($statement, $originalSql);
         if ($catalog->knowsRelations()) {
             $validator->assertValid($statement, $originalSql);
         }
