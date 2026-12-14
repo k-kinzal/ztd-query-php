@@ -47,9 +47,9 @@
 <span class="src-line" id="L9"><a class="ln" href="#L9">9</a><span class="tok-kw">use</span> <span class="tok-id">ZtdQuery\Schema\TableDefinition</span>;</span>
 <span class="src-line" id="L10"><a class="ln" href="#L10">10</a></span>
 <span class="src-line" id="L11"><a class="ln" href="#L11">11</a><span class="tok-com">/**</span></span>
-<span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-com"> * Finds the NOT NULL columns without a default that an INSERT leaves out.</span></span>
+<span class="src-line" id="L12"><a class="ln" href="#L12">12</a><span class="tok-com"> * Finds the NOT NULL columns without a default that an INSERT or REPLACE leaves out.</span></span>
 <span class="src-line" id="L13"><a class="ln" href="#L13">13</a><span class="tok-com"> *</span></span>
-<span class="src-line" id="L14"><a class="ln" href="#L14">14</a><span class="tok-com"> * MySQL gives a column an INSERT leaves out, or writes DEFAULT to, the column&#039;s default. A NOT NULL column without</span></span>
+<span class="src-line" id="L14"><a class="ln" href="#L14">14</a><span class="tok-com"> * MySQL gives a column an INSERT or REPLACE leaves out, or writes DEFAULT to, the column&#039;s default. A NOT NULL column without</span></span>
 <span class="src-line" id="L15"><a class="ln" href="#L15">15</a><span class="tok-com"> * one, which is neither AUTO_INCREMENT nor generated, has none: in strict mode MySQL refuses the row with 1364</span></span>
 <span class="src-line" id="L16"><a class="ln" href="#L16">16</a><span class="tok-com"> * (&quot;Field &#039;...&#039; doesn&#039;t have a default value&quot;), after the NULLs the statement writes, which it refuses with 1048.</span></span>
 <span class="src-line" id="L17"><a class="ln" href="#L17">17</a><span class="tok-com"> *</span></span>
