@@ -5,20 +5,41 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\DmlClauseBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprClauseBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\FromBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
 use SqlSemantics\Schema\Catalog;
 use SqlSemantics\Span;
 use SqlSemantics\StatementKind;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(CteBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(ExprClauseBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(DmlBinder::class)]
+#[UsesClass(DmlClauseBinder::class)]
 final class CteBinderTest extends TestCase
 {
     public function testBindWithClauseRegistersNonRecursiveAndRecursiveCtes(): void

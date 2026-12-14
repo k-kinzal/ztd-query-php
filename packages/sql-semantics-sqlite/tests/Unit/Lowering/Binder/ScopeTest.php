@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
@@ -14,6 +15,7 @@ use SqlSemantics\Binding\TableResolutionKind;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\Catalog;
@@ -23,6 +25,8 @@ use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(Scope::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
 final class ScopeTest extends TestCase
 {
     public function testWithCteAndFindCte(): void

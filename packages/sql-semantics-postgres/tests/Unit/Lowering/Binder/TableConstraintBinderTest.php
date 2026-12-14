@@ -6,6 +6,7 @@ namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\TableConstraintBinder;
@@ -16,7 +17,8 @@ use SqlSemantics\Schema\ReferentialAction;
 use SqlSemantics\Span;
 
 #[CoversClass(TableConstraintBinder::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\SqlSemantics\Platform\PostgreSql\Lowering\ConstraintTiming::class)]
+#[UsesClass(\SqlSemantics\Platform\PostgreSql\Lowering\ConstraintTiming::class)]
+#[UsesClass(NameCodec::class)]
 final class TableConstraintBinderTest extends TestCase
 {
     public function testExtractTableConstraintsParsesPkUniqueFkAndCheck(): void

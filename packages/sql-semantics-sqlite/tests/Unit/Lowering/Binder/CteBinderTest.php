@@ -5,14 +5,22 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\CteDefinition;
 use SqlSemantics\Binding\Field;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
+use SqlSemantics\Platform\Sqlite\Contract\GrammarRelease;
+use SqlSemantics\Platform\Sqlite\Contract\LanguageProfile;
 use SqlSemantics\Platform\Sqlite\Contract\ParameterStyle;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\FromBinder;
 use SqlSemantics\Platform\Sqlite\Lowering\Binder\Scope;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\SelectBinder;
+use SqlSemantics\Platform\Sqlite\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\Sqlite\Lowering\NameCodec;
 use SqlSemantics\Platform\Sqlite\Lowering\StatementAnalysisBuilder;
 use SqlSemantics\Platform\Sqlite\Platform;
 use SqlSemantics\Schema\Catalog;
@@ -21,6 +29,16 @@ use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(CteBinder::class)]
+#[UsesClass(GrammarRelease::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(SelectBinder::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(Platform::class)]
 final class CteBinderTest extends TestCase
 {
     public function testBindWithClauseRecordsRecursiveCte(): void

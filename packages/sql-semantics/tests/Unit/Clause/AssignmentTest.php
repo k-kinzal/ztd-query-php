@@ -6,11 +6,13 @@ namespace Tests\Unit\Clause;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\Assignment;
 use SqlSemantics\Span;
 
 #[CoversClass(Assignment::class)]
+#[UsesClass(Span::class)]
 #[Small]
 final class AssignmentTest extends TestCase
 {

@@ -5,14 +5,21 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlParser\PostgreSql\PostgreSqlParser;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\PostgreSql\Lowering\Analyzer;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\CteBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\ExprClauseBinder;
+use SqlSemantics\Platform\PostgreSql\Lowering\Binder\FromBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\SelectBinder;
 use SqlSemantics\Platform\PostgreSql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\PostgreSql\Lowering\NameCodec;
 use SqlSemantics\Platform\PostgreSql\Lowering\StatementAnalysisBuilder;
+use SqlSemantics\Platform\PostgreSql\Lowering\TypeMapper;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\Catalog;
@@ -22,6 +29,16 @@ use SqlSemantics\Span;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(SelectBinder::class)]
+#[UsesClass(Analyzer::class)]
+#[UsesClass(CteBinder::class)]
+#[UsesClass(ExprBinder::class)]
+#[UsesClass(ExprClauseBinder::class)]
+#[UsesClass(FromBinder::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(VisibleRelation::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(StatementAnalysisBuilder::class)]
+#[UsesClass(TypeMapper::class)]
 final class SelectBinderTest extends TestCase
 {
     public function testBindSelectHandlesSelectWithCte(): void

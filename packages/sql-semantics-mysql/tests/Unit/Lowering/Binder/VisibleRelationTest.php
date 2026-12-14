@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace Tests\Unit\Lowering\Binder;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Binding\ColumnResolutionKind;
 use SqlSemantics\Binding\RowShape;
 use SqlSemantics\Nullability;
 use SqlSemantics\Platform\MySql\Contract\GrammarRelease;
 use SqlSemantics\Platform\MySql\Contract\LanguageProfile;
+use SqlSemantics\Platform\MySql\Contract\LexicalSettings;
 use SqlSemantics\Platform\MySql\Lowering\Binder\DdlBinder;
+use SqlSemantics\Platform\MySql\Lowering\Binder\Scope;
 use SqlSemantics\Platform\MySql\Lowering\Binder\VisibleRelation;
+use SqlSemantics\Platform\MySql\Lowering\NameCodec;
+use SqlSemantics\Platform\MySql\Lowering\TypeMapper;
 use SqlSemantics\Platform\MySql\Platform;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
@@ -22,6 +27,13 @@ use SqlSemantics\TypeCategory;
 use SqlSemantics\TypeHint;
 
 #[CoversClass(VisibleRelation::class)]
+#[UsesClass(Scope::class)]
+#[UsesClass(LanguageProfile::class)]
+#[UsesClass(LexicalSettings::class)]
+#[UsesClass(DdlBinder::class)]
+#[UsesClass(NameCodec::class)]
+#[UsesClass(TypeMapper::class)]
+#[UsesClass(Platform::class)]
 final class VisibleRelationTest extends TestCase
 {
     public function testAsNullableMarksRelationNullable(): void
