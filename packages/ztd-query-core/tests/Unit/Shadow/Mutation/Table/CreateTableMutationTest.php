@@ -192,4 +192,62 @@ final class CreateTableMutationTest extends TestCase
 
         self::assertFalse($registry->isTemporary('users'));
     }
+
+    public function testApplyOfATemporaryTableHidesTheTableOfItsName(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        $registry->register('users', $users);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $temporary = new TableDefinition(['v'], ['v' => 'INT'], [], [], []);
+
+        (new CreateTableMutation('users', $temporary, $registry, 'fixture statement', false, true))->apply($store, []);
+        $whileHidden = [$registry->get('users'), $store->get('users'), $store->hidden('users')];
+        $registry->markRemoved('users');
+        $store->reveal('users');
+
+        self::assertSame([$temporary, [], [['id' => 1]]], $whileHidden);
+        self::assertSame([$users, [['id' => 1]]], [$registry->get('users'), $store->get('users')]);
+    }
+
+    public function testApplyOfATemporaryTableRefusesTheNameOfATemporaryTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('scratch', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+
+        $this->expectException(TableAlreadyExistsException::class);
+
+        (new CreateTableMutation('scratch', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), $registry, 'fixture statement', false, true))->apply(new ShadowStore(), []);
+    }
+
+    public function testApplyCreatesATableUnderTheTemporaryTableOfItsName(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $temporary = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('t', $temporary, true);
+        $store = new ShadowStore();
+        $store->hide('t');
+        $store->set('t', [['id' => 7]]);
+        $created = new TableDefinition(['id', 'v'], ['id' => 'INT', 'v' => 'INT'], [], [], []);
+
+        (new CreateTableMutation('t', $created, $registry, 'fixture statement'))->apply($store, []);
+        $whileHidden = [$registry->get('t'), $store->get('t'), $store->hidden('t')];
+        $registry->markRemoved('t');
+        $store->reveal('t');
+
+        self::assertSame([$temporary, [['id' => 7]], []], $whileHidden);
+        self::assertSame([$created, false], [$registry->get('t'), $registry->isTemporary('t')]);
+    }
+
+    public function testApplyRefusesATableTheTemporaryTableOfItsNameHides(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+        $registry->register('users', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+
+        $this->expectException(TableAlreadyExistsException::class);
+
+        (new CreateTableMutation('users', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), $registry, 'fixture statement'))->apply(new ShadowStore(), []);
+    }
 }

@@ -16,6 +16,10 @@ use ZtdQuery\Shadow\ShadowStore;
 /**
  * Applies CREATE TABLE ... AS SELECT ... operation to the virtual schema.
  * This mutation creates a new table with structure and data from SELECT.
+ *
+ * A temporary table hides the table of its name until it is dropped, and only another temporary table of the name
+ * stops it from being created. A table that is not temporary is refused only for another table that is not
+ * temporary; created under a temporary table of its name, it stays hidden.
  */
 final class CreateTableAsSelectMutation implements ResultSetMutation
 {
@@ -66,7 +70,7 @@ final class CreateTableAsSelectMutation implements ResultSetMutation
      */
     public function applyResultSet(ShadowStore $store, ResultSet $result): void
     {
-        if ($this->registry->has($this->tableName)) {
+        if ($this->temporary ? $this->registry->isTemporary($this->tableName) : $this->registry->hasBaseTable($this->tableName)) {
             if ($this->ifNotExists) {
                 return;
             }
@@ -94,15 +98,16 @@ final class CreateTableAsSelectMutation implements ResultSetMutation
             $typedColumns[$column] = $type;
         }
 
-        $definition = new TableDefinition(
-            $columns,
-            $columnTypes,
-            [],
-            [],
-            [],
-            $typedColumns,
-        );
+        $definition = new TableDefinition($columns, $columnTypes, [], [], [], $typedColumns);
+        if (!$this->temporary && $this->registry->isTemporary($this->tableName)) {
+            $this->registry->registerHidden($this->tableName, $definition);
+            $store->setHidden($this->tableName, $result->rows);
 
+            return;
+        }
+        if ($this->temporary) {
+            $store->hide($this->tableName);
+        }
         $this->registry->register($this->tableName, $definition, $this->temporary);
         $store->set($this->tableName, $result->rows);
     }

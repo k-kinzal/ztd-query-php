@@ -172,4 +172,52 @@ final class CreateTableLikeMutationTest extends TestCase
 
         self::assertFalse($registry->isTemporary('users_backup'));
     }
+
+    public function testApplyOfATemporaryCopyHidesTheTableOfItsName(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $source = new TableDefinition(['v'], ['v' => 'INT'], [], [], []);
+        $registry->register('users', $users);
+        $registry->register('source', $source);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+
+        (new CreateTableLikeMutation('users', 'source', $registry, false, null, true))->apply($store, []);
+        $whileHidden = [$registry->get('users'), $store->get('users')];
+        $registry->markRemoved('users');
+        $store->reveal('users');
+
+        self::assertSame([$source, []], $whileHidden);
+        self::assertSame([$users, [['id' => 1]]], [$registry->get('users'), $store->get('users')]);
+    }
+
+    public function testApplyCreatesACopyUnderTheTemporaryTableOfItsName(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $source = new TableDefinition(['v'], ['v' => 'INT'], [], [], []);
+        $registry->register('source', $source);
+        $registry->register('t', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+        $store = new ShadowStore();
+        $mutation = new CreateTableLikeMutation('t', 'source', $registry);
+
+        $mutation->apply($store, []);
+        $registry->markRemoved('t');
+        $store->reveal('t');
+
+        self::assertSame([$source, [], true], [$registry->get('t'), $store->get('t'), $store->has('t')]);
+    }
+
+    public function testApplyRefusesACopyOfTheNameOfAHiddenTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('source', new TableDefinition(['v'], ['v' => 'INT'], [], [], []));
+        $registry->register('t', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+        $registry->register('t', new TableDefinition(['id'], ['id' => 'INT'], [], [], []), true);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage("Table 't' already exists.");
+
+        (new CreateTableLikeMutation('t', 'source', $registry))->apply(new ShadowStore(), []);
+    }
 }

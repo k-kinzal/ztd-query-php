@@ -365,4 +365,138 @@ class ShadowStoreTest extends TestCase
         self::assertSame(['contacts' => [['id' => 1]]], $store->getAllIn(null));
         self::assertSame([], $store->getAllIn('b'));
     }
+
+    public function testHideSetsTheRowsOfATableAsideUntilRevealPutsThemBack(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+
+        $store->hide('users');
+        $whileHidden = [$store->get('users'), $store->state('users'), $store->hidden('users')];
+        $store->insert('users', [['id' => 9]]);
+        $store->reveal('users');
+
+        self::assertSame([[], ShadowTableState::Missing, [['id' => 1]]], $whileHidden);
+        self::assertSame([[['id' => 1]], ShadowTableState::Initialized, null], [$store->get('users'), $store->state('users'), $store->hidden('users')]);
+    }
+
+    public function testRevealOfANameThatHidNothingLeavesNoRows(): void
+    {
+        $store = new ShadowStore();
+        $store->hide('scratch');
+        $store->ensure('scratch');
+        $store->insert('scratch', [['id' => 1]]);
+
+        $store->reveal('scratch');
+
+        self::assertSame([false, ShadowTableState::Missing], [$store->has('scratch'), $store->state('scratch')]);
+    }
+
+    public function testHideOfANameThatAlreadyHidesRowsKeepsThem(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $store->hide('users');
+        $store->set('users', [['id' => 9]]);
+
+        $store->hide('users');
+        $whileHidden = $store->get('users');
+        $store->reveal('users');
+
+        self::assertSame([[], [['id' => 1]]], [$whileHidden, $store->get('users')]);
+    }
+
+    public function testHiddenAnswersTheRowsATemporaryTableHides(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $before = $store->hidden('users');
+
+        $store->hide('users');
+
+        self::assertSame([null, [['id' => 1]], null], [$before, $store->hidden('users'), $store->hidden('nosuch')]);
+    }
+
+    public function testHideKeepsRowsThatWereNotInitialized(): void
+    {
+        $store = new ShadowStore();
+        $store->insert('users', [['id' => 1]]);
+        $store->hide('users');
+
+        $store->reveal('users');
+
+        self::assertSame([[['id' => 1]], ShadowTableState::Materialized], [$store->get('users'), $store->state('users')]);
+    }
+
+    public function testSetHiddenReplacesTheRowsATemporaryTableHides(): void
+    {
+        $store = new ShadowStore();
+        $store->hide('t');
+        $store->set('t', [['id' => 9]]);
+
+        $store->setHidden('t', [['id' => 1, 'v' => 2]]);
+        $whileHidden = $store->get('t');
+        $store->reveal('t');
+
+        self::assertSame([[['id' => 9]], [['id' => 1, 'v' => 2]]], [$whileHidden, $store->get('t')]);
+        self::assertSame(ShadowTableState::Initialized, $store->state('t'));
+    }
+
+    public function testRestorePutsBackTheRowsATemporaryTableHid(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $store->hide('users');
+        $snapshot = $store->snapshot();
+        $store->reveal('users');
+        $store->set('users', [['id' => 2]]);
+
+        $store->restore($snapshot);
+        $store->reveal('users');
+
+        self::assertSame([['id' => 1]], $store->get('users'));
+    }
+
+    public function testUseNamespaceKeepsTheRowsTheTemporaryTablesOfEachNamespaceHide(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $store->hide('users');
+        $store->useNamespace('b');
+        $inB = $store->hidden('users');
+
+        $store->useNamespace(null);
+        $store->reveal('users');
+
+        self::assertSame([null, [['id' => 1]]], [$inB, $store->get('users')]);
+    }
+
+    public function testClearForgetsTheRowsTemporaryTablesHide(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $store->hide('users');
+
+        $store->clear();
+
+        self::assertNull($store->hidden('users'));
+    }
+
+    public function testSwapHiddenExchangesTheRowsOfEveryTemporaryTableWithTheRowsItHidesAndBack(): void
+    {
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $store->hide('users');
+        $store->set('users', [['v' => 9]]);
+        $store->hide('scratch');
+        $store->set('scratch', [['v' => 8]]);
+
+        $store->swapHidden();
+        $swapped = [$store->get('users'), $store->has('scratch')];
+        $store->insert('users', [['id' => 2]]);
+        $store->swapHidden();
+
+        self::assertSame([[['id' => 1]], false], $swapped);
+        self::assertSame([[['v' => 9]], [['v' => 8]], [['id' => 1], ['id' => 2]]], [$store->get('users'), $store->get('scratch'), $store->hidden('users')]);
+    }
 }

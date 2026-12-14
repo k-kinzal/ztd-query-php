@@ -2052,4 +2052,99 @@ final class AlterTableMutationTest extends TestCase
 
         self::assertSame([true, $temporary], [$registry->has($table), $registry->isTemporary($table)]);
     }
+
+    public function testApplyToATemporaryTableKeepsTheTableItHides(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(255))');
+        $temporary = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT)');
+        self::assertNotNull($users);
+        self::assertNotNull($temporary);
+        $registry->register('users', $users);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1, 'name' => 'a']]);
+        $registry->register('users', $temporary, true);
+        $store->hide('users');
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite('ALTER TABLE users ADD COLUMN v INT')->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $mutation->apply($store, [['id' => 3, 'v' => null]]);
+        $whileHidden = [$registry->isTemporary('users'), $registry->get('users')?->columns, $store->get('users')];
+        $registry->markRemoved('users');
+        $store->reveal('users');
+
+        self::assertSame([true, ['id', 'v'], [['id' => 3, 'v' => null]]], $whileHidden);
+        self::assertSame([$users, [['id' => 1, 'name' => 'a']]], [$registry->get('users'), $store->get('users')]);
+    }
+
+    public function testApplyRenamingATemporaryTablePutsBackTheTableItHidAndHidesTheTableOfItsNewName(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        $temporary = (new MySqlSchemaParser())->parse('CREATE TABLE scratch (v INT)');
+        self::assertNotNull($users);
+        self::assertNotNull($temporary);
+        $registry->register('users', $users);
+        $registry->register('other', $users);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $store->set('other', [['id' => 2]]);
+        $registry->register('users', $temporary, true);
+        $store->hide('users');
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite('ALTER TABLE users RENAME TO other')->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $mutation->apply($store, [['v' => 9]]);
+        $renamed = [$registry->isTemporary('other'), $store->get('other'), $registry->get('users'), $store->get('users')];
+        $registry->markRemoved('other');
+        $store->reveal('other');
+
+        self::assertSame([true, [['v' => 9]], $users, [['id' => 1]]], $renamed);
+        self::assertSame([$users, [['id' => 2]]], [$registry->get('other'), $store->get('other')]);
+    }
+
+    public function testApplyRenamingATableToTheNameOfATemporaryTableLeavesItHidden(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $base = (new MySqlSchemaParser())->parse('CREATE TABLE base2 (id INT, v INT)');
+        $temporary = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT)');
+        self::assertNotNull($base);
+        self::assertNotNull($temporary);
+        $registry->register('base2', $base);
+        $registry->register('t', $temporary, true);
+        $store = new ShadowStore();
+        $store->hide('t');
+        $store->set('t', [['id' => 7]]);
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite('ALTER TABLE base2 RENAME TO t')->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $mutation->apply($store, [['id' => 1, 'v' => 2]]);
+        $whileHidden = [$registry->has('base2'), $registry->get('t'), $store->get('t')];
+        $registry->markRemoved('t');
+        $store->reveal('t');
+
+        self::assertSame([false, $temporary, [['id' => 7]]], $whileHidden);
+        self::assertSame([['id', 'v'], false, [['id' => 1, 'v' => 2]]], [$registry->get('t')?->columns, $registry->isTemporary('t'), $store->get('t')]);
+    }
+
+    #[TestWith(['CREATE TABLE scratch (id INT)', 'CREATE TABLE users (id INT)', true])]
+    #[TestWith(['CREATE TABLE users (id INT)', 'CREATE TABLE scratch (id INT)', false])]
+    public function testApplyRefusesANewNameATableOfTheSameKindHas(string $hidden, string $other, bool $temporary): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT)');
+        self::assertNotNull($definition);
+        $registry->register('users', $definition, true);
+        $hiddenDefinition = (new MySqlSchemaParser())->parse($hidden);
+        self::assertNotNull($hiddenDefinition);
+        $registry->registerHidden('users', $hiddenDefinition);
+        $registry->register('source', $definition, $temporary);
+        $store = new ShadowStore();
+        $mutation = (new MySqlRewriter($store, $registry))->rewrite('ALTER TABLE source RENAME TO users')->mutation();
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
+
+        $mutation->apply($store, []);
+    }
 }

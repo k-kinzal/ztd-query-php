@@ -49,6 +49,14 @@ class ShadowStore
     private array $initializedTables = [];
 
     /**
+     * What the temporary tables hide, keyed by their names: the rows the name had, or null when it had none, and
+     * whether they were initialized.
+     *
+     * @var array<string, array{?RowSet, bool}>
+     */
+    private array $hidden = [];
+
+    /**
      * The namespace the store reads and writes, such as the current database of a MySQL session.
      */
     private ?string $namespace = null;
@@ -56,7 +64,7 @@ class ShadowStore
     /**
      * The tables of the other namespaces, keyed by namespace.
      *
-     * @var array<string, array{array<string, RowSet>, array<string, string>}>
+     * @var array<string, array{array<string, RowSet>, array<string, string>, array<string, array{?RowSet, bool}>}>
      */
     private array $namespaces = [];
 
@@ -130,6 +138,7 @@ class ShadowStore
     {
         $this->fixtures = [];
         $this->initializedTables = [];
+        $this->hidden = [];
         $this->namespaces = [];
     }
 
@@ -154,8 +163,8 @@ class ShadowStore
         if ($namespace === $this->namespace) {
             return;
         }
-        $this->namespaces[(string) $this->namespace] = [$this->fixtures, $this->initializedTables];
-        [$this->fixtures, $this->initializedTables] = $this->namespaces[(string) $namespace] ?? [[], []];
+        $this->namespaces[(string) $this->namespace] = [$this->fixtures, $this->initializedTables, $this->hidden];
+        [$this->fixtures, $this->initializedTables, $this->hidden] = $this->namespaces[(string) $namespace] ?? [[], [], []];
         unset($this->namespaces[(string) $namespace]);
         $this->namespace = $namespace;
     }
@@ -206,8 +215,8 @@ class ShadowStore
     public function restore(self $snapshot): void
     {
         $namespaces = $snapshot->namespaces;
-        $namespaces[(string) $snapshot->namespace] = [$snapshot->fixtures, $snapshot->initializedTables];
-        [$this->fixtures, $this->initializedTables] = $namespaces[(string) $this->namespace] ?? [[], []];
+        $namespaces[(string) $snapshot->namespace] = [$snapshot->fixtures, $snapshot->initializedTables, $snapshot->hidden];
+        [$this->fixtures, $this->initializedTables, $this->hidden] = $namespaces[(string) $this->namespace] ?? [[], [], []];
         unset($namespaces[(string) $this->namespace]);
         $this->namespaces = $namespaces;
     }
@@ -229,6 +238,83 @@ class ShadowStore
     public function remove(string $tableName): void
     {
         unset($this->fixtures[$tableName], $this->initializedTables[$tableName]);
+    }
+
+    /**
+     * Sets the rows of a table aside for a temporary table that takes its name, which starts without rows.
+     *
+     * Every other method reads and writes the temporary table until {@see self::reveal()} drops it. When the name
+     * already hides rows, they stay hidden and only the rows of the temporary table are dropped.
+     *
+     * @example Hide a table behind a temporary table of its name
+     *     $store = new \ZtdQuery\Shadow\ShadowStore();
+     *     $store->set('users', [['id' => 1]]);
+     *     $store->hide('users');
+     *     $store->insert('users', [['id' => 9]]);
+     *     $store->get('users') // => [['id' => 9]]
+     *     $store->reveal('users');
+     *     $store->get('users') // => [['id' => 1]]
+     */
+    public function hide(string $tableName): void
+    {
+        if (!array_key_exists($tableName, $this->hidden)) {
+            $this->hidden[$tableName] = [$this->fixtures[$tableName] ?? null, isset($this->initializedTables[$tableName])];
+        }
+        $this->remove($tableName);
+    }
+
+    /**
+     * Drops the rows of a temporary table and puts back the rows its name hid.
+     *
+     * A name that hides nothing loses its rows, as {@see self::remove()} does.
+     */
+    public function reveal(string $tableName): void
+    {
+        [$rows, $initialized] = $this->hidden[$tableName] ?? [null, false];
+        unset($this->hidden[$tableName]);
+        $this->remove($tableName);
+        if ($rows !== null) {
+            $this->fixtures[$tableName] = $rows;
+        }
+        if ($initialized) {
+            $this->initializedTables[$tableName] = $tableName;
+        }
+    }
+
+    /**
+     * Exchanges the rows of every temporary table with the rows it hides; calling it again exchanges them back.
+     *
+     * While they are exchanged, every other method reads and writes the rows of the tables the temporary tables
+     * hide, as a foreign key does: MySQL refers to a table that is not temporary, whatever temporary table hides it.
+     */
+    public function swapHidden(): void
+    {
+        foreach ($this->hidden as $tableName => [$rows, $initialized]) {
+            $this->hidden[$tableName] = [$this->fixtures[$tableName] ?? null, isset($this->initializedTables[$tableName])];
+            $this->remove($tableName);
+            $this->fixtures += $rows === null ? [] : [$tableName => $rows];
+            $this->initializedTables += $initialized ? [$tableName => $tableName] : [];
+        }
+    }
+
+    /**
+     * Replaces the rows a temporary table hides, as those of a table created under it.
+     *
+     * @param array<int, Row> $rows Rows the hidden table now has, in order
+     */
+    public function setHidden(string $tableName, array $rows): void
+    {
+        $this->hidden[$tableName] = [new RowSet($rows), true];
+    }
+
+    /**
+     * Returns the rows a temporary table hides, or null when its name hides none.
+     *
+     * @return array<int, Row>|null
+     */
+    public function hidden(string $tableName): ?array
+    {
+        return ($this->hidden[$tableName][0] ?? null)?->rows;
     }
 
     /**

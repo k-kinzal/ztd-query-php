@@ -653,4 +653,129 @@ final class TableMutationResolverTest extends TestCase
 
         self::assertSame($temporary, TableMutationResolver::dropsTemporaryTables($statement));
     }
+
+    #[TestWith(['CREATE TEMPORARY TABLE users (v INT)'])]
+    #[TestWith(['CREATE TEMPORARY TABLE users LIKE other'])]
+    #[TestWith(['CREATE TEMPORARY TABLE users AS SELECT id AS v FROM users'])]
+    public function testResolveCreateTableCreatesATemporaryTableThatHidesTheTableOfItsName(string $sql): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        $other = (new MySqlSchemaParser())->parse('CREATE TABLE other (v INT)');
+        self::assertNotNull($users);
+        self::assertNotNull($other);
+        $registry->register('users', $users);
+        $registry->register('other', $other);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $context = (new SessionCatalog($analyzer, $registry, $store, new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql)->apply($store, []);
+        $whileHidden = [$registry->isTemporary('users'), $registry->get('users')?->columns, $store->get('users')];
+        $registry->markRemoved('users');
+        $store->reveal('users');
+
+        self::assertSame([true, ['v'], []], $whileHidden);
+        self::assertSame([$users, [['id' => 1]]], [$registry->get('users'), $store->get('users')]);
+    }
+
+    #[TestWith(['CREATE TABLE t (id INT, v INT)'])]
+    #[TestWith(['CREATE TABLE t LIKE other'])]
+    #[TestWith(['CREATE TABLE t AS SELECT id, v FROM other'])]
+    public function testResolveCreateTableCreatesATableUnderTheTemporaryTableOfItsName(string $sql): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $temporary = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT)');
+        $other = (new MySqlSchemaParser())->parse('CREATE TABLE other (id INT, v INT)');
+        self::assertNotNull($temporary);
+        self::assertNotNull($other);
+        $registry->register('t', $temporary, true);
+        $registry->register('other', $other);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql)->apply(new ShadowStore(), []);
+        $whileHidden = $registry->get('t');
+        $registry->markRemoved('t');
+
+        self::assertSame($temporary, $whileHidden);
+        self::assertSame([['id', 'v'], false], [$registry->get('t')?->columns, $registry->isTemporary('t')]);
+    }
+
+    #[TestWith(['CREATE TABLE users (id INT)'])]
+    #[TestWith(['CREATE TEMPORARY TABLE users (id INT)'])]
+    #[TestWith(['CREATE TABLE users LIKE other'])]
+    #[TestWith(['CREATE TEMPORARY TABLE users AS SELECT v FROM other'])]
+    public function testResolveCreateTableRefusesANameATableOfTheSameKindHas(string $sql): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        $other = (new MySqlSchemaParser())->parse('CREATE TABLE other (v INT)');
+        self::assertNotNull($definition);
+        self::assertNotNull($other);
+        $registry->register('users', $definition);
+        $registry->register('users', $definition, true);
+        $registry->register('other', $other);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        $statement = $analyzer->analyze($sql, $context);
+        self::assertNotNull($statement);
+        $effect = $statement->schemaEffects()[0] ?? null;
+        self::assertNotNull($effect);
+
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveCreateTable($statement, $effect, $sql);
+    }
+
+    #[TestWith(['DROP TABLE users'])]
+    #[TestWith(['DROP TEMPORARY TABLE users'])]
+    public function testResolveDropTableDropsTheTemporaryTableBeforeTheTableItHides(string $sql): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $users = (new MySqlSchemaParser())->parse('CREATE TABLE users (id INT PRIMARY KEY)');
+        $temporary = (new MySqlSchemaParser())->parse('CREATE TABLE users (v INT)');
+        self::assertNotNull($users);
+        self::assertNotNull($temporary);
+        $registry->register('users', $users);
+        $registry->register('users', $temporary, true);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $store->hide('users');
+        $store->set('users', [['v' => 9]]);
+        $statement = $analyzer->analyze($sql);
+        self::assertNotNull($statement);
+
+        (new TableMutationResolver($registry, $analyzer, new MySqlCastRenderer()))->resolveDropTable($statement, $sql)->apply($store, []);
+
+        self::assertSame([$users, false, [['id' => 1]]], [$registry->get('users'), $registry->isTemporary('users'), $store->get('users')]);
+    }
+
+    public function testWithoutOtherTablesOfLeavesOutTheTablesOfTheNewName(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT)');
+        self::assertNotNull($definition);
+        $registry->register('source', $definition);
+        $registry->register('target', $definition, true);
+        $context = (new SessionCatalog($analyzer, $registry, new ShadowStore(), new ViewDefinitionSet()))->context();
+        self::assertNotNull($context);
+
+        $renamed = TableMutationResolver::withoutOtherTablesOf($context, 'source', 'target');
+        $kept = TableMutationResolver::withoutOtherTablesOf($context, 'source', 'source');
+
+        self::assertSame(['source'], array_map(static fn (\SqlSemantics\Schema\TableDeclaration $table): string => $table->name->name, $renamed->catalog->tables));
+        self::assertSame($context, $kept);
+    }
 }

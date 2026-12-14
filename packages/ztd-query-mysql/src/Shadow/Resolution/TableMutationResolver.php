@@ -8,8 +8,10 @@ use SqlSemantics\Platform\MySql\Contract\AnalysisContext;
 use SqlSemantics\Platform\MySql\Statement;
 use SqlSemantics\QualifiedName;
 use SqlSemantics\RelationKind;
+use SqlSemantics\Schema\Catalog;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\SchemaEffect;
+use SqlSemantics\Schema\TableDeclaration;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Exception\UnknownSchemaException;
@@ -61,6 +63,10 @@ final class TableMutationResolver
      * source is reported first, whether or not the statement says IF NOT EXISTS. The table is a temporary table only
      * when the statement says TEMPORARY, also when it copies a temporary table.
      *
+     * A temporary table may take the name of a table that is not temporary, which it hides until it is dropped, and
+     * a table that is not temporary may take the name of a temporary table, which keeps hiding it. Only a table of the
+     * same kind makes the name taken.
+     *
      * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS.
      * @throws UnsupportedSqlException When CREATE TABLE ... AS SELECT also defines columns.
      * @throws UnknownSchemaException When the table LIKE copies does not exist.
@@ -79,7 +85,7 @@ final class TableMutationResolver
         if ($sourceName !== null && !$this->registry->has($sourceName)) {
             throw new UnknownSchemaException($sql, $sourceName, 'table');
         }
-        if (!$effect->conditional && $this->registry->has($tableName)) {
+        if (!$effect->conditional && ($temporary ? $this->registry->isTemporary($tableName) : $this->registry->hasBaseTable($tableName))) {
             throw new TableAlreadyExistsException($sql, $tableName);
         }
         if ($sourceName !== null) {
@@ -169,6 +175,27 @@ final class TableMutationResolver
     }
 
     /**
+     * Returns the context without the tables a renamed table takes the name of.
+     *
+     * A temporary table and a table that is not temporary may share a name, so a table may be renamed to the name of
+     * a table of the other kind. The context declares only the table the name reaches, and once the statement is
+     * applied to it, the renamed table would share its name with that one.
+     */
+    public static function withoutOtherTablesOf(AnalysisContext $context, string $tableName, string $targetName): AnalysisContext
+    {
+        $catalog = $context->catalog;
+        if (QualifiedName::equalPart($tableName, $targetName, $catalog->caseInsensitive)) {
+            return $context;
+        }
+        $tables = array_values(array_filter(
+            $catalog->tables,
+            static fn (TableDeclaration $table): bool => !QualifiedName::equalPart($table->name->name, $targetName, $catalog->caseInsensitive),
+        ));
+
+        return new AnalysisContext($context->profile, new Catalog($tables, $catalog->searchPath, $catalog->caseInsensitive, $catalog->complete, $catalog->defaultSchema));
+    }
+
+    /**
      * Resolves ALTER TABLE: the table it leaves is the one SQL Semantics declares after applying the statement to
      * the session's tables.
      *
@@ -185,7 +212,7 @@ final class TableMutationResolver
         $before = $this->registry->get($tableName) ?? throw new UnknownSchemaException($sql, $tableName, 'table');
         (new AlterActions($this->analyzer->decoder()))->assertSupported($statement, $before, $sql);
         $targetName = $effect->renamedTo->name ?? $tableName;
-        $altered = $this->analyzer->semantics()->apply($statement, $context)->catalog->resolve(new QualifiedName(null, $targetName))->declaration;
+        $altered = $this->analyzer->semantics()->apply($statement, self::withoutOtherTablesOf($context, $tableName, $targetName))->catalog->resolve(new QualifiedName(null, $targetName))->declaration;
         $definition = $altered === null ? null : (new DeclaredTable())->definition($altered, $before->partitioning);
         if ($altered === null || $definition === null) {
             throw new UnsupportedSqlException($sql, 'ALTER TABLE would remove every column');

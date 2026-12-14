@@ -171,4 +171,33 @@ final class DropTableMutationTest extends TestCase
 
         self::assertFalse($registry->has('scratch'));
     }
+
+    public function testApplyOfADropDropsATemporaryTableAndPutsBackTheTableItHid(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        $registry->register('users', $users);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $registry->register('users', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+        $store->hide('users');
+        $store->set('users', [['v' => 9]]);
+
+        (new DropTableMutation('users', $registry, 'fixture statement'))->apply($store, []);
+
+        self::assertSame([$users, false, [['id' => 1]]], [$registry->get('users'), $registry->isTemporary('users'), $store->get('users')]);
+    }
+
+    public function testApplyOfATemporaryDropPutsBackTheTableTheTemporaryTableHid(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], ['id'], ['id'], []);
+        $registry->register('users', $users);
+        $registry->register('users', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+        $store = new ShadowStore();
+
+        (new DropTableMutation('users', $registry, 'fixture statement', false, true))->apply($store, []);
+
+        self::assertSame([$users, false], [$registry->get('users'), $registry->isRemoved('users')]);
+    }
 }

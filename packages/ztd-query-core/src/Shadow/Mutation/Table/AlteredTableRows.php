@@ -51,6 +51,9 @@ final class AlteredTableRows
     /**
      * Refuses rows the altered table would not take.
      *
+     * A foreign key the statement adds refers to the table that is not temporary under its name, whatever temporary
+     * table hides it.
+     *
      * @param TableDefinition|null $before What the table declared before the statement, or null when nothing did
      * @param TableDefinition $after What the table declares once the statement is done
      * @param array<int, Row> $rows Rows the table holds once the statement is done, in the order it holds them
@@ -72,11 +75,18 @@ final class AlteredTableRows
             }
             $copied[] = $row;
         }
-        foreach ($after->foreignKeys as $constraintName => $foreignKey) {
-            $previous = $before->foreignKeys[$constraintName] ?? null;
-            if ($previous === null || !$this->sameReference($previous, $foreignKey)) {
-                $this->assertReferenced($constraintName, $foreignKey, $rows, $store);
+        $this->registry->swapHidden();
+        $store->swapHidden();
+        try {
+            foreach ($after->foreignKeys as $constraintName => $foreignKey) {
+                $previous = $before->foreignKeys[$constraintName] ?? null;
+                if ($previous === null || !$this->sameReference($previous, $foreignKey)) {
+                    $this->assertReferenced($constraintName, $foreignKey, $rows, $store);
+                }
             }
+        } finally {
+            $this->registry->swapHidden();
+            $store->swapHidden();
         }
     }
 

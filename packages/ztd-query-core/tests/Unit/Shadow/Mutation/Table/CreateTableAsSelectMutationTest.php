@@ -262,4 +262,48 @@ final class CreateTableAsSelectMutationTest extends TestCase
 
         self::assertFalse($registry->isTemporary('users_copy'));
     }
+
+    public function testApplyOfATemporaryTableHidesTheTableOfItsName(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $users = new TableDefinition(['id'], ['id' => 'INT'], [], [], []);
+        $registry->register('users', $users);
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1], ['id' => 2]]);
+
+        (new CreateTableAsSelectMutation('users', ['id'], $registry, new ColumnDeclaration(ColumnTypeFamily::TEXT, 'fixture_text'), false, true))->apply($store, [['id' => 1]]);
+        $whileHidden = [$registry->isTemporary('users'), $store->get('users')];
+        $registry->markRemoved('users');
+        $store->reveal('users');
+
+        self::assertSame([true, [['id' => 1]]], $whileHidden);
+        self::assertSame([$users, [['id' => 1], ['id' => 2]]], [$registry->get('users'), $store->get('users')]);
+    }
+
+    public function testApplyCreatesATableUnderTheTemporaryTableOfItsName(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+        $store = new ShadowStore();
+        $store->hide('t');
+
+        (new CreateTableAsSelectMutation('t', ['id'], $registry, new ColumnDeclaration(ColumnTypeFamily::TEXT, 'fixture_text')))->apply($store, [['id' => 1]]);
+        $whileHidden = [$registry->get('t')?->columns, $store->get('t')];
+        $registry->markRemoved('t');
+        $store->reveal('t');
+
+        self::assertSame([['v'], []], $whileHidden);
+        self::assertSame([['id'], [['id' => 1]]], [$registry->get('t')?->columns, $store->get('t')]);
+    }
+
+    public function testApplyRefusesTheNameOfAHiddenTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['id'], ['id' => 'INT'], [], [], []));
+        $registry->register('t', new TableDefinition(['v'], ['v' => 'INT'], [], [], []), true);
+
+        $this->expectException(RuntimeException::class);
+
+        (new CreateTableAsSelectMutation('t', ['id'], $registry, new ColumnDeclaration(ColumnTypeFamily::TEXT, 'fixture_text')))->apply(new ShadowStore(), [['id' => 1]]);
+    }
 }

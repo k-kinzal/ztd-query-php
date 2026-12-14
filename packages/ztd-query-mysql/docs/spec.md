@@ -243,7 +243,16 @@ ZTD manages DDL virtually within SchemaRegistry. Physical database schema is nev
 - `CREATE TABLE IF NOT EXISTS ...` - Conditional create
 - `CREATE TABLE ... LIKE ...` - Copy structure from existing table
 - `CREATE TABLE ... AS SELECT ...` - Create from query result
-- `CREATE TEMPORARY TABLE ...` - Temporary table (treated as a normal table, except that `DROP TEMPORARY TABLE` drops only temporary tables)
+- `CREATE TEMPORARY TABLE ...` - Temporary table (treated as a normal table, except as described below)
+
+A temporary table may take the name of a table that is not temporary, and hides it until it is dropped, as in MySQL:
+every statement that names the table reads and writes the temporary table, and the other table keeps its definition
+and rows. `CREATE TABLE` of that name is refused (error 1050) only while the hidden table exists; otherwise it creates
+a table that stays hidden under the temporary one. `DROP TABLE` and `DROP TEMPORARY TABLE` drop the temporary table
+first, after which the hidden table, its definition and its rows are visible again. `ALTER TABLE ... RENAME TO` of a
+temporary table puts back the table it hid under its old name and hides the table of its new name; a table that is
+not temporary renamed to the name of a temporary table stays hidden under it. Only a table of the same kind makes a
+name taken for `CREATE TABLE` and `RENAME TO`.
 
 **Checks:**
 
@@ -374,6 +383,8 @@ them, so two strings a case-insensitive collation treats as equal are not a repe
 - `DROP TABLE ...`
 - `DROP TABLE IF EXISTS ...`
 - `DROP TEMPORARY TABLE ...` - Drops only a table created with `CREATE TEMPORARY TABLE`; any other table is unknown, as MySQL reports it (error 1051), or left as it is with `IF EXISTS`
+
+A temporary table is dropped before the table of the same name it hides, which is then visible again.
 
 ### Other DDL
 
