@@ -10,7 +10,9 @@ use PHPUnit\Framework\TestCase;
 use Tests\Fake\EvaluatingCheckDialect;
 use Tests\Fake\FakeCheckDialect;
 use Tests\Fake\FakeConnection;
+use Tests\Fake\FakeNullRefusal;
 use Tests\Fake\FakeSqlRewriter;
+use Tests\Fake\FakeWritePolicy;
 use Tests\Fake\InsertIdRewriter;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
@@ -30,10 +32,8 @@ use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\Row\RowPairing;
 use ZtdQuery\Shadow\ShadowApplication;
 use ZtdQuery\Shadow\ShadowStore;
-use ZtdQuery\Shadow\Write\NotNullRequirement;
 use ZtdQuery\Shadow\Write\ProposedRow;
 use ZtdQuery\Shadow\Write\ValueSource;
-use ZtdQuery\Shadow\Write\WritePolicy;
 
 #[CoversClass(ShadowApplication::class)]
 #[UsesClass(ShadowStore::class)]
@@ -71,8 +71,6 @@ use ZtdQuery\Shadow\Write\WritePolicy;
 #[UsesClass(UpdateMutation::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\MutationRowIdentity::class)]
 #[UsesClass(ProposedRow::class)]
-#[UsesClass(WritePolicy::class)]
-#[UsesClass(NotNullRequirement::class)]
 #[UsesClass(NotNullViolationException::class)]
 final class ShadowApplicationTest extends TestCase
 {
@@ -416,7 +414,7 @@ final class ShadowApplicationTest extends TestCase
         $store->set('t', []);
         $registry = new TableDefinitionRegistry();
         $application = new ShadowApplication($store, new ReferentialIntegrityEnforcer($registry), $registry, new FakeSqlRewriter($store, $registry));
-        $mutation = new InsertMutation('t', tableDefinition: new TableDefinition(['id', 'name'], [], ['id'], ['name'], []), sql: 'INSERT', validateConstraints: true);
+        $mutation = new InsertMutation('t', policy: new FakeWritePolicy([new FakeNullRefusal(new TableDefinition(['id', 'name'], [], ['id'], ['name'], []))]));
 
         $this->expectException(NotNullViolationException::class);
 

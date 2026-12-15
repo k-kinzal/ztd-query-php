@@ -31,20 +31,18 @@ final class WriteCase
     /**
      * @param 'n'|'d' $column The column under test
      * @param list<CellChoice>|null $cells What each row gives the column, or null when the statement leaves it out
+     * @param string|null $mode The session mode the write runs in, such as MySQL's `sql_mode`, or null where the database has none
      */
     public function __construct(
         public readonly WriteForm $form,
         public readonly string $column,
         public readonly ?array $cells,
         public readonly int $rows,
-        public readonly string $sqlMode,
+        public readonly ?string $mode,
         public readonly bool $existing,
     ) {
     }
 
-    /**
-     * Returns the statement.
-     */
     /**
      * Returns the statements that fill the table before the write.
      *
@@ -68,16 +66,8 @@ final class WriteCase
         for ($row = 0; $row < $this->rows; $row++) {
             $rows[] = array_map(fn (string $column): string => $this->value($column, $row), $columns);
         }
-        $verb = $this->form->verb() . ' written';
-        if ($this->form->writesOneRow()) {
-            return $verb . ' SET ' . implode(', ', array_map(static fn (string $column, string $value): string => "$column = $value", $columns, $rows[0]));
-        }
-        if ($this->form->selects()) {
-            return $verb . ' (' . implode(', ', $columns) . ') ' . implode(' UNION ALL ', array_map(static fn (array $row): string => 'SELECT ' . implode(', ', $row), $rows));
-        }
-        $sql = $verb . ' (' . implode(', ', $columns) . ') VALUES ' . implode(', ', array_map(static fn (array $row): string => '(' . implode(', ', $row) . ')', $rows));
 
-        return $this->form === WriteForm::UpsertValues ? $sql . ' ON DUPLICATE KEY UPDATE k = 1' : $sql;
+        return $this->form->sql('written', $columns, $rows);
     }
 
     /**
@@ -107,11 +97,11 @@ final class WriteCase
             : implode(', ', array_map(static fn (CellChoice $cell): string => $cell->value, $this->cells));
 
         return sprintf(
-            '%s, %s: %s, %s, %s',
-            $this->form->value,
+            '%s, %s: %s%s, %s',
+            $this->form->label(),
             $this->column,
             $cells,
-            $this->sqlMode === '' ? 'not strict' : 'strict',
+            $this->mode === null ? '' : ", mode '$this->mode'",
             $this->existing ? 'over row 1' : 'empty table',
         );
     }

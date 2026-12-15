@@ -29,7 +29,6 @@ use ZtdQuery\Shadow\Write\ProposalColumns;
 #[UsesClass(\ZtdQuery\Shadow\Mutation\ConflictSearch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
 #[UsesClass(ProposalColumns::class)]
-#[UsesClass(\ZtdQuery\Shadow\Write\WritePolicy::class)]
 final class RewritePlanTest extends TestCase
 {
     public function testKindSqlKindPlanHoldsSqlKindAndMutation(): void

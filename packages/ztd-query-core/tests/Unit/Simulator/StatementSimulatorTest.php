@@ -60,7 +60,6 @@ use ZtdQuery\Simulator\StatementSimulator;
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(\ZtdQuery\Shadow\Write\ProposalColumns::class)]
 #[UsesClass(\ZtdQuery\Shadow\Write\ProposedRow::class)]
-#[UsesClass(\ZtdQuery\Shadow\Write\WritePolicy::class)]
 final class StatementSimulatorTest extends TestCase
 {
     public function testUnsupportedSqlThrows(): void

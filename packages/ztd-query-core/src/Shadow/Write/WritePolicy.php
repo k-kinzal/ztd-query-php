@@ -7,72 +7,29 @@ namespace ZtdQuery\Shadow\Write;
 use ZtdQuery\Exception\SimulationException;
 
 /**
- * The rules of a database that decide whether a row a write proposes is written, and how the rows it affects are
- * counted.
+ * The rules a database decides the rows of a write by: whether a row a write proposes is written, and how the rows
+ * the write affects are counted.
  *
- * A mutation hands each row a write proposes to the policy before it looks for key collisions: the requirements
- * judge the row in order, and the first refusal is the one the row gets. A policy without a {@see RowCounting}
- * leaves the count to be read off the table before and after.
+ * ZTD has the database evaluate every value a write proposes and then writes the rows into the shadow itself, so
+ * what the database would do with each proposed row is decided here. The rules differ from one database to the
+ * next, and so does each rule that looks the same: MySQL writes an implicit default in place of some NULLs that
+ * PostgreSQL refuses, and counts a REPLACE that deletes a row as two where SQLite counts it as one. Each database
+ * states its own policy, as a composition of its {@see RowRequirement}s and its {@see RowCounting}; a mutation
+ * applies whichever policy it is given, row by row, and knows none of the rules.
  *
- * The values themselves are the database's: a rule that decides a value, such as MySQL writing a column's implicit
- * default in place of a NULL, is rendered into the result select, because the statement evaluates other values, its
- * keys and its assignments, from it. The rules here are plain objects over {@see ProposedRow}s, so a dialect states
- * them as a composition and each is tested alone, without a database.
- *
- * @example A policy that refuses NULL in a NOT NULL column
- *     \ZtdQuery\Shadow\Write\WritePolicy::requiring(new \ZtdQuery\Shadow\Write\NotNullRequirement(new \ZtdQuery\Schema\TableDefinition(['id'], [], ['id'], ['id'], []), 't', 'INSERT INTO t VALUES (NULL)'))->refusal(new \ZtdQuery\Shadow\Write\ProposedRow(['id' => null])) !== null // => true
+ * A rule that decides a value the database stores, rather than whether a row is written, belongs to the result
+ * select of the database, because the statement reads that value again: to find the rows it collides with and to
+ * evaluate an upsert.
  */
-final class WritePolicy
+interface WritePolicy
 {
     /**
-     * Composes the rules.
-     *
-     * @param list<RowRequirement> $requirements Judge a row, in order
-     * @param RowCounting|null $counting Counts the rows a write affects, or null to read the count off the table
+     * Returns the refusal the database gives a row a write proposes, or null when it writes the row.
      */
-    public function __construct(
-        private readonly array $requirements = [],
-        private readonly ?RowCounting $counting = null,
-    ) {
-    }
+    public function refusal(ProposedRow $row): ?SimulationException;
 
     /**
-     * Returns a policy of requirements alone.
-     *
-     * @example
-     *     \ZtdQuery\Shadow\Write\WritePolicy::requiring()->refusal(new \ZtdQuery\Shadow\Write\ProposedRow(['id' => null])) // => null
+     * Returns how the database counts the rows a write affects.
      */
-    public static function requiring(RowRequirement ...$requirements): self
-    {
-        return new self(array_values($requirements));
-    }
-
-    /**
-     * Returns the first refusal a requirement gives the row, or null when it keeps every requirement.
-     *
-     * @example
-     *     (new \ZtdQuery\Shadow\Write\WritePolicy())->refusal(new \ZtdQuery\Shadow\Write\ProposedRow(['id' => null])) // => null
-     */
-    public function refusal(ProposedRow $row): ?SimulationException
-    {
-        foreach ($this->requirements as $requirement) {
-            $refusal = $requirement->refusal($row);
-            if ($refusal !== null) {
-                return $refusal;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Returns how the database counts the rows a write affects, or null when the count is read off the table.
-     *
-     * @example
-     *     (new \ZtdQuery\Shadow\Write\WritePolicy())->counting() // => null
-     */
-    public function counting(): ?RowCounting
-    {
-        return $this->counting;
-    }
+    public function counting(): RowCounting;
 }

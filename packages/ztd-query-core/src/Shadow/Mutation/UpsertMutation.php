@@ -6,7 +6,6 @@ namespace ZtdQuery\Shadow\Mutation;
 
 use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
 use ZtdQuery\Exception\DuplicateKeyException;
-use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\Key\CandidateKeySet;
@@ -20,9 +19,9 @@ use ZtdQuery\Shadow\Write\WritePolicy;
 /**
  * Applies INSERT ... ON DUPLICATE KEY UPDATE (UPSERT) to the shadow store.
  *
- * With a {@see WritePolicy}, each proposed row is judged by the policy before its conflict is looked for, and the
- * policy counts the rows; without one, a proposed row is refused for a NULL in a NOT NULL column unless the
- * statement ignores errors, and the count is read off the table.
+ * Each proposed row, and each row an update produces, is judged by the {@see WritePolicy} of the database, which also
+ * counts the rows. Without one, the rows are written as the database proposes them and the count is read off the
+ * table.
  *
  * @phpstan-import-type Row from TableDefinition
  */
@@ -98,7 +97,7 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
      * @param bool $ignore Whether an update that would repeat a key leaves the row as it was (MySQL INSERT IGNORE).
      * @param bool $touchesEachRowOnce Whether a row the statement already inserted or updated may not be updated again (PostgreSQL).
      * @param bool $leavesOutBrokenProposals Whether a proposed row that breaks a NOT NULL or CHECK constraint, or repeats a key the conflict is not found by, is left out instead of refused (SQLite `INSERT OR IGNORE`).
-     * @param WritePolicy|null $policy Decides each proposed row and counts the rows, or null to check the NOT NULL columns of a proposed row unless the statement ignores errors.
+     * @param WritePolicy|null $policy The rules of the database that decide each proposed and updated row and count the rows, or null to write the rows as proposed.
      */
     public function __construct(
         string $tableName,
@@ -167,7 +166,7 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
      *
      * @throws SimulationException When a proposed or updated row breaks a CHECK constraint
      * @throws UnsupportedSqlException When an assignment is written in a way ZTD cannot work out
-     * @throws NotNullViolationException When a row would leave null in a column that takes none
+     * @throws SimulationException When the policy of the database refuses a row
      * @throws DuplicateKeyException When a row would repeat a key another row holds
      * @throws RowAffectedTwiceException When a row would be updated after this statement already wrote it, where that is refused
      */
@@ -184,7 +183,7 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
      *
      * @throws SimulationException When a proposed or updated row breaks a CHECK constraint
      * @throws UnsupportedSqlException When an assignment is written in a way ZTD cannot work out
-     * @throws NotNullViolationException When a row would leave null in a column that takes none
+     * @throws SimulationException When the policy of the database refuses a row
      * @throws DuplicateKeyException When a row would repeat a key another row holds
      * @throws RowAffectedTwiceException When a row would be updated after this statement already wrote it, where that is refused
      */
@@ -195,13 +194,11 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
         $resultRows = [];
         $affected = 0;
         $this->resultRows = new RowSet();
-        $constraints = new RowConstraints($this->ignore ? null : $this->tableDefinition, $this->tableName, $this->sql);
-        $proposed = $this->policy === null ? $constraints : new RowConstraints(null, $this->tableName, $this->sql);
         $this->prepareChecks(ProposedRow::valuesOf($proposals));
         foreach ($proposals as $proposal) {
             $row = $proposal->values;
             $incomingRow = $this->update->incomingRow($row);
-            if (!$this->keepsPolicy($proposal) || !$this->admitsProposal($incomingRow, $existingRows, $proposed)) {
+            if (!$this->keepsPolicy(new ProposedRow($incomingRow, $proposal->sources)) || !$this->admitsProposal($incomingRow, $existingRows)) {
                 continue;
             }
             $conflict = $this->conflicts->of($incomingRow, $existingRows);
@@ -211,7 +208,7 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
                 $changedRows[array_key_last($existingRows)] = true;
                 $resultRows[] = $incomingRow;
                 $this->resultRows = new RowSet($resultRows);
-                $affected += $this->policy?->counting()?->inserted($incomingRow) ?? 0;
+                $affected += $this->policy?->counting()->inserted($incomingRow) ?? 0;
                 continue;
             }
 
@@ -220,11 +217,11 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
             if ($changedEarlier && $this->touchesEachRowOnce) {
                 throw new RowAffectedTwiceException($this->sql, $this->tableName);
             }
-            $updatedRow = $this->updatedRow($row, $existingRows, $index, $incomingRow, $changedEarlier, $constraints);
+            $updatedRow = $this->updatedRow($row, $existingRows, $index, $incomingRow, $changedEarlier);
             if ($updatedRow === null) {
                 continue;
             }
-            $affected += $this->policy?->counting()?->updated($existingRows[$index], $updatedRow) ?? 0;
+            $affected += $this->policy?->counting()->updated($existingRows[$index], $updatedRow) ?? 0;
             $existingRows[$index] = $updatedRow;
             $changedRows[$index] = true;
             $resultRows[] = $existingRows[$index];
@@ -232,7 +229,7 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
         }
 
         $store->set($this->tableName, $existingRows);
-        $this->affectedRows = $this->policy?->counting() === null ? null : $affected;
+        $this->affectedRows = $this->policy === null ? null : $affected;
     }
 
     /**
@@ -244,22 +241,24 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
      * @param int $index Position of the row the proposed row conflicts with
      * @param Row $incomingRow Row the statement proposes
      * @param bool $changedEarlier Whether the statement already wrote the row it conflicts with
-     * @param RowConstraints $constraints Constraints the updated row is checked against
      *
      * @return Row|null
      *
      * @throws SimulationException When the updated row breaks a CHECK constraint
      * @throws UnsupportedSqlException When an assignment is written in a way ZTD cannot work out
-     * @throws NotNullViolationException When the updated row would leave null in a column that takes none
+     * @throws SimulationException When the policy refuses the updated row
      * @throws DuplicateKeyException When the updated row would repeat a key another row holds
      */
-    public function updatedRow(array $row, array $existingRows, int $index, array $incomingRow, bool $changedEarlier, RowConstraints $constraints): ?array
+    public function updatedRow(array $row, array $existingRows, int $index, array $incomingRow, bool $changedEarlier): ?array
     {
         if (!$this->update->applies($row, $existingRows[$index], $incomingRow, $changedEarlier)) {
             return null;
         }
         $updatedRow = $this->update->of($row, $existingRows[$index], $incomingRow, $changedEarlier);
-        $constraints->assertNoNullWhereNoneIsAllowed($updatedRow);
+        $refusal = $this->policy?->refusal(new ProposedRow($updatedRow));
+        if ($refusal !== null) {
+            throw $refusal;
+        }
         $others = $existingRows;
         unset($others[$index]);
         if (!$this->keepsChecks($updatedRow, $this->ignore) || ($this->ignore && $this->tableDefinition?->candidateKeys()->findConflict($updatedRow, $others) !== null)) {
@@ -312,24 +311,18 @@ final class UpsertMutation implements DataMutation, RowCheckedMutation, Proposal
     }
 
     /**
-     * Answers whether a proposed row goes on to look for its conflict, checking it as the database does: its NOT NULL
-     * columns, its CHECK constraints, and, under SQLite `OR IGNORE`, a key the conflict is not found by.
+     * Answers whether a proposed row the policy admits goes on to look for its conflict, checking it as the database
+     * does: its CHECK constraints, and, under SQLite `OR IGNORE`, a key the conflict is not found by.
      *
      * @param Row $row Row the statement proposes
      * @param array<int, Row> $existingRows Rows the table holds before it
-     * @param RowConstraints $constraints Constraints the row is checked against
      *
      * @return bool False when the row breaks one and the statement leaves it out
      *
-     * @throws NotNullViolationException When the row would leave null in a column that takes none and the statement refuses it
      * @throws SimulationException When the row breaks a CHECK constraint and the statement refuses it
      */
-    public function admitsProposal(array $row, array $existingRows, RowConstraints $constraints): bool
+    public function admitsProposal(array $row, array $existingRows): bool
     {
-        if ($constraints->nullColumn($row) !== null && $this->leavesOutBrokenProposals) {
-            return false;
-        }
-        $constraints->assertNoNullWhereNoneIsAllowed($row);
         if (!$this->keepsChecks($row, $this->ignore || $this->leavesOutBrokenProposals)) {
             return false;
         }

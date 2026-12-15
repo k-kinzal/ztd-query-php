@@ -7,7 +7,8 @@ namespace ZtdQuery\Shadow\Write;
 use ZtdQuery\Exception\SimulationException;
 
 /**
- * A rule of the database that a row must keep to be written, such as a NOT NULL constraint.
+ * One rule of a database that a row must keep to be written, such as its NOT NULL constraints, for a
+ * {@see WritePolicy} to compose.
  */
 interface RowRequirement
 {

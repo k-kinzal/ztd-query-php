@@ -5,27 +5,20 @@ declare(strict_types=1);
 namespace Tests\Fake\Conformance;
 
 /**
- * How a {@see KeyCase} writes rows that may collide with the rows of the table and with each other.
+ * A statement form of one database that writes rows which may collide with the rows of the table, for
+ * {@see KeySpace}.
  */
-enum KeyForm: string
+interface KeyForm
 {
-    case Replace = 'REPLACE';
-    case Upsert = 'INSERT ... ON DUPLICATE KEY UPDATE';
-    case InsertIgnore = 'INSERT IGNORE';
-
     /**
-     * Returns the statement that writes the rows, each given as its VALUES tuple.
+     * Returns the statement that writes the rows into `keyed (id, u, v)`, each row given as its VALUES tuple.
      *
      * @param list<string> $rows
      */
-    public function sql(array $rows): string
-    {
-        $values = implode(', ', $rows);
+    public function sql(array $rows): string;
 
-        return match ($this) {
-            self::Replace => 'REPLACE INTO keyed (id, u, v) VALUES ' . $values,
-            self::Upsert => 'INSERT INTO keyed (id, u, v) VALUES ' . $values . ' ON DUPLICATE KEY UPDATE v = VALUES(v)',
-            self::InsertIgnore => 'INSERT IGNORE INTO keyed (id, u, v) VALUES ' . $values,
-        };
-    }
+    /**
+     * Answers whether the form is checked against a layout of keys.
+     */
+    public function fits(KeyLayout $layout): bool;
 }

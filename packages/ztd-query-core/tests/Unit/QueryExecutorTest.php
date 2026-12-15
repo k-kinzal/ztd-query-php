@@ -102,7 +102,6 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(ProposalColumns::class)]
 #[UsesClass(ProposedRow::class)]
-#[UsesClass(\ZtdQuery\Shadow\Write\WritePolicy::class)]
 final class QueryExecutorTest extends TestCase
 {
     public function testDisableEnableDisableEnableAndDisable(): void

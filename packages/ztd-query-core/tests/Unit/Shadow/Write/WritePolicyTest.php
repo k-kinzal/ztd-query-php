@@ -4,55 +4,33 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Shadow\Write;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
-use Tests\Fake\FakeRowCounting;
-use ZtdQuery\Exception\NotNullViolationException;
+use Tests\Fake\FakeNullRefusal;
+use Tests\Fake\FakeWritePolicy;
 use ZtdQuery\Schema\TableDefinition;
-use ZtdQuery\Shadow\Mutation\RowConstraints;
-use ZtdQuery\Shadow\Write\NotNullRequirement;
-use ZtdQuery\Shadow\Write\ProposedRow;
-use ZtdQuery\Shadow\Write\WritePolicy;
+use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
+use ZtdQuery\Shadow\ShadowStore;
 
-#[CoversClass(WritePolicy::class)]
-#[UsesClass(NotNullRequirement::class)]
-#[UsesClass(ProposedRow::class)]
-#[UsesClass(RowConstraints::class)]
-#[UsesClass(TableDefinition::class)]
-#[UsesClass(NotNullViolationException::class)]
+#[CoversNothing]
 final class WritePolicyTest extends TestCase
 {
-    public function testRequiringComposesRequirementsWithoutCounting(): void
+    public function testRefusalOfThePolicyLeavesOutTheRowWhereTheStatementLeavesOutBrokenRows(): void
     {
-        $policy = WritePolicy::requiring(new NotNullRequirement(new TableDefinition(['a'], [], [], ['a'], []), 't', 'SQL'));
+        $store = new ShadowStore();
+        $policy = new FakeWritePolicy([new FakeNullRefusal(new TableDefinition(['a'], [], [], ['a'], []))]);
 
-        self::assertInstanceOf(NotNullViolationException::class, $policy->refusal(new ProposedRow(['a' => null])));
-        self::assertNull($policy->counting());
+        (new InsertMutation('t', policy: $policy, leavesOutBrokenRows: true))->apply($store, [['a' => null], ['a' => 1]]);
+
+        self::assertSame([['a' => 1]], $store->get('t'));
     }
 
-    public function testRefusalIsTheFirstRequirementsRefusal(): void
+    public function testCountingOfThePolicyIsTheCountTheMutationReports(): void
     {
-        $policy = WritePolicy::requiring(
-            new NotNullRequirement(new TableDefinition(['a', 'b'], [], [], ['a'], []), 't', 'SQL'),
-            new NotNullRequirement(new TableDefinition(['a', 'b'], [], [], ['b'], []), 't', 'SQL'),
-        );
+        $mutation = new InsertMutation('t', policy: new FakeWritePolicy());
 
-        $refusal = $policy->refusal(new ProposedRow(['a' => null, 'b' => null]));
+        $mutation->apply(new ShadowStore(), [['a' => 1]]);
 
-        self::assertInstanceOf(NotNullViolationException::class, $refusal);
-        self::assertSame('a', $refusal->getColumnName());
-    }
-
-    public function testRefusalIsNullForARowEveryRequirementAdmits(): void
-    {
-        self::assertNull((new WritePolicy())->refusal(new ProposedRow(['a' => null])));
-    }
-
-    public function testCountingIsTheRuleThePolicyWasGiven(): void
-    {
-        $counting = new FakeRowCounting();
-
-        self::assertSame($counting, (new WritePolicy([], $counting))->counting());
+        self::assertSame(10, $mutation->affectedRows());
     }
 }

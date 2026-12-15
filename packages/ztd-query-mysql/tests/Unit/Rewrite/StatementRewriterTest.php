@@ -7,6 +7,7 @@ namespace Tests\Unit\Rewrite;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use SqlSemantics\Clause\InsertClause;
@@ -37,6 +38,10 @@ use ZtdQuery\Shadow\Mutation\Table\TruncateMutation;
 use ZtdQuery\Shadow\ShadowStore;
 
 #[CoversClass(StatementRewriter::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\ImplicitDefaults::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\MySqlNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\MySqlRowCounting::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\MySqlWritePolicy::class)]
 final class StatementRewriterTest extends TestCase
 {
     public function testRewriteStatement(): void

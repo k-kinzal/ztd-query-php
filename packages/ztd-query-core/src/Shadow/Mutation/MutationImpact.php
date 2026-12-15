@@ -50,7 +50,7 @@ final class MutationImpact
     /**
      * Affected row count.
      *
-     * A mutation whose write policy counts the rows, row by row as its database does, reports that count; otherwise
+     * A mutation given the write policy of its database reports the count the policy keeps, row by row; otherwise
      * the count is read off the rows the table holds before and after.
      *
      * @param AffectedRowsMode $mode
@@ -61,7 +61,7 @@ final class MutationImpact
         if ($mode === AffectedRowsMode::None) {
             return 0;
         }
-        $counted = $mode === AffectedRowsMode::Changed && $this->mutation instanceof ProposalMutation ? $this->mutation->affectedRows() : null;
+        $counted = $this->mutation instanceof ProposalMutation ? $this->mutation->affectedRows() : null;
         if ($counted !== null) {
             return $counted;
         }

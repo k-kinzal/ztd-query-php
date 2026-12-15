@@ -7,7 +7,7 @@ namespace ZtdQuery\Platform\MySql\Shadow\Write;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Row\RowMatch;
-use ZtdQuery\Shadow\Write\RowCounting;
+use ZtdQuery\Shadow\Write\ReplaceCounting;
 
 /**
  * How MySQL counts the rows an INSERT, REPLACE or INSERT ... ON DUPLICATE KEY UPDATE affects.
@@ -30,7 +30,7 @@ use ZtdQuery\Shadow\Write\RowCounting;
  * @example A REPLACE that changes the row it collides with on the table's only key
  *     (new \ZtdQuery\Platform\MySql\Shadow\Write\MySqlRowCounting(new \ZtdQuery\Schema\TableDefinition(['id', 'v'], [], ['id'], ['id'], [])))->replaced(['id' => 1, 'v' => 'b'], [['id' => 1, 'v' => 'a']]) // => 2
  */
-final class MySqlRowCounting implements RowCounting
+final class MySqlRowCounting implements ReplaceCounting
 {
     private CandidateKeySet $keys;
 

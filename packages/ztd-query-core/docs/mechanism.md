@@ -21,16 +21,9 @@ ZTD evaluates SQL with two properties:
 
 As a result, tests need no migrations, seeding, or cleanup, do not conflict with each other, run in parallel, and give deterministic results.
 
-What a statement comes to through ZTD is bound to what it comes to on the database:
-
-- A statement the database runs successfully runs successfully through ZTD, with the same result: the same rows read back, the same number of affected rows, and the same rows in the tables afterwards.
-- A statement the database refuses is refused through ZTD.
-
-Which error a refused statement reports is not part of this: ZTD reports the error the database would report where it can, but a statement two rules of the database would both refuse may be refused for the other rule.
-
 ## How ZTD works
 
-ZTD combines five mechanisms.
+ZTD combines four mechanisms.
 
 ### CTE Shadowing
 
@@ -86,16 +79,6 @@ The same applies to each kind of statement:
 | UPDATE | Selects the rows its WHERE condition matches, with the SET values in place of the old ones, or counts them |
 | DELETE | Selects the rows its WHERE condition matches, or counts them |
 | MERGE | Counts the rows each WHEN clause would act on |
-
-### Write Rules
-
-The result-SELECT query has the database evaluate every value a write proposes: its expressions, its defaults, its type conversions. What the database then does with the proposed rows is decided by rules ZTD states for each database, not by the rewritten SQL:
-
-- **Value rules** decide a value the database stores in place of the one proposed, such as the implicit default MySQL writes in place of a NULL in a NOT NULL column. The statement reads that value again, to find the rows it collides with and to evaluate an upsert, so a value rule is rendered into the result-SELECT query.
-- **Row requirements** decide whether a proposed row is refused, such as a NULL left in a NOT NULL column. A row can tell where each of its values comes from, a value the statement gives or the column's own default, because a database refuses the two differently.
-- **Counting rules** decide how many rows a write affects, row by row, against the rows the table holds when each row is written, such as MySQL counting a REPLACE that deletes a row as two.
-
-Each rule is an object over rows held in memory, tested alone and in composition without a database, and each is checked against the database by enumerating the combinations it depends on, statement form, `sql_mode`, the rows written and the rows already held, and comparing the database with ZTD for each.
 
 ### Query Conversion
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite\Projection;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\ValueRow;
@@ -24,6 +25,7 @@ use ZtdQuery\Platform\MySql\Sql\Value\MySqlCastRenderer;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 
 #[CoversClass(InsertProjection::class)]
+#[UsesClass(ImplicitDefaults::class)]
 final class InsertProjectionTest extends TestCase
 {
     public function testOf(): void

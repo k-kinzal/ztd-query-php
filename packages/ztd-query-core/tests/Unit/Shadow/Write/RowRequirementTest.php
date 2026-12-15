@@ -6,19 +6,22 @@ namespace Tests\Unit\Shadow\Write;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeNullRefusal;
+use Tests\Fake\FakeWritePolicy;
+use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\TableDefinition;
-use ZtdQuery\Shadow\Write\NotNullRequirement;
-use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
+use ZtdQuery\Shadow\ShadowStore;
 
 #[CoversNothing]
 final class RowRequirementTest extends TestCase
 {
-    public function testRefusalAnswersForOneRowAtATime(): void
+    public function testRefusalOfARequirementRefusesTheRowAWriteProposes(): void
     {
-        $requirement = new NotNullRequirement(new TableDefinition(['a'], [], [], ['a'], []), 't', 'SQL');
+        $mutation = new InsertMutation('t', policy: new FakeWritePolicy([new FakeNullRefusal(new TableDefinition(['a'], [], [], ['a'], []))]));
 
-        $refusals = [$requirement->refusal(new ProposedRow(['a' => 1])), $requirement->refusal(new ProposedRow(['a' => null]))];
+        $this->expectException(NotNullViolationException::class);
 
-        self::assertSame([null, 'a'], [$refusals[0], $refusals[1]?->getColumnName()]);
+        $mutation->apply(new ShadowStore(), [['a' => 1], ['a' => null]]);
     }
 }

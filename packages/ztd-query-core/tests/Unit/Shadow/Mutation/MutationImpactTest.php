@@ -7,7 +7,7 @@ namespace Tests\Unit\Shadow\Mutation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Tests\Fake\FakeRowCounting;
+use Tests\Fake\FakeWritePolicy;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
 use ZtdQuery\Schema\Key\CandidateKeySet;
@@ -28,13 +28,11 @@ use ZtdQuery\Shadow\Mutation\UpsertMutation;
 use ZtdQuery\Shadow\Mutation\UpsertUpdate;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\Write\ProposedRow;
-use ZtdQuery\Shadow\Write\WritePolicy;
 use ZtdQuery\Sql\SqlToken;
 use ZtdQuery\Sql\SqlTokenStream;
 
 #[CoversClass(MutationImpact::class)]
 #[UsesClass(ProposedRow::class)]
-#[UsesClass(WritePolicy::class)]
 #[UsesClass(CandidateKeyConflict::class)]
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(DeleteMutation::class)]
@@ -64,7 +62,6 @@ use ZtdQuery\Sql\SqlTokenStream;
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Upsert\UpsertLiteral::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Row\RowUpdates::class)]
 #[UsesClass(UpdateConflictAction::class)]
-#[UsesClass(\ZtdQuery\Shadow\Write\NotNullRequirement::class)]
 final class MutationImpactTest extends TestCase
 {
     public function testInsertImpactContainsOnlyRowsActuallyAdded(): void
@@ -295,15 +292,15 @@ final class MutationImpactTest extends TestCase
         self::assertSame(1, $insert->newRowCount('id'));
     }
 
-    public function testAffectedRowCountIsTheCountOfTheMutationsPolicyForChangedRowsAlone(): void
+    public function testAffectedRowCountIsTheCountOfTheMutationsPolicy(): void
     {
         $store = new ShadowStore();
         $store->set('t', [['id' => 1]]);
-        $mutation = new ReplaceMutation('t', ['id'], policy: new WritePolicy([], new FakeRowCounting()));
+        $mutation = new ReplaceMutation('t', ['id'], policy: new FakeWritePolicy());
         $mutation->apply($store, [['id' => 1]]);
 
         $impact = new MutationImpact($mutation, [['id' => 1]], [['id' => 1]], $store->get('t'));
 
-        self::assertSame([101, 0], [$impact->affectedRowCount(AffectedRowsMode::Changed), $impact->affectedRowCount(AffectedRowsMode::Matched)]);
+        self::assertSame([101, 101, 0], [$impact->affectedRowCount(AffectedRowsMode::Changed), $impact->affectedRowCount(AffectedRowsMode::Matched), $impact->affectedRowCount(AffectedRowsMode::None)]);
     }
 }

@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Fake;
 
-use ZtdQuery\Shadow\Write\RowCounting;
+use ZtdQuery\Shadow\Write\ReplaceCounting;
 
 /**
  * Counts rows by numbers no table diff produces, so a test can tell the mutation asked it: 10 an inserted row, 100
  * plus the rows the table held a replaced row, and 1000 an update.
  */
-final class FakeRowCounting implements RowCounting
+final class FakeRowCounting implements ReplaceCounting
 {
     /**
      * Returns 10 for any inserted row.

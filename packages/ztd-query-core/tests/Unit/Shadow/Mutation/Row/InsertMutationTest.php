@@ -7,8 +7,9 @@ namespace Tests\Unit\Shadow\Mutation\Row;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeNullRefusal;
 use Tests\Fake\FakeRowChecks;
-use Tests\Fake\FakeRowCounting;
+use Tests\Fake\FakeWritePolicy;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
@@ -20,10 +21,8 @@ use ZtdQuery\Shadow\Mutation\UpsertColumnSource;
 use ZtdQuery\Shadow\Mutation\UpsertExpression;
 use ZtdQuery\Shadow\Mutation\UpsertExpressionKind;
 use ZtdQuery\Shadow\ShadowStore;
-use ZtdQuery\Shadow\Write\NotNullRequirement;
 use ZtdQuery\Shadow\Write\ProposedRow;
 use ZtdQuery\Shadow\Write\ValueSource;
-use ZtdQuery\Shadow\Write\WritePolicy;
 
 #[UsesClass(DuplicateKeyException::class)]
 #[UsesClass(NotNullViolationException::class)]
@@ -33,9 +32,7 @@ use ZtdQuery\Shadow\Write\WritePolicy;
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(UpsertExpression::class)]
 #[CoversClass(InsertMutation::class)]
-#[UsesClass(NotNullRequirement::class)]
 #[UsesClass(ProposedRow::class)]
-#[UsesClass(WritePolicy::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\ConflictSearch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
@@ -149,7 +146,8 @@ final class InsertMutationTest extends TestCase
             false,
             $tableDefinition,
             'INSERT INTO users (id, name) VALUES (1, NULL)',
-            true
+            true,
+            policy: new FakeWritePolicy([new FakeNullRefusal($tableDefinition, 'users')]),
         );
 
         $this->expectException(NotNullViolationException::class);
@@ -370,7 +368,8 @@ final class InsertMutationTest extends TestCase
 
     public function testApplyRefusesANullBeforeACheckTheSameRowBreaks(): void
     {
-        $mutation = new InsertMutation('t', ['id'], false, new TableDefinition(['id', 'a'], [], ['id'], ['a'], []), 'SQL', true);
+        $definition = new TableDefinition(['id', 'a'], [], ['id'], ['a'], []);
+        $mutation = new InsertMutation('t', ['id'], false, $definition, 'SQL', true, policy: new FakeWritePolicy([new FakeNullRefusal($definition)]));
         $mutation->checkRowsWith(new FakeRowChecks([['id' => 2, 'a' => null]]));
 
         $this->expectException(NotNullViolationException::class);
@@ -394,7 +393,8 @@ final class InsertMutationTest extends TestCase
     {
         $store = new ShadowStore();
         $store->set('t', [['id' => 1, 'a' => 1]]);
-        $mutation = new InsertMutation('t', ['id'], true, new TableDefinition(['id', 'a'], [], ['id'], ['a'], []), 'SQL', true, leavesOutBrokenRows: true);
+        $definition = new TableDefinition(['id', 'a'], [], ['id'], ['a'], []);
+        $mutation = new InsertMutation('t', ['id'], true, $definition, 'SQL', true, leavesOutBrokenRows: true, policy: new FakeWritePolicy([new FakeNullRefusal($definition)]));
         $mutation->checkRowsWith(new FakeRowChecks([['id' => 2, 'a' => -1]]));
 
         $mutation->apply($store, [['id' => 2, 'a' => -1], ['id' => 3, 'a' => null], ['id' => 1, 'a' => 5], ['id' => 2, 'a' => 2]]);
@@ -417,7 +417,7 @@ final class InsertMutationTest extends TestCase
     public function testRefusalAnswersANullThenACheckThenAKey(): void
     {
         $definition = new TableDefinition(['id', 'a'], [], ['id'], ['a'], []);
-        $mutation = new InsertMutation('t', ['id'], false, $definition, 'SQL', true);
+        $mutation = new InsertMutation('t', ['id'], false, $definition, 'SQL', true, policy: new FakeWritePolicy([new FakeNullRefusal($definition)]));
         $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => null], ['id' => 1, 'a' => -1]]));
         $conflict = CandidateKeySet::fromSchema(['id'])->findConflict(['id' => 1, 'a' => -1], [['id' => 1, 'a' => 1]]);
 
@@ -435,24 +435,11 @@ final class InsertMutationTest extends TestCase
         self::assertNull($mutation->refusal(new ProposedRow(['id' => 1]), $conflict, [['id' => 1]]));
     }
 
-    public function testRefusalRefusesANullTheStatementWritesBeforeOneInAColumnItLeftOut(): void
-    {
-        $definition = new TableDefinition(['id', 'name', 'score'], [], ['id'], ['id', 'name', 'score'], []);
-        $mutation = new InsertMutation('t', tableDefinition: $definition, sql: 'INSERT', validateConstraints: true);
-
-        $written = $mutation->refusal(ProposedRow::omitting(['id' => 1, 'name' => null, 'score' => null], ['name']), null, []);
-        $leftOut = $mutation->refusal(ProposedRow::omitting(['id' => 1, 'name' => null, 'score' => 5], ['name']), null, []);
-
-        self::assertInstanceOf(NotNullViolationException::class, $written);
-        self::assertSame(['score', false], [$written->getColumnName(), $written->isOmitted()]);
-        self::assertInstanceOf(NotNullViolationException::class, $leftOut);
-        self::assertSame(['name', true], [$leftOut->getColumnName(), $leftOut->isOmitted()]);
-    }
 
     public function testApplyProposalsRefusesARowThatLeavesANotNullColumnNull(): void
     {
         $definition = new TableDefinition(['id', 'name'], [], ['id'], ['name'], []);
-        $mutation = new InsertMutation('t', tableDefinition: $definition, sql: 'INSERT', validateConstraints: true);
+        $mutation = new InsertMutation('t', tableDefinition: $definition, sql: 'INSERT', validateConstraints: true, policy: new FakeWritePolicy([new FakeNullRefusal($definition)]));
 
         $this->expectException(NotNullViolationException::class);
 
@@ -465,7 +452,7 @@ final class InsertMutationTest extends TestCase
     public function testApplyProposalsWritesTheRowsThePolicyAdmits(): void
     {
         $store = new ShadowStore();
-        $policy = new WritePolicy([new NotNullRequirement(new TableDefinition(['id'], [], ['id'], ['id'], []), 't', 'SQL')]);
+        $policy = new FakeWritePolicy([new FakeNullRefusal(new TableDefinition(['id'], [], ['id'], ['id'], []))]);
         $mutation = new InsertMutation('t', ['id'], policy: $policy);
 
         $mutation->applyProposals($store, [new ProposedRow(['id' => 1]), new ProposedRow(['id' => 2])]);
@@ -477,7 +464,7 @@ final class InsertMutationTest extends TestCase
     {
         $store = new ShadowStore();
         $store->set('t', [['id' => 1]]);
-        $mutation = new InsertMutation('t', ['id'], true, policy: new WritePolicy([], new FakeRowCounting()));
+        $mutation = new InsertMutation('t', ['id'], true, policy: new FakeWritePolicy());
 
         $mutation->apply($store, [['id' => 1], ['id' => 2], ['id' => 3]]);
 

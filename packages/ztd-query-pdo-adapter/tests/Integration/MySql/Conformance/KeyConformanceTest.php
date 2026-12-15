@@ -14,6 +14,7 @@ use PHPUnit\Framework\TestCase;
 use Testcontainers\Testcontainers;
 use Tests\Fake\Conformance\KeyCase;
 use Tests\Fake\Conformance\KeySpace;
+use Tests\Fake\Conformance\MySql\MySqlKeyForm;
 use Tests\Fake\WriteObservation;
 use ZtdQuery\Adapter\Pdo\ZtdPdo;
 
@@ -31,7 +32,7 @@ final class KeyConformanceTest extends TestCase
      */
     public static function providerWrites(): iterable
     {
-        return KeySpace::cases();
+        return KeySpace::cases(MySqlKeyForm::cases());
     }
 
     #[DataProvider('providerWrites')]

@@ -58,7 +58,6 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(RowPairing::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(\ZtdQuery\Shadow\Write\ProposedRow::class)]
-#[UsesClass(\ZtdQuery\Shadow\Write\WritePolicy::class)]
 final class ReferentialIntegrityEnforcerTest extends TestCase
 {
     public function testSchemaMutationSkipsRowIntegrityChecks(): void

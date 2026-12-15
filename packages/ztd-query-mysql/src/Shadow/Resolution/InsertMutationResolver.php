@@ -51,9 +51,7 @@ final class InsertMutationResolver
                 $tableName,
                 $primaryKeys,
                 $definition?->candidateKeys(),
-                tableDefinition: $definition,
-                sql: $sql,
-                policy: (new MySqlWritePolicy($this->registry))->of($tableName, $definition, $sql, false),
+                policy: MySqlWritePolicy::of($this->registry, $tableName, $definition, $sql, false),
             );
         }
         if ($insert->upsert !== null) {
@@ -69,7 +67,7 @@ final class InsertMutationResolver
             validateConstraints: !$insert->ignore,
             candidateKeys: $definition?->candidateKeys(),
             leavesOutBrokenRows: $insert->ignore,
-            policy: (new MySqlWritePolicy($this->registry))->of($tableName, $definition, $sql, $insert->ignore),
+            policy: MySqlWritePolicy::of($this->registry, $tableName, $definition, $sql, $insert->ignore),
         );
     }
 
@@ -89,7 +87,7 @@ final class InsertMutationResolver
         $primaryKeys = $definition !== null ? $definition->primaryKeys : [];
         $candidateKeys = $this->candidateKeys($tableName);
         if ($upsert === null || $upsert->action === UpsertAction::DoNothing || $upsert->assignments === []) {
-            return new InsertMutation($tableName, $primaryKeys, true, candidateKeys: $candidateKeys);
+            return new InsertMutation($tableName, $primaryKeys, true, candidateKeys: $candidateKeys, policy: MySqlWritePolicy::of($this->registry, $tableName, $definition, $sql, $insert->ignore));
         }
         $databaseEvaluated = $candidateKeys !== null && $candidateKeys->keys() !== [];
         $expressions = new UpsertExpressions($statement, $upsert, $tableName, $sql);
@@ -120,7 +118,7 @@ final class InsertMutationResolver
             tableDefinition: $definition,
             sql: $sql,
             ignore: $insert->ignore,
-            policy: (new MySqlWritePolicy($this->registry))->of($tableName, $definition, $sql, $insert->ignore),
+            policy: MySqlWritePolicy::of($this->registry, $tableName, $definition, $sql, $insert->ignore),
         );
     }
 

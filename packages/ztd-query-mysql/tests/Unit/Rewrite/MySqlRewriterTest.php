@@ -68,6 +68,10 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
 #[UsesClass(\ZtdQuery\Exception\NotNullViolationException::class)]
 #[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\ImplicitDefaults::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\MySqlNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\MySqlRowCounting::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\MySqlWritePolicy::class)]
 final class MySqlRewriterTest extends TestCase
 {
     public function testPartitionSelectionUsesRegisteredPartitionMetadata(): void

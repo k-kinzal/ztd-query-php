@@ -33,6 +33,9 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(MySqlSchemaParser::class)]
 #[UsesClass(SessionCatalog::class)]
 #[UsesClass(\ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\MySqlNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\MySql\Shadow\Write\MySqlRowCounting::class)]
+#[UsesClass(MySqlWritePolicy::class)]
 final class InsertMutationResolverTest extends TestCase
 {
     public function testResolveInsertValidatesTheConstraintsOfAPlainInsert(): void
@@ -50,7 +53,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new InsertMutation('users', [], false, $definition, $sql, true, $definition->candidateKeys(), policy: (new MySqlWritePolicy($registry))->of('users', $definition, $sql, false)),
+            new InsertMutation('users', [], false, $definition, $sql, true, $definition->candidateKeys(), policy: MySqlWritePolicy::of($registry, 'users', $definition, $sql, false)),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }
@@ -70,7 +73,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new InsertMutation('users', [], false, $definition, $sql, true, $definition->candidateKeys(), policy: (new MySqlWritePolicy($registry))->of('users', $definition, $sql, false)),
+            new InsertMutation('users', [], false, $definition, $sql, true, $definition->candidateKeys(), policy: MySqlWritePolicy::of($registry, 'users', $definition, $sql, false)),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }
@@ -90,7 +93,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new InsertMutation('users', ['id'], true, $definition, $sql, false, $definition->candidateKeys(), leavesOutBrokenRows: true, policy: (new MySqlWritePolicy($registry))->of('users', $definition, $sql, true)),
+            new InsertMutation('users', ['id'], true, $definition, $sql, false, $definition->candidateKeys(), leavesOutBrokenRows: true, policy: MySqlWritePolicy::of($registry, 'users', $definition, $sql, true)),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }
@@ -110,7 +113,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new ReplaceMutation('users', ['id'], $definition->candidateKeys(), $definition, $sql, policy: (new MySqlWritePolicy($registry))->of('users', $definition, $sql, false)),
+            new ReplaceMutation('users', ['id'], $definition->candidateKeys(), policy: MySqlWritePolicy::of($registry, 'users', $definition, $sql, false)),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }
@@ -130,7 +133,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new ReplaceMutation('users', ['id'], $definition->candidateKeys(), $definition, $sql, policy: (new MySqlWritePolicy($registry))->of('users', $definition, $sql, false)),
+            new ReplaceMutation('users', ['id'], $definition->candidateKeys(), policy: MySqlWritePolicy::of($registry, 'users', $definition, $sql, false)),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }
@@ -150,7 +153,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new UpsertMutation('users', ['id'], ['score'], ['score' => UpsertExpression::literal(7)], $definition->candidateKeys(), databaseEvaluated: true, updateSqlValues: ['score' => '7'], tableDefinition: $definition, sql: $sql, policy: (new MySqlWritePolicy($registry))->of('users', $definition, $sql, false)),
+            new UpsertMutation('users', ['id'], ['score'], ['score' => UpsertExpression::literal(7)], $definition->candidateKeys(), databaseEvaluated: true, updateSqlValues: ['score' => '7'], tableDefinition: $definition, sql: $sql, policy: MySqlWritePolicy::of($registry, 'users', $definition, $sql, false)),
             (new InsertMutationResolver($registry))->resolveInsert($statement, $insert, $sql),
         );
     }
@@ -204,7 +207,7 @@ final class InsertMutationResolverTest extends TestCase
                 updateSqlValues: ['Score' => 'score + VALUES(score)', 'name' => "CONCAT(name, '!')"],
                 tableDefinition: $definition,
                 sql: $sql,
-                policy: (new MySqlWritePolicy($registry))->of('users', $definition, $sql, false),
+                policy: MySqlWritePolicy::of($registry, 'users', $definition, $sql, false),
             ),
             (new InsertMutationResolver($registry))->resolveUpsert($statement, $insert, 'users', $sql),
         );
@@ -234,7 +237,7 @@ final class InsertMutationResolverTest extends TestCase
                 updateSqlValues: ['score' => 'score * 2'],
                 tableDefinition: $definition,
                 sql: $sql,
-                policy: (new MySqlWritePolicy($registry))->of('logs', $definition, $sql, false),
+                policy: MySqlWritePolicy::of($registry, 'logs', $definition, $sql, false),
             ),
             (new InsertMutationResolver($registry))->resolveUpsert($statement, $insert, 'logs', $sql),
         );
@@ -274,7 +277,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(InsertClause::class, $insert);
 
         self::assertEquals(
-            new InsertMutation('users', ['id'], true, candidateKeys: $definition->candidateKeys()),
+            new InsertMutation('users', ['id'], true, candidateKeys: $definition->candidateKeys(), policy: MySqlWritePolicy::of($registry, 'users', $definition, $sql, false)),
             (new InsertMutationResolver($registry))->resolveUpsert($statement, $insert, 'users', $sql),
         );
     }

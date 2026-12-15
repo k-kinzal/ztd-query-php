@@ -7,6 +7,9 @@ namespace Tests\Fake\Conformance;
 /**
  * The keys of the table a {@see KeyCase} writes to.
  *
+ * Which row a collision is found with, and so which rows a write replaces, updates or leaves out, depends on the
+ * keys the row collides on and on their order.
+ *
  * MySQL looks for a row's collisions in the order it keeps a table's keys, the primary key first, then the UNIQUE
  * keys whose columns are all NOT NULL, then the other UNIQUE keys, and counts a REPLACE by whether the collision is
  * on the last of them and whether a foreign key references the table. Each layout puts a different key last.
@@ -18,6 +21,17 @@ enum KeyLayout: string
     case PrimaryNullableUnique = 'primary-nullable-unique';
     case UniqueOnly = 'unique-only';
     case Referenced = 'referenced';
+
+    /**
+     * Answers whether a key of the table covers `u` alone.
+     */
+    public function keysU(): bool
+    {
+        return match ($this) {
+            self::PrimaryUnique, self::PrimaryNullableUnique, self::UniqueOnly => true,
+            self::Primary, self::Referenced => false,
+        };
+    }
 
     /**
      * Returns the statements that create the table, and any table that references it.
