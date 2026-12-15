@@ -55,6 +55,19 @@ final class MutationTableLookup
     }
 
     /**
+     * Refuses a write to a table that holds a unique index ZTD cannot model, read from the database: which rows the
+     * index refuses is not known, so neither is what the write comes to.
+     *
+     * @throws UnsupportedSqlException
+     */
+    public function assertKeysAreKnown(string $sql, ?TableDefinition $definition): void
+    {
+        if ($definition !== null && $definition->hasOpaqueUniqueIndex()) {
+            throw UnsupportedSqlException::notSimulated($sql, 'Write to a table with a unique index over an expression, with COLLATE or with WHERE');
+        }
+    }
+
+    /**
      * Checks shadow table lifecycle and resolves required schema definitions.
      * @throws UnsupportedSqlException
      */

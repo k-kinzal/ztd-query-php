@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Schema;
 
+use Closure;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Schema\CheckConstraint;
@@ -15,6 +17,7 @@ use ZtdQuery\Schema\Key\ForeignKeyDefinition;
 use ZtdQuery\Schema\Key\IdentityGeneration;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\PartialUniqueIndex;
+use ZtdQuery\Schema\Key\TableIndex;
 use ZtdQuery\Schema\Partition\TablePartitioning;
 use ZtdQuery\Schema\Partition\TablePartitionKey;
 use ZtdQuery\Schema\Partition\TablePartitionRelation;
@@ -26,6 +29,7 @@ use ZtdQuery\Schema\TableDefinition;
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(ForeignKeyDefinition::class)]
 #[UsesClass(PartialUniqueIndex::class)]
+#[UsesClass(TableIndex::class)]
 #[UsesClass(TablePartitioning::class)]
 #[UsesClass(TablePartitionKey::class)]
 #[UsesClass(TablePartitionRelation::class)]
@@ -202,5 +206,91 @@ final class TableDefinitionTest extends TestCase
         self::assertSame($generations, $definition->withPartitionRelation(null)->identityGenerations);
         self::assertSame($generations, $definition->withPartialUniqueIndex(new PartialUniqueIndex('p', ['qty'], 'qty > 0'))->identityGenerations);
         self::assertSame($generations, $definition->withCheckConstraints([])->identityGenerations);
+    }
+
+    public function testIndexesDefaultToNoneAndTheTableToStored(): void
+    {
+        $definition = new TableDefinition(['id'], [], ['id'], [], []);
+
+        self::assertSame([], $definition->indexes);
+        self::assertFalse($definition->virtual);
+    }
+
+    public function testUniqueKeysAddTheUniqueIndexesZtdModelsAfterTheConstraints(): void
+    {
+        $definition = (new TableDefinition(['id', 'a', 'b', 'c'], [], ['id'], [], ['a_key' => ['a']]))->withIndexes([
+            'b_index' => new TableIndex('b_index', ['b'], true),
+            'c_index' => new TableIndex('c_index', ['c'], false),
+            'opaque' => TableIndex::opaque('opaque', true),
+        ]);
+
+        self::assertSame(['a_key' => ['a'], 'b_index' => ['b']], $definition->uniqueKeys());
+        self::assertSame(['PRIMARY' => ['id'], 'a_key' => ['a'], 'b_index' => ['b']], $definition->candidateKeys()->keys());
+    }
+
+    public function testUniqueKeysKeepAConstraintAndAnIndexOfTheSameName(): void
+    {
+        $definition = (new TableDefinition(['a', 'b'], [], [], [], ['k' => ['a'], 'k_index' => ['b']]))->withIndexes(['k' => new TableIndex('k', ['a', 'b'], true)]);
+
+        self::assertSame(['k' => ['a'], 'k_index' => ['b'], 'k_index_index' => ['a', 'b']], $definition->uniqueKeys());
+    }
+
+    public function testHasOpaqueUniqueIndexOnlyForAUniqueIndexZtdCannotModel(): void
+    {
+        $definition = new TableDefinition(['a'], [], [], [], []);
+
+        self::assertFalse($definition->hasOpaqueUniqueIndex());
+        self::assertFalse($definition->withIndexes(['i' => TableIndex::opaque('i', false)])->hasOpaqueUniqueIndex());
+        self::assertFalse($definition->withIndexes(['i' => new TableIndex('i', ['a'], true)])->hasOpaqueUniqueIndex());
+        self::assertTrue($definition->withIndexes(['i' => TableIndex::opaque('i', true)])->hasOpaqueUniqueIndex());
+    }
+
+    public function testIndexFindsAnIndexByItsNameInAnyCase(): void
+    {
+        $index = new TableIndex('Users_Email', ['email'], true);
+        $definition = (new TableDefinition(['email'], [], [], [], []))->withIndexes(['Users_Email' => $index]);
+
+        self::assertSame($index, $definition->index('users_email'));
+        self::assertNull($definition->index('users_name'));
+    }
+
+    public function testWithIndexesReplacesTheIndexesAndKeepsTheRest(): void
+    {
+        $definition = new TableDefinition(['id', 'u'], ['id' => 'INT'], ['id'], ['id'], ['u_key' => ['u']]);
+        $indexes = ['i' => new TableIndex('i', ['u'], false)];
+
+        $indexed = $definition->withIndexes($indexes);
+
+        self::assertSame($indexes, $indexed->indexes);
+        self::assertSame(['u_key' => ['u']], $indexed->uniqueConstraints);
+        self::assertSame(['id' => 'INT'], $indexed->columnTypes);
+        self::assertSame([], $definition->indexes);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(TableDefinition): TableDefinition}>
+     */
+    public static function providerCopies(): iterable
+    {
+        yield 'partitioning' => [static fn (TableDefinition $definition): TableDefinition => $definition->withPartitioning(null)];
+        yield 'partition key' => [static fn (TableDefinition $definition): TableDefinition => $definition->withPartitionKey(null)];
+        yield 'partition relation' => [static fn (TableDefinition $definition): TableDefinition => $definition->withPartitionRelation(null)];
+        yield 'partial unique index' => [static fn (TableDefinition $definition): TableDefinition => $definition->withPartialUniqueIndex(new PartialUniqueIndex('p', ['qty'], 'qty > 0'))];
+        yield 'check constraints' => [static fn (TableDefinition $definition): TableDefinition => $definition->withCheckConstraints([])];
+        yield 'identity generations' => [static fn (TableDefinition $definition): TableDefinition => $definition->withIdentityGenerations([])];
+    }
+
+    /**
+     * @param Closure(TableDefinition): TableDefinition $copy
+     */
+    #[DataProvider('providerCopies')]
+    public function testCopiesKeepTheIndexesAndWhetherTheTableIsVirtual(Closure $copy): void
+    {
+        $indexes = ['i' => new TableIndex('i', ['qty'], true)];
+
+        $copied = $copy((new TableDefinition(['id', 'qty'], [], ['id'], ['id'], [], virtual: true))->withIndexes($indexes));
+
+        self::assertSame($indexes, $copied->indexes);
+        self::assertTrue($copied->virtual);
     }
 }

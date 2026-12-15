@@ -103,7 +103,8 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | CREATE TABLE, DROP TABLE | Supported | Supported | Supported |
 | ALTER TABLE | Supported | Unsupported | Supported |
 | BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN | Same | Same |
-| Views, indexes, routines, triggers, SET, and server or user administration | Unsupported | Unsupported | Unsupported |
+| CREATE INDEX, DROP INDEX | Unsupported | Unsupported | Supported: an index over columns; one over an expression, with `COLLATE` or with `WHERE` is unsupported |
+| Views, routines, triggers, SET, and server or user administration | Unsupported | Unsupported | Unsupported |
 
 Unsupported statements are handled as configured by `unsupportedBehavior`. A refusal is described by an `UnsupportedSqlException`. Its `isNotSimulated()` tells a statement ZTD never simulates, whatever it says (a statement kind such as `GRANT` or `CREATE VIEW`), from a statement of a simulated kind written in a way ZTD cannot simulate. The full specification of each database is in [ztd-query-mysql](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-mysql/docs/spec.md), [ztd-query-postgres](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-postgres/docs/spec.md), and [ztd-query-sqlite](https://github.com/k-kinzal/ztd-query-php/blob/main/packages/ztd-query-sqlite/docs/spec.md).
 

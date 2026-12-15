@@ -83,7 +83,7 @@ final class SqliteQueryGuardTest extends \PHPUnit\Framework\TestCase
     public function testUnsupportedReturnsNull(): void
     {
         $guard = new SqliteQueryGuard();
-        self::assertNull($guard->classify('CREATE INDEX idx ON users (name)'));
+        self::assertNull($guard->classify('REINDEX idx'));
     }
 
     public function testClassifiesReadOnlyExplainAsRead(): void
@@ -135,11 +135,11 @@ final class SqliteQueryGuardTest extends \PHPUnit\Framework\TestCase
         self::assertNull($result);
     }
 
-    public function testClassifyReturnsNullForCreateIndex(): void
+    public function testClassifySimulatesCreateAndDropIndex(): void
     {
         $guard = new SqliteQueryGuard();
-        $result = $guard->classify('CREATE INDEX idx_name ON users (name)');
-        self::assertNull($result);
+        self::assertSame(QueryKind::DDL_SIMULATED, $guard->classify('CREATE INDEX idx_name ON users (name)'));
+        self::assertSame(QueryKind::DDL_SIMULATED, $guard->classify('DROP INDEX idx_name'));
     }
 
     public function testSelectLowercaseClassifiesAsRead(): void
@@ -193,7 +193,8 @@ final class SqliteQueryGuardTest extends \PHPUnit\Framework\TestCase
         yield 'attach an in-memory database' => ["ATTACH ':memory:' AS aux", QueryKind::READ];
         yield 'attach a file' => ["ATTACH 'aux.db' AS aux", null];
         yield 'create view' => ['CREATE VIEW v AS SELECT 1', null];
-        yield 'create index' => ['CREATE INDEX i ON t (a)', null];
+        yield 'create index' => ['CREATE INDEX i ON t (a)', QueryKind::DDL_SIMULATED];
+        yield 'drop index' => ['DROP INDEX i', QueryKind::DDL_SIMULATED];
         yield 'transaction' => ['BEGIN', null];
         yield 'pragma' => ['PRAGMA user_version', null];
         yield 'reindex' => ['REINDEX', null];

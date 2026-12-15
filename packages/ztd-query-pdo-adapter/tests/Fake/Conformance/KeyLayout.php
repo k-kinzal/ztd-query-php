@@ -23,17 +23,6 @@ enum KeyLayout: string
     case Referenced = 'referenced';
 
     /**
-     * Answers whether a key of the table covers `u` alone.
-     */
-    public function keysU(): bool
-    {
-        return match ($this) {
-            self::PrimaryUnique, self::PrimaryNullableUnique, self::UniqueOnly => true,
-            self::Primary, self::Referenced => false,
-        };
-    }
-
-    /**
      * Returns the statements that create the table, and any table that references it.
      *
      * @return list<string>

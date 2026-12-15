@@ -195,7 +195,7 @@ SQLite does not have a `TRUNCATE TABLE` statement. Use `DELETE FROM table` (with
 
 ZTD manages DDL virtually within SchemaRegistry. Physical database schema is never modified.
 
-Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, indexes, views, triggers, and virtual tables. Only table-related DDL is rewritten, including `CREATE VIRTUAL TABLE ... USING fts5(...)`; all other DDL is unsupported.
+Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, indexes, views, triggers, and virtual tables. Table and index DDL is rewritten, including `CREATE VIRTUAL TABLE ... USING fts5(...)`; all other DDL is unsupported.
 
 ### CREATE TABLE (cmd -> create_table create_table_args)
 
@@ -269,15 +269,87 @@ table as it was.
 - `DROP TABLE ...`
 - `DROP TABLE IF EXISTS ...`
 
+### CREATE INDEX (cmd -> createkw uniqueflag INDEX ...)
+
+| Mode | Behavior |
+|------|----------|
+| Rewrite | Add the index to its table in SchemaRegistry |
+
+**Grammar:** `cmd` alternative #18: `createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt`.
+
+**Supported Syntax:**
+- `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON table (column [ASC | DESC], ...)`
+
+No index is created in the database. A unique index is a key of its table, as a `UNIQUE` constraint is: an `INSERT`
+or `UPDATE` that repeats its values is refused, `INSERT OR IGNORE`, `INSERT OR REPLACE`, `REPLACE` and `UPDATE OR ...`
+resolve a collision on it, and an `ON CONFLICT` target may name its columns. An index that is not unique changes no
+result, but its name is taken and `INDEXED BY` may name it.
+
+The statement is checked as SQLite checks it, in SQLite's order, and refused with SQLite's message in an
+`InvalidStatementException`:
+
+1. The table exists, or a view of the name: `no such table: main.<table>`, with or without `IF NOT EXISTS`.
+2. No index has the name: `index <name> already exists`. With `IF NOT EXISTS` the statement does nothing, whatever
+   columns it names.
+3. No table or view has the name: `there is already a table named <name>`, with or without `IF NOT EXISTS`.
+4. The name does not start with `sqlite_`: `object name reserved for internal use: <name>`.
+5. The table is not a view or a virtual table: `views may not be indexed`, `virtual tables may not be indexed`.
+6. Every column exists: `no such column: <column>`. `rowid` is not a column an index may name.
+7. For a unique index, no two rows of the table repeat each other in its columns: `UNIQUE constraint failed: ...`.
+   Rows that hold NULL in one of the columns repeat nothing.
+
+The name of an index is taken for every other object: `CREATE TABLE` of the name is refused with `there is already an
+index named <name>`, with or without `IF NOT EXISTS`, and `ALTER TABLE ... RENAME TO` the name with `there is already
+another table or index with this name: <name>`.
+
+An index follows its table: `ALTER TABLE ... RENAME COLUMN` renames the column in the index, `ALTER TABLE ...
+RENAME TO` keeps the index, `DROP TABLE` drops it, and `ALTER TABLE ... DROP COLUMN` of an indexed column is refused
+with `error in index <name> after drop column: no such column: <column>`. Inside a transaction, `ROLLBACK` and
+`ROLLBACK TO` undo the statement as they undo a write.
+
+**Unsupported Syntax:** refused as not simulated, because which rows the index refuses depends on SQLite's
+evaluation of the expression, the collation or the predicate:
+- An index over an expression, such as `(lower(name))`
+- An index with a `COLLATE` clause
+- A partial index, with a `WHERE` clause
+- A schema-qualified index name (`main.name`, `temp.name`): ZTD keeps one namespace of names for the main and temp
+  schemas, where SQLite keeps one for each
+
+### DROP INDEX (cmd -> DROP INDEX ifexists fullname)
+
+| Mode | Behavior |
+|------|----------|
+| Rewrite | Remove the index from its table in SchemaRegistry |
+
+**Grammar:** `cmd` alternative #19: `DROP INDEX ifexists fullname`.
+
+**Supported Syntax:**
+- `DROP INDEX name`: refused with `no such index: <name>` when no table has an index of the name
+- `DROP INDEX IF EXISTS name`: does nothing when no table has an index of the name
+
+A schema-qualified name is refused as not simulated. The indexes SQLite creates for `PRIMARY KEY` and `UNIQUE`
+constraints (`sqlite_autoindex_...`) are not indexes ZTD knows, so `DROP INDEX` of one is refused with
+`no such index`; SQLite refuses it too, with another message.
+
+### Indexes the Database Holds
+
+When ZTD reads the schema of the database, it reads the indexes created with `CREATE INDEX` as well. An index over
+columns is read as `CREATE INDEX` declares it in the session. An index over an expression, with `COLLATE` or with
+`WHERE` is kept by name only: when it is unique, a write to its table (`INSERT`, `REPLACE`, `UPDATE`, an upsert) is
+refused as not simulated, because which rows the index refuses is not known. Reading the table is not affected.
+
+### INDEXED BY
+
+The `INDEXED BY` hint of a table in `SELECT`, `UPDATE` or `DELETE` is checked against the indexes ZTD knows for the
+table, and refused with `no such index: <name>` when it names none of them, as SQLite refuses it. A table read
+through ZTD has no index, so the hint is not passed on. `NOT INDEXED` is accepted.
+
 ### Other DDL (Unsupported)
 
-All non-table DDL follows Unsupported SQL behavior. The complete list from the grammar:
+All other DDL follows Unsupported SQL behavior. The complete list from the grammar:
 
 | # | Grammar Production | SQL Statement | Category |
 |---|-------------------|---------------|----------|
-| **Index** | | | |
-| #18 | `createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt` | `CREATE [UNIQUE] INDEX ...` | Index |
-| #19 | `DROP INDEX ifexists fullname` | `DROP INDEX ...` | Index |
 | **View** | | | |
 | #9 | `createkw temp VIEW ifnotexists nm dbnm eidlist_opt AS select` | `CREATE [TEMP] VIEW ...` | View |
 | #10 | `DROP VIEW ifexists fullname` | `DROP VIEW ...` | View |
@@ -392,8 +464,8 @@ The following table maps all 40 `cmd` alternatives to their ZTD handling mode:
 | 15 | `with UPDATE orconf ...` | `[WITH ...] UPDATE [OR ...] ... SET ... [WHERE ...]` | **Rewrite** | DML |
 | 16 | `with insert_cmd INTO ... select upsert` | `[WITH ...] INSERT/REPLACE INTO ... VALUES/SELECT ... [ON CONFLICT ...]` | **Rewrite** | DML |
 | 17 | `with insert_cmd INTO ... DEFAULT VALUES` | `[WITH ...] INSERT INTO ... DEFAULT VALUES` | **Rewrite** | DML |
-| 18 | `createkw uniqueflag INDEX ...` | `CREATE [UNIQUE] INDEX ...` | Unsupported | DDL |
-| 19 | `DROP INDEX ifexists fullname` | `DROP INDEX [IF EXISTS] name` | Unsupported | DDL |
+| 18 | `createkw uniqueflag INDEX ...` | `CREATE [UNIQUE] INDEX ...` | **Rewrite** | DDL |
+| 19 | `DROP INDEX ifexists fullname` | `DROP INDEX [IF EXISTS] name` | **Rewrite** | DDL |
 | 20 | `VACUUM vinto` | `VACUUM [INTO file]` | Unsupported | Utility |
 | 21 | `VACUUM nm vinto` | `VACUUM schema [INTO file]` | Unsupported | Utility |
 | 22 | `PRAGMA nm dbnm` | `PRAGMA name` | Unsupported | Utility |
@@ -707,7 +779,7 @@ The database only runs the SELECT a write is turned into, so ZTD checks the rows
 | `UPDATE OR IGNORE` | A row that breaks any of these is left unchanged and not counted | - |
 | `UPDATE OR REPLACE` | The rows a row would collide with on a key are deleted; a NULL in a NOT NULL column without a default is refused, and one with a default is unsupported | `NotNullViolationException`, `UnsupportedSqlException` |
 
-The conflict target picks the one key a conflict is resolved on; a row colliding on any other key is refused, as SQLite refuses it. `OR ABORT`, `OR FAIL` and `OR ROLLBACK` refuse the statement and leave every row as it was, though SQLite keeps the rows `OR FAIL` changed before the failing one. Which primary keys take NULL is described in [Primary Keys and NULL](#primary-keys-and-null).
+The conflict target picks the one key a conflict is resolved on; a row colliding on any other key is refused, as SQLite refuses it. The keys are the `PRIMARY KEY`, the `UNIQUE` constraints and the unique indexes of the table. A target must name exactly the columns of one of them, in any order and case, or the statement is refused with `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint`; `ASC`, `DESC` and a `WHERE` clause on the target do not change which key it names. A target term with `COLLATE` or over an expression is refused as not simulated. `OR ABORT`, `OR FAIL` and `OR ROLLBACK` refuse the statement and leave every row as it was, though SQLite keeps the rows `OR FAIL` changed before the failing one. Which primary keys take NULL is described in [Primary Keys and NULL](#primary-keys-and-null).
 
 The affected row count is the count SQLite's `changes()` gives: each row a statement inserts, writes by REPLACE or updates through `ON CONFLICT DO UPDATE` counts once, whether the update changes the row or not. The rows a REPLACE deletes to make room for a row are not counted, and neither are the rows `OR IGNORE` or `DO NOTHING` leaves out.
 
@@ -733,7 +805,7 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 | Pattern | Behavior | Reason |
 |---------|----------|--------|
 | `PRAGMA ...` | `passthrough` or `ignore` | SQLite configuration |
-| `CREATE INDEX` | `ignore` | Index management not needed in tests |
+| `REINDEX`, `ANALYZE` | `ignore` | Index and statistics maintenance not needed in tests |
 | `BEGIN/COMMIT/ROLLBACK` | `passthrough` | Transaction management |
 | Default | `ignore` | Fallback for unspecified patterns |
 

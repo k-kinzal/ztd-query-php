@@ -12,6 +12,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Fake\AnalyzedSql;
 use ZtdQuery\Exception\ColumnAlreadyExistsException;
 use ZtdQuery\Exception\ColumnNotFoundException;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\SchemaParser;
@@ -24,6 +25,7 @@ use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
+use ZtdQuery\Schema\Key\TableIndex;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
@@ -31,12 +33,18 @@ use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
 use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
+use ZtdQuery\Shadow\Mutation\Table\CreateIndexMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableMutation;
+use ZtdQuery\Shadow\Mutation\Table\DropIndexMutation;
 use ZtdQuery\Shadow\Mutation\Table\DropTableMutation;
 use ZtdQuery\Shadow\Mutation\UpsertMutation;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTableState;
 
+#[UsesClass(CreateIndexMutation::class)]
+#[UsesClass(DropIndexMutation::class)]
+#[UsesClass(TableIndex::class)]
+#[UsesClass(InvalidStatementException::class)]
 #[CoversClass(SqliteMutationResolver::class)]
 #[UsesClass(AlterTableMutation::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AddColumnResolver::class)]
@@ -404,11 +412,28 @@ final class SqliteMutationResolverTest extends TestCase
         self::assertNull($mutation);
     }
 
-    public function testResolveUnsupportedReturnsNull(): void
+    public function testResolveCreateIndexAddsTheIndexToTheTable(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
-        $mutation = $resolver->resolve('CREATE INDEX idx ON t (col)', QueryKind::READ);
-        self::assertNull($mutation);
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['id', 'col'], [], ['id'], [], []));
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
+
+        $mutation = $resolver->resolve('CREATE UNIQUE INDEX idx ON t (col)', QueryKind::DDL_SIMULATED);
+
+        self::assertInstanceOf(CreateIndexMutation::class, $mutation);
+        self::assertSame('t', $mutation->tableName());
+    }
+
+    public function testResolveDropIndexRemovesTheIndexFromItsTable(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', (new TableDefinition(['id', 'col'], [], ['id'], [], []))->withIndexes(['idx' => new TableIndex('idx', ['col'], false)]));
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
+
+        $mutation = $resolver->resolve('DROP INDEX idx', QueryKind::DDL_SIMULATED);
+
+        self::assertInstanceOf(DropIndexMutation::class, $mutation);
+        self::assertSame('t', $mutation->tableName());
     }
 
     public function testResolveUpdateWithoutTargetThrows(): void
@@ -573,7 +598,9 @@ final class SqliteMutationResolverTest extends TestCase
 
     public function testResolveOnConflictWithEmptyUpdatesReturnsInsert(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['id'], [], ['id'], [], []));
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve(
             'INSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO NOTHING',
             QueryKind::WRITE_SIMULATED
@@ -775,7 +802,7 @@ final class SqliteMutationResolverTest extends TestCase
         ));
         $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
 
-        $this->expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+        $this->expectException(InvalidStatementException::class);
         $this->expectExceptionMessage('Cannot add a PRIMARY KEY column');
 
         $resolver->resolve('ALTER TABLE t ADD COLUMN note PRIMARY KEY', QueryKind::DDL_SIMULATED);
@@ -1262,13 +1289,14 @@ final class SqliteMutationResolverTest extends TestCase
         self::assertNotContains('name', $def->notNullColumns);
     }
 
-    public function testResolveReturnsNullForUnsupportedClassification(): void
+    public function testResolveCreateIndexRefusesATableThatDoesNotExist(): void
     {
-        $store = new ShadowStore();
-        $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
-        $result = $resolver->resolve('CREATE INDEX idx ON t (a)', QueryKind::DDL_SIMULATED);
-        self::assertNull($result);
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('no such table: main.t');
+
+        $resolver->resolve('CREATE INDEX idx ON t (a)', QueryKind::DDL_SIMULATED);
     }
 
     public function testResolveUpdateEnsuresShadowStoreWithDefinition(): void
@@ -1912,13 +1940,16 @@ final class SqliteMutationResolverTest extends TestCase
         self::assertInstanceOf(UpsertMutation::class, $mutation);
     }
 
-    public function testResolveUpsertWithoutDefinitionReturnsEmptyPrimaryKeys(): void
+    public function testResolveUpsertRefusesAConflictTargetNoKeyOfTheTableMatches(): void
     {
-        $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
-        $mutation = $resolver->resolve("INSERT INTO t (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name", QueryKind::WRITE_SIMULATED);
-        self::assertInstanceOf(UpsertMutation::class, $mutation);
+        $registry->register('t', new TableDefinition(['id', 'name'], [], [], [], []));
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
+
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint');
+
+        $resolver->resolve("INSERT INTO t (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name", QueryKind::WRITE_SIMULATED);
     }
 
     public function testResolveInsertIgnoreWithDefinitionReturnsPrimaryKeys(): void

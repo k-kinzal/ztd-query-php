@@ -360,4 +360,36 @@ final class SqliteSchemaReflectorTest extends TestCase
         $result = $reflector->reflectAll();
         self::assertSame([], $result);
     }
+
+    public function testReflectIndexesReturnsEmptyWhenQueryFails(): void
+    {
+        $connection = self::createStub(ConnectionInterface::class);
+        $connection->method('query')->willReturn(false);
+
+        self::assertSame([], (new SqliteSchemaReflector($connection))->reflectIndexes());
+    }
+
+    public function testReflectIndexesPrefersTemporaryAndSkipsMalformedRows(): void
+    {
+        $rows = [
+            ['name' => null, 'tbl_name' => 't', 'sql' => 'CREATE INDEX x ON t (a)'],
+            ['name' => 'no_table', 'tbl_name' => null, 'sql' => 'CREATE INDEX no_table ON t (a)'],
+            ['name' => 'no_sql', 'tbl_name' => 't', 'sql' => null],
+            ['name' => 'i', 'tbl_name' => 'temp_t', 'sql' => 'CREATE INDEX i ON temp_t (a)'],
+            ['name' => 'i', 'tbl_name' => 't', 'sql' => 'CREATE INDEX i ON t (a)'],
+            ['name' => 'j', 'tbl_name' => 't', 'sql' => 'CREATE UNIQUE INDEX j ON t (b)'],
+        ];
+        $expectedQuery = 'SELECT name, tbl_name, sql FROM (SELECT name, tbl_name, sql, 0 AS precedence, rowid AS position FROM sqlite_temp_master '
+            . "WHERE type='index' AND sql IS NOT NULL UNION ALL SELECT name, tbl_name, sql, 1 AS precedence, rowid AS position FROM sqlite_master "
+            . "WHERE type='index' AND sql IS NOT NULL) ORDER BY precedence, position";
+        $statement = self::createStub(StatementInterface::class);
+        $statement->method('fetchAll')->willReturn($rows);
+        $connection = self::createMock(ConnectionInterface::class);
+        $connection->expects(self::once())->method('query')->with($expectedQuery)->willReturn($statement);
+
+        self::assertSame([
+            'i' => ['table' => 'temp_t', 'sql' => 'CREATE INDEX i ON temp_t (a)'],
+            'j' => ['table' => 't', 'sql' => 'CREATE UNIQUE INDEX j ON t (b)'],
+        ], (new SqliteSchemaReflector($connection))->reflectIndexes());
+    }
 }

@@ -51,7 +51,7 @@ final class TableMutationResolver
      *
      * @throws UnsupportedSqlException When the statement creates a virtual table ZTD cannot define.
      * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS.
-     * @throws InvalidStatementException When every column of the table is generated.
+     * @throws InvalidStatementException When every column of the table is generated, or an index has the table's name.
      */
     public function resolveCreateTable(SchemaEffect $effect, string $sql): ShadowMutation
     {
@@ -66,6 +66,9 @@ final class TableMutationResolver
         $tableName = (new MutationTableLookup($this->registry))->tableName($effect->target->name);
         if (!$effect->conditional && $this->registry->has($tableName)) {
             throw new TableAlreadyExistsException($sql, $tableName);
+        }
+        if ((new IndexNames($this->registry))->owner($tableName) !== null) {
+            throw IndexMutationResolver::refusal($sql, 'duplicate_name', "there is already an index named {$effect->target->name}");
         }
 
         return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $effect->conditional);
@@ -98,6 +101,7 @@ final class TableMutationResolver
      *
      * @throws UnknownSchemaException When the table does not exist.
      * @throws UnsupportedSqlException When the table was dropped in this session.
+     * @throws InvalidStatementException When RENAME TO takes the name of an index.
      */
     public function resolveAlterTable(Statement $statement, SchemaEffect $effect, string $sql): ShadowMutation
     {
@@ -117,6 +121,10 @@ final class TableMutationResolver
             return (new RenameResolver($this->registry))->resolveAlterRenameColumn($sql, $tableName, $old, $new);
         }
         if ($effect->renamedTo !== null) {
+            if ((new IndexNames($this->registry))->owner($effect->renamedTo->name) !== null) {
+                throw IndexMutationResolver::refusal($sql, 'duplicate_name', "there is already another table or index with this name: {$effect->renamedTo->name}");
+            }
+
             return (new RenameResolver($this->registry))->resolveAlterRenameTable($sql, $tableName, $effect->renamedTo->name);
         }
 

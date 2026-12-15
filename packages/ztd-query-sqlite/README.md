@@ -65,7 +65,7 @@ $config = new ZtdConfig(
 
     // Per-statement overrides of unsupportedBehavior; the first matching rule wins
     behaviorRules: [
-        'CREATE INDEX' => UnsupportedSqlBehavior::Ignore,       // case-insensitive prefix
+        'REINDEX' => UnsupportedSqlBehavior::Ignore,            // case-insensitive prefix
         '/^SET\s+/i' => UnsupportedSqlBehavior::Notice,          // regular expression
     ],
 );
@@ -88,7 +88,8 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | CREATE TABLE, DROP TABLE | Supported |
 | ALTER TABLE | Supported |
 | BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN |
-| Views, indexes, routines, triggers, SET, and server or user administration | Unsupported |
+| CREATE INDEX, DROP INDEX | Supported: an index over columns; one over an expression, with `COLLATE` or with `WHERE` is unsupported |
+| Views, routines, triggers, SET, and server or user administration | Unsupported |
 
 Unsupported statements are handled as configured by `unsupportedBehavior`. The full specification is in [docs/spec.md](docs/spec.md).
 

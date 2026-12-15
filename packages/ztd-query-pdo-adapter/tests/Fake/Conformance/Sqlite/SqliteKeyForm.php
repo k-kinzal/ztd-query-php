@@ -38,12 +38,9 @@ enum SqliteKeyForm: string implements KeyForm
 
     /**
      * {@inheritDoc}
-     *
-     * A conflict target over `u` is left out where no key covers `u`: SQLite refuses the statement, and ZTD, which does
-     * not know the unique indexes a table may have besides its declared keys, takes the target as a key (#1652).
      */
     public function fits(KeyLayout $layout): bool
     {
-        return $this !== self::DoUpdateOnU || $layout->keysU();
+        return true;
     }
 }

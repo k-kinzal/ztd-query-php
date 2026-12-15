@@ -116,7 +116,7 @@ final class RowConstraints
             return;
         }
 
-        foreach ($this->definition->uniqueConstraints as $keyName => $columns) {
+        foreach ($this->definition->uniqueKeys() as $keyName => $columns) {
             if ($this->carriesNullIn($row, $columns)) {
                 continue;
             }

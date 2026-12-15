@@ -9,11 +9,13 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
+use ZtdQuery\Schema\Key\TableIndex;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\RowConstraints;
 
 #[CoversClass(RowConstraints::class)]
 #[UsesClass(TableDefinition::class)]
+#[UsesClass(TableIndex::class)]
 #[UsesClass(DuplicateKeyException::class)]
 #[UsesClass(NotNullViolationException::class)]
 final class RowConstraintsTest extends TestCase
@@ -106,6 +108,22 @@ final class RowConstraintsTest extends TestCase
             ['id' => 2, 'email' => 'a@example.com'],
             [['id' => 1, 'email' => 'a@example.com']],
         );
+    }
+
+    public function testAssertNoDuplicateUniqueKeyRefusesARowThatRepeatsAUniqueIndex(): void
+    {
+        $constraints = new RowConstraints(
+            (new TableDefinition(['id', 'email'], [], ['id'], [], []))->withIndexes(['users_email' => new TableIndex('users_email', ['email'], true)]),
+            'users',
+            'UPDATE users SET email = "a@example.com" WHERE id = 2',
+        );
+
+        try {
+            $constraints->assertNoDuplicateUniqueKey(['id' => 2, 'email' => 'a@example.com'], [['id' => 1, 'email' => 'a@example.com']], ['id']);
+            self::fail('The row was accepted.');
+        } catch (DuplicateKeyException $refusal) {
+            self::assertSame('users_email', $refusal->getKeyName());
+        }
     }
 
     public function testAssertNoDuplicateUniqueKeyLetsARowNotCollideWithItself(): void

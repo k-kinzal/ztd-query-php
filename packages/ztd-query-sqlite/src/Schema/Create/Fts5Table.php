@@ -16,7 +16,8 @@ use ZtdQuery\Schema\TableDefinition;
  * The table definition of an FTS5 virtual table: one TEXT column per column argument of the module.
  *
  * SQL Semantics declares a virtual table without columns, because only the module knows them. For FTS5 every
- * argument that is not an option (`name = value`) names a column, optionally followed by UNINDEXED.
+ * argument that is not an option (`name = value`) names a column, optionally followed by UNINDEXED. The table is
+ * virtual: SQLite refuses to index it.
  *
  * @visibility ZtdQuery\Platform\Sqlite
  */
@@ -55,6 +56,7 @@ final class Fts5Table
             [],
             [],
             array_fill_keys($columns, new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT')),
+            virtual: true,
         );
     }
 

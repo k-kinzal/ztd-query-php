@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\AnalysisException;
 use SqlSemantics\Clause\InsertClause;
+use Tests\Fake\AnalyzedSql;
 use Tests\Fake\SeededRewriter;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
@@ -22,6 +23,8 @@ use ZtdQuery\Platform\Sqlite\Sql\Value\SqliteCastRenderer;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
 
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Analysis\IndexHints::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\IndexMutationResolver::class)]
 #[CoversClass(StatementRewriter::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\AlterTableMutation::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AddColumnResolver::class)]
@@ -222,5 +225,25 @@ final class StatementRewriterTest extends TestCase
             self::assertSame('Cannot analyze', $exception->getCategory());
             self::assertInstanceOf(AnalysisException::class, $exception->getPrevious());
         }
+    }
+
+    public function testChecksItsOwnNamesOnlyForCreateAndDropIndex(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+
+        self::assertTrue($rewriter->checksItsOwnNames(AnalyzedSql::statement('CREATE INDEX IF NOT EXISTS i ON users (missing)')));
+        self::assertTrue($rewriter->checksItsOwnNames(AnalyzedSql::statement('DROP INDEX i')));
+        self::assertFalse($rewriter->checksItsOwnNames(AnalyzedSql::statement('CREATE TABLE t (a)')));
+        self::assertFalse($rewriter->checksItsOwnNames(AnalyzedSql::statement('SELECT 1')));
+    }
+
+    public function testRewriteStatementRefusesAnIndexHintNamingNoIndex(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('no such index: missing');
+
+        $rewriter->rewriteStatement('SELECT * FROM users INDEXED BY missing', 'SELECT * FROM users INDEXED BY missing');
     }
 }
