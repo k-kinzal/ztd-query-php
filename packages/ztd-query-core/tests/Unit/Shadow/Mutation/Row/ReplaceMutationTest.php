@@ -7,7 +7,9 @@ namespace Tests\Unit\Shadow\Mutation\Row;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeNullRefusal;
 use Tests\Fake\FakeRowChecks;
+use Tests\Fake\FakeWritePolicy;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
@@ -15,12 +17,15 @@ use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Write\ValueSource;
 
 #[UsesClass(ShadowStore::class)]
 #[UsesClass(CandidateKeyConflict::class)]
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(TableDefinition::class)]
 #[CoversClass(ReplaceMutation::class)]
+#[UsesClass(ProposedRow::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(CheckViolationException::class)]
@@ -181,39 +186,24 @@ final class ReplaceMutationTest extends TestCase
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice', 'score' => 9]]);
         $definition = new TableDefinition(['id', 'name', 'score'], [], ['id'], ['id', 'name', 'score'], []);
-        $mutation = new ReplaceMutation('users', ['id'], $definition->candidateKeys(), $definition, 'REPLACE INTO users (id, name) VALUES (1, NULL)', ['score']);
+        $mutation = new ReplaceMutation('users', ['id'], $definition->candidateKeys(), new FakeWritePolicy([new FakeNullRefusal($definition, 'users')]));
 
         try {
             $mutation->apply($store, [['id' => 1, 'name' => null, 'score' => null]]);
             self::fail('The row with a NULL in a NOT NULL column was written.');
         } catch (NotNullViolationException $refusal) {
-            self::assertSame(['name', false], [$refusal->getColumnName(), $refusal->isOmitted()]);
+            self::assertSame('name', $refusal->getColumnName());
         }
 
         self::assertSame([['id' => 1, 'name' => 'Alice', 'score' => 9]], $store->get('users'));
     }
 
-    public function testApplyRefusesANullInAColumnTheStatementLeavesOutAsOmitted(): void
-    {
-        $store = new ShadowStore();
-        $definition = new TableDefinition(['id', 'name', 'score'], [], ['id'], ['id', 'name', 'score'], []);
-        $mutation = new ReplaceMutation('users', ['id'], $definition->candidateKeys(), $definition, 'REPLACE INTO users (id, score) VALUES (1, 5), (2, 6)', ['name']);
-
-        try {
-            $mutation->apply($store, [['id' => 1, 'name' => 'a', 'score' => 5], ['id' => 2, 'name' => null, 'score' => 6]]);
-            self::fail('The row with a NULL in a NOT NULL column was written.');
-        } catch (NotNullViolationException $refusal) {
-            self::assertSame(['name', true], [$refusal->getColumnName(), $refusal->isOmitted()]);
-        }
-
-        self::assertSame([], $store->get('users'));
-    }
 
     public function testApplyRefusesANullInANotNullColumnBeforeARowThatBreaksACheck(): void
     {
         $store = new ShadowStore();
         $definition = new TableDefinition(['id', 'a'], [], ['id'], ['id', 'a'], []);
-        $mutation = new ReplaceMutation('t', ['id'], $definition->candidateKeys(), $definition, 'REPLACE INTO t VALUES (1, NULL)');
+        $mutation = new ReplaceMutation('t', ['id'], $definition->candidateKeys(), new FakeWritePolicy([new FakeNullRefusal($definition)]));
         $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => null]]));
 
         $this->expectException(NotNullViolationException::class);
@@ -221,7 +211,7 @@ final class ReplaceMutationTest extends TestCase
         $mutation->apply($store, [['id' => 1, 'a' => null]]);
     }
 
-    public function testApplyWithoutATableDefinitionTakesANull(): void
+    public function testApplyWithoutAPolicyTakesANull(): void
     {
         $store = new ShadowStore();
         $mutation = new ReplaceMutation('users', ['id']);
@@ -229,5 +219,57 @@ final class ReplaceMutationTest extends TestCase
         $mutation->apply($store, [['id' => 1, 'name' => null]]);
 
         self::assertSame([['id' => 1, 'name' => null]], $store->get('users'));
+    }
+
+    public function testApplyLetsALaterRowReplaceAnEarlierRowOfTheSameStatement(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'v' => 'a']]);
+
+        (new ReplaceMutation('t', ['id']))->apply($store, [['id' => 1, 'v' => 'b'], ['id' => 1, 'v' => 'c']]);
+
+        self::assertSame([['id' => 1, 'v' => 'c']], $store->get('t'));
+    }
+
+    public function testApplyProposalsRefusesARowThatLeavesANotNullColumnNullBeforeDeletingAnything(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'name' => 'a']]);
+        $mutation = new ReplaceMutation('t', ['id'], policy: new FakeWritePolicy([new FakeNullRefusal(new TableDefinition(['id', 'name'], [], ['id'], ['name'], []))]));
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->applyProposals($store, [new ProposedRow(['id' => 1, 'name' => null], ['name' => ValueSource::Omitted])]);
+    }
+
+    public function testApplyProposalsWritesEachRowOverTheRowsItCollidesWith(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'u' => 1], ['id' => 2, 'u' => 2]]);
+        $mutation = new ReplaceMutation('t', ['id'], CandidateKeySet::fromSchema(['id'], ['u' => ['u']]));
+
+        $mutation->applyProposals($store, [new ProposedRow(['id' => 1, 'u' => 2])]);
+
+        self::assertSame([['id' => 1, 'u' => 2]], $store->get('t'));
+    }
+
+    public function testAffectedRowsIsWhatThePolicyCountsWithTheRowsHeldWhenEachRowIsWritten(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1]]);
+        $mutation = new ReplaceMutation('t', ['id'], policy: new FakeWritePolicy());
+
+        $mutation->apply($store, [['id' => 2], ['id' => 3]]);
+
+        self::assertSame(101 + 102, $mutation->affectedRows());
+    }
+
+    public function testAffectedRowsIsNullWhenThePolicyDoesNotCount(): void
+    {
+        $mutation = new ReplaceMutation('t', ['id']);
+
+        $mutation->apply(new ShadowStore(), [['id' => 1]]);
+
+        self::assertNull($mutation->affectedRows());
     }
 }

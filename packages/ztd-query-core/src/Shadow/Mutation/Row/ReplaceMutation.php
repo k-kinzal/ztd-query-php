@@ -4,21 +4,26 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Shadow\Mutation\Row;
 
-use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Schema\Key\CandidateKeySet;
-use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\DataMutation;
 use ZtdQuery\Shadow\Mutation\RowCheckedMutation;
 use ZtdQuery\Shadow\Mutation\RowChecks;
-use ZtdQuery\Shadow\Mutation\RowConstraints;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\ProposalMutation;
+use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Write\ReplaceCounting;
+use ZtdQuery\Shadow\Write\WritePolicy;
 
 /**
  * Applies REPLACE INTO operation to the shadow store.
- * REPLACE deletes the existing row and inserts the new one.
+ *
+ * REPLACE deletes the rows a row collides with and inserts the row, one row after another, so a later row of the
+ * statement replaces an earlier one it collides with. Each row is first judged by the {@see WritePolicy} of the
+ * database, which also counts the rows. Without one, the rows are written as the database proposes them and the count
+ * is read off the table.
  */
-final class ReplaceMutation implements DataMutation, RowCheckedMutation
+final class ReplaceMutation implements DataMutation, RowCheckedMutation, ProposalMutation
 {
     /**
      * Target table to replace into.
@@ -35,29 +40,24 @@ final class ReplaceMutation implements DataMutation, RowCheckedMutation
     private ?RowChecks $checks = null;
 
     /**
-     * Refuses a row that leaves null in a column the table will not take one in.
+     * The rows the last apply affected, as the policy counts them, or null when it does not count.
      */
-    private RowConstraints $constraints;
+    private ?int $affectedRows = null;
 
     /**
      * @param string $tableName Target table.
      * @param array<int, string> $primaryKeys Primary key columns.
      * @param CandidateKeySet|null $candidateKeys Candidate keys used for conflict detection.
-     * @param TableDefinition|null $tableDefinition Table whose NOT NULL columns a row is checked against, or null to check none.
-     * @param string $sql Original SQL statement for exception messages.
-     * @param list<string> $omittedColumns NOT NULL columns without a default that the statement leaves out or writes DEFAULT to; a NULL in one is refused as omitted, after the NULLs the statement writes.
+     * @param WritePolicy|null $policy The rules of the database that decide each row and count the rows, or null to write the rows as proposed.
      */
     public function __construct(
         string $tableName,
         array $primaryKeys = [],
         ?CandidateKeySet $candidateKeys = null,
-        ?TableDefinition $tableDefinition = null,
-        string $sql = '',
-        private readonly array $omittedColumns = [],
+        private readonly ?WritePolicy $policy = null,
     ) {
         $this->tableName = $tableName;
         $this->candidateKeys = $candidateKeys ?? CandidateKeySet::fromSchema($primaryKeys);
-        $this->constraints = new RowConstraints($tableDefinition, $tableName, $sql);
     }
 
     /**
@@ -71,30 +71,56 @@ final class ReplaceMutation implements DataMutation, RowCheckedMutation
     /**
      * {@inheritDoc}
      *
-     * A row that leaves null in a NOT NULL column, then one that breaks a CHECK constraint, is refused before it
-     * deletes anything, as the database checks it before it looks for the rows it replaces.
+     * Each row is proposed as the statement gives it.
      *
-     * @throws NotNullViolationException When a row would leave null in a column that takes none
+     * @throws SimulationException When the policy of the database refuses a row
      * @throws SimulationException When a row breaks a CHECK constraint
      */
     public function apply(ShadowStore $store, array $rows): void
     {
-        $existingRows = $store->get($this->tableName);
-        $this->checks?->prepare($this->tableName, $rows);
+        $this->applyProposals($store, array_map(static fn (array $row): ProposedRow => new ProposedRow($row), array_values($rows)));
+    }
 
-        foreach ($rows as $row) {
-            $refusal = $this->constraints->nullRefusal($row, $this->omittedColumns)
-                ?? $this->checks?->refusal($this->tableName, $row);
+    /**
+     * {@inheritDoc}
+     *
+     * A row the policy refuses, then one that breaks a CHECK constraint, is refused before it deletes anything, as
+     * the database checks it before it looks for the rows it replaces.
+     *
+     * @throws SimulationException When the policy of the database refuses a row
+     * @throws SimulationException When a row breaks a CHECK constraint
+     */
+    public function applyProposals(ShadowStore $store, array $proposals): void
+    {
+        $existingRows = $store->get($this->tableName);
+        $this->checks?->prepare($this->tableName, ProposedRow::valuesOf($proposals));
+        $counting = $this->policy?->counting();
+        $replaces = $counting instanceof ReplaceCounting ? $counting : null;
+        $affected = 0;
+
+        foreach ($proposals as $proposal) {
+            $row = $proposal->values;
+            $refusal = $this->policy?->refusal($proposal) ?? $this->checks?->refusal($this->tableName, $row);
             if ($refusal !== null) {
                 throw $refusal;
             }
+            $affected += $replaces?->replaced($row, $existingRows) ?? 0;
             while (($conflict = $this->candidateKeys->findConflict($row, $existingRows)) !== null) {
                 unset($existingRows[$conflict->rowIndex]);
             }
+            $existingRows[] = $row;
         }
 
         $store->set($this->tableName, array_values($existingRows));
-        $store->insert($this->tableName, $rows);
+        $this->affectedRows = $replaces === null ? null : $affected;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function affectedRows(): ?int
+    {
+        return $this->affectedRows;
     }
 
     /**

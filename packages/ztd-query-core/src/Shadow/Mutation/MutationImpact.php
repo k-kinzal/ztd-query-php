@@ -13,6 +13,7 @@ use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\Mutation\Table\SynchronizeMutation;
 use ZtdQuery\Shadow\Row\RowMultiset;
+use ZtdQuery\Shadow\Write\ProposalMutation;
 
 /**
  * Derives observable execution metadata from a shadow-state transition.
@@ -49,6 +50,9 @@ final class MutationImpact
     /**
      * Affected row count.
      *
+     * A mutation given the write policy of its database reports the count the policy keeps, row by row; otherwise
+     * the count is read off the rows the table holds before and after.
+     *
      * @param AffectedRowsMode $mode
      * @return int
      */
@@ -56,6 +60,10 @@ final class MutationImpact
     {
         if ($mode === AffectedRowsMode::None) {
             return 0;
+        }
+        $counted = $this->mutation instanceof ProposalMutation ? $this->mutation->affectedRows() : null;
+        if ($counted !== null) {
+            return $counted;
         }
         if ($mode === AffectedRowsMode::Matched && $this->mutation instanceof UpsertMutation) {
             return count($this->mutation->resultRows());

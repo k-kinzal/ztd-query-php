@@ -12,6 +12,7 @@ use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\MySql\Shadow\Write\ImplicitDefaults;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
 use ZtdQuery\Platform\MySql\Sql\MySqlIdentifierQuoter;
@@ -20,6 +21,8 @@ use ZtdQuery\Rewrite\InsertRowProjectionPlanner;
 use ZtdQuery\Rewrite\InsertSelectProjectionPlanner;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Schema\ColumnDeclaration;
+use ZtdQuery\Shadow\Write\ProposalColumns;
+use ZtdQuery\Shadow\Write\ValueSource;
 
 /**
  * Turns an INSERT or REPLACE into the SELECT of the rows it would write.
@@ -27,6 +30,10 @@ use ZtdQuery\Schema\ColumnDeclaration;
  * Each row holds every column of the table: the value the statement gives it, else the column's default, else the
  * next AUTO_INCREMENT value, else NULL, cast to the column's type. `DEFAULT` written as a value reads the default.
  * A row source that is a query, such as `SELECT` or `VALUES ROW(...)`, is read as a CTE whose columns are numbered.
+ *
+ * A NULL in a NOT NULL column becomes the type's implicit default where {@see ImplicitDefaults} says MySQL writes
+ * it. Each row also tells, for each NOT NULL column without a default, whether the row leaves the column to its
+ * default ({@see ProposalColumns}), so that a NULL left in it is refused as MySQL refuses it.
  *
  * @visibility ZtdQuery\Platform\MySql
  */
@@ -42,9 +49,8 @@ final class InsertProjection
 
     /**
      * Binds the shadowed relations, the allocator of AUTO_INCREMENT values, the renderer of casts, what stores a
-     * value the statement gives a column, whether a 0 given to an AUTO_INCREMENT column generates a key, and whether
-     * a NOT NULL column without a default that the statement leaves out takes its type's implicit default, as it does
-     * outside strict mode and with IGNORE, rather than NULL, which the row is refused for.
+     * value the statement gives a column, whether a 0 given to an AUTO_INCREMENT column generates a key, and when a
+     * NULL in a NOT NULL column takes its type's implicit default rather than being refused.
      */
     public function __construct(
         private ShadowRelations $relations,
@@ -53,7 +59,7 @@ final class InsertProjection
         private StatementTokens $tokens,
         ?ColumnStorage $storage = null,
         bool $zeroGenerates = true,
-        private bool $fillsMissing = false,
+        private ImplicitDefaults $implicitDefaults = new ImplicitDefaults(strict: true, ignore: false, singleRow: true),
     ) {
         $this->quoter = new MySqlIdentifierQuoter();
         $this->storage = $storage ?? new ColumnStorage($castRenderer);
@@ -103,7 +109,8 @@ final class InsertProjection
         foreach ($rows as $index => $row) {
             $selects[] = $this->row($this->keys->settle($table, $strategies, $row, $computed), $table, $tableColumns) . sprintf($position, $index);
         }
-        return $this->keys->sequence(new WriteSelect(implode(' UNION ALL ', $selects)), $tableColumns, $before, $this->casts($table, $computed), $this->keys->marked($this->relations, $table));
+        $columns = [...$tableColumns, ...$this->proposalColumns($table)->carried()];
+        return $this->keys->sequence(new WriteSelect(implode(' UNION ALL ', $selects)), $columns, $before, $this->casts($table, $computed), $this->keys->marked($this->relations, $table));
     }
 
     /**
@@ -198,16 +205,18 @@ final class InsertProjection
         $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
         $generated = $this->identities->allocateMissing($table, $strategies, array_keys($provided), $existing);
         $selects = [];
+        $omitted = [];
         foreach ((new InsertRowProjectionPlanner())->plan($tableColumns, $provided, $defaults, $generated) as $projection) {
             $column = $projection->targetColumn();
-            $provided = $projection->providedExpression();
-            $expression = $provided
+            $given = $projection->providedExpression();
+            $expression = $given
                 ?? $projection->defaultExpressionValue()
                 ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : $this->missing($table, $column));
             $type = $types[$column] ?? null;
-            $selects[] = $this->stored($expression, $column, $type, $provided !== null) . ' AS ' . $this->quoter->quote($column);
+            $selects[] = $this->filled($this->stored($expression, $column, $type, $given !== null), $table, $column, $given !== null) . ' AS ' . $this->quoter->quote($column);
+            $omitted[$column] = $given === null;
         }
-        return 'SELECT ' . implode(', ', [...$selects, ...$this->keys->marking($this->keys->marked($this->relations, $table), $generated)]);
+        return 'SELECT ' . implode(', ', [...$selects, ...$this->keys->marking($this->keys->marked($this->relations, $table), $generated), ...$this->sources($table, $omitted)]);
     }
 
     /**
@@ -234,6 +243,7 @@ final class InsertProjection
         $starts = $this->identities->allocateSelectStarts($table, $strategies, $sourceColumns, $existing);
         $sourceName = $this->quoter->quote(self::SOURCE);
         $selects = [];
+        $omitted = [];
         foreach ((new InsertSelectProjectionPlanner())->plan($tableColumns, $sourceColumns, $defaults, $starts) as $projection) {
             $index = $projection->sourceIndex();
             $start = $projection->generatedIdentityStart();
@@ -243,14 +253,16 @@ final class InsertProjection
                 default => $projection->defaultExpressionValue() ?? $this->missing($table, $projection->targetColumn()),
             };
             $type = $types[$projection->targetColumn()] ?? null;
-            $selects[] = $this->stored($expression, $projection->targetColumn(), $type, $index !== null) . ' AS ' . $this->quoter->quote($projection->targetColumn());
+            $stored = $this->stored($expression, $projection->targetColumn(), $type, $index !== null);
+            $selects[] = $this->filled($stored, $table, $projection->targetColumn(), $index !== null) . ' AS ' . $this->quoter->quote($projection->targetColumn());
+            $omitted[$projection->targetColumn()] = $index === null;
         }
         $computed = array_values(array_intersect(array_keys($strategies), $sourceColumns));
         if ($computed !== []) {
             $selects[] = 'ROW_NUMBER() OVER () AS ' . $this->quoter->quote(AutoIncrementKeys::POSITION);
         }
         $marked = $this->keys->marked($this->relations, $table);
-        $selects = [...$selects, ...$this->keys->marking($marked, $starts)];
+        $selects = [...$selects, ...$this->keys->marking($marked, $starts), ...$this->sources($table, $omitted)];
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
         $query = $source->slice($insert->querySpan);
         $rollup = array_filter($this->tokens->within($insert->querySpan), static fn (Token $token): bool => in_array($token->name, ['ROLLUP_SYM', 'WITH_ROLLUP_SYM'], true)) !== [];
@@ -258,23 +270,86 @@ final class InsertProjection
             'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceName,
             [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . ($rollup ? 'SELECT * FROM (' . $query . ') AS `__ztd_insert_query`' : $query) . ')'],
         );
-        return $this->keys->sequence($select, $tableColumns, $this->keys->before($this->relations, $table, $computed), $this->casts($table, $computed), $marked);
+        $columns = [...$tableColumns, ...$this->proposalColumns($table)->carried()];
+        return $this->keys->sequence($select, $columns, $this->keys->before($this->relations, $table, $computed), $this->casts($table, $computed), $marked);
     }
 
     /**
      * Returns the value of a column the statement leaves out and that has no default: the implicit default of a NOT
-     * NULL column where MySQL fills it in, and NULL otherwise.
+     * NULL column where MySQL writes it ({@see ImplicitDefaults}), and NULL otherwise.
      */
     public function missing(string $table, string $column): string
     {
         $relation = $this->relations->get($table);
-        $notNull = $relation === null || isset($relation['viewSql']) ? [] : ($relation['notNullColumns'] ?? []);
-        $generated = $relation === null || isset($relation['viewSql']) ? [] : ($relation['generatedExpressions'] ?? []);
         $types = $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'];
-        if (!$this->fillsMissing || !in_array($column, $notNull, true) || isset($generated[$column])) {
+        if (!$this->implicitDefaults->fills(ValueSource::Omitted) || !in_array($column, $this->fillable($table), true)) {
             return 'NULL';
         }
         return (new ZeroFill())->of($types[$column] ?? null);
+    }
+
+    /**
+     * Returns the stored value of a column the statement gives a value, with a NULL replaced by the column's implicit
+     * default where MySQL writes it ({@see ImplicitDefaults}), or the stored value as it is.
+     */
+    public function filled(string $stored, string $table, string $column, bool $given): string
+    {
+        if (!$given || !$this->implicitDefaults->fills(ValueSource::Given) || !in_array($column, $this->fillable($table), true)) {
+            return $stored;
+        }
+        $relation = $this->relations->get($table);
+        $type = $relation === null || isset($relation['viewSql']) ? null : ($relation['columnTypes'][$column] ?? null);
+        return 'COALESCE(' . $stored . ', ' . $this->stored((new ZeroFill())->of($type), $column, $type, false) . ')';
+    }
+
+    /**
+     * Returns the NOT NULL columns of a table that a NULL can be written to: those that are neither generated nor
+     * AUTO_INCREMENT, which MySQL fills itself.
+     *
+     * @return list<string>
+     */
+    public function fillable(string $table): array
+    {
+        $relation = $this->relations->get($table);
+        if ($relation === null || isset($relation['viewSql'])) {
+            return [];
+        }
+        $generated = $relation['generatedExpressions'] ?? [];
+        $strategies = $relation['identityStrategies'] ?? [];
+        return array_values(array_filter(
+            $relation['notNullColumns'] ?? [],
+            static fn (string $column): bool => !isset($generated[$column]) && !isset($strategies[$column]),
+        ));
+    }
+
+    /**
+     * Returns the columns whose rows tell whether they take their own default: the NOT NULL columns a NULL can be
+     * written to that have no default, which are left NULL when the statement leaves them out.
+     */
+    public function proposalColumns(string $table): ProposalColumns
+    {
+        $relation = $this->relations->get($table);
+        $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
+        return new ProposalColumns(array_values(array_filter(
+            $this->fillable($table),
+            static fn (string $column): bool => !array_key_exists($column, $defaults),
+        )));
+    }
+
+    /**
+     * Returns the select terms by which a row tells whether it leaves each of the table's proposal columns to its
+     * default.
+     *
+     * @param array<string, bool> $omitted Whether the row leaves each column to its default, by column
+     * @return list<string>
+     */
+    public function sources(string $table, array $omitted): array
+    {
+        $columns = $this->proposalColumns($table);
+        return array_map(
+            fn (string $column): string => (($omitted[$column] ?? true) ? '1' : '0') . ' AS ' . $this->quoter->quote($columns->omitted($column)),
+            $columns->columns,
+        );
     }
 
     /**

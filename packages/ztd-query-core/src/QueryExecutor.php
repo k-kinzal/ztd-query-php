@@ -28,6 +28,7 @@ use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ReferentialIntegrityEnforcer;
 use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\ShadowApplication;
+use ZtdQuery\Shadow\Write\ProposedRow;
 use ZtdQuery\Sql\TransactionStatement;
 
 /**
@@ -110,14 +111,15 @@ final class QueryExecutor
      * @param ResultSet $resultSet What the rewritten statement read back
      * @param string $sql Statement being simulated, for the refusal
      * @param GeneratedKeys $generated The keys the rows hold, read off the rows the statement produced ({@see GeneratedKeys::read()})
+     * @param list<ProposedRow>|null $proposals The row each result row proposes, or null when the rows do not tell where their values come from
      *
      * @return MutationImpact What the statement came to
      *
      * @throws DatabaseException When the shadow refuses the statement
      */
-    public function applyShadow(ShadowMutation $mutation, ResultSet $resultSet, string $sql, GeneratedKeys $generated = new GeneratedKeys()): MutationImpact
+    public function applyShadow(ShadowMutation $mutation, ResultSet $resultSet, string $sql, GeneratedKeys $generated = new GeneratedKeys(), ?array $proposals = null): MutationImpact
     {
-        $impact = $this->shadowApplication->apply($mutation, $resultSet, $sql, $generated);
+        $impact = $this->shadowApplication->apply($mutation, $resultSet, $sql, $generated, $proposals);
         $this->session->rememberInsertId($this->shadowApplication->lastInsertIdOf($mutation, $impact, $generated->first()));
         $this->session->rememberGeneratedKey($generated->first());
 
@@ -335,11 +337,11 @@ final class QueryExecutor
             return GenericExecuteResult::fromStatement($statement, QueryKind::READ);
         }
 
-        [$resultSet, $generated] = $plan->generatedKeys()->read($this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver()));
+        [$resultSet, $generated, $proposals] = $this->readWrite($plan, $this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver()));
         $rows = $resultSet->rows;
 
         $mutation = $plan->requireMutation();
-        $impact = $this->applyShadow($mutation, $resultSet, $plan->sql(), $generated);
+        $impact = $this->applyShadow($mutation, $resultSet, $plan->sql(), $generated, $proposals);
         $returningProjection = $plan->returningProjection();
         $resultRows = $returningProjection !== null
             ? $returningProjection->project($impact->returningRows())
@@ -370,12 +372,12 @@ final class QueryExecutor
     {
         $mutation = $plan->requireMutation();
 
-        [$resultSet, $generated] = $plan->generatedKeys()->read($this->resultSelectRunner->runResultSet(
+        [$resultSet, $generated, $proposals] = $this->readWrite($plan, $this->resultSelectRunner->runResultSet(
             $plan->sql(),
             $executor,
             $this->platform->resultColumnTypeResolver(),
         ));
-        $this->applyShadow($mutation, $resultSet, $plan->sql(), $generated);
+        $this->applyShadow($mutation, $resultSet, $plan->sql(), $generated, $proposals);
 
         return $resultSet->rows;
     }
@@ -409,9 +411,22 @@ final class QueryExecutor
         if ($statement === false) {
             return false;
         }
-        [$resultSet, $generated] = $plan->generatedKeys()->read($this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver()));
-        $impact = $this->applyShadow($mutation, $resultSet, $sql, $generated);
+        [$resultSet, $generated, $proposals] = $this->readWrite($plan, $this->resultSelectRunner->readResultSet($statement, $this->platform->resultColumnTypeResolver()));
+        $impact = $this->applyShadow($mutation, $resultSet, $sql, $generated, $proposals);
 
         return $impact->affectedRowCount($plan->affectedRowsMode());
+    }
+
+    /**
+     * Takes what a write's rows carry for ZTD off them: the keys they were generated, and where their values come from.
+     *
+     * @return array{ResultSet, GeneratedKeys, list<ProposedRow>|null}
+     */
+    public function readWrite(RewritePlan $plan, ResultSet $resultSet): array
+    {
+        [$resultSet, $generated] = $plan->generatedKeys()->read($resultSet);
+        [$resultSet, $proposals] = $plan->proposalColumns()->read($resultSet);
+
+        return [$resultSet, $generated, $proposals];
     }
 }

@@ -28,6 +28,7 @@ use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowedStatement;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\MySql\Shadow\MySqlMutationResolver;
+use ZtdQuery\Platform\MySql\Shadow\Write\ImplicitDefaults;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\Analysis\ParameterMarkers;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
@@ -41,6 +42,7 @@ use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\ProposalColumns;
 
 /**
  * Builds the read projection and mutation plan for one MySQL statement.
@@ -164,7 +166,18 @@ final class StatementRewriter
             QueryKind::WRITE_SIMULATED,
             $mutation,
             generatedKeys: $clause instanceof InsertClause ? $this->generatedKeys($relations, $clause) : new GeneratedKeys(),
+            proposalColumns: $clause instanceof InsertClause ? $this->proposalColumns($statement, $relations, $clause) : new ProposalColumns(),
         );
+    }
+
+    /**
+     * Returns the columns whose rows tell whether the INSERT or REPLACE leaves them to their default.
+     */
+    public function proposalColumns(Statement $statement, ShadowRelations $relations, InsertClause $insert): ProposalColumns
+    {
+        $table = $relations->name($insert->target->name->name) ?? $insert->target->name->name;
+
+        return (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, new StatementTokens($statement)))->proposalColumns($table);
     }
 
     /**
@@ -195,13 +208,24 @@ final class StatementRewriter
     }
 
     /**
-     * Answers whether MySQL fills a NOT NULL column without a default that the statement leaves out with its type's
-     * implicit default, which it does outside strict mode and for a statement with IGNORE, instead of refusing it.
+     * Returns when MySQL writes a NOT NULL column's implicit default in place of a NULL for the statement: by the
+     * session's strict mode, whether the statement carries IGNORE, and whether it writes a single row of `VALUES`,
+     * `SET` or `DEFAULT VALUES`.
      */
-    public function fillsMissing(Statement $statement): bool
+    public function implicitDefaults(Statement $statement, InsertClause $insert): ImplicitDefaults
     {
         $modes = array_map(static fn (string $mode): string => strtoupper(trim($mode, " \n\r\t\v\x00")), explode(',', $this->analyzer->sqlMode()));
-        return array_intersect($modes, ['STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES']) === [] || $this->mutationResolver->ignores($statement);
+        $singleRow = match ($insert->sourceKind) {
+            InsertSourceKind::Values => count($insert->valueRows) === 1,
+            InsertSourceKind::Query => false,
+            InsertSourceKind::Assignments, InsertSourceKind::DefaultValues => true,
+        };
+
+        return new ImplicitDefaults(
+            strict: array_intersect($modes, ['STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES']) !== [],
+            ignore: $this->mutationResolver->ignores($statement),
+            singleRow: $singleRow,
+        );
     }
 
     /**
@@ -243,7 +267,7 @@ final class StatementRewriter
     {
         $this->identities->beginProjection();
         $tokens = new StatementTokens($statement);
-        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, $tokens, $this->storage(), $this->zeroGenerates(), $this->fillsMissing($statement)))->of($insert, $source, $sql);
+        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, $tokens, $this->storage(), $this->zeroGenerates(), $this->implicitDefaults($statement, $insert)))->of($insert, $source, $sql);
         if ($insert->upsert === null) {
             return $select;
         }
@@ -258,7 +282,7 @@ final class StatementRewriter
             $relations->columns($table) ?? [],
             array_map('array_values', $keys),
             $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'],
-            $this->generatedKeys($relations, $insert)->column === null ? [] : [GeneratedKeys::MARKER],
+            [...($this->generatedKeys($relations, $insert)->column === null ? [] : [GeneratedKeys::MARKER]), ...$this->proposalColumns($statement, $relations, $insert)->carried()],
         );
     }
 

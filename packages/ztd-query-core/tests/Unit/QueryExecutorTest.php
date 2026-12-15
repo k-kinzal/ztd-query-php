@@ -45,6 +45,9 @@ use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\Row\RowPairing;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTransactions;
+use ZtdQuery\Shadow\Write\ProposalColumns;
+use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Write\ValueSource;
 use ZtdQuery\Sql\TransactionStatement;
 
 #[CoversClass(QueryExecutor::class)]
@@ -97,6 +100,8 @@ use ZtdQuery\Sql\TransactionStatement;
 #[UsesClass(RewriteRefusal::class)]
 #[UsesClass(RowPairing::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
+#[UsesClass(ProposalColumns::class)]
+#[UsesClass(ProposedRow::class)]
 final class QueryExecutorTest extends TestCase
 {
     public function testDisableEnableDisableEnableAndDisable(): void
@@ -973,5 +978,26 @@ final class QueryExecutorTest extends TestCase
             new DatabaseError('25P02', null, 'current transaction is aborted, commands ignored until end of transaction block'),
             $refusal->databaseError(),
         );
+    }
+
+    public function testReadWriteTakesTheGeneratedKeysAndTheSourcesOfTheValuesOffTheRows(): void
+    {
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $executor = \Tests\Fake\QueryExecutorBuilder::create(
+            new FakeSqlRewriter($store, $registry),
+            $store,
+            new ResultSelectRunner(),
+            ZtdConfig::default(),
+            new FakeConnection(),
+            registry: $registry,
+        );
+        $plan = new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, proposalColumns: new ProposalColumns(['name']));
+
+        [$resultSet, $generated, $proposals] = $executor->readWrite($plan, new ResultSet([['id' => 1, 'name' => null, '__ztd_omitted_name' => 1]], []));
+
+        self::assertSame([['id' => 1, 'name' => null]], $resultSet->rows);
+        self::assertNull($generated->first());
+        self::assertSame([ValueSource::Omitted], array_map(static fn (ProposedRow $row): ValueSource => $row->source('name'), $proposals ?? []));
     }
 }

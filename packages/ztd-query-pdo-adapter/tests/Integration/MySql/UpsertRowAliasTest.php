@@ -38,12 +38,12 @@ final class UpsertRowAliasTest extends TestCase
             $ztdPdo = ZtdPdo::fromPdo($rawPdo);
             $ztdPdo->exec("INSERT INTO `{$table}` VALUES (1, 'original', 10)");
 
-            self::assertSame(1, $ztdPdo->exec("INSERT INTO `{$table}` VALUES (1, 'literal', 20) AS incoming ON DUPLICATE KEY UPDATE name = incoming.name, score = incoming.score"));
+            self::assertSame(2, $ztdPdo->exec("INSERT INTO `{$table}` VALUES (1, 'literal', 20) AS incoming ON DUPLICATE KEY UPDATE name = incoming.name, score = incoming.score"));
 
             $statement = $ztdPdo->prepare("INSERT INTO `{$table}` VALUES (?, ?, ?) AS incoming ON DUPLICATE KEY UPDATE name = incoming.name, score = incoming.score");
             self::assertNotFalse($statement);
             self::assertTrue($statement->execute([1, 'prepared', 30]));
-            self::assertSame(1, $statement->rowCount());
+            self::assertSame(2, $statement->rowCount());
 
             $row = $ztdPdo->query("SELECT id, name, score FROM `{$table}`");
             self::assertNotFalse($row);

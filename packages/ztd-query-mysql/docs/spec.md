@@ -98,6 +98,22 @@ The keys the statement generated are read off the rows it produced, so after it:
 - `REPLACE LOW_PRIORITY ...` - Priority hint (ignored)
 - `REPLACE DELAYED ...` - Delayed hint (ignored)
 
+Rows are replaced one after another, as MySQL replaces them: a row deletes every row it collides with on the primary key or a UNIQUE key, including a row an earlier row of the same statement wrote, so `REPLACE INTO t VALUES (1, 'a'), (1, 'b')` leaves the single row `(1, 'b')`.
+
+### Affected rows of INSERT, REPLACE and ON DUPLICATE KEY UPDATE
+
+The number of affected rows is counted row by row, as MySQL counts it:
+
+| Row | Counts |
+|-----|--------|
+| Inserted, colliding with no row | 1 |
+| Left out by `INSERT IGNORE` | 0 |
+| `ON DUPLICATE KEY UPDATE` that changes the row it collides with | 2 |
+| `ON DUPLICATE KEY UPDATE` that leaves the row as it was | 0 |
+| `REPLACE` | 1 for the row written, plus 1 for each row it deletes |
+
+MySQL looks for the rows a `REPLACE` collides with in the order it keeps the table's keys: the primary key, then the UNIQUE keys whose columns are all NOT NULL, then the other UNIQUE keys, each in declaration order. It deletes the row of each collision, except a collision on the last of these keys in a table no foreign key references: that row is updated in place, which counts nothing more when the new row is the same as it and 1 more when it is not. So in a table whose only key is its primary key, replacing a row by the same row counts 1 and by a changed row 2; in a table with a primary key and a UNIQUE key, or one a foreign key references, both count 2.
+
 ### UPDATE
 
 | Mode | Behavior |
@@ -720,11 +736,15 @@ INSERT INTO users (id, department_id) VALUES (1, 999)
 | UPDATE setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
 | `ON DUPLICATE KEY UPDATE` setting NULL to NOT NULL column | ZTD | `NotNullViolationException` |
 
-A NULL the statement writes is reported before a column it leaves out, as MySQL reports them. A REPLACE refused for either leaves the rows it would have replaced in place. Outside strict mode (`sql_mode` without `STRICT_TRANS_TABLES` or `STRICT_ALL_TABLES`), and for `INSERT IGNORE`, a NOT NULL column without a default that the statement leaves out holds its type's implicit default (0, the empty string, the first ENUM member, or a zero date or time).
+Where MySQL does not refuse it, a NULL in a NOT NULL column of an INSERT, REPLACE or `INSERT ... ON DUPLICATE KEY UPDATE` is replaced by the column's implicit default (0, the empty string, the first ENUM member, or a zero date or time), and the statement reads that value, so an `ON DUPLICATE KEY UPDATE` that reads `VALUES(col)` or the row alias reads the implicit default too:
 
-With `IGNORE`, MySQL writes the column's implicit default in place of the NULL and warns; ZTD does not model the implicit default and keeps the NULL.
+| The NULL comes from | Strict mode | Outside strict mode | `INSERT IGNORE` |
+|---------------------|-------------|---------------------|-----------------|
+| A column the row leaves out, or writes `DEFAULT` to, that has no default | Refused (error 1364) | Implicit default | Implicit default |
+| A NULL a single row of `VALUES`, `SET` or `DEFAULT VALUES` writes | Refused (error 1048) | Refused (error 1048) | Implicit default |
+| A NULL a row of a multi-row `VALUES` or of a query writes | Refused (error 1048) | Implicit default | Implicit default |
 
-Outside strict mode, MySQL also writes the implicit default in place of a NULL in an INSERT or REPLACE of several rows or from a SELECT; ZTD refuses the row instead. A statement that writes NULL to a column in one row and DEFAULT to it in another is refused as if every row left the column out (error 1364); MySQL reports the first row it refuses (error 1048 when that row writes NULL), and outside strict mode writes the implicit default.
+Strict mode is `sql_mode` with `STRICT_TRANS_TABLES` or `STRICT_ALL_TABLES`. Whether a column is left out is decided row by row, as MySQL decides it: in `VALUES (1, NULL), (2, DEFAULT)` the first row writes NULL and the second leaves the column to its default, and the statement is refused for the first row it refuses. A REPLACE refused leaves the rows it would have replaced in place.
 
 **Design Decision:** ZTD validates NOT NULL constraints using SchemaRegistry metadata.
 

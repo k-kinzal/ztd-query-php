@@ -26,6 +26,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
 #[UsesClass(\ZtdQuery\Shadow\Row\RowMatch::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
+#[UsesClass(\ZtdQuery\Shadow\Write\ProposedRow::class)]
 final class ShadowMutationTest extends MutationContractTest
 {
     public function initialRows(): array

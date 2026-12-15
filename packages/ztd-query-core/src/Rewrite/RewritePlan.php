@@ -8,6 +8,7 @@ use RuntimeException;
 use ZtdQuery\Schema\ResultColumnOrigin;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\Row\GeneratedKeys;
+use ZtdQuery\Shadow\Write\ProposalColumns;
 
 /**
  * Represents the rewrite outcome for a single SQL statement.
@@ -46,6 +47,8 @@ final class RewritePlan
 
     private GeneratedKeys $generatedKeys;
 
+    private ProposalColumns $proposalColumns;
+
     /**
      * @param string $sql Rewritten SQL.
      * @param QueryKind $kind Classified kind of the statement.
@@ -54,6 +57,7 @@ final class RewritePlan
      * @param AffectedRowsMode $affectedRowsMode Observable affected-row convention.
      * @param list<ResultColumnOrigin|null> $resultColumns The session table column each result column reads as it is, null for the others.
      * @param GeneratedKeys $generatedKeys The generated key column whose keys the statement's rows tell, when it inserts into one.
+     * @param ProposalColumns $proposalColumns The columns whose source and implicit default the statement's rows tell, for the write policy of its mutation.
      */
     public function __construct(
         string $sql,
@@ -63,6 +67,7 @@ final class RewritePlan
         AffectedRowsMode $affectedRowsMode = AffectedRowsMode::Changed,
         array $resultColumns = [],
         GeneratedKeys $generatedKeys = new GeneratedKeys(),
+        ProposalColumns $proposalColumns = new ProposalColumns(),
     ) {
         $this->sql = $sql;
         $this->kind = $kind;
@@ -71,6 +76,7 @@ final class RewritePlan
         $this->affectedRowsMode = $affectedRowsMode;
         $this->resultColumns = $resultColumns;
         $this->generatedKeys = $generatedKeys;
+        $this->proposalColumns = $proposalColumns;
     }
 
     /**
@@ -159,5 +165,17 @@ final class RewritePlan
     public function generatedKeys(): GeneratedKeys
     {
         return $this->generatedKeys;
+    }
+
+    /**
+     * Answers the columns whose source and implicit default the statement's rows tell.
+     *
+     * Whether a column takes its own default can differ from one row of the statement to the next, and its implicit
+     * default is evaluated by the database, so both are read off the rows the statement produced
+     * ({@see ProposalColumns::read()}). A plan whose rows tell nothing of this names no column.
+     */
+    public function proposalColumns(): ProposalColumns
+    {
+        return $this->proposalColumns;
     }
 }

@@ -7,6 +7,7 @@ namespace Tests\Unit\Shadow\Mutation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\FakeWritePolicy;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
 use ZtdQuery\Schema\Key\CandidateKeySet;
@@ -26,10 +27,12 @@ use ZtdQuery\Shadow\Mutation\UpsertExpressionKind;
 use ZtdQuery\Shadow\Mutation\UpsertMutation;
 use ZtdQuery\Shadow\Mutation\UpsertUpdate;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\ProposedRow;
 use ZtdQuery\Sql\SqlToken;
 use ZtdQuery\Sql\SqlTokenStream;
 
 #[CoversClass(MutationImpact::class)]
+#[UsesClass(ProposedRow::class)]
 #[UsesClass(CandidateKeyConflict::class)]
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(DeleteMutation::class)]
@@ -287,5 +290,17 @@ final class MutationImpactTest extends TestCase
 
         self::assertSame(1, $upsert->newRowCount('id'));
         self::assertSame(1, $insert->newRowCount('id'));
+    }
+
+    public function testAffectedRowCountIsTheCountOfTheMutationsPolicy(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1]]);
+        $mutation = new ReplaceMutation('t', ['id'], policy: new FakeWritePolicy());
+        $mutation->apply($store, [['id' => 1]]);
+
+        $impact = new MutationImpact($mutation, [['id' => 1]], [['id' => 1]], $store->get('t'));
+
+        self::assertSame([101, 101, 0], [$impact->affectedRowCount(AffectedRowsMode::Changed), $impact->affectedRowCount(AffectedRowsMode::Matched), $impact->affectedRowCount(AffectedRowsMode::None)]);
     }
 }

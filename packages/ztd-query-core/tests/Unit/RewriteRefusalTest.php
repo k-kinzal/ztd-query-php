@@ -23,6 +23,7 @@ use ZtdQuery\RewriteRefusal;
 #[UsesClass(UnsupportedSqlException::class)]
 #[UsesClass(UnknownSchemaException::class)]
 #[UsesClass(DatabaseException::class)]
+#[UsesClass(\ZtdQuery\Shadow\Write\ProposalColumns::class)]
 final class RewriteRefusalTest extends TestCase
 {
     public function testForUnsupportedRaisesWhereTheCallerAskedToBeTold(): void
