@@ -9,6 +9,7 @@ use ZtdQuery\Schema\Key\ForeignKeyDefinition;
 use ZtdQuery\Schema\Key\IdentityGeneration;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\PartialUniqueIndex;
+use ZtdQuery\Schema\Key\TableIndex;
 use ZtdQuery\Schema\Partition\TablePartitioning;
 use ZtdQuery\Schema\Partition\TablePartitionKey;
 use ZtdQuery\Schema\Partition\TablePartitionRelation;
@@ -81,6 +82,16 @@ final class TableDefinition
     public readonly array $identityGenerations;
 
     /**
+     * @var array<string, TableIndex> Index name => the index, for the indexes the table holds under names of their own
+     */
+    public readonly array $indexes;
+
+    /**
+     * @var bool Whether the table's rows come from a module, as a SQLite virtual table's do, so it can take no index
+     */
+    public readonly bool $virtual;
+
+    /**
      * @param list<string> $columns Column names in declaration order.
      * @param array<string, string> $columnTypes Column name => MySQL type string.
      * @param list<string> $primaryKeys Primary key column names.
@@ -97,6 +108,8 @@ final class TableDefinition
      * @param array<string, PartialUniqueIndex> $partialUniqueIndexes Partial unique indexes keyed by name.
      * @param list<CheckConstraint> $checkConstraints CHECK constraints in declaration order.
      * @param array<string, IdentityGeneration> $identityGenerations Column name => when the database numbers it, for identity columns.
+     * @param array<string, TableIndex> $indexes Index name => the index, for the indexes the table holds under names of their own.
+     * @param bool $virtual Whether the table's rows come from a module, as a SQLite virtual table's do.
      */
     public function __construct(
         public readonly array $columns,
@@ -115,6 +128,8 @@ final class TableDefinition
         array $partialUniqueIndexes = [],
         array $checkConstraints = [],
         array $identityGenerations = [],
+        array $indexes = [],
+        bool $virtual = false,
     ) {
         $this->typedColumns = $typedColumns;
         $this->columnDefaults = $columnDefaults;
@@ -127,6 +142,8 @@ final class TableDefinition
         $this->partialUniqueIndexes = $partialUniqueIndexes;
         $this->checkConstraints = $checkConstraints;
         $this->identityGenerations = $identityGenerations;
+        $this->indexes = $indexes;
+        $this->virtual = $virtual;
     }
 
     /**
@@ -136,7 +153,87 @@ final class TableDefinition
      */
     public function candidateKeys(): CandidateKeySet
     {
-        return CandidateKeySet::fromSchema($this->primaryKeys, $this->uniqueConstraints);
+        return CandidateKeySet::fromSchema($this->primaryKeys, $this->uniqueKeys());
+    }
+
+    /**
+     * Returns the unique keys besides the primary key: the UNIQUE constraints, then the unique indexes ZTD can model.
+     *
+     * An index named as a constraint is a key of its own, under its name followed by `_index`.
+     *
+     * @return array<string, list<string>> Key name => its columns
+     */
+    public function uniqueKeys(): array
+    {
+        $keys = $this->uniqueConstraints;
+        foreach ($this->indexes as $name => $index) {
+            if ($index->isKey()) {
+                while (isset($keys[$name])) {
+                    $name .= '_index';
+                }
+                $keys[$name] = $index->columns;
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Answers whether the table holds a unique index ZTD cannot model, so that which rows it refuses is unknown.
+     */
+    public function hasOpaqueUniqueIndex(): bool
+    {
+        foreach ($this->indexes as $index) {
+            if ($index->isOpaqueKey()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Returns the index of a name, compared as SQL compares unquoted names, or null when the table holds none.
+     */
+    public function index(string $name): ?TableIndex
+    {
+        foreach ($this->indexes as $index) {
+            if ($index->isNamed($name)) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns a copy of the definition that holds the given indexes in place of its own.
+     *
+     * @param array<string, TableIndex> $indexes Index name => the index
+     * @return self
+     */
+    public function withIndexes(array $indexes): self
+    {
+        return new self(
+            $this->columns,
+            $this->columnTypes,
+            $this->primaryKeys,
+            $this->notNullColumns,
+            $this->uniqueConstraints,
+            $this->typedColumns,
+            $this->columnDefaults,
+            $this->identityStrategies,
+            $this->generatedExpressions,
+            $this->foreignKeys,
+            $this->partitioning,
+            $this->partitionKey,
+            $this->partitionRelation,
+            $this->partialUniqueIndexes,
+            $this->checkConstraints,
+            $this->identityGenerations,
+            $indexes,
+            $this->virtual,
+        );
     }
 
     /**
@@ -164,6 +261,8 @@ final class TableDefinition
             $this->partialUniqueIndexes,
             $this->checkConstraints,
             $this->identityGenerations,
+            $this->indexes,
+            $this->virtual,
         );
     }
 
@@ -192,6 +291,8 @@ final class TableDefinition
             $this->partialUniqueIndexes,
             $this->checkConstraints,
             $this->identityGenerations,
+            $this->indexes,
+            $this->virtual,
         );
     }
 
@@ -220,6 +321,8 @@ final class TableDefinition
             $this->partialUniqueIndexes,
             $this->checkConstraints,
             $this->identityGenerations,
+            $this->indexes,
+            $this->virtual,
         );
     }
 
@@ -251,6 +354,8 @@ final class TableDefinition
             $indexes,
             $this->checkConstraints,
             $this->identityGenerations,
+            $this->indexes,
+            $this->virtual,
         );
     }
     /**
@@ -278,6 +383,8 @@ final class TableDefinition
             $this->partialUniqueIndexes,
             $checkConstraints,
             $this->identityGenerations,
+            $this->indexes,
+            $this->virtual,
         );
     }
 
@@ -306,6 +413,8 @@ final class TableDefinition
             $this->partialUniqueIndexes,
             $this->checkConstraints,
             $identityGenerations,
+            $this->indexes,
+            $this->virtual,
         );
     }
 }

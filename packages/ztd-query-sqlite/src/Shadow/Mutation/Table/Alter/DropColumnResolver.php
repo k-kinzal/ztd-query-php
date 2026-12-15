@@ -50,6 +50,13 @@ final class DropColumnResolver
                 throw new InvalidStatementException($sql, 'alter_drop_column', $refusal, new DatabaseError('HY000', 1, $refusal));
             }
         }
+        foreach ($existing->indexes as $index) {
+            if ($index->covers($columnName)) {
+                $refusal = sprintf('error in index %s after drop column: no such column: %s', $index->name, $columnName);
+
+                throw new InvalidStatementException($sql, 'alter_drop_column', $refusal, new DatabaseError('HY000', 1, $refusal));
+            }
+        }
         $definition = $this->definitionWithoutColumn($existing, $columnName);
 
         return (new AlteredTableProjection($this->registry))->alterMutation(
@@ -102,6 +109,8 @@ final class DropColumnResolver
             $newGeneratedExpressions,
             $newForeignKeys,
             checkConstraints: $existing->checkConstraints,
+            indexes: $existing->indexes,
+            virtual: $existing->virtual,
         );
 
     }

@@ -8,11 +8,13 @@ use SqlSemantics\Clause\DeleteClause;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\UpdateClause;
 use SqlSemantics\Platform\Sqlite\Statement;
+use SqlSemantics\StatementKind;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\Sqlite\Rewrite\Analysis\IndexHints;
 use ZtdQuery\Platform\Sqlite\Rewrite\Analysis\RemovedTables;
 use ZtdQuery\Platform\Sqlite\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\Sqlite\Rewrite\Analysis\StatementValidator;
@@ -90,6 +92,7 @@ final class StatementRewriter
         }
         if ($kind === QueryKind::READ || $kind === QueryKind::WRITE_SIMULATED) {
             (new RemovedTables($this->registry, $this->shadowStore, $this->views))->assertNoneNamed($statement, $originalSql);
+            (new IndexHints($this->registry))->assertKnown($statement, $originalSql);
         }
         if ($kind === QueryKind::READ) {
             if ($catalog->knowsRelations()) {
@@ -99,7 +102,9 @@ final class StatementRewriter
             return new RewritePlan($this->read($statement), QueryKind::READ);
         }
         if ($kind === QueryKind::DDL_SIMULATED) {
-            $validator->assertValid($statement, $originalSql);
+            if (!$this->checksItsOwnNames($statement)) {
+                $validator->assertValid($statement, $originalSql);
+            }
 
             return $this->schemaChange($statement, $stmtSql, $originalSql);
         }
@@ -168,7 +173,7 @@ final class StatementRewriter
         $table = $relations->name($insert->target->name->name) ?? $insert->target->name->name;
         $relation = $relations->get($table);
         $declared = $relation === null || isset($relation['viewSql']) ? [] : ($relation['candidateKeys'] ?? []);
-        $keys = array_values((new ConflictTargetKeys())->of($declared, $insert->upsert->conflictColumns));
+        $keys = array_values((new ConflictTargetKeys())->of($declared, $insert->upsert->conflictColumns, $sql));
 
         $columns = $relations->columns($table) ?? [];
         $upsertProjection = new Projection\UpsertProjection($statement, $source);
@@ -228,6 +233,16 @@ final class StatementRewriter
         }
 
         return new RewritePlan($this->read($select), QueryKind::DDL_SIMULATED, $mutation, affectedRowsMode: AffectedRowsMode::None);
+    }
+
+    /**
+     * Answers whether a statement is one whose resolution checks the names it uses in SQLite's order: CREATE INDEX
+     * and DROP INDEX. SQLite finds an existing index of the name before it reads the indexed columns, so that
+     * `CREATE INDEX IF NOT EXISTS` of an index that exists does nothing whatever columns it names.
+     */
+    public function checksItsOwnNames(Statement $statement): bool
+    {
+        return $statement->kind() === StatementKind::CreateIndex || $statement->kind() === StatementKind::DropIndex;
     }
 
     /**

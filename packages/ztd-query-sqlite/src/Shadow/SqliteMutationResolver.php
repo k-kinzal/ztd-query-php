@@ -15,6 +15,7 @@ use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ShadowStore;
@@ -32,6 +33,7 @@ final class SqliteMutationResolver
         private TableDefinitionRegistry $registry,
         private SchemaParser $schemaParser,
         private SqliteStatementAnalyzer $analyzer = new SqliteStatementAnalyzer(),
+        private ViewDefinitionSet $views = new ViewDefinitionSet(),
     ) {
     }
 
@@ -77,6 +79,8 @@ final class SqliteMutationResolver
             $statement->kind() === StatementKind::CreateTable => $tables->resolveCreateTable($effect, $sql),
             $statement->kind() === StatementKind::DropTable => $tables->resolveDropTable($effect, $sql),
             $statement->kind() === StatementKind::AlterTable => $tables->resolveAlterTable($statement, $effect, $sql),
+            $statement->kind() === StatementKind::CreateIndex => (new Resolution\IndexMutationResolver($this->registry, $this->views))->resolveCreateIndex($effect, $sql),
+            $statement->kind() === StatementKind::DropIndex => (new Resolution\IndexMutationResolver($this->registry, $this->views))->resolveDropIndex($effect, $sql),
             default => null,
         };
     }

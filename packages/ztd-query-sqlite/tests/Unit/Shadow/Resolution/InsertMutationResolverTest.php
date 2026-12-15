@@ -9,9 +9,11 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\InsertClause;
 use Tests\Fake\AnalyzedSql;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\UpsertExpressions;
 use ZtdQuery\Platform\Sqlite\Shadow\Resolution\InsertMutationResolver;
+use ZtdQuery\Schema\Key\TableIndex;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
@@ -19,6 +21,8 @@ use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
 use ZtdQuery\Shadow\Mutation\UpsertMutation;
 use ZtdQuery\Shadow\ShadowStore;
 
+#[UsesClass(InvalidStatementException::class)]
+#[UsesClass(TableIndex::class)]
 #[CoversClass(InsertMutationResolver::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup::class)]
 #[UsesClass(UpsertExpressions::class)]
@@ -194,13 +198,15 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(UpsertMutation::class, $mutation);
     }
 
-    public function testResolveInsertUpsertWithoutDefinitionReturnsEmptyPrimaryKeys(): void
+    public function testResolveInsertUpsertRefusesATargetWhereTheTableHasNoKey(): void
     {
-        $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['id', 'name'], [], [], [], []));
         $resolver = new InsertMutationResolver($registry);
-        $mutation = AnalyzedSql::resolveInsert($resolver, "INSERT INTO t (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name");
-        self::assertInstanceOf(UpsertMutation::class, $mutation);
+
+        $this->expectException(InvalidStatementException::class);
+
+        AnalyzedSql::resolveInsert($resolver, "INSERT INTO t (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name");
     }
 
     public function testResolveInsertInsertIgnoreWithDefinitionReturnsPrimaryKeys(): void
@@ -304,14 +310,26 @@ final class InsertMutationResolverTest extends TestCase
         self::assertInstanceOf(UpsertMutation::class, (new InsertMutationResolver($registry))->resolveUpsert($statement, $insert, 'users', $sql));
     }
 
-    public function testCandidateKeysFallsBackToTheConflictTarget(): void
+    public function testCandidateKeysRefuseAConflictTargetNoKeyMatches(): void
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('users', new TableDefinition(['id', 'name'], [], [], [], []));
         $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (NAME) DO NOTHING")->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        self::assertSame(['conflict_target' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+        $this->expectException(InvalidStatementException::class);
+
+        (new InsertMutationResolver($registry))->candidateKeys($insert, 'users', 'sql');
+    }
+
+    public function testCandidateKeysIncludeAUniqueIndexTheConflictTargetNames(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', (new TableDefinition(['id', 'name'], [], ['id'], [], []))->withIndexes(['users_name' => new TableIndex('users_name', ['name'], true)]));
+        $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (name) DO NOTHING")->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insert);
+
+        self::assertSame(['users_name' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users', 'sql')?->keys());
     }
 
     public function testCandidateKeysAreLimitedToTheKeyTheConflictTargetNames(): void
@@ -321,7 +339,7 @@ final class InsertMutationResolverTest extends TestCase
         $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (Name) DO NOTHING")->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        self::assertSame(['name_UNIQUE' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+        self::assertSame(['name_UNIQUE' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users', 'sql')?->keys());
     }
 
     public function testCandidateKeysWithoutAConflictTargetAreEveryKeyTheTableDeclares(): void
@@ -331,7 +349,7 @@ final class InsertMutationResolverTest extends TestCase
         $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT DO NOTHING")->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        self::assertSame(['PRIMARY' => ['id'], 'name_UNIQUE' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+        self::assertSame(['PRIMARY' => ['id'], 'name_UNIQUE' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users', 'sql')?->keys());
     }
 
     public function testReadRequiresAnExpressionTheShadowCanEvaluateUnlessTheDatabaseEvaluatesIt(): void

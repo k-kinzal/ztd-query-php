@@ -65,10 +65,11 @@ final class SqliteQueryGuard
         return match ($statement->kind()) {
             StatementKind::Select, StatementKind::Explain => QueryKind::READ,
             StatementKind::Insert, StatementKind::Replace, StatementKind::Update, StatementKind::Delete => QueryKind::WRITE_SIMULATED,
-            StatementKind::CreateTable, StatementKind::DropTable, StatementKind::AlterTable => QueryKind::DDL_SIMULATED,
+            StatementKind::CreateTable, StatementKind::DropTable, StatementKind::AlterTable, StatementKind::CreateIndex,
+            StatementKind::DropIndex => QueryKind::DDL_SIMULATED,
             StatementKind::Session => $this->attachesMemory($statement) ? QueryKind::READ : null,
-            StatementKind::Merge, StatementKind::CreateView, StatementKind::DropView, StatementKind::CreateIndex,
-            StatementKind::DropIndex, StatementKind::Ddl, StatementKind::Transaction, StatementKind::Admin,
+            StatementKind::Merge, StatementKind::CreateView, StatementKind::DropView, StatementKind::Ddl,
+            StatementKind::Transaction, StatementKind::Admin,
             StatementKind::ObjectCommand, StatementKind::Script => null,
         };
     }

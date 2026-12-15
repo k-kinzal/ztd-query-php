@@ -106,6 +106,44 @@ final class SqliteSchemaReflector implements SchemaReflector, ViewReflector
     }
 
     /**
+     * Returns the indexes the database holds under names of their own, as `CREATE INDEX` created them.
+     *
+     * Indexes SQLite creates for PRIMARY KEY and UNIQUE constraints have no SQL and are left out: the table's own
+     * statement declares those keys.
+     * @visibility public
+     * @example Return no indexes when the connection yields none
+     *     $connection = new class implements \ZtdQuery\Connection\ConnectionInterface { public function query(string $sql): \ZtdQuery\Connection\StatementInterface|false { return false; } };
+     *     $reflector = new \ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaReflector($connection);
+     *     $reflector->reflectIndexes() // => []
+     *
+     * @return array<string, array{table: string, sql: string}> Index name => the table it is on and its CREATE INDEX statement
+     */
+    public function reflectIndexes(): array
+    {
+        $stmt = $this->connection->query(
+            'SELECT name, tbl_name, sql FROM (SELECT name, tbl_name, sql, 0 AS precedence, rowid AS position FROM sqlite_temp_master '
+            . "WHERE type='index' AND sql IS NOT NULL UNION ALL SELECT name, tbl_name, sql, 1 AS precedence, rowid AS position FROM sqlite_master "
+            . "WHERE type='index' AND sql IS NOT NULL) ORDER BY precedence, position",
+        );
+        if ($stmt === false) {
+            return [];
+        }
+
+        $indexes = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $name = $row['name'] ?? null;
+            $table = $row['tbl_name'] ?? null;
+            $createSql = $row['sql'] ?? null;
+            if (!is_string($name) || $name === '' || isset($indexes[$name]) || !is_string($table) || !is_string($createSql)) {
+                continue;
+            }
+            $indexes[$name] = ['table' => $table, 'sql' => $createSql];
+        }
+
+        return $indexes;
+    }
+
+    /**
      * {@inheritDoc}
      * @visibility public
      * @example Return no views when the connection yields none

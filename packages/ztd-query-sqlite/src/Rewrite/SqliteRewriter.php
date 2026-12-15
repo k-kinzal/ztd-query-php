@@ -78,13 +78,14 @@ final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckC
     ) {
         $this->analyzer = $analyzer ?? new SqliteStatementAnalyzer();
         $this->identities = new ShadowIdentityAllocator();
+        $views ??= new ViewDefinitionSet();
         $this->statements = new StatementRewriter(
             $this->analyzer,
             new SqliteQueryGuard($this->analyzer),
-            new SqliteMutationResolver($shadowStore, $registry, $schemaParser, $this->analyzer),
+            new SqliteMutationResolver($shadowStore, $registry, $schemaParser, $this->analyzer, $views),
             $registry,
             $shadowStore,
-            $views ?? new ViewDefinitionSet(),
+            $views,
             $this->identities,
             $castRenderer ?? new SqliteCastRenderer(),
         );

@@ -43,6 +43,19 @@ final class SqlitePlatform implements Platform, ForeignKeySetting
                 $registry->register($tableName, $definition);
             }
         }
+        $indexes = [];
+        foreach ($reflector->reflectIndexes() as $indexName => ['table' => $tableName, 'sql' => $createSql]) {
+            $definition = $registry->get($tableName);
+            if ($definition !== null) {
+                $indexes[$tableName][$indexName] = (new Schema\Create\DeclaredIndex())->of($indexName, $createSql, $definition);
+            }
+        }
+        foreach ($indexes as $tableName => $tableIndexes) {
+            $definition = $registry->get($tableName);
+            if ($definition !== null) {
+                $registry->register($tableName, $definition->withIndexes($tableIndexes));
+            }
+        }
 
         return $registry;
     }

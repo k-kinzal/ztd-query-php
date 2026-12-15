@@ -40,12 +40,13 @@ final class RowMutationResolver
      * not accept is dealt with as the statement's `OR` clause asks.
      *
      * @throws UnknownSchemaException When the session knows nothing of the target.
-     * @throws UnsupportedSqlException When the target was dropped in this session.
+     * @throws UnsupportedSqlException When the target was dropped in this session, or holds a unique index ZTD cannot model.
      */
     public function resolveUpdate(TableReference $target, string $sql, UpdateConflictAction $onConflict = UpdateConflictAction::Abort): ShadowMutation
     {
         $tableName = $this->target($target, $sql);
         $definition = $this->registry->get($tableName);
+        (new MutationTableLookup($this->registry))->assertKeysAreKnown($sql, $definition);
 
         return new UpdateMutation($tableName, $definition === null ? [] : (new RowKey())->of($definition), $definition, $sql, true, $onConflict);
     }

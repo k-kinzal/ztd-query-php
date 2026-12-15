@@ -36,13 +36,15 @@ final class InsertMutationResolver
     /**
      * Resolves an INSERT clause into the mutation the shadow applies.
      *
-     * @throws UnsupportedSqlException When the target was dropped in this session, or an upsert expression cannot be evaluated.
+     * @throws UnsupportedSqlException When the target was dropped in this session, holds a unique index ZTD cannot
+     *     model, or an upsert expression cannot be evaluated.
      */
     public function resolveInsert(Statement $statement, InsertClause $insert, string $sql): ShadowMutation
     {
         $tableName = (new MutationTableLookup($this->registry))->tableName($insert->target->name->name);
         (new MutationTableLookup($this->registry))->assertTableWasNotRemoved($sql, $tableName);
         $definition = $this->registry->get($tableName);
+        (new MutationTableLookup($this->registry))->assertKeysAreKnown($sql, $definition);
         $primaryKeys = $definition !== null ? $definition->primaryKeys : [];
         if ($insert->isReplace) {
             return new ReplaceMutation($tableName, $primaryKeys, $definition?->candidateKeys(), SqliteWritePolicy::of($tableName, $definition, $sql));
@@ -78,7 +80,7 @@ final class InsertMutationResolver
         $upsert = $insert->upsert;
         $definition = $this->registry->get($tableName);
         $primaryKeys = $definition !== null ? $definition->primaryKeys : [];
-        $candidateKeys = $this->candidateKeys($insert, $tableName);
+        $candidateKeys = $this->candidateKeys($insert, $tableName, $sql);
         if ($upsert === null || $upsert->action === UpsertAction::DoNothing || $upsert->assignments === []) {
             return new InsertMutation($tableName, $primaryKeys, true, $definition, $sql, true, $candidateKeys, leavesOutBrokenRows: $insert->ignore, policy: SqliteWritePolicy::of($tableName, $definition, $sql));
         }
@@ -119,7 +121,7 @@ final class InsertMutationResolver
      * Returns the keys a conflict is found by: those the conflict target names, or every key the table declares
      * when it names none.
      */
-    public function candidateKeys(InsertClause $insert, string $tableName): ?CandidateKeySet
+    public function candidateKeys(InsertClause $insert, string $tableName, string $sql): ?CandidateKeySet
     {
         $declared = $this->registry->get($tableName)?->candidateKeys();
         $target = array_map(fn (string $column): string => $this->columnName($tableName, $column), $insert->upsert->conflictColumns ?? []);
@@ -127,7 +129,7 @@ final class InsertMutationResolver
             return $declared;
         }
 
-        return new CandidateKeySet((new ConflictTargetKeys())->of($declared?->keys() ?? [], $target));
+        return new CandidateKeySet((new ConflictTargetKeys())->of($declared?->keys() ?? [], $target, $sql));
     }
 
     /**

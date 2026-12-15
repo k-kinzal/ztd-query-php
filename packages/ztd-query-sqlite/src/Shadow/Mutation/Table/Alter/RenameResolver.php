@@ -10,6 +10,7 @@ use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions;
 use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
+use ZtdQuery\Schema\Key\TableIndex;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
@@ -114,6 +115,11 @@ final class RenameResolver
                 ),
                 $existing->checkConstraints,
             ),
+            indexes: array_map(
+                static fn (TableIndex $index): TableIndex => $index->withRenamedColumn($oldName, $newName),
+                $existing->indexes,
+            ),
+            virtual: $existing->virtual,
         );
     }
 }

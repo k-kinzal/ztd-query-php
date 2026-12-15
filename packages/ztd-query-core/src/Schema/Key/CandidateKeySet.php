@@ -74,4 +74,28 @@ final class CandidateKeySet
 
         return null;
     }
+
+    /**
+     * Answers the first row that repeats an earlier row of the same list on a candidate key.
+     *
+     * This is how a database refuses to add a unique key to a table whose rows already break it. A row with NULL in
+     * one of the key's columns repeats no other row.
+     *
+     * @param array<int, Row> $rows Rows in the order they are checked
+     *
+     * @return CandidateKeyConflict|null The key, and the values, of the first repetition, or null when there is none
+     */
+    public function findRepetition(array $rows): ?CandidateKeyConflict
+    {
+        $earlier = [];
+        foreach ($rows as $row) {
+            $conflict = $this->findConflict($row, $earlier);
+            if ($conflict !== null) {
+                return $conflict;
+            }
+            $earlier[] = $row;
+        }
+
+        return null;
+    }
 }

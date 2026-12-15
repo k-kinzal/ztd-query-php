@@ -186,7 +186,7 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         $guard = new SqliteQueryGuard();
         $rewriter = new SqliteRewriter($store, $registry, new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
-        $rewriter->rewrite('CREATE INDEX idx ON users (name)');
+        $rewriter->rewrite('REINDEX users');
     }
 
     public function testEmptyInputThrowsException(): void

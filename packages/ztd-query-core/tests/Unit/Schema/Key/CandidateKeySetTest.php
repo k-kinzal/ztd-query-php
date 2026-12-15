@@ -103,4 +103,23 @@ final class CandidateKeySetTest extends TestCase
 
         self::assertNull($keys->findConflict(['id' => 2], [['id' => 1]]));
     }
+
+    public function testFindRepetitionAnswersTheFirstRowThatRepeatsAnEarlierOne(): void
+    {
+        $keys = new CandidateKeySet(['u_key' => ['u']]);
+
+        $repetition = $keys->findRepetition([['id' => 1, 'u' => 10], ['id' => 2, 'u' => 20], ['id' => 3, 'u' => 20], ['id' => 4, 'u' => 10]]);
+
+        self::assertNotNull($repetition);
+        self::assertSame('u_key', $repetition->keyName);
+        self::assertSame(['u' => 20], $repetition->values);
+        self::assertSame(1, $repetition->rowIndex);
+    }
+
+    public function testFindRepetitionIsNothingWhereRowsRepeatOnlyInNull(): void
+    {
+        $keys = new CandidateKeySet(['u_key' => ['u']]);
+
+        self::assertNull($keys->findRepetition([['id' => 1, 'u' => null], ['id' => 2, 'u' => null], ['id' => 3, 'u' => 10]]));
+    }
 }

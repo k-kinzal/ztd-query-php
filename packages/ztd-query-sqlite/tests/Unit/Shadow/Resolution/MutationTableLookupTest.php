@@ -6,7 +6,9 @@ namespace Tests\Unit\Shadow\Resolution;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup;
+use ZtdQuery\Schema\Key\TableIndex;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\ShadowStore;
@@ -43,7 +45,7 @@ final class MutationTableLookupTest extends TestCase
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice']]);
         $registry->markRemoved('users');
-        $this->expectException(\ZtdQuery\Exception\UnsupportedSqlException::class);
+        $this->expectException(UnsupportedSqlException::class);
         (new MutationTableLookup($registry))->assertTableWasNotRemoved('INSERT INTO users(id) VALUES (1)', 'users');
     }
 
@@ -67,5 +69,25 @@ final class MutationTableLookupTest extends TestCase
         self::assertSame('Users', $lookup->tableName('USERS'));
         self::assertSame('Logs', $lookup->tableName('logs', ['Logs']));
         self::assertSame('missing', $lookup->tableName('missing'));
+    }
+
+    public function testAssertKeysAreKnownRefusesATableWithAUniqueIndexZtdCannotModel(): void
+    {
+        $definition = (new TableDefinition(['id', 'v'], [], ['id'], [], []))->withIndexes(['i' => TableIndex::opaque('i', true)]);
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        (new MutationTableLookup(new TableDefinitionRegistry()))->assertKeysAreKnown('UPDATE t SET v = 1', $definition);
+    }
+
+    public function testAssertKeysAreKnownAcceptsEveryOtherTable(): void
+    {
+        $lookup = new MutationTableLookup(new TableDefinitionRegistry());
+        $definition = new TableDefinition(['id', 'v'], [], ['id'], [], []);
+
+        $this->expectNotToPerformAssertions();
+
+        $lookup->assertKeysAreKnown('sql', null);
+        $lookup->assertKeysAreKnown('sql', $definition->withIndexes(['i' => TableIndex::opaque('i', false), 'j' => new TableIndex('j', ['v'], true)]));
     }
 }

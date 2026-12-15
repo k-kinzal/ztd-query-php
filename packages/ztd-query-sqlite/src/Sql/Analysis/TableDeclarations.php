@@ -45,7 +45,7 @@ final class TableDeclarations
             );
         }
         $unique = [];
-        foreach ($definition->uniqueConstraints as $constraint => $constraintColumns) {
+        foreach ($definition->uniqueKeys() as $constraint => $constraintColumns) {
             $unique[] = new UniqueConstraint($constraint, $constraintColumns);
         }
 

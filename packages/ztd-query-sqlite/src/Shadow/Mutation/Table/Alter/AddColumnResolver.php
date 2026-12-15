@@ -80,6 +80,8 @@ final class AddColumnResolver
             array_merge($existing->generatedExpressions, $added->generatedExpressions),
             $foreignKeys,
             checkConstraints: [...$existing->checkConstraints, ...$added->checkConstraints],
+            indexes: $existing->indexes,
+            virtual: $existing->virtual,
         );
         $projection = (new AlteredTableProjection($this->registry))->quotedColumns($existing->columns);
         $projection[] = $this->checkedReference(
@@ -87,10 +89,7 @@ final class AddColumnResolver
             $restrictions->refusedWhenPopulatedAndChecked($column, $added->foreignKeys !== []),
             $this->addedValue($existing, $added, $columnName),
         ) . ' AS ' . (new AlteredTableProjection($this->registry))->quote($columnName);
-
-        $populatedRefusal = $restrictions->refusedWhenPopulated($column);
-
-        return (new AlteredTableProjection($this->registry))->alterMutation($sql, $tableName, $tableName, $definition, $projection, $populatedRefusal);
+        return (new AlteredTableProjection($this->registry))->alterMutation($sql, $tableName, $tableName, $definition, $projection, $restrictions->refusedWhenPopulated($column));
     }
 
     /**
