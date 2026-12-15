@@ -72,7 +72,7 @@ final class LoadDataTest extends TestCase
             $replacementMetadata = stream_get_meta_data($replacement);
             $replacementPath = $replacementMetadata['uri'] ?? null;
             self::assertIsString($replacementPath);
-            self::assertSame(2, $ztdPdo->exec(sprintf(
+            self::assertSame(3, $ztdPdo->exec(sprintf(
                 "LOAD DATA LOCAL INFILE '%s' REPLACE INTO TABLE `%s`",
                 str_replace("'", "''", $replacementPath),
                 $table,
