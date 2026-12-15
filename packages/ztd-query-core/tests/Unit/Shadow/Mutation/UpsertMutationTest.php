@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Tests\Fake\FakeRowChecks;
+use Tests\Fake\FakeRowCounting;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\Constraint\RowAffectedTwiceException;
 use ZtdQuery\Exception\DuplicateKeyException;
@@ -25,6 +26,10 @@ use ZtdQuery\Shadow\Mutation\UpsertMutation;
 use ZtdQuery\Shadow\Mutation\UpsertMutationRow;
 use ZtdQuery\Shadow\Mutation\UpsertUpdate;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\NotNullRequirement;
+use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Write\ValueSource;
+use ZtdQuery\Shadow\Write\WritePolicy;
 
 #[UsesClass(ShadowStore::class)]
 #[UsesClass(UnsupportedSqlException::class)]
@@ -34,6 +39,9 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(UpsertExpression::class)]
 #[UsesClass(UpsertMutationRow::class)]
 #[CoversClass(UpsertMutation::class)]
+#[UsesClass(NotNullRequirement::class)]
+#[UsesClass(ProposedRow::class)]
+#[UsesClass(WritePolicy::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\ConflictSearch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Upsert\UpsertColumn::class)]
@@ -784,5 +792,64 @@ final class UpsertMutationTest extends TestCase
         $mutation->prepareChecks([['id' => 1, 'visits' => 1], ['id' => 2, 'visits' => 2]]);
 
         self::assertSame([['users', [['id' => 1, 'visits' => 1], ['id' => 2, 'visits' => 2]]]], $checks->prepared);
+    }
+
+    public function testApplyProposalsRefusesARowThePolicyRefuses(): void
+    {
+        $definition = new TableDefinition(['id', 'a'], [], ['id'], ['a'], []);
+        $policy = WritePolicy::requiring(new NotNullRequirement($definition, 't', 'SQL'));
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(7)], tableDefinition: $definition, policy: $policy);
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->applyProposals(new ShadowStore(), [new ProposedRow(['id' => 1, 'a' => null], ['a' => ValueSource::Omitted])]);
+    }
+
+    public function testApplyProposalsCountsInsertsAndUpdatesByThePolicy(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'a' => 1]]);
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(7)], policy: new WritePolicy([], new FakeRowCounting()));
+
+        $mutation->applyProposals($store, [new ProposedRow(['id' => 1, 'a' => 2]), new ProposedRow(['id' => 2, 'a' => 2])]);
+
+        self::assertSame([['id' => 1, 'a' => 7], ['id' => 2, 'a' => 2]], $store->get('t'));
+        self::assertSame(1010, $mutation->affectedRows());
+    }
+
+    public function testUpdatedRowIsTheRowTheUpdateProduces(): void
+    {
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(7)]);
+
+        self::assertSame(['id' => 1, 'a' => 7], $mutation->updatedRow(['id' => 1, 'a' => 2], [['id' => 1, 'a' => 1]], 0, ['id' => 1, 'a' => 2], false, new RowConstraints(null, 't', 'SQL')));
+    }
+
+    public function testUpdatedRowIsNullWhenTheUpdateDoesNotApply(): void
+    {
+        $mutation = new UpsertMutation('t', ['id'], ['a'], ['a' => UpsertExpression::literal(7)], updatePredicate: UpsertExpression::literal(false));
+
+        self::assertNull($mutation->updatedRow(['id' => 1, 'a' => 2], [['id' => 1, 'a' => 1]], 0, ['id' => 1, 'a' => 2], false, new RowConstraints(null, 't', 'SQL')));
+    }
+
+    public function testKeepsPolicyKeepsEveryRowWithoutAPolicy(): void
+    {
+        self::assertTrue((new UpsertMutation('t', ['id']))->keepsPolicy(new ProposedRow(['id' => null])));
+    }
+
+    public function testKeepsPolicyLeavesOutARowThePolicyRefusesUnderOrIgnore(): void
+    {
+        $policy = WritePolicy::requiring(new NotNullRequirement(new TableDefinition(['id'], [], ['id'], ['id'], []), 't', 'SQL'));
+        $mutation = new UpsertMutation('t', ['id'], leavesOutBrokenProposals: true, policy: $policy);
+
+        self::assertFalse($mutation->keepsPolicy(new ProposedRow(['id' => null])));
+    }
+
+    public function testAffectedRowsIsNullWhenThePolicyDoesNotCount(): void
+    {
+        $mutation = new UpsertMutation('t', ['id']);
+
+        $mutation->apply(new ShadowStore(), [['id' => 1]]);
+
+        self::assertNull($mutation->affectedRows());
     }
 }

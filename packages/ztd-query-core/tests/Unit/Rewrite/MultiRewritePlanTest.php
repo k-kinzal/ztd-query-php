@@ -13,6 +13,7 @@ use ZtdQuery\Rewrite\RewritePlan;
 
 #[UsesClass(RewritePlan::class)]
 #[CoversClass(MultiRewritePlan::class)]
+#[UsesClass(\ZtdQuery\Shadow\Write\ProposalColumns::class)]
 final class MultiRewritePlanTest extends TestCase
 {
     public function testPlansReturnsAllPlans(): void

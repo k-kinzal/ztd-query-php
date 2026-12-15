@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Tests\Fake\FakeRowChecks;
+use Tests\Fake\FakeRowCounting;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
@@ -15,12 +16,19 @@ use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Shadow\Mutation\Row\ReplaceMutation;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\NotNullRequirement;
+use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Write\ValueSource;
+use ZtdQuery\Shadow\Write\WritePolicy;
 
 #[UsesClass(ShadowStore::class)]
 #[UsesClass(CandidateKeyConflict::class)]
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(TableDefinition::class)]
 #[CoversClass(ReplaceMutation::class)]
+#[UsesClass(NotNullRequirement::class)]
+#[UsesClass(ProposedRow::class)]
+#[UsesClass(WritePolicy::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(\ZtdQuery\Schema\RowSet::class)]
 #[UsesClass(CheckViolationException::class)]
@@ -229,5 +237,57 @@ final class ReplaceMutationTest extends TestCase
         $mutation->apply($store, [['id' => 1, 'name' => null]]);
 
         self::assertSame([['id' => 1, 'name' => null]], $store->get('users'));
+    }
+
+    public function testApplyLetsALaterRowReplaceAnEarlierRowOfTheSameStatement(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'v' => 'a']]);
+
+        (new ReplaceMutation('t', ['id']))->apply($store, [['id' => 1, 'v' => 'b'], ['id' => 1, 'v' => 'c']]);
+
+        self::assertSame([['id' => 1, 'v' => 'c']], $store->get('t'));
+    }
+
+    public function testApplyProposalsRefusesARowThatLeavesANotNullColumnNullBeforeDeletingAnything(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'name' => 'a']]);
+        $mutation = new ReplaceMutation('t', ['id'], tableDefinition: new TableDefinition(['id', 'name'], [], ['id'], ['name'], []), sql: 'REPLACE');
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->applyProposals($store, [new ProposedRow(['id' => 1, 'name' => null], ['name' => ValueSource::Omitted])]);
+    }
+
+    public function testApplyProposalsWritesEachRowOverTheRowsItCollidesWith(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1, 'u' => 1], ['id' => 2, 'u' => 2]]);
+        $mutation = new ReplaceMutation('t', ['id'], CandidateKeySet::fromSchema(['id'], ['u' => ['u']]));
+
+        $mutation->applyProposals($store, [new ProposedRow(['id' => 1, 'u' => 2])]);
+
+        self::assertSame([['id' => 1, 'u' => 2]], $store->get('t'));
+    }
+
+    public function testAffectedRowsIsWhatThePolicyCountsWithTheRowsHeldWhenEachRowIsWritten(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1]]);
+        $mutation = new ReplaceMutation('t', ['id'], policy: new WritePolicy([], new FakeRowCounting()));
+
+        $mutation->apply($store, [['id' => 2], ['id' => 3]]);
+
+        self::assertSame(101 + 102, $mutation->affectedRows());
+    }
+
+    public function testAffectedRowsIsNullWhenThePolicyDoesNotCount(): void
+    {
+        $mutation = new ReplaceMutation('t', ['id']);
+
+        $mutation->apply(new ShadowStore(), [['id' => 1]]);
+
+        self::assertNull($mutation->affectedRows());
     }
 }

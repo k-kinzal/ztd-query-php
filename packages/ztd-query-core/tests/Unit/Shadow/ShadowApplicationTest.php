@@ -15,6 +15,7 @@ use Tests\Fake\InsertIdRewriter;
 use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultSet;
 use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\TableDefinition;
@@ -29,6 +30,10 @@ use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\Row\RowPairing;
 use ZtdQuery\Shadow\ShadowApplication;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\NotNullRequirement;
+use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Write\ValueSource;
+use ZtdQuery\Shadow\Write\WritePolicy;
 
 #[CoversClass(ShadowApplication::class)]
 #[UsesClass(ShadowStore::class)]
@@ -65,6 +70,10 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Shadow\Mutation\Row\RowUpdates::class)]
 #[UsesClass(UpdateMutation::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\MutationRowIdentity::class)]
+#[UsesClass(ProposedRow::class)]
+#[UsesClass(WritePolicy::class)]
+#[UsesClass(NotNullRequirement::class)]
+#[UsesClass(NotNullViolationException::class)]
 final class ShadowApplicationTest extends TestCase
 {
     public function testApplyWritesTheRowsAMutationDescribesIntoTheShadow(): void
@@ -399,5 +408,18 @@ final class ShadowApplicationTest extends TestCase
         $application->apply(new InsertMutation('users'), new ResultSet([['id' => 2], ['id' => 3]], []), 'INSERT', $keys);
 
         self::assertSame($keys, $rewriter->committed);
+    }
+
+    public function testWriteHandsTheProposedRowsToAMutationThatDecidesThem(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', []);
+        $registry = new TableDefinitionRegistry();
+        $application = new ShadowApplication($store, new ReferentialIntegrityEnforcer($registry), $registry, new FakeSqlRewriter($store, $registry));
+        $mutation = new InsertMutation('t', tableDefinition: new TableDefinition(['id', 'name'], [], ['id'], ['name'], []), sql: 'INSERT', validateConstraints: true);
+
+        $this->expectException(NotNullViolationException::class);
+
+        $application->write($mutation, new ResultSet([['id' => 1, 'name' => null]], []), null, [new ProposedRow(['id' => 1, 'name' => null], ['name' => ValueSource::Omitted])]);
     }
 }

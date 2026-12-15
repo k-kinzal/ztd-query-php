@@ -15,6 +15,7 @@ use ZtdQuery\Platform\MySql\Rewrite\Projection\InsertProjection;
 use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
+use ZtdQuery\Platform\MySql\Shadow\Write\ImplicitDefaults;
 use ZtdQuery\Platform\MySql\Sql\Analysis\MySqlStatementAnalyzer;
 use ZtdQuery\Platform\MySql\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\MySql\Sql\Analysis\StatementTokens;
@@ -94,7 +95,7 @@ final class InsertProjectionTest extends TestCase
         );
 
         self::assertSame(
-            'SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('1', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign("'y'", 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`',
+            'SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('1', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign("'y'", 'name', (new MySqlColumnTypeMapper())->map('VARCHAR(20)')) . ' AS `name`, CAST(7 AS SIGNED) AS `age`, 0 AS `__ztd_omitted_id`',
             $projection->of($insert, SourceText::of($statement), $sql)->select,
         );
     }
@@ -265,7 +266,7 @@ final class InsertProjectionTest extends TestCase
         $select = $projection->fromQuery($insert, SourceText::of($statement), 'users', ['id', 'name', 'age'], ['age', 'id'], $sql);
 
         self::assertSame(
-            'SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_1`', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`, CAST(NULL AS CHAR) AS `name`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_0`', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`'
+            'SELECT ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_1`', 'id', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `id`, CAST(NULL AS CHAR) AS `name`, ' . (new ColumnStorage(new MySqlCastRenderer()))->assign('`__ztd_insert_source`.`__ztd_insert_0`', 'age', (new MySqlColumnTypeMapper())->map('INT')) . ' AS `age`, 0 AS `__ztd_omitted_id`'
             . ' FROM `__ztd_insert_source`',
             $select->select,
         );
@@ -439,12 +440,64 @@ final class InsertProjectionTest extends TestCase
         $statement = (new MySqlStatementAnalyzer())->analyze('SELECT 1');
         self::assertNotNull($statement);
         $relations = new ShadowRelations(['people' => TableContextBuilder::contextFromDefinition($definition, [])]);
-        $filling = new InsertProjection($relations, new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement), null, true, true);
+        $filling = new InsertProjection($relations, new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement), null, true, new ImplicitDefaults(strict: false, ignore: false, singleRow: true));
         $refusing = new InsertProjection($relations, new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
 
         self::assertSame(
             ["''", 'NULL', 'NULL', 'NULL', 'NULL'],
             [$filling->missing('people', 'name'), $filling->missing('people', 'note'), $filling->missing('people', 'seq'), $filling->missing('other', 'name'), $refusing->missing('people', 'name')],
+        );
+    }
+
+    public function testFilledWritesTheImplicitDefaultInPlaceOfAGivenNullOnlyWhereMySqlDoes(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE people (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10) NOT NULL, note VARCHAR(10))');
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze('SELECT 1');
+        self::assertNotNull($statement);
+        $relations = new ShadowRelations(['people' => TableContextBuilder::contextFromDefinition($definition, [])]);
+        $filling = new InsertProjection($relations, new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement), null, true, new ImplicitDefaults(strict: false, ignore: false, singleRow: false));
+        $refusing = new InsertProjection($relations, new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement), null, true, new ImplicitDefaults(strict: false, ignore: false, singleRow: true));
+
+        self::assertSame(
+            ["COALESCE(x, CAST('' AS CHAR))", 'x', 'x', 'x', 'x'],
+            [$filling->filled('x', 'people', 'name', true), $filling->filled('x', 'people', 'name', false), $filling->filled('x', 'people', 'note', true), $filling->filled('x', 'people', 'id', true), $refusing->filled('x', 'people', 'name', true)],
+        );
+    }
+
+    public function testFillableIsTheNotNullColumnsMySqlDoesNotFillItself(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE people (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(10) NOT NULL, seq INT AS (id + 1) NOT NULL, note VARCHAR(10))');
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze('SELECT 1');
+        self::assertNotNull($statement);
+        $projection = new InsertProjection(new ShadowRelations(['people' => TableContextBuilder::contextFromDefinition($definition, [])]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        self::assertSame([['name'], []], [$projection->fillable('people'), $projection->fillable('other')]);
+    }
+
+    public function testProposalColumnsAreTheFillableColumnsWithoutADefault(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse("CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(10) NOT NULL, kind VARCHAR(10) NOT NULL DEFAULT 'a')");
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze('SELECT 1');
+        self::assertNotNull($statement);
+        $projection = new InsertProjection(new ShadowRelations(['people' => TableContextBuilder::contextFromDefinition($definition, [])]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        self::assertSame(['id', 'name'], $projection->proposalColumns('people')->columns);
+    }
+
+    public function testSourcesTellsForEachProposalColumnWhetherTheRowLeavesItToItsDefault(): void
+    {
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(10) NOT NULL)');
+        self::assertNotNull($definition);
+        $statement = (new MySqlStatementAnalyzer())->analyze('SELECT 1');
+        self::assertNotNull($statement);
+        $projection = new InsertProjection(new ShadowRelations(['people' => TableContextBuilder::contextFromDefinition($definition, [])]), new ShadowIdentityAllocator(), new MySqlCastRenderer(), new StatementTokens($statement));
+
+        self::assertSame(
+            ['0 AS `__ztd_omitted_id`', '1 AS `__ztd_omitted_name`'],
+            $projection->sources('people', ['id' => false, 'name' => true]),
         );
     }
 }

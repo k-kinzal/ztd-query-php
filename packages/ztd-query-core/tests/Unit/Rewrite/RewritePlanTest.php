@@ -17,6 +17,7 @@ use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\ResultColumnOrigin;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Row\GeneratedKeys;
+use ZtdQuery\Shadow\Write\ProposalColumns;
 
 #[UsesClass(InsertMutation::class)]
 #[UsesClass(GeneratedKeys::class)]
@@ -27,6 +28,8 @@ use ZtdQuery\Shadow\Row\GeneratedKeys;
 #[UsesClass(UnsupportedSqlException::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\ConflictSearch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
+#[UsesClass(ProposalColumns::class)]
+#[UsesClass(\ZtdQuery\Shadow\Write\WritePolicy::class)]
 final class RewritePlanTest extends TestCase
 {
     public function testKindSqlKindPlanHoldsSqlKindAndMutation(): void
@@ -102,5 +105,14 @@ final class RewritePlanTest extends TestCase
         $this->expectException(RuntimeException::class);
 
         (new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED))->requireMutation();
+    }
+
+    public function testProposalColumnsAnswersTheColumnsTheRowsTellAboutAndNoneByDefault(): void
+    {
+        $columns = new ProposalColumns(['name']);
+        $plan = new RewritePlan('SELECT 1', QueryKind::WRITE_SIMULATED, proposalColumns: $columns);
+
+        self::assertSame($columns, $plan->proposalColumns());
+        self::assertSame([], (new RewritePlan('SELECT 1', QueryKind::READ))->proposalColumns()->columns);
     }
 }

@@ -17,6 +17,8 @@ use ZtdQuery\Shadow\Mutation\Row\ResultSetMutation;
 use ZtdQuery\Shadow\Mutation\RowCheckedMutation;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\Row\GeneratedKeys;
+use ZtdQuery\Shadow\Write\ProposalMutation;
+use ZtdQuery\Shadow\Write\ProposedRow;
 
 /**
  * Writes one simulated statement into the shadow, all of it or none of it.
@@ -59,19 +61,20 @@ final class ShadowApplication
      * @param ResultSet $resultSet What the rewritten statement read back, without the marker of generated keys
      * @param string $sql Statement being simulated, for the refusal
      * @param GeneratedKeys $generated The keys the rows hold, read off the rows the statement produced
+     * @param list<ProposedRow>|null $proposals The row each result row proposes, telling where its values come from, or null when the rows do not tell
      *
      * @return MutationImpact What the statement came to
      *
      * @throws DatabaseException When the shadow refuses the statement
      */
-    public function apply(ShadowMutation $mutation, ResultSet $resultSet, string $sql, GeneratedKeys $generated = new GeneratedKeys()): MutationImpact
+    public function apply(ShadowMutation $mutation, ResultSet $resultSet, string $sql, GeneratedKeys $generated = new GeneratedKeys(), ?array $proposals = null): MutationImpact
     {
         $before = $this->shadowStore->get($mutation->tableName());
         $snapshot = $this->shadowStore->snapshot();
         $definitions = $this->registry->snapshot();
         $rowChecks = $this->checks?->forStatement($sql);
         try {
-            $this->write($mutation, $resultSet, $rowChecks);
+            $this->write($mutation, $resultSet, $rowChecks, $proposals);
             $this->referentialIntegrity->synchronize(
                 $snapshot,
                 $this->shadowStore,
@@ -111,15 +114,18 @@ final class ShadowApplication
      * @param ShadowMutation $mutation Mutation to write
      * @param ResultSet $resultSet What the rewritten statement read back
      * @param StatementRowChecks|null $rowChecks Answers whether a row keeps the CHECK constraints of its table, or null when the dialect cannot tell
+     * @param list<ProposedRow>|null $proposals The row each result row proposes, or null when the rows do not tell where their values come from
      *
      * @throws SimulationException When the mutation refuses a row
      */
-    public function write(ShadowMutation $mutation, ResultSet $resultSet, ?StatementRowChecks $rowChecks): void
+    public function write(ShadowMutation $mutation, ResultSet $resultSet, ?StatementRowChecks $rowChecks, ?array $proposals = null): void
     {
         if ($rowChecks !== null && $mutation instanceof RowCheckedMutation) {
             $mutation->checkRowsWith($rowChecks);
         }
-        if ($mutation instanceof ResultSetMutation) {
+        if ($proposals !== null && $mutation instanceof ProposalMutation) {
+            $mutation->applyProposals($this->shadowStore, $proposals);
+        } elseif ($mutation instanceof ResultSetMutation) {
             $mutation->applyResultSet($this->shadowStore, $resultSet);
         } else {
             $mutation->apply($this->shadowStore, $resultSet->rows);

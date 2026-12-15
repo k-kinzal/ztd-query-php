@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Tests\Fake\FakeRowChecks;
+use Tests\Fake\FakeRowCounting;
 use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Schema\Key\CandidateKeyConflict;
@@ -19,6 +20,10 @@ use ZtdQuery\Shadow\Mutation\UpsertColumnSource;
 use ZtdQuery\Shadow\Mutation\UpsertExpression;
 use ZtdQuery\Shadow\Mutation\UpsertExpressionKind;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\NotNullRequirement;
+use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Write\ValueSource;
+use ZtdQuery\Shadow\Write\WritePolicy;
 
 #[UsesClass(DuplicateKeyException::class)]
 #[UsesClass(NotNullViolationException::class)]
@@ -28,6 +33,9 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(CandidateKeySet::class)]
 #[UsesClass(UpsertExpression::class)]
 #[CoversClass(InsertMutation::class)]
+#[UsesClass(NotNullRequirement::class)]
+#[UsesClass(ProposedRow::class)]
+#[UsesClass(WritePolicy::class)]
 #[UsesClass(\ZtdQuery\Schema\Key\CandidateKeyMatch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\ConflictSearch::class)]
 #[UsesClass(\ZtdQuery\Shadow\Mutation\RowConstraints::class)]
@@ -413,10 +421,10 @@ final class InsertMutationTest extends TestCase
         $mutation->checkRowsWith(new FakeRowChecks([['id' => 1, 'a' => null], ['id' => 1, 'a' => -1]]));
         $conflict = CandidateKeySet::fromSchema(['id'])->findConflict(['id' => 1, 'a' => -1], [['id' => 1, 'a' => 1]]);
 
-        self::assertInstanceOf(NotNullViolationException::class, $mutation->refusal(['id' => 1, 'a' => null], $conflict, [['id' => 1, 'a' => 1]]));
-        self::assertSame('broken c', $mutation->refusal(['id' => 1, 'a' => -1], $conflict, [['id' => 1, 'a' => 1]])?->getMessage());
-        self::assertInstanceOf(DuplicateKeyException::class, $mutation->refusal(['id' => 1, 'a' => 2], $conflict, [['id' => 1, 'a' => 1]]));
-        self::assertNull($mutation->refusal(['id' => 2, 'a' => 2], null, [['id' => 1, 'a' => 1]]));
+        self::assertInstanceOf(NotNullViolationException::class, $mutation->refusal(new ProposedRow(['id' => 1, 'a' => null]), $conflict, [['id' => 1, 'a' => 1]]));
+        self::assertSame('broken c', $mutation->refusal(new ProposedRow(['id' => 1, 'a' => -1]), $conflict, [['id' => 1, 'a' => 1]])?->getMessage());
+        self::assertInstanceOf(DuplicateKeyException::class, $mutation->refusal(new ProposedRow(['id' => 1, 'a' => 2]), $conflict, [['id' => 1, 'a' => 1]]));
+        self::assertNull($mutation->refusal(new ProposedRow(['id' => 2, 'a' => 2]), null, [['id' => 1, 'a' => 1]]));
     }
 
     public function testRefusalDoesNotRefuseACollisionTheStatementIgnores(): void
@@ -424,20 +432,64 @@ final class InsertMutationTest extends TestCase
         $mutation = new InsertMutation('t', ['id'], true, new TableDefinition(['id'], [], ['id'], [], []), 'SQL', true);
         $conflict = CandidateKeySet::fromSchema(['id'])->findConflict(['id' => 1], [['id' => 1]]);
 
-        self::assertNull($mutation->refusal(['id' => 1], $conflict, [['id' => 1]]));
+        self::assertNull($mutation->refusal(new ProposedRow(['id' => 1]), $conflict, [['id' => 1]]));
     }
 
     public function testRefusalRefusesANullTheStatementWritesBeforeOneInAColumnItLeftOut(): void
     {
         $definition = new TableDefinition(['id', 'name', 'score'], [], ['id'], ['id', 'name', 'score'], []);
-        $mutation = new InsertMutation('t', tableDefinition: $definition, sql: 'INSERT', validateConstraints: true, omittedColumns: ['name']);
+        $mutation = new InsertMutation('t', tableDefinition: $definition, sql: 'INSERT', validateConstraints: true);
 
-        $written = $mutation->refusal(['id' => 1, 'name' => null, 'score' => null], null, []);
-        $leftOut = $mutation->refusal(['id' => 1, 'name' => null, 'score' => 5], null, []);
+        $written = $mutation->refusal(ProposedRow::omitting(['id' => 1, 'name' => null, 'score' => null], ['name']), null, []);
+        $leftOut = $mutation->refusal(ProposedRow::omitting(['id' => 1, 'name' => null, 'score' => 5], ['name']), null, []);
 
         self::assertInstanceOf(NotNullViolationException::class, $written);
         self::assertSame(['score', false], [$written->getColumnName(), $written->isOmitted()]);
         self::assertInstanceOf(NotNullViolationException::class, $leftOut);
         self::assertSame(['name', true], [$leftOut->getColumnName(), $leftOut->isOmitted()]);
+    }
+
+    public function testApplyProposalsRefusesARowThatLeavesANotNullColumnNull(): void
+    {
+        $definition = new TableDefinition(['id', 'name'], [], ['id'], ['name'], []);
+        $mutation = new InsertMutation('t', tableDefinition: $definition, sql: 'INSERT', validateConstraints: true);
+
+        $this->expectException(NotNullViolationException::class);
+
+        $mutation->applyProposals(new ShadowStore(), [
+            new ProposedRow(['id' => 1, 'name' => 'a'], ['name' => ValueSource::Given]),
+            new ProposedRow(['id' => 2, 'name' => null], ['name' => ValueSource::Omitted]),
+        ]);
+    }
+
+    public function testApplyProposalsWritesTheRowsThePolicyAdmits(): void
+    {
+        $store = new ShadowStore();
+        $policy = new WritePolicy([new NotNullRequirement(new TableDefinition(['id'], [], ['id'], ['id'], []), 't', 'SQL')]);
+        $mutation = new InsertMutation('t', ['id'], policy: $policy);
+
+        $mutation->applyProposals($store, [new ProposedRow(['id' => 1]), new ProposedRow(['id' => 2])]);
+
+        self::assertSame([['id' => 1], ['id' => 2]], $store->get('t'));
+    }
+
+    public function testAffectedRowsIsWhatThePolicyCountsForEachInsertedRow(): void
+    {
+        $store = new ShadowStore();
+        $store->set('t', [['id' => 1]]);
+        $mutation = new InsertMutation('t', ['id'], true, policy: new WritePolicy([], new FakeRowCounting()));
+
+        $mutation->apply($store, [['id' => 1], ['id' => 2], ['id' => 3]]);
+
+        self::assertSame(20, $mutation->affectedRows());
+    }
+
+    public function testAffectedRowsIsNullWhenThePolicyDoesNotCount(): void
+    {
+        $mutation = new InsertMutation('t');
+
+        $mutation->apply(new ShadowStore(), [['id' => 1]]);
+
+        self::assertNull($mutation->affectedRows());
     }
 }

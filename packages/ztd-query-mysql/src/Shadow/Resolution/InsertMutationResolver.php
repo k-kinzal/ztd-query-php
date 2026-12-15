@@ -9,6 +9,7 @@ use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Platform\MySql\Statement;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Shadow\Mutation\Upsert\UpsertExpressions;
+use ZtdQuery\Platform\MySql\Shadow\Write\MySqlWritePolicy;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
@@ -19,6 +20,8 @@ use ZtdQuery\Shadow\Mutation\UpsertMutation;
 
 /**
  * Resolves the shadow mutation of an INSERT, REPLACE or upsert.
+ *
+ * Each mutation decides its rows and counts them by the rules of {@see MySqlWritePolicy}.
  *
  * @visibility ZtdQuery\Platform\MySql
  */
@@ -50,7 +53,7 @@ final class InsertMutationResolver
                 $definition?->candidateKeys(),
                 tableDefinition: $definition,
                 sql: $sql,
-                omittedColumns: (new OmittedColumns())->of($insert, $definition, $statement->toString()),
+                policy: (new MySqlWritePolicy($this->registry))->of($tableName, $definition, $sql, false),
             );
         }
         if ($insert->upsert !== null) {
@@ -66,7 +69,7 @@ final class InsertMutationResolver
             validateConstraints: !$insert->ignore,
             candidateKeys: $definition?->candidateKeys(),
             leavesOutBrokenRows: $insert->ignore,
-            omittedColumns: (new OmittedColumns())->of($insert, $definition, $statement->toString()),
+            policy: (new MySqlWritePolicy($this->registry))->of($tableName, $definition, $sql, $insert->ignore),
         );
     }
 
@@ -117,6 +120,7 @@ final class InsertMutationResolver
             tableDefinition: $definition,
             sql: $sql,
             ignore: $insert->ignore,
+            policy: (new MySqlWritePolicy($this->registry))->of($tableName, $definition, $sql, $insert->ignore),
         );
     }
 

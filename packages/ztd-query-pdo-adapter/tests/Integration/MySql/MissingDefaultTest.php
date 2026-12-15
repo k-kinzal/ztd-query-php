@@ -44,6 +44,13 @@ final class MissingDefaultTest extends TestCase
             'a DATE column left out' => "INSERT INTO people (id, name, score) VALUES (1, 'a', 5)",
             'INSERT IGNORE' => "INSERT IGNORE INTO people (id, score, born) VALUES (1, 5, '2020-01-01')",
             'every column given' => "INSERT INTO people (id, name, score, born) VALUES (1, 'a', 5, '2020-01-01')",
+            'an explicit NULL in one row and DEFAULT in the next' => "INSERT INTO people (id, name, score, born) VALUES (1, NULL, 5, '2020-01-01'), (2, DEFAULT, 6, '2020-01-02')",
+            'DEFAULT in one row and an explicit NULL in the next' => "INSERT INTO people (id, name, score, born) VALUES (1, DEFAULT, 5, '2020-01-01'), (2, NULL, 6, '2020-01-02')",
+            'an explicit NULL in a later row' => "INSERT INTO people (id, name, score, born) VALUES (1, 'a', 5, '2020-01-01'), (2, NULL, 6, '2020-01-02')",
+            'INSERT ... SELECT of an explicit NULL' => "INSERT INTO people (id, name, score, born) SELECT 1, NULL, 5, '2020-01-01'",
+            'INSERT IGNORE of an explicit NULL' => "INSERT IGNORE INTO people (id, name, score, born) VALUES (1, NULL, 5, '2020-01-01')",
+            'ON DUPLICATE KEY UPDATE, a column left out' => "INSERT INTO people (id, score, born) VALUES (1, 5, '2020-01-01') ON DUPLICATE KEY UPDATE score = 7",
+            'ON DUPLICATE KEY UPDATE, an explicit NULL in a later row' => "INSERT INTO people (id, name, score, born) VALUES (1, 'a', 5, '2020-01-01'), (2, NULL, 6, '2020-01-02') ON DUPLICATE KEY UPDATE score = 7",
         ];
         $replaces = [
             'REPLACE, a column left out' => "REPLACE INTO people (id, score, born) VALUES (1, 5, '2020-01-01')",
@@ -61,6 +68,9 @@ final class MissingDefaultTest extends TestCase
             'REPLACE, a column left out and an explicit NULL' => 'REPLACE INTO people (id, score, name) VALUES (1, 5, NULL)',
             'REPLACE, a DATE column left out' => "REPLACE INTO people (id, name, score) VALUES (1, 'a', 5)",
             'REPLACE, every column given' => "REPLACE INTO people (id, name, score, born) VALUES (1, 'a', 5, '2020-01-01')",
+            'REPLACE, an explicit NULL in one row and DEFAULT in the next' => "REPLACE INTO people (id, name, score, born) VALUES (1, NULL, 5, '2020-01-01'), (2, DEFAULT, 6, '2020-01-02')",
+            'REPLACE, an explicit NULL in a later row' => "REPLACE INTO people (id, name, score, born) VALUES (1, 'a', 5, '2020-01-01'), (2, NULL, 6, '2020-01-02')",
+            'REPLACE ... SELECT of an explicit NULL' => "REPLACE INTO people (id, name, score, born) SELECT 1, NULL, 5, '2020-01-01'",
         ];
         $existing = ["INSERT INTO people (id, name, score, born, note) VALUES (1, 'old', 9, '2019-01-01', 'kept')"];
         $overExisting = [
@@ -69,6 +79,8 @@ final class MissingDefaultTest extends TestCase
             'REPLACE over a row, DEFAULT in place of the column' => "REPLACE INTO people SET id = 1, name = DEFAULT, score = 5, born = '2020-01-01'",
             'REPLACE over a row and a new row, a column left out' => "REPLACE INTO people (id, score, born) VALUES (2, 6, '2020-01-02'), (1, 5, '2020-01-01')",
             'REPLACE over a row, every column given' => "REPLACE INTO people (id, name, score, born) VALUES (1, 'a', 5, '2020-01-01')",
+            'ON DUPLICATE KEY UPDATE over a row, a column left out' => "INSERT INTO people (id, score, born) VALUES (1, 5, '2020-01-01') ON DUPLICATE KEY UPDATE score = 7",
+            'ON DUPLICATE KEY UPDATE over a row, the incoming value of a NULL in a later row' => "INSERT INTO people (id, name, score, born) VALUES (2, 'b', 6, '2020-01-02'), (1, NULL, 5, '2020-01-01') ON DUPLICATE KEY UPDATE name = VALUES(name)",
         ];
         foreach ($modes as $mode => $sqlMode) {
             foreach ([...$inserts, ...$replaces] as $case => $sql) {

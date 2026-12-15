@@ -1615,7 +1615,7 @@ SQL);
         $plan = $rewriter->rewrite('REPLACE INTO users VALUE( )');
 
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
-        self::assertStringEndsWith('CAST(NULL AS CHAR) AS `name`', $plan->sql());
+        self::assertStringEndsWith('CAST(NULL AS CHAR) AS `name`, 1 AS `__ztd_omitted_id`', $plan->sql());
     }
 
     public function testReplaceWithMismatchedColumnCountThrowsException(): void

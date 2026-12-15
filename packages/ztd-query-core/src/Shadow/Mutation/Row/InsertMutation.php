@@ -14,16 +14,22 @@ use ZtdQuery\Shadow\Mutation\ConflictSearch;
 use ZtdQuery\Shadow\Mutation\DataMutation;
 use ZtdQuery\Shadow\Mutation\RowCheckedMutation;
 use ZtdQuery\Shadow\Mutation\RowChecks;
-use ZtdQuery\Shadow\Mutation\RowConstraints;
 use ZtdQuery\Shadow\Mutation\UpsertExpression;
 use ZtdQuery\Shadow\ShadowStore;
+use ZtdQuery\Shadow\Write\NotNullRequirement;
+use ZtdQuery\Shadow\Write\ProposalMutation;
+use ZtdQuery\Shadow\Write\ProposedRow;
+use ZtdQuery\Shadow\Write\WritePolicy;
 
 /**
  * Applies INSERT result rows to the shadow store.
  *
+ * Each row is first judged by the mutation's {@see WritePolicy}. Without one, a NULL in a NOT NULL column is
+ * refused when the mutation validates constraints, and the count is read off the table.
+ *
  * @phpstan-import-type Row from TableDefinition
  */
-final class InsertMutation implements DataMutation, RowCheckedMutation
+final class InsertMutation implements DataMutation, RowCheckedMutation, ProposalMutation
 {
     /**
      * Target table to insert into.
@@ -64,9 +70,14 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
 
     private ?UpsertExpression $conflictPredicate;
 
-    private RowConstraints $constraints;
-
     private ConflictSearch $conflicts;
+
+    private WritePolicy $policy;
+
+    /**
+     * The rows the last apply affected, as the policy counts them, or null when it does not count.
+     */
+    private ?int $affectedRows = null;
 
     /**
      * Answers whether a row keeps the CHECK constraints of the table, or null when nothing asks.
@@ -83,7 +94,8 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
      * @param CandidateKeySet|null $candidateKeys Candidate keys used for duplicate detection.
      * @param UpsertExpression|null $conflictPredicate Condition that controls candidate-key eligibility.
      * @param bool $leavesOutBrokenRows Whether a row that breaks a constraint the statement checks is left out instead of refused (MySQL IGNORE, SQLite OR IGNORE).
-     * @param list<string> $omittedColumns NOT NULL columns without a default that the statement leaves out or writes DEFAULT to; a NULL in one is refused as omitted, after the NULLs the statement writes.
+     * @param list<string> $omittedColumns NOT NULL columns without a default that the statement leaves out or writes DEFAULT to; a NULL in one is refused as omitted, after the NULLs the statement writes. Read only for rows applied without saying where their values come from.
+     * @param WritePolicy|null $policy Decides each row, or null to refuse a NULL in a NOT NULL column when constraints are validated.
      */
     public function __construct(
         string $tableName,
@@ -96,6 +108,7 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
         ?UpsertExpression $conflictPredicate = null,
         private readonly bool $leavesOutBrokenRows = false,
         private readonly array $omittedColumns = [],
+        ?WritePolicy $policy = null,
     ) {
         $this->tableName = $tableName;
         $this->ignore = $ignore;
@@ -104,8 +117,10 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
         $this->validateConstraints = $validateConstraints;
         $this->candidateKeys = $candidateKeys ?? CandidateKeySet::fromSchema($primaryKeys);
         $this->conflictPredicate = $conflictPredicate;
-        $this->constraints = new RowConstraints($this->tableDefinition, $this->tableName, $this->sql);
         $this->conflicts = new ConflictSearch($this->candidateKeys, $this->conflictPredicate, $this->tableName);
+        $this->policy = $policy ?? ($validateConstraints
+            ? WritePolicy::requiring(new NotNullRequirement($tableDefinition, $tableName, $sql))
+            : new WritePolicy());
     }
 
     /**
@@ -119,9 +134,24 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
     /**
      * {@inheritDoc}
      *
+     * Each row is proposed as the statement gives it, except the columns it leaves out ({@see self::__construct()}).
+     *
+     * @throws NotNullViolationException When a row would leave null in a column that takes none
+     * @throws DuplicateKeyException When a row would collide with one already there on a candidate key
+     * @throws SimulationException When a row breaks a CHECK constraint
+     */
+    public function apply(ShadowStore $store, array $rows): void
+    {
+        $this->applyProposals($store, array_map(fn (array $row): ProposedRow => ProposedRow::omitting($row, $this->omittedColumns), array_values($rows)));
+    }
+
+    /**
+     * {@inheritDoc}
+     *
      * A row that collides only on a key the statement does not ignore, as
      * `ON CONFLICT (id) DO NOTHING` ignores only `id`, is still refused.
-     * Each row is checked as the database checks it: its NOT NULL columns,
+     * Each row is checked as the database checks it: the requirements of the
+     * policy, such as its NOT NULL columns,
      * then its CHECK constraints, even when it then collides on a key the
      * statement ignores, then its keys. A statement that leaves out the rows
      * it would refuse, as MySQL `INSERT IGNORE` and SQLite `INSERT OR IGNORE`
@@ -131,15 +161,18 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
      * @throws DuplicateKeyException When a row would collide with one already there on a candidate key
      * @throws SimulationException When a row breaks a CHECK constraint
      */
-    public function apply(ShadowStore $store, array $rows): void
+    public function applyProposals(ShadowStore $store, array $proposals): void
     {
         $existingRows = $store->get($this->tableName);
         $filteredRows = [];
-        $this->checks?->prepare($this->tableName, $rows);
+        $this->checks?->prepare($this->tableName, ProposedRow::valuesOf($proposals));
+        $counting = $this->policy->counting();
+        $affected = 0;
 
-        foreach ($rows as $row) {
+        foreach ($proposals as $proposal) {
+            $row = $proposal->values;
             $conflict = $this->conflicts->of($row, $existingRows);
-            $refusal = $this->refusal($row, $conflict, $existingRows);
+            $refusal = $this->refusal($proposal, $conflict, $existingRows);
             if ($refusal !== null && !$this->leavesOutBrokenRows) {
                 throw $refusal;
             }
@@ -149,28 +182,35 @@ final class InsertMutation implements DataMutation, RowCheckedMutation
 
             $filteredRows[] = $row;
             $existingRows[] = $row;
+            $affected += $counting?->inserted($row) ?? 0;
         }
 
         $store->insert($this->tableName, $filteredRows);
+        $this->affectedRows = $counting === null ? null : $affected;
     }
 
     /**
-     * Answers why the table would not take a row, in the order the database checks: its NOT NULL columns, its CHECK
-     * constraints, then its keys. A collision on a key the statement ignores is not a refusal.
+     * {@inheritDoc}
+     */
+    public function affectedRows(): ?int
+    {
+        return $this->affectedRows;
+    }
+
+    /**
+     * Answers why the table would not take a row, in the order the database checks: the requirements of the policy,
+     * its CHECK constraints, then its keys. A collision on a key the statement ignores is not a refusal.
      *
-     * @param Row $row Row that would be written
+     * @param ProposedRow $proposal Row that would be written, with where its values come from
      * @param CandidateKeyConflict|null $conflict Where the row collides on a key the statement names, or null when it does not
      * @param array<int, Row> $existingRows Rows the table holds before it
      *
      * @return SimulationException|null The refusal, or null when the table takes the row or the statement ignores its collision
      */
-    public function refusal(array $row, ?CandidateKeyConflict $conflict, array $existingRows): ?SimulationException
+    public function refusal(ProposedRow $proposal, ?CandidateKeyConflict $conflict, array $existingRows): ?SimulationException
     {
-        $nullRefusal = $this->validateConstraints ? $this->constraints->nullRefusal($row, $this->omittedColumns) : null;
-        if ($nullRefusal !== null) {
-            return $nullRefusal;
-        }
-        $refusal = $this->checks?->refusal($this->tableName, $row);
+        $row = $proposal->values;
+        $refusal = $this->policy->refusal($proposal) ?? $this->checks?->refusal($this->tableName, $row);
         if ($refusal !== null) {
             return $refusal;
         }

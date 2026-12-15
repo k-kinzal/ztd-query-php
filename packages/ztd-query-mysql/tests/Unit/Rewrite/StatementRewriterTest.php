@@ -16,7 +16,9 @@ use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\SessionCatalog;
 use ZtdQuery\Platform\MySql\Rewrite\Analysis\StatementValidator;
+use ZtdQuery\Platform\MySql\Rewrite\Context\TableContextBuilder;
 use ZtdQuery\Platform\MySql\Rewrite\MySqlQueryGuard;
+use ZtdQuery\Platform\MySql\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\MySql\Rewrite\StatementRewriter;
 use ZtdQuery\Platform\MySql\Schema\MySqlColumnTypeMapper;
 use ZtdQuery\Platform\MySql\Schema\MySqlSchemaParser;
@@ -535,11 +537,17 @@ final class StatementRewriterTest extends TestCase
         self::assertSame($expected, $rewriter->zeroGenerates());
     }
 
-    #[TestWith(['', 'INSERT INTO t (id) VALUES (1)', true])]
-    #[TestWith(['STRICT_TRANS_TABLES', 'INSERT INTO t (id) VALUES (1)', false])]
-    #[TestWith(['strict_all_tables', 'INSERT INTO t (id) VALUES (1)', false])]
-    #[TestWith(['STRICT_TRANS_TABLES', 'INSERT IGNORE INTO t (id) VALUES (1)', true])]
-    public function testFillsMissingOutsideStrictModeAndWithIgnore(string $sqlMode, string $sql, bool $expected): void
+    /**
+     * @param array{bool, bool, bool} $expected
+     */
+    #[TestWith(['', 'INSERT INTO t (id) VALUES (1)', [false, false, true]])]
+    #[TestWith(['STRICT_TRANS_TABLES', 'INSERT INTO t (id) VALUES (1)', [true, false, true]])]
+    #[TestWith(['strict_all_tables', 'INSERT INTO t (id) VALUES (1), (2)', [true, false, false]])]
+    #[TestWith(['STRICT_TRANS_TABLES', 'INSERT IGNORE INTO t (id) VALUES (1)', [true, true, true]])]
+    #[TestWith(['', 'INSERT INTO t SET id = 1', [false, false, true]])]
+    #[TestWith(['', 'INSERT INTO t (id) SELECT 1', [false, false, false]])]
+    #[TestWith(['', 'REPLACE INTO t (id) VALUES (1), (2)', [false, false, false]])]
+    public function testImplicitDefaultsReadsStrictModeIgnoreAndWhetherTheStatementWritesASingleRow(string $sqlMode, string $sql, array $expected): void
     {
         $analyzer = new MySqlStatementAnalyzer(sqlMode: $sqlMode);
         $store = new ShadowStore();
@@ -556,7 +564,38 @@ final class StatementRewriterTest extends TestCase
         );
         $statement = $analyzer->analyze($sql);
         self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
 
-        self::assertSame($expected, $rewriter->fillsMissing($statement));
+        $rule = $rewriter->implicitDefaults($statement, $insert);
+
+        self::assertSame($expected, [$rule->strict, $rule->ignore, $rule->singleRow]);
+    }
+
+    public function testProposalColumnsAreTheNotNullColumnsWithoutADefaultOfTheTable(): void
+    {
+        $analyzer = new MySqlStatementAnalyzer();
+        $store = new ShadowStore();
+        $registry = new TableDefinitionRegistry();
+        $definition = (new MySqlSchemaParser())->parse('CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, a INT NOT NULL, b INT NOT NULL DEFAULT 1, c INT)');
+        self::assertNotNull($definition);
+        $registry->register('t', $definition);
+        $rewriter = new StatementRewriter(
+            $analyzer,
+            new MySqlQueryGuard($analyzer),
+            new MySqlMutationResolver($store, $registry, $analyzer),
+            $registry,
+            $store,
+            new ViewDefinitionSet(),
+            new ShadowIdentityAllocator(),
+            new MySqlCastRenderer(),
+        );
+        $statement = $analyzer->analyze('INSERT INTO t (a) VALUES (1)');
+        self::assertNotNull($statement);
+        $insert = $statement->writeClauses()[0] ?? null;
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $relations = new ShadowRelations(['t' => TableContextBuilder::contextFromDefinition($definition, [])]);
+
+        self::assertSame(['a'], $rewriter->proposalColumns($statement, $relations, $insert)->columns);
     }
 }
